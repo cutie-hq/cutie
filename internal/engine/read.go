@@ -75,3 +75,36 @@ func (s *State) Snapshot() *Snapshot {
 	}
 	return snap
 }
+
+// Stats summarises a workspace for dashboards and agents.
+type Stats struct {
+	Total      uint64            `json:"total"`
+	ByStatus   map[string]uint64 `json:"by_status"`
+	ByCategory map[string]uint64 `json:"by_category"`
+	Ready      uint64            `json:"ready"`
+	Blocked    uint64            `json:"blocked"` // open tickets with unfinished dependencies
+	Leased     uint64            `json:"leased"`  // active leases
+	Open       uint64            `json:"open"`    // todo + active
+	Seq        uint64            `json:"cursor"`
+}
+
+func (s *State) Stats() Stats {
+	st := Stats{Total: s.all.GetCardinality(), ByStatus: map[string]uint64{}, ByCategory: map[string]uint64{}, Seq: s.seq}
+	for _, id := range s.order {
+		if b := s.byStatus[id]; b != nil {
+			st.ByStatus[s.statuses[id].Name] = b.GetCardinality()
+		} else {
+			st.ByStatus[s.statuses[id].Name] = 0
+		}
+	}
+	for c, b := range s.byCat {
+		st.ByCategory[model.Category(c).String()] = b.GetCardinality()
+	}
+	st.Open = st.ByCategory["todo"] + st.ByCategory["active"]
+	st.Ready = s.readySet().GetCardinality()
+	open := s.byCat[model.Todo].Clone()
+	open.Or(s.byCat[model.Active])
+	st.Blocked = open.AndCardinality(s.depsOpen)
+	st.Leased = uint64(len(s.leases))
+	return st
+}

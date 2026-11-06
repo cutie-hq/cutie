@@ -80,6 +80,8 @@ func newServer(ctx context.Context, svc *api.Service, a model.Actor) *sdk.Server
 	add(server, &sdk.Tool{Name: "add_comment", Description: "Append a comment to a ticket."}, s.comment)
 	add(server, &sdk.Tool{Name: "get_plan", Description: "Dependency plan under a ticket: open work grouped into parallel waves, plus the critical path.", Annotations: ro}, s.plan)
 	add(server, &sdk.Tool{Name: "wait_for_changes", Description: "Block until events after cursor happen (or wait_seconds pass, max 60). Call without since to get the current cursor.", Annotations: ro}, s.changes)
+	add(server, &sdk.Tool{Name: "ticket_history", Description: "Everything that happened to one ticket (edits, status changes, leases, comments), oldest first.", Annotations: ro}, s.history)
+	add(server, &sdk.Tool{Name: "workspace_stats", Description: "Counts by status and category, plus ready, blocked and leased totals.", Annotations: ro}, s.stats)
 	add(server, &sdk.Tool{Name: "describe_workspace", Description: "Statuses (with categories), known labels with counts, and settings.", Annotations: ro}, s.describe)
 	return server
 }
@@ -396,4 +398,22 @@ type emptyIn struct{}
 
 func (s *srv) describe(ctx context.Context, _ emptyIn) (any, error) {
 	return s.svc.Vocabulary(ctx, s.actor)
+}
+
+type historyIn struct {
+	ID    string `json:"id" jsonschema:"ticket id"`
+	Since uint64 `json:"since,omitempty" jsonschema:"only events after this cursor (next_cursor from a previous call)"`
+	Limit int    `json:"limit,omitempty" jsonschema:"default 200, max 1000"`
+}
+
+func (s *srv) history(ctx context.Context, in historyIn) (any, error) {
+	n, err := id(in.ID)
+	if err != nil {
+		return nil, err
+	}
+	return s.svc.History(ctx, s.actor, n, in.Since, in.Limit)
+}
+
+func (s *srv) stats(ctx context.Context, _ emptyIn) (any, error) {
+	return s.svc.Stats(ctx, s.actor)
 }

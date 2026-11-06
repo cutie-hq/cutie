@@ -86,6 +86,8 @@ func main() {
 		simpleGet("labels", "/v1/labels", "List labels with usage counts"),
 		simpleGet("statuses", "/v1/statuses", "List statuses"),
 		simpleGet("vocab", "/v1/vocabulary", "Statuses, labels and settings"),
+		simpleGet("stats", "/v1/stats", "Workspace counts: by status, ready, blocked, leased"),
+		historyCmd(),
 		syncCmd())
 	if err := root.Execute(); err != nil {
 		os.Exit(1)
@@ -485,4 +487,39 @@ func syncCmd() *cobra.Command {
 			return err
 		}
 	}}
+}
+
+func historyCmd() *cobra.Command {
+	var since string
+	var limit int
+	cmd := &cobra.Command{Use: "history <id>", Short: "Show everything that happened to a ticket", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+		q := url.Values{"limit": {strconv.Itoa(limit)}}
+		if since != "" {
+			q.Set("since", since)
+		}
+		var raw json.RawMessage
+		if err := server().Do(ctx(), "GET", "/v1/tickets/"+a[0]+"/history?"+q.Encode(), nil, &raw); err != nil {
+			return err
+		}
+		if asJSON {
+			return printJSON(raw)
+		}
+		var h struct {
+			Events     []client.Event `json:"events"`
+			NextCursor uint64         `json:"next_cursor"`
+		}
+		if err := json.Unmarshal(raw, &h); err != nil {
+			return err
+		}
+		for _, e := range h.Events {
+			fmt.Printf("%s  %-16s %-12s %s\n", e.TS.Local().Format("2006-01-02 15:04:05"), e.Type, e.Actor, e.Data)
+		}
+		if h.NextCursor != 0 {
+			fmt.Fprintf(os.Stderr, "(more: --since %d)\n", h.NextCursor)
+		}
+		return nil
+	}}
+	cmd.Flags().StringVar(&since, "since", "", "only events after this cursor")
+	cmd.Flags().IntVar(&limit, "limit", 200, "max events")
+	return cmd
 }

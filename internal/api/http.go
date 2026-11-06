@@ -65,6 +65,8 @@ func (s *Server) Handler() http.Handler {
 	route("POST /v1/tickets/{id}/advance", s.advance)
 	route("POST /v1/tickets/{id}/complete", s.complete)
 	route("GET /v1/tickets/{id}/comments", s.listComments)
+	route("GET /v1/tickets/{id}/history", s.history)
+	route("GET /v1/stats", s.stats)
 	route("POST /v1/tickets/{id}/comments", s.addComment)
 	route("POST /v1/batch", s.batch)
 	route("GET /v1/plan/{id}", s.plan)
@@ -508,6 +510,37 @@ func (s *Server) listComments(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	writeJSON(w, 200, map[string]any{"comments": cs})
+	return nil
+}
+
+func (s *Server) history(w http.ResponseWriter, r *http.Request) error {
+	n, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	since, err := parseSince(r.URL.Query().Get("since"))
+	if err != nil {
+		return err
+	}
+	var after uint64
+	if since != nil {
+		after = *since
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	h, err := s.Svc.History(r.Context(), actor(r), n, after, limit)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, h)
+	return nil
+}
+
+func (s *Server) stats(w http.ResponseWriter, r *http.Request) error {
+	st, err := s.Svc.Stats(r.Context(), actor(r))
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, st)
 	return nil
 }
 

@@ -701,3 +701,14 @@ func (db *DB) checkpointLoop() {
 func OpenReadOnly(path string) (*sql.DB, error) {
 	return sql.Open("sqlite3", "file:"+url.PathEscape(path)+"?mode=ro&_busy_timeout=5000")
 }
+
+// TicketEvents returns a ticket's events with seq > after, oldest first.
+func (db *DB) TicketEvents(ctx context.Context, n uint32, after uint64, limit int) ([]model.Event, error) {
+	rows, err := db.r.QueryContext(ctx, `SELECT seq, ts, actor, type, ticket, payload FROM events
+		WHERE ticket = ? AND seq > ? ORDER BY seq LIMIT ?`, n, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanEvents(rows)
+}

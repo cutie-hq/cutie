@@ -201,6 +201,30 @@ func TestHTTPFlow(t *testing.T) {
 		t.Fatalf("comments: %s", r.raw)
 	}
 
+	// History: T-2 was created, claimed, edited, completed.
+	r = e.do(e.read, "GET", "/v1/tickets/T-2/history", nil)
+	var types []string
+	for _, ev := range r.body["events"].([]any) {
+		types = append(types, ev.(map[string]any)["type"].(string))
+	}
+	if strings.Join(types, ",") != "ticket.created,lease.acquired,ticket.updated,ticket.updated,lease.released" {
+		t.Fatalf("history types = %v", types)
+	}
+	r = e.do(e.read, "GET", "/v1/tickets/T-2/history?limit=2", nil)
+	if len(r.body["events"].([]any)) != 2 || r.body["next_cursor"] == nil {
+		t.Fatalf("history paging: %s", r.raw)
+	}
+	if r := e.do(e.read, "GET", "/v1/tickets/T-99/history", nil); r.code != 404 {
+		t.Fatalf("history of missing ticket: %d", r.code)
+	}
+
+	// Stats.
+	r = e.do(e.read, "GET", "/v1/stats", nil)
+	if r.body["total"].(float64) != 3 || r.body["by_status"].(map[string]any)["done"].(float64) != 1 ||
+		r.body["ready"].(float64) != 1 || r.body["open"].(float64) != 2 {
+		t.Fatalf("stats: %s", r.raw)
+	}
+
 	// Admin: statuses require admin scope.
 	if r := e.do(e.agent, "PATCH", "/v1/settings", `{"strict_labels":true}`); r.code != 403 {
 		t.Fatalf("agent changed settings: %d", r.code)

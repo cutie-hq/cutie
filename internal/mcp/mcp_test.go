@@ -62,7 +62,7 @@ func TestMCPAgentLoop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools.Tools) != 14 {
+	if len(tools.Tools) != 16 {
 		t.Fatalf("got %d tools", len(tools.Tools))
 	}
 

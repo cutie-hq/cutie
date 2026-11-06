@@ -213,3 +213,50 @@ func ResultJSON(r engine.Result) ([]byte, error) {
 	}
 	return json.Marshal(r.Value)
 }
+
+// History is a page of one ticket's events.
+type History struct {
+	Events     []model.Event `json:"events"`
+	NextCursor uint64        `json:"next_cursor,omitempty"`
+}
+
+// History returns a ticket's events after the given cursor, oldest first.
+func (s *Service) History(ctx context.Context, a model.Actor, n uint32, after uint64, limit int) (*History, error) {
+	h, err := s.handle(ctx, a, model.ScopeRead)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.Tenant.Read(func(st *engine.State) error {
+		if !st.Exists(n) {
+			return model.NotFound("ticket %s not found", model.FormatID(n))
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if limit <= 0 || limit > 1000 {
+		limit = 200
+	}
+	evs, err := h.DB.TicketEvents(ctx, n, after, limit+1)
+	if err != nil {
+		return nil, err
+	}
+	out := &History{Events: evs}
+	if len(evs) > limit {
+		out.Events = evs[:limit]
+		out.NextCursor = evs[limit-1].Seq
+	}
+	if out.Events == nil {
+		out.Events = []model.Event{}
+	}
+	return out, nil
+}
+
+// Stats summarises the workspace.
+func (s *Service) Stats(ctx context.Context, a model.Actor) (engine.Stats, error) {
+	v, err := s.Read(ctx, a, func(st *engine.State) (any, error) { return st.Stats(), nil })
+	if err != nil {
+		return engine.Stats{}, err
+	}
+	return v.(engine.Stats), nil
+}

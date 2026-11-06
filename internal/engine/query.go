@@ -187,7 +187,7 @@ func (s *State) Run(q *Query) (*QueryResult, error) {
 			ps, ns, ok := strings.Cut(q.Cursor, ".")
 			pv, e1 := strconv.Atoi(ps)
 			nv, e2 := strconv.ParseUint(ns, 10, 32)
-			if !ok || e1 != nil || e2 != nil {
+			if !ok || e1 != nil || e2 != nil || pv < 0 || pv >= len(s.byPrio) {
 				return nil, model.Invalid("bad cursor")
 			}
 			cp, cn = pv, uint32(nv)

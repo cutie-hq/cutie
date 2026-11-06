@@ -712,3 +712,18 @@ func (db *DB) TicketEvents(ctx context.Context, n uint32, after uint64, limit in
 	defer rows.Close()
 	return scanEvents(rows)
 }
+
+// LookupIdem reads one idempotency record (implements engine.IdemStore).
+func (db *DB) LookupIdem(ctx context.Context, key string) (engine.IdemRecord, bool, error) {
+	r := engine.IdemRecord{Key: key}
+	var at int64
+	err := db.r.QueryRowContext(ctx, `SELECT body, at FROM idempotency WHERE key = ?`, key).Scan(&r.Body, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, false, nil
+	}
+	if err != nil {
+		return r, false, err
+	}
+	r.At = time.Unix(0, at)
+	return r, true, nil
+}

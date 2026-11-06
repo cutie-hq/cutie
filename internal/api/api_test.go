@@ -176,6 +176,12 @@ func TestHTTPFlow(t *testing.T) {
 		t.Fatalf("replay: %v %s", r.header, r.raw)
 	}
 
+	// The same key on a different operation is a new request, not a replay.
+	r = e.do(e.agent, "POST", "/v1/tickets/T-3/comments", `{"body":"keyed"}`, "Idempotency-Key", "done-2")
+	if r.code != 201 || r.header.Get("Idempotent-Replay") != "" || r.body["comment"] == nil {
+		t.Fatalf("key reused across routes replayed: %d %v %s", r.code, r.header, r.raw)
+	}
+
 	// Cycle → 409.
 	r = e.do(e.agent, "PATCH", "/v1/tickets/T-2", `{"add_depends_on":["T-3"]}`)
 	if r.code != 409 || r.errCode() != model.CodeCycle {
@@ -197,7 +203,7 @@ func TestHTTPFlow(t *testing.T) {
 	// Comments.
 	e.do(e.agent, "POST", "/v1/tickets/T-3/comments", `{"body":"ready to go"}`)
 	r = e.do(e.agent, "GET", "/v1/tickets/T-3?fields=+comments", nil)
-	if cs := r.body["comments"].([]any); len(cs) != 1 {
+	if cs := r.body["comments"].([]any); len(cs) != 2 {
 		t.Fatalf("comments: %s", r.raw)
 	}
 

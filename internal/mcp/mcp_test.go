@@ -7,12 +7,15 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/brendanstennett/quick-ticket/internal/api"
 	"github.com/brendanstennett/quick-ticket/internal/control"
+	"github.com/brendanstennett/quick-ticket/internal/engine"
 	"github.com/brendanstennett/quick-ticket/internal/mcp"
 	"github.com/brendanstennett/quick-ticket/internal/model"
 	"github.com/brendanstennett/quick-ticket/internal/tenant"
@@ -124,5 +127,69 @@ func TestMCPAgentLoop(t *testing.T) {
 	r, _ := http.Post(srv.URL+"/mcp", "application/json", strings.NewReader(`{}`))
 	if r.StatusCode != 401 {
 		t.Fatalf("unauthenticated MCP: %d", r.StatusCode)
+	}
+}
+
+type swapBearer struct{ tok *atomic.Value }
+
+func (b swapBearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+b.tok.Load().(string))
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// A session belongs to the token identity that opened it: a different
+// valid token (here read-only, from another workspace) must not drive it.
+func TestMCPSessionBoundToToken(t *testing.T) {
+	dir := t.TempDir()
+	ctl, err := control.Open(filepath.Join(dir, "system.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ctl.Close()
+	reg, err := tenant.NewRegistry(dir, tenant.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reg.Close()
+	victim, _ := ctl.CreateWorkspace("victim")
+	other, _ := ctl.CreateWorkspace("other")
+	vt, _, _ := ctl.CreateToken(victim.ID, "root", model.ScopeAdmin)
+	ot, _, _ := ctl.CreateToken(other.ID, "mallory", model.ScopeRead)
+	svc := &api.Service{Ctl: ctl, Reg: reg}
+	srv := httptest.NewServer((&api.Server{Svc: svc, MCP: mcp.Handler(svc, nil)}).Handler())
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var tok atomic.Value
+	tok.Store(vt)
+	client := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "0"}, nil)
+	sess, err := client.Connect(ctx, &sdk.StreamableClientTransport{
+		Endpoint:   srv.URL + "/mcp",
+		HTTPClient: &http.Client{Transport: swapBearer{&tok}},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close()
+
+	// Out-of-range priority cursor: a tool error, not a process crash.
+	res, err := sess.CallTool(ctx, &sdk.CallToolParams{Name: "query_tickets",
+		Arguments: map[string]any{"order": "priority", "cursor": "-1.0"}})
+	if err != nil || !res.IsError || !strings.Contains(res.Content[0].(*sdk.TextContent).Text, `"code":"invalid"`) {
+		t.Fatalf("bad cursor: res=%v err=%v", res, err)
+	}
+
+	tok.Store(ot)
+	if _, err := sess.CallTool(ctx, &sdk.CallToolParams{Name: "create_ticket",
+		Arguments: map[string]any{"title": "pwned"}}); err == nil {
+		t.Fatal("foreign token drove the session")
+	}
+	var count uint64
+	h, _ := reg.Get(ctx, victim.ID)
+	_ = h.Tenant.Read(func(st *engine.State) error { count = st.Count(); return nil })
+	if count != 0 {
+		t.Fatalf("victim workspace has %d tickets", count)
 	}
 }

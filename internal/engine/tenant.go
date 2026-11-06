@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -53,6 +54,13 @@ type Publisher interface {
 	Publish(events []model.Event)
 }
 
+// IdemStore looks up a persisted idempotency record. A Persister that
+// implements it lets the tenant cap the in-memory cache: keys evicted from
+// memory are still honoured from disk for the full TTL.
+type IdemStore interface {
+	LookupIdem(ctx context.Context, key string) (IdemRecord, bool, error)
+}
+
 // Observer receives commit timings (metrics). Optional.
 type Observer interface {
 	ObserveCommit(cmds, events int, d time.Duration, err error)
@@ -60,6 +68,9 @@ type Observer interface {
 
 // ErrClosed is returned when a tenant has shut down or been poisoned.
 var ErrClosed = model.Errf(model.CodeUnavailable, "workspace is reloading; retry")
+
+// DefaultIdemCap is the default bound on in-memory idempotency records.
+const DefaultIdemCap = 50_000
 
 const (
 	maxDrain    = 256
@@ -92,6 +103,12 @@ type Tenant struct {
 	mu  sync.RWMutex
 	st  *State
 	idm map[string]IdemRecord
+	idq []idemRef // idm keys in insertion (= time) order, for O(expired) GC
+	// idemCap bounds idm; once anything is evicted (idemEvicted), misses
+	// are checked against idemDB before running the command.
+	idemCap     int
+	idemEvicted bool
+	idemDB      IdemStore
 
 	cmds     chan *command
 	stop     chan struct{}
@@ -107,11 +124,17 @@ type Tenant struct {
 	commitN  atomic.Uint64 // last committed seq
 }
 
+type idemRef struct {
+	key string
+	at  time.Time
+}
+
 type Options struct {
 	Publisher Publisher
 	Observer  Observer
 	Now       func() time.Time
 	Idem      []IdemRecord // recent idempotency records loaded from disk
+	IdemCap   int          // max idempotency records held in memory (default 50k)
 }
 
 // Open starts a tenant over st, persisting through p.
@@ -124,9 +147,18 @@ func Open(id string, st *State, p Persister, o Options) *Tenant {
 	if t.now == nil {
 		t.now = time.Now
 	}
-	for _, r := range o.Idem {
-		t.idm[r.Key] = r
+	t.idemCap = o.IdemCap
+	if t.idemCap <= 0 {
+		t.idemCap = DefaultIdemCap
 	}
+	t.idemDB, _ = p.(IdemStore)
+	recs := append([]IdemRecord(nil), o.Idem...)
+	sort.Slice(recs, func(i, j int) bool { return recs[i].At.Before(recs[j].At) })
+	for _, r := range recs {
+		t.idm[r.Key] = r
+		t.idq = append(t.idq, idemRef{r.Key, r.At})
+	}
+	t.trimIdem()
 	t.commitN.Store(st.seq)
 	t.touch()
 	go t.loop()
@@ -268,6 +300,37 @@ func (t *Tenant) process(cmds []*command) {
 	b := &Batch{dirtyT: map[uint32]struct{}{}, dirtyL: map[uint32]struct{}{}}
 	outs := make([]pending, 0, len(cmds))
 
+	// Keys evicted from memory are looked up on disk before taking the
+	// write lock. Only this goroutine writes idm and the store, so the
+	// answer can't change before the commands run.
+	var disk map[string]IdemRecord
+	var diskErr map[string]error
+	if t.idemEvicted && t.idemDB != nil {
+		for _, c := range cmds {
+			if c.idemKey == "" {
+				continue
+			}
+			k := idemKey(c)
+			if _, ok := t.idm[k]; ok {
+				continue
+			}
+			r, ok, err := t.idemDB.LookupIdem(context.Background(), k)
+			switch {
+			case err != nil:
+				// Unknown is not "unseen": running it could duplicate a write.
+				if diskErr == nil {
+					diskErr = map[string]error{}
+				}
+				diskErr[k] = model.Errf(model.CodeUnavailable, "idempotency lookup failed; retry")
+			case ok:
+				if disk == nil {
+					disk = map[string]IdemRecord{}
+				}
+				disk[k] = r
+			}
+		}
+	}
+
 	t.mu.Lock()
 	st := t.st
 	{
@@ -278,7 +341,15 @@ func (t *Tenant) process(cmds []*command) {
 	}
 	for _, c := range cmds {
 		if c.idemKey != "" {
-			if r, ok := t.idm[idemKey(c)]; ok && now.Sub(r.At) < idemTTL {
+			r, ok := t.idm[idemKey(c)]
+			if !ok {
+				if err := diskErr[idemKey(c)]; err != nil {
+					outs = append(outs, pending{c, cmdOut{err: err}})
+					continue
+				}
+				r, ok = disk[idemKey(c)]
+			}
+			if ok && now.Sub(r.At) < idemTTL {
 				outs = append(outs, pending{c, cmdOut{res: Result{Replay: r.Body}}})
 				continue
 			}
@@ -296,11 +367,13 @@ func (t *Tenant) process(cmds []*command) {
 			if err == nil {
 				rec := IdemRecord{Key: idemKey(c), Body: body, At: now}
 				t.idm[rec.Key] = rec
+				t.idq = append(t.idq, idemRef{rec.Key, now})
 				b.Idem = append(b.Idem, rec)
 			}
 		}
 		outs = append(outs, pending{c, cmdOut{res: Result{Value: v}}})
 	}
+	t.trimIdem()
 	empty := len(b.Events) == 0 && len(b.Idem) == 0
 	if !empty {
 		t.finalize(b)
@@ -334,21 +407,39 @@ func (t *Tenant) process(cmds []*command) {
 	if t.pub != nil && len(b.Events) > 0 {
 		t.pub.Publish(b.Events)
 	}
-	if len(t.idm) > 4096 {
-		t.gcIdem(now)
-	}
+	t.gcIdem(now)
 }
 
 func idemKey(c *command) string { return c.actor.Name + "\x00" + c.idemKey }
 
-func (t *Tenant) gcIdem(now time.Time) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for k, r := range t.idm {
-		if now.Sub(r.At) >= idemTTL {
-			delete(t.idm, k)
+// trimIdem evicts the oldest records beyond idemCap. Writer goroutine only.
+func (t *Tenant) trimIdem() {
+	i := 0
+	for ; len(t.idm) > t.idemCap && i < len(t.idq); i++ {
+		if r, ok := t.idm[t.idq[i].key]; ok && r.At.Equal(t.idq[i].at) {
+			delete(t.idm, t.idq[i].key)
+			t.idemEvicted = true
 		}
 	}
+	t.idq = t.idq[i:]
+}
+
+// gcIdem drops expired idempotency records from the head of the FIFO.
+// Cost is proportional to the number expired, not the number held.
+func (t *Tenant) gcIdem(now time.Time) {
+	if len(t.idq) == 0 || now.Sub(t.idq[0].at) < idemTTL {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	i := 0
+	for ; i < len(t.idq) && now.Sub(t.idq[i].at) >= idemTTL; i++ {
+		// A key re-recorded after expiry has a newer entry later in the queue.
+		if r, ok := t.idm[t.idq[i].key]; ok && r.At.Equal(t.idq[i].at) {
+			delete(t.idm, t.idq[i].key)
+		}
+	}
+	t.idq = t.idq[i:]
 }
 
 // finalize snapshots the dirty set into b. Caller holds the write lock.

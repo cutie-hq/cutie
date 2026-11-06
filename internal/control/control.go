@@ -205,19 +205,35 @@ func (c *Control) Tokens(workspaceID string) ([]TokenInfo, error) {
 	return out, rows.Err()
 }
 
-// RevokeToken revokes by token id (hash prefix). Revocation takes effect
-// within the auth cache TTL (30s) on running servers.
+// RevokeToken revokes by token id (a unique hex prefix of the hash). The
+// local auth cache is cleared, so revocation is immediate on this node.
 func (c *Control) RevokeToken(workspaceID, id string) error {
-	if len(id) < 8 {
-		return model.Invalid("token id too short")
+	id = strings.ToLower(id)
+	if len(id) < 8 || len(id) > 64 || strings.Trim(id, "0123456789abcdef") != "" {
+		return model.Invalid("token id must be 8-64 hex characters")
 	}
-	res, err := c.db.Exec(`UPDATE tokens SET revoked_at = ? WHERE workspace_id = ? AND hash LIKE ? AND revoked_at IS NULL`,
-		time.Now().UnixNano(), workspaceID, id+"%")
+	tx, err := c.db.Begin()
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	defer tx.Rollback()
+	var matches int
+	if err := tx.QueryRow(`SELECT count(*) FROM tokens WHERE workspace_id = ? AND substr(hash, 1, ?) = ? AND revoked_at IS NULL`,
+		workspaceID, len(id), id).Scan(&matches); err != nil {
+		return err
+	}
+	switch {
+	case matches == 0:
 		return model.NotFound("no active token %q", id)
+	case matches > 1:
+		return model.Invalid("token id %q matches %d tokens; use a longer prefix", id, matches)
+	}
+	if _, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE workspace_id = ? AND substr(hash, 1, ?) = ? AND revoked_at IS NULL`,
+		time.Now().UnixNano(), workspaceID, len(id), id); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
 	}
 	c.mu.Lock()
 	c.cache = map[string]cached{}

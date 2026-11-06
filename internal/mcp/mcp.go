@@ -7,12 +7,14 @@ package mcp
 import (
 	"context"
 	"encoding/json"
-
+	"fmt"
 	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/brendanstennett/quick-ticket/internal/api"
@@ -26,7 +28,7 @@ var Version = "dev"
 // Handler returns the streamable-HTTP MCP handler. It must be mounted
 // behind api.Server's auth (which puts the actor in the request context).
 func Handler(svc *api.Service, log *slog.Logger) http.Handler {
-	return sdk.NewStreamableHTTPHandler(func(r *http.Request) *sdk.Server {
+	h := sdk.NewStreamableHTTPHandler(func(r *http.Request) *sdk.Server {
 		a, ok := api.ActorFrom(r.Context())
 		if !ok {
 			return nil
@@ -37,6 +39,22 @@ func Handler(svc *api.Service, log *slog.Logger) http.Handler {
 		SessionTimeout: 30 * time.Minute,
 		JSONResponse:   true,
 	})
+	// Bind each session to the identity that opened it: the SDK rejects a
+	// request whose TokenInfo.UserID differs from the session creator's, so
+	// a leaked session id is useless with any other token.
+	return auth.RequireBearerToken(func(ctx context.Context, _ string, _ *http.Request) (*auth.TokenInfo, error) {
+		a, ok := api.ActorFrom(ctx)
+		if !ok {
+			return nil, auth.ErrInvalidToken
+		}
+		return &auth.TokenInfo{UserID: sessionUser(a), Expiration: time.Now().Add(time.Hour)}, nil
+	}, nil)(h)
+}
+
+// sessionUser identifies an actor for session binding. Scope is included so
+// a session can't outlive a change of privilege.
+func sessionUser(a model.Actor) string {
+	return a.Workspace + "\x00" + a.Name + "\x00" + a.Scope.String()
 }
 
 const instructions = `quick-ticket: an agent-native ticketing system.
@@ -119,7 +137,15 @@ func describe(v *api.Vocabulary) string {
 // add registers a tool whose handler returns any JSON-able value; output is
 // compact JSON text (no duplicate structured content, to save tokens).
 func add[In any](s *sdk.Server, t *sdk.Tool, h func(ctx context.Context, in In) (any, error)) {
-	sdk.AddTool(s, t, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, any, error) {
+	sdk.AddTool(s, t, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (_ *sdk.CallToolResult, _ any, err error) {
+		// The SDK runs handlers without recover; a bug must fail one call,
+		// not the whole multi-tenant process.
+		defer func() {
+			if p := recover(); p != nil {
+				slog.Error("mcp tool panic", "tool", t.Name, "panic", p, "stack", string(debug.Stack()))
+				err = fmt.Errorf("internal error in %s", t.Name)
+			}
+		}()
 		v, err := h(ctx, in)
 		if err != nil {
 			me := api.AsModelError(err)

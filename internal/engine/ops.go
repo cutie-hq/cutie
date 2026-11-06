@@ -767,6 +767,12 @@ func (tx *Tx) SetStatuses(in []StatusInput) ([]model.Status, error) {
 		return nil, model.Invalid("cannot remove the ready status %q", s.statusName(s.settings.ReadyStatusID)).
 			WithHint("change settings.ready_status first")
 	}
+	for _, st := range out {
+		if st.ID == s.settings.ReadyStatusID && st.Category != model.Todo {
+			return nil, model.Invalid("ready status %q must stay in the todo category", st.Name).
+				WithHint("change settings.ready_status first")
+		}
+	}
 	prev := s.statusList()
 	s.setStatuses(out)
 	s.rebuildIndexes()

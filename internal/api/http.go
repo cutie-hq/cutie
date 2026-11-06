@@ -267,12 +267,18 @@ func actor(r *http.Request) model.Actor {
 	return a
 }
 
+// idem scopes the client's Idempotency-Key to this method and path, so a
+// key reused on a different operation is a new request, not a replay of
+// an unrelated response.
 func idem(r *http.Request) string {
 	k := r.Header.Get("Idempotency-Key")
+	if k == "" {
+		return ""
+	}
 	if len(k) > 200 {
 		k = k[:200]
 	}
-	return k
+	return r.Method + " " + r.URL.Path + "\x00" + k
 }
 
 func pathID(r *http.Request) (uint32, error) { return model.ParseID(r.PathValue("id")) }

@@ -402,10 +402,11 @@ func (s *srv) plan(ctx context.Context, in idIn) (any, error) {
 }
 
 type changesIn struct {
-	Since       *uint64  `json:"since,omitempty" jsonschema:"cursor from a previous call"`
-	WaitSeconds int      `json:"wait_seconds,omitempty" jsonschema:"max 60; default 30"`
-	Types       []string `json:"types,omitempty" jsonschema:"event types or prefixes, e.g. ticket.updated, lease"`
-	IDs         []string `json:"ids,omitempty" jsonschema:"only these tickets"`
+	Since       *uint64    `json:"since,omitempty" jsonschema:"cursor from a previous call"`
+	SinceTS     *time.Time `json:"since_ts,omitempty" jsonschema:"cursor_ts from the previous call; lets the server detect a history reset (cursor_reset error: start again without since)"`
+	WaitSeconds int        `json:"wait_seconds,omitempty" jsonschema:"max 60; default 30"`
+	Types       []string   `json:"types,omitempty" jsonschema:"event types or prefixes, e.g. ticket.updated, lease"`
+	IDs         []string   `json:"ids,omitempty" jsonschema:"only these tickets"`
 }
 
 func (s *srv) changes(ctx context.Context, in changesIn) (any, error) {
@@ -417,7 +418,11 @@ func (s *srv) changes(ctx context.Context, in changesIn) (any, error) {
 	if in.WaitSeconds == 0 {
 		wait = 30 * time.Second
 	}
-	return s.svc.Changes(ctx, s.actor, in.Since, wait, f, 0)
+	var sinceTS time.Time
+	if in.SinceTS != nil {
+		sinceTS = *in.SinceTS
+	}
+	return s.svc.Changes(ctx, s.actor, in.Since, sinceTS, wait, f, 0)
 }
 
 type emptyIn struct{}

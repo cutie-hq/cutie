@@ -84,3 +84,41 @@ func TestIdleEviction(t *testing.T) {
 		t.Fatalf("reopen after eviction: %v", err)
 	}
 }
+
+// A long-poll waiting on a workspace that is evicted mid-wait must wake up
+// (so the client re-polls the reopened workspace) instead of sleeping on
+// an orphaned hub until its wait expires.
+func TestEvictionWakesLongPoll(t *testing.T) {
+	r, err := NewRegistry(t.TempDir(), Options{IdleTTL: time.Nanosecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	ctx := context.Background()
+	h, err := r.Get(ctx, "ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := create(t, h, "one"); err != nil {
+		t.Fatal(err)
+	}
+	woke := make(chan error, 1)
+	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	go func() { woke <- h.Hub.Wait(wctx, h.Hub.Last()) }()
+	time.Sleep(20 * time.Millisecond)
+
+	r.evictIdle()
+	h2, err := r.Get(ctx, "ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := create(t, h2, "two"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-woke:
+	case <-time.After(2 * time.Second):
+		t.Fatal("waiter on the evicted workspace's hub never woke")
+	}
+}

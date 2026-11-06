@@ -230,16 +230,27 @@ type Event struct {
 }
 
 type Changes struct {
-	Events []Event `json:"events"`
-	Cursor uint64  `json:"cursor"`
-	More   bool    `json:"more,omitempty"`
+	Events   []Event    `json:"events"`
+	Cursor   uint64     `json:"cursor"`
+	CursorTS *time.Time `json:"cursor_ts,omitempty"`
+	More     bool       `json:"more,omitempty"`
 }
 
 // Changes long-polls for events after since (nil = just get the cursor).
 func (c *Client) Changes(ctx context.Context, since *uint64, wait time.Duration, limit int) (*Changes, error) {
+	return c.ChangesAt(ctx, since, time.Time{}, wait, limit)
+}
+
+// ChangesAt is Changes with the cursor_ts that came with since, so the
+// server can detect that its history changed underneath the cursor (the
+// call then fails with code cursor_reset).
+func (c *Client) ChangesAt(ctx context.Context, since *uint64, sinceTS time.Time, wait time.Duration, limit int) (*Changes, error) {
 	v := url.Values{}
 	if since != nil {
 		v.Set("since", strconv.FormatUint(*since, 10))
+		if !sinceTS.IsZero() {
+			v.Set("since_ts", sinceTS.UTC().Format(time.RFC3339Nano))
+		}
 	}
 	if wait > 0 {
 		v.Set("wait", wait.String())

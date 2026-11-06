@@ -121,7 +121,7 @@ func (r *Registry) reload(id string, old *entry) {
 	r.entries[id] = ne
 	r.mu.Unlock()
 
-	r.log.Warn("reloading poisoned workspace", "workspace", id)
+	r.log.Warn("reloading poisoned workspace", "workspace", id, "commit_err", old.h.Tenant.PoisonCause())
 	old.h.Tenant.Close()
 	old.h.DB.Close()
 	ne.h, ne.err = r.open(id, old.hub)
@@ -191,8 +191,11 @@ func (r *Registry) evictIdle() {
 	}
 }
 
+// closeHandle unloads a workspace for good (eviction, shutdown). Not used
+// for poison reloads, which keep the hub so watchers keep their cursor.
 func (r *Registry) closeHandle(h *Handle) {
 	h.Tenant.Close()
+	h.Hub.Close()
 	if err := h.DB.Checkpoint(); err != nil {
 		r.log.Warn("checkpoint failed", "workspace", h.ID, "err", err)
 	}

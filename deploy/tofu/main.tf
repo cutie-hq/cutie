@@ -110,6 +110,18 @@ resource "aws_s3_bucket_lifecycle_configuration" "backups" {
       noncurrent_days = var.backup_retention_days
     }
   }
+  # Each snapshot has a unique name, so it never becomes a noncurrent
+  # version; expire current objects too or the bucket grows forever.
+  rule {
+    id     = "expire-snapshots"
+    status = "Enabled"
+    filter {
+      prefix = "snapshots/"
+    }
+    expiration {
+      days = var.backup_retention_days
+    }
+  }
 }
 
 data "aws_iam_policy_document" "assume" {

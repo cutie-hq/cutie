@@ -192,6 +192,8 @@ func httpStatus(code string) int {
 		return http.StatusUnauthorized
 	case model.CodeUnavailable:
 		return http.StatusServiceUnavailable
+	case model.CodeCursorReset:
+		return http.StatusGone
 	}
 	return http.StatusInternalServerError
 }
@@ -636,9 +638,24 @@ func parseSince(s string) (*uint64, error) {
 	return &v, nil
 }
 
+func parseSinceTS(s string) (time.Time, error) {
+	if s == "" {
+		return time.Time{}, nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return time.Time{}, model.Invalid("since_ts must be the RFC 3339 cursor_ts from a previous response")
+	}
+	return t, nil
+}
+
 func (s *Server) changes(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	since, err := parseSince(q.Get("since"))
+	if err != nil {
+		return err
+	}
+	sinceTS, err := parseSinceTS(q.Get("since_ts"))
 	if err != nil {
 		return err
 	}
@@ -657,7 +674,7 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	res, err := s.Svc.Changes(r.Context(), actor(r), since, wait, f, limit)
+	res, err := s.Svc.Changes(r.Context(), actor(r), since, sinceTS, wait, f, limit)
 	if err != nil {
 		return err
 	}
@@ -693,6 +710,13 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request) error {
 	}
 	cursor := h.Hub.Last()
 	if since != nil {
+		sinceTS, err := parseSinceTS(q.Get("since_ts"))
+		if err != nil {
+			return err
+		}
+		if err := CheckCursor(r.Context(), h.Hub, *since, sinceTS); err != nil {
+			return err
+		}
 		cursor = *since
 	}
 	h.Hub.Watching(1)
@@ -728,8 +752,8 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request) error {
 		wctx, cancel := context.WithTimeout(ctx, keepalive)
 		err = h.Hub.Wait(wctx, cursor)
 		cancel()
-		if ctx.Err() != nil {
-			return nil
+		if ctx.Err() != nil || errors.Is(err, watch.ErrClosed) {
+			return nil // workspace unloaded: the client reconnects to the new one
 		}
 		if err != nil { // keepalive tick
 			fmt.Fprintf(w, ": keepalive %d\n\n", cursor)

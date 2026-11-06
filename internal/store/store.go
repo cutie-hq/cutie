@@ -121,6 +121,45 @@ func OpenSync(path string, mode Sync) (*DB, error) {
 	return db, nil
 }
 
+// OpenReadOnlyDB opens an existing tenant database for inspection only:
+// no migrations, no seeding, no checkpointing, no writes. It refuses a
+// database whose schema differs from this binary's, so an admin tool never
+// silently migrates a database a running server owns.
+func OpenReadOnlyDB(path string) (*DB, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, err
+	}
+	w, err := sql.Open("sqlite3", "file:"+url.PathEscape(path)+"?mode=ro&_busy_timeout=5000")
+	if err != nil {
+		return nil, err
+	}
+	w.SetMaxOpenConns(1)
+	var ver int
+	if err := w.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil {
+		w.Close()
+		return nil, fmt.Errorf("open %s: %w", path, err)
+	}
+	if want, err := latestMigration(); err != nil || ver != want {
+		w.Close()
+		return nil, fmt.Errorf("%s is at schema %d, this binary expects %d; open it with the server first", path, ver, want)
+	}
+	return &DB{path: path, w: w}, nil
+}
+
+func latestMigration() (int, error) {
+	entries, err := fs.ReadDir(migrations, "migrations")
+	if err != nil {
+		return 0, err
+	}
+	latest := 0
+	for _, e := range entries {
+		if n, err := strconv.Atoi(strings.SplitN(e.Name(), "_", 2)[0]); err == nil {
+			latest = max(latest, n)
+		}
+	}
+	return latest, nil
+}
+
 // Close is idempotent: a reload may close a DB that already failed.
 func (db *DB) Close() error {
 	db.closeOnce.Do(func() { db.closeErr = db.close() })
@@ -659,8 +698,17 @@ func (db *DB) Path() string { return db.path }
 // It runs on the checkpoint connection (a read transaction), so it does not
 // block the writer.
 func (db *DB) Backup(dest string) error {
-	if _, err := db.ck.Exec(`VACUUM INTO ?`, dest); err != nil {
-		os.Remove(dest)
+	conn := db.ck
+	if conn == nil { // read-only handle
+		conn = db.w
+	}
+	// Never touch a file we didn't create: VACUUM INTO refuses existing
+	// files, and removing dest on that error would delete the user's file.
+	if _, err := os.Lstat(dest); err == nil {
+		return fmt.Errorf("backup destination %s already exists", dest)
+	}
+	if _, err := conn.Exec(`VACUUM INTO ?`, dest); err != nil {
+		os.Remove(dest) // partial output from this call
 		return err
 	}
 	return nil

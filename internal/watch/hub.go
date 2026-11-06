@@ -6,6 +6,7 @@ package watch
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 
@@ -23,6 +24,7 @@ type Hub struct {
 	head    int           // index of oldest when full
 	last    uint64        // seq of the newest committed event
 	changed chan struct{} // closed and replaced on every publish
+	closed  bool
 
 	backfill Backfill
 	watchers atomic.Int64
@@ -102,13 +104,66 @@ func (h *Hub) Since(ctx context.Context, after uint64, limit int) ([]model.Event
 	return bf(ctx, after, limit)
 }
 
-// Wait blocks until an event with seq > after is committed or ctx ends.
+// ErrClosed is returned by Wait once the workspace has been unloaded; the
+// caller should return to its client, which re-polls the reopened one.
+var ErrClosed = errors.New("watch: workspace unloaded")
+
+// Close wakes every waiter with ErrClosed. Called when the workspace is
+// unloaded (idle eviction, shutdown): later writes go to a new hub, so
+// anyone still waiting here would otherwise sleep through them.
+func (h *Hub) Close() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.closed {
+		h.closed = true
+		close(h.changed)
+	}
+}
+
+// EventAt returns the committed event with the given seq, if it exists.
+func (h *Hub) EventAt(ctx context.Context, seq uint64) (model.Event, bool, error) {
+	if seq == 0 {
+		return model.Event{}, false, nil
+	}
+	h.mu.Lock()
+	if n := len(h.ring); n > 0 && h.at(0).Seq <= seq && seq <= h.at(n-1).Seq {
+		lo, hi := 0, n
+		for lo < hi {
+			mid := (lo + hi) / 2
+			if h.at(mid).Seq < seq {
+				lo = mid + 1
+			} else {
+				hi = mid
+			}
+		}
+		e := h.at(lo)
+		h.mu.Unlock()
+		return e, e.Seq == seq, nil
+	}
+	bf := h.backfill
+	h.mu.Unlock()
+	if bf == nil {
+		return model.Event{}, false, nil
+	}
+	evs, err := bf(ctx, seq-1, 1)
+	if err != nil || len(evs) == 0 || evs[0].Seq != seq {
+		return model.Event{}, false, err
+	}
+	return evs[0], true, nil
+}
+
+// Wait blocks until an event with seq > after is committed, the hub is
+// closed (ErrClosed) or ctx ends.
 func (h *Hub) Wait(ctx context.Context, after uint64) error {
 	for {
 		h.mu.Lock()
 		if h.last > after {
 			h.mu.Unlock()
 			return nil
+		}
+		if h.closed {
+			h.mu.Unlock()
+			return ErrClosed
 		}
 		ch := h.changed
 		h.mu.Unlock()

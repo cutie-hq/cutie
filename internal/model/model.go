@@ -254,6 +254,10 @@ const (
 	CodeUnknownLabel = "unknown_label"
 	CodeUnavailable  = "unavailable"
 	CodeInternal     = "internal"
+	// CodeCursorReset: the caller's change-feed cursor is not part of this
+	// server's history (it was restored from a backup, or lost commits to
+	// a power cut under --sync normal). Discard local state, resync from 0.
+	CodeCursorReset = "cursor_reset"
 )
 
 func Invalid(f string, a ...any) *Error   { return newErr(CodeInvalid, f, a...) }

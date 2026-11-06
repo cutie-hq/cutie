@@ -311,6 +311,13 @@ them. Cycle checks run over the whole batch before commit.
 - Every mutation has a monotonically increasing **cursor** (log offset).
 - `watch(filter, since=cursor)` replays from the cursor, then streams.
   Reconnect-safe by construction (like k8s `resourceVersion`).
+- Responses carry `cursor_ts` (the timestamp of the event at the cursor).
+  Clients send it back as `since_ts`; a cursor ahead of the log, or one
+  naming a different event, gets `410 cursor_reset` (the server was
+  restored from a backup or lost commits under `--sync normal`). The client
+  must drop local state and resync from 0; `qt sync` does this itself.
+- Unloading an idle workspace wakes its long-pollers, so they re-poll the
+  reopened workspace instead of sleeping on the old one.
 - Long-poll form for MCP: "block until something matching changes, or 30 s".
 
 ---
@@ -490,7 +497,14 @@ draft above. Where they conflict, this section wins.
   group commit, survives power loss) or `normal` (survives a process crash;
   may lose the last few ms on power loss/OS crash).
 - **Events are the source of truth.** `qtd admin verify` replays the log
-  and checks it reproduces the stored projections exactly.
+  and checks it reproduces the stored projections exactly. Admin tools open
+  tenant DBs read-only and refuse a schema that differs from the binary's.
+- **Idempotency keys** are scoped to principal + method + path and honoured
+  for 24h. The newest 50k per workspace stay in memory; older ones are
+  checked on disk, and a failed lookup returns `unavailable` rather than
+  re-running the write.
+- **MCP sessions** are bound to the token identity (workspace, principal,
+  scope) that opened them; another token presenting the session id gets 403.
 - **Client replica** (`qt sync`): replays the event stream into the same
   engine locally (with a JSONL cache) instead of copying rows, so derived
   fields like `ready` stay exact; reads go over a unix socket.

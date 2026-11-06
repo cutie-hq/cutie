@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/pprof"
 	"os"
@@ -61,6 +62,7 @@ func serveCmd(dataDir *string) *cobra.Command {
 	var addr, internalAddr, level, syncMode, backupDir string
 	var idle, backupEvery time.Duration
 	var backupKeep int
+	var enablePprof bool
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the API server",
@@ -71,6 +73,11 @@ func serveCmd(dataDir *string) *cobra.Command {
 			}
 			log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: lv}))
 			slog.SetDefault(log)
+			switch store.Sync(syncMode) {
+			case store.SyncFull, store.SyncNormal:
+			default:
+				return fmt.Errorf("--sync must be full or normal, got %q", syncMode)
+			}
 
 			ctl, err := openControl(*dataDir)
 			if err != nil {
@@ -91,18 +98,28 @@ func serveCmd(dataDir *string) *cobra.Command {
 			mcp.Version = version
 			srv := &api.Server{Svc: svc, Log: log, Metrics: m, MCP: mcp.Handler(svc, log)}
 
-			public := &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+			// Request contexts derive from base, which is cancelled shortly
+			// after shutdown starts: ordinary requests (milliseconds) finish
+			// normally, while SSE / MCP streams end instead of holding
+			// Shutdown open until its timeout.
+			base, cancelBase := context.WithCancel(context.Background())
+			defer cancelBase()
+			public := &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute,
+				BaseContext: func(net.Listener) context.Context { return base }}
+			public.RegisterOnShutdown(func() { time.AfterFunc(time.Second, cancelBase) })
 			imux := http.NewServeMux()
 			imux.Handle("/metrics", m.Handler())
-			imux.HandleFunc("/debug/pprof/", pprof.Index)
-			imux.HandleFunc("/debug/pprof/profile", pprof.Profile)
-			imux.HandleFunc("/debug/pprof/trace", pprof.Trace)
-			imux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+			if enablePprof {
+				imux.HandleFunc("/debug/pprof/", pprof.Index)
+				imux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+				imux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+				imux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+			}
 			imux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 			internal := &http.Server{Addr: internalAddr, Handler: imux, ReadHeaderTimeout: 10 * time.Second}
 
 			if backupDir != "" {
-				go backupLoop(cmd.Context(), log, reg, filepath.Join(*dataDir, "system.db"), backupDir, backupEvery, backupKeep)
+				go backupLoop(base, log, reg, filepath.Join(*dataDir, "system.db"), backupDir, backupEvery, backupKeep)
 			}
 
 			errc := make(chan error, 2)
@@ -132,6 +149,7 @@ func serveCmd(dataDir *string) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&addr, "addr", envOr("QT_ADDR", ":8080"), "public listen address (env QT_ADDR)")
 	cmd.Flags().StringVar(&internalAddr, "internal-addr", envOr("QT_INTERNAL_ADDR", "127.0.0.1:9090"), "metrics/pprof listen address; empty disables")
+	cmd.Flags().BoolVar(&enablePprof, "pprof", os.Getenv("QT_PPROF") == "1", "serve /debug/pprof on the internal listener (unauthenticated; env QT_PPROF=1)")
 	cmd.Flags().StringVar(&level, "log-level", envOr("QT_LOG_LEVEL", "info"), "debug, info, warn, error")
 	cmd.Flags().DurationVar(&idle, "idle-evict", 30*time.Minute, "unload workspaces idle this long")
 	cmd.Flags().StringVar(&backupDir, "backup-dir", envOr("QT_BACKUP_DIR", ""), "write periodic consistent snapshots of active workspaces here (ship with rclone/aws s3 sync)")
@@ -276,7 +294,7 @@ func adminCmd(dataDir *string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			db, err := store.Open(filepath.Join(*dataDir, "tenants", w.ID+".db"))
+			db, err := store.OpenReadOnlyDB(filepath.Join(*dataDir, "tenants", w.ID+".db"))
 			if err != nil {
 				return err
 			}
@@ -288,12 +306,9 @@ func adminCmd(dataDir *string) *cobra.Command {
 }
 
 func verify(path string) error {
-	if _, err := os.Stat(path); err != nil {
-		return fmt.Errorf("workspace database: %w", err)
-	}
-	db, err := store.Open(path)
+	db, err := store.OpenReadOnlyDB(path)
 	if err != nil {
-		return err
+		return fmt.Errorf("workspace database: %w", err)
 	}
 	defer db.Close()
 	snap, _, err := db.Load()
@@ -315,7 +330,7 @@ func verify(path string) error {
 	if string(loaded) != string(replayed) {
 		return fmt.Errorf("MISMATCH: projections differ from event replay (seq %d)", snap.LastSeq)
 	}
-	if len(comments) > 0 && string(cj) != string(rj) {
+	if len(comments) != len(rp.Comments) || (len(comments) > 0 && string(cj) != string(rj)) {
 		return fmt.Errorf("MISMATCH: comments differ from event replay")
 	}
 	fmt.Printf("ok: %d tickets, %d comments, seq %d — projections match event replay\n", len(snap.Tickets), len(comments), snap.LastSeq)

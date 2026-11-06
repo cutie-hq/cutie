@@ -176,6 +176,14 @@ func (t *Tenant) CommittedSeq() uint64 { return t.commitN.Load() }
 // Poisoned reports whether a commit failed; the registry must reload.
 func (t *Tenant) Poisoned() bool { return t.poisoned.Load() != nil }
 
+// PoisonCause is the commit error that poisoned the tenant (nil if healthy).
+func (t *Tenant) PoisonCause() error {
+	if p := t.poisoned.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
 // Close stops the writer. Pending and future commands fail with ErrClosed.
 func (t *Tenant) Close() {
 	if t.closed.CompareAndSwap(false, true) {
@@ -388,8 +396,8 @@ func (t *Tenant) process(cmds []*command) {
 		t.obs.ObserveCommit(len(cmds), len(b.Events), time.Since(start), err)
 	}
 	if err != nil {
-		e := error(model.Errf(model.CodeUnavailable, "commit failed; workspace will reload"))
-		t.poisoned.Store(&e)
+		// Keep the real cause for the operator; clients only see unavailable.
+		t.poisoned.Store(&err)
 		for _, p := range outs {
 			if p.out.err == nil {
 				p.out = cmdOut{err: ErrClosed}

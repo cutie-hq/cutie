@@ -5,6 +5,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
@@ -122,14 +123,48 @@ func (s *Service) Comments(ctx context.Context, a model.Actor, n uint32) ([]mode
 type Changes struct {
 	Events []model.Event `json:"events"`
 	Cursor uint64        `json:"cursor"`
-	More   bool          `json:"more,omitempty"`
+	// CursorTS is the timestamp of the event at Cursor. Send it back as
+	// since_ts so the server can tell whether the cursor still belongs to
+	// its history (see CheckCursor).
+	CursorTS *time.Time `json:"cursor_ts,omitempty"`
+	More     bool       `json:"more,omitempty"`
+}
+
+// CheckCursor rejects a cursor that is not part of this workspace's
+// history with CodeCursorReset: one ahead of the log, or (when at is
+// known) one whose event has a different timestamp. Both happen when the
+// server is restored from a backup or loses commits under --sync normal;
+// without the check the client would silently skip or misapply events.
+func CheckCursor(ctx context.Context, h *watch.Hub, since uint64, at time.Time) error {
+	if since == 0 {
+		return nil
+	}
+	reset := func(why string) error {
+		return model.Errf(model.CodeCursorReset, "cursor %d %s", since, why).
+			WithHint("the server's history changed (restored from backup?); discard local state and resync from cursor 0")
+	}
+	if last := h.Last(); since > last {
+		return reset(fmt.Sprintf("is ahead of the server's log (last %d)", last))
+	}
+	if at.IsZero() {
+		return nil
+	}
+	e, ok, err := h.EventAt(ctx, since)
+	if err != nil {
+		return err
+	}
+	if !ok || !e.TS.Equal(at) {
+		return reset("refers to a different event than the one you saw")
+	}
+	return nil
 }
 
 const MaxWait = 60 * time.Second
 
 // Changes returns committed events after since that match f, waiting up to
 // wait for at least one. since=nil returns just the current cursor.
-func (s *Service) Changes(ctx context.Context, a model.Actor, since *uint64, wait time.Duration, f *watch.Filter, limit int) (*Changes, error) {
+// sinceTS (optional) is the cursor_ts the caller got with since.
+func (s *Service) Changes(ctx context.Context, a model.Actor, since *uint64, sinceTS time.Time, wait time.Duration, f *watch.Filter, limit int) (out *Changes, err error) {
 	h, err := s.handle(ctx, a, model.ScopeRead)
 	if err != nil {
 		return nil, err
@@ -137,10 +172,29 @@ func (s *Service) Changes(ctx context.Context, a model.Actor, since *uint64, wai
 	if limit <= 0 || limit > 1000 {
 		limit = 200
 	}
-	out := &Changes{Events: []model.Event{}, Cursor: h.Hub.Last()}
+	var lastTS time.Time // timestamp of the event at out.Cursor, if known
+	defer func() {
+		if out == nil || out.Cursor == 0 {
+			return
+		}
+		if lastTS.IsZero() {
+			if e, ok, _ := h.Hub.EventAt(ctx, out.Cursor); ok {
+				lastTS = e.TS
+			}
+		}
+		if !lastTS.IsZero() {
+			t := lastTS.UTC()
+			out.CursorTS = &t
+		}
+	}()
+	out = &Changes{Events: []model.Event{}, Cursor: h.Hub.Last()}
 	if since == nil {
 		return out, nil
 	}
+	if err := CheckCursor(ctx, h.Hub, *since, sinceTS); err != nil {
+		return nil, err
+	}
+	lastTS = sinceTS
 	cursor := *since
 	wait = min(max(wait, 0), MaxWait)
 	deadline := time.Now().Add(wait)
@@ -156,6 +210,7 @@ func (s *Service) Changes(ctx context.Context, a model.Actor, since *uint64, wai
 		}
 		if len(evs) > 0 {
 			cursor = evs[len(evs)-1].Seq
+			lastTS = evs[len(evs)-1].TS
 		}
 		out.Cursor = max(cursor, *since)
 		if len(evs) == limit {

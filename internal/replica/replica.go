@@ -52,6 +52,7 @@ type Replica struct {
 	mu       sync.RWMutex
 	rp       *engine.Replayer
 	cursor   uint64
+	cursorTS time.Time // timestamp of the event at cursor
 	syncedAt atomic.Int64
 	online   atomic.Bool
 }
@@ -70,21 +71,35 @@ func Open(c *client.Client, cachePath string, log *slog.Logger) (*Replica, error
 		return nil, err
 	}
 	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 1<<20), 8<<20)
-	for sc.Scan() {
+	// good is the byte offset just past the last complete, applied line.
+	// Anything after it (a line torn by a crash mid-write) is cut off so
+	// later appends start on a clean line boundary.
+	var good int64
+	rd := bufio.NewReaderSize(f, 1<<20)
+	for {
+		line, err := rd.ReadBytes('\n')
+		if err != nil {
+			break // EOF; a partial line without '\n' is torn
+		}
 		var e model.Event
-		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
-			break // torn final line from a crash: drop it and refetch
+		if json.Unmarshal(line, &e) != nil {
+			break
 		}
 		e.Ticket, _ = model.ParseID(e.ID)
 		if err := r.rp.Apply(e); err != nil {
 			// Cache is inconsistent with itself; start over from the server.
 			r.log.Warn("replica cache invalid, resyncing", "err", err)
-			r.rp, r.cursor = engine.NewReplayer(), 0
+			r.rp, r.cursor, r.cursorTS = engine.NewReplayer(), 0, time.Time{}
 			return r, os.Remove(cachePath)
 		}
-		r.cursor = e.Seq
+		r.cursor, r.cursorTS = e.Seq, e.TS
+		good += int64(len(line))
+	}
+	if st, err := f.Stat(); err == nil && st.Size() > good {
+		r.log.Warn("replica cache has a torn tail; truncating", "bytes", st.Size()-good)
+		if err := os.Truncate(cachePath, good); err != nil {
+			return nil, err
+		}
 	}
 	return r, nil
 }
@@ -106,11 +121,20 @@ func (r *Replica) Run(ctx context.Context) error {
 	w := bufio.NewWriter(f)
 	backoff := time.Second
 	for ctx.Err() == nil {
-		cur := r.Cursor()
-		ch, err := r.c.Changes(ctx, &cur, 30*time.Second, 1000)
+		r.mu.RLock()
+		cur, curTS := r.cursor, r.cursorTS
+		r.mu.RUnlock()
+		ch, err := r.c.ChangesAt(ctx, &cur, curTS, 30*time.Second, 1000)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
+			}
+			if client.Code(err) == model.CodeCursorReset {
+				r.log.Warn("replica: server history no longer contains our cursor (restored from backup?); discarding the cache and resyncing", "cursor", cur, "err", err)
+				if err := r.reset(f, w); err != nil {
+					return err
+				}
+				continue
 			}
 			r.online.Store(false)
 			r.log.Warn("replica: change feed error", "err", err, "retry_in", backoff)
@@ -135,6 +159,20 @@ func (r *Replica) Run(ctx context.Context) error {
 	return nil
 }
 
+// reset drops all local state and truncates the cache so the next poll
+// rebuilds from cursor 0.
+func (r *Replica) reset(f *os.File, w *bufio.Writer) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.online.Store(false)
+	w.Reset(f)
+	if err := f.Truncate(0); err != nil {
+		return err
+	}
+	r.rp, r.cursor, r.cursorTS = engine.NewReplayer(), 0, time.Time{}
+	return nil
+}
+
 func (r *Replica) apply(evs []client.Event, w *bufio.Writer) error {
 	if len(evs) == 0 {
 		return nil
@@ -153,7 +191,7 @@ func (r *Replica) apply(evs []client.Event, w *bufio.Writer) error {
 		b, _ := json.Marshal(e)
 		w.Write(b)
 		w.WriteByte('\n')
-		r.cursor = e.Seq
+		r.cursor, r.cursorTS = e.Seq, e.TS
 	}
 	return nil
 }

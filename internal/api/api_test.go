@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -270,3 +271,43 @@ func TestSSEWatch(t *testing.T) {
 }
 
 func itoa(i int) string { b, _ := json.Marshal(i); return string(b) }
+
+// A cursor that is not part of the server's history (restored from a
+// backup) is rejected with 410 cursor_reset instead of silently skipping
+// or misapplying events.
+func TestChangesCursorReset(t *testing.T) {
+	e := newEnv(t)
+	for i := 0; i < 3; i++ {
+		if r := e.do(e.agent, "POST", "/v1/tickets", map[string]any{"title": "t" + itoa(i)}); r.code != 201 {
+			t.Fatal(r.raw)
+		}
+	}
+	r := e.do(e.read, "GET", "/v1/changes?since=1", nil)
+	ts, _ := r.body["cursor_ts"].(string)
+	if r.code != 200 || r.body["cursor"].(float64) != 3 || ts == "" {
+		t.Fatalf("want cursor 3 with cursor_ts: %s", r.raw)
+	}
+	q := url.Values{"since": {"3"}, "since_ts": {ts}}
+	if r := e.do(e.read, "GET", "/v1/changes?"+q.Encode(), nil); r.code != 200 {
+		t.Fatalf("valid cursor rejected: %s", r.raw)
+	}
+	// Also valid when the event is no longer in the in-memory ring.
+	if r := e.do(e.read, "GET", "/v1/changes?since=1", nil); r.code != 200 {
+		t.Fatal(r.raw)
+	}
+
+	for name, q := range map[string]url.Values{
+		"ahead":           {"since": {"9"}},
+		"different event": {"since": {"3"}, "since_ts": {"2001-01-01T00:00:00Z"}},
+	} {
+		for _, path := range []string{"/v1/changes?", "/v1/watch?"} {
+			r := e.do(e.read, "GET", path+q.Encode(), nil)
+			if r.code != 410 || r.errCode() != "cursor_reset" {
+				t.Errorf("%s %s: want 410 cursor_reset, got %d %s", name, path, r.code, r.raw)
+			}
+		}
+	}
+	if r := e.do(e.read, "GET", "/v1/changes?since=1&since_ts=yesterday", nil); r.code != 400 {
+		t.Errorf("bad since_ts: want 400, got %d", r.code)
+	}
+}

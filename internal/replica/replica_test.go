@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -81,5 +82,88 @@ func TestReplicaTracksDerivedState(t *testing.T) {
 	must(err)
 	if r2.Cursor() != r.Cursor() {
 		t.Fatalf("cache restore cursor %d, want %d", r2.Cursor(), r.Cursor())
+	}
+}
+
+// A crash mid-append leaves a torn last line. Reopening must cut it off so
+// new events land on a clean line and survive the next restart.
+func TestReplicaCacheTornTail(t *testing.T) {
+	dir := t.TempDir()
+	cache := filepath.Join(dir, "r.jsonl")
+	good := `{"seq":1,"ts":"2026-11-06T00:00:00Z","actor":"a","type":"ticket.created","id":"T-1","data":{"title":"A","status":"todo","status_id":2,"priority":2,"version":1}}` + "\n"
+	if err := os.WriteFile(cache, []byte(good+`{"seq":2,"ts":"2026-11-0`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := replica.Open(nil, cache, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Cursor() != 1 {
+		t.Fatalf("cursor = %d, want 1", r.Cursor())
+	}
+	b, _ := os.ReadFile(cache)
+	if string(b) != good {
+		t.Fatalf("torn tail not truncated: %q", b)
+	}
+}
+
+// When the server's history changes under the replica (restored from a
+// backup), the replica discards its cache and rebuilds instead of serving
+// the old history's tickets under reused ids.
+func TestReplicaResyncsAfterHistoryReset(t *testing.T) {
+	dir := t.TempDir()
+	serve := func(name string, titles ...string) (*httptest.Server, string) {
+		d := filepath.Join(dir, name)
+		ctl, _ := control.Open(filepath.Join(d + "-system.db"))
+		reg, _ := tenant.NewRegistry(d, tenant.Options{})
+		w, _ := ctl.CreateWorkspace("acme")
+		tok, _, _ := ctl.CreateToken(w.ID, "dev", model.ScopeWrite)
+		srv := httptest.NewServer((&api.Server{Svc: &api.Service{Ctl: ctl, Reg: reg}}).Handler())
+		t.Cleanup(func() { srv.Close(); reg.Close(); ctl.Close() })
+		c := client.New(srv.URL, tok)
+		for _, title := range titles {
+			if _, err := c.Create(context.Background(), map[string]any{"title": title}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return srv, tok
+	}
+	old, oldTok := serve("old", "old-1", "old-2", "old-3")
+	// The "restored" server has a different history that already runs
+	// past the replica's cursor, so only the timestamp check can tell.
+	restored, newTok := serve("new", "new-1", "new-2", "new-3", "new-4")
+
+	cache := filepath.Join(dir, "r.jsonl")
+	c := client.New(old.URL, oldTok)
+	run := func(want uint64) *replica.Replica {
+		t.Helper()
+		r, err := replica.Open(c, cache, slog.Default())
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- r.Run(ctx) }()
+		for i := 0; r.Cursor() != want; i++ {
+			if i > 300 {
+				t.Fatalf("replica cursor %d, want %d", r.Cursor(), want)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	run(3)
+	c.BaseURL, c.Token = restored.URL, newTok
+	r := run(4)
+	rec := httptest.NewRecorder()
+	r.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/v1/tickets/T-1", nil))
+	var v struct{ Title string }
+	json.Unmarshal(rec.Body.Bytes(), &v)
+	if v.Title != "new-1" {
+		t.Fatalf("T-1 is %q after the reset, want new-1 (stale cache served)", v.Title)
 	}
 }

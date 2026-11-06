@@ -10,7 +10,7 @@ Requires Go 1.25+ and a C compiler (CGO for `mattn/go-sqlite3`; FTS5 is
 enabled with the `sqlite_fts5` build tag, which the Makefile sets).
 
 ```sh
-make build     # bin/qtd (server), bin/qt (CLI, no CGO), bin/qtload
+make build     # bin/qtd (server), bin/qt (CLI, no CGO), bin/qtload, bin/qtchaos
 make test      # go test -race ./...
 ```
 
@@ -19,7 +19,7 @@ make test      # go test -race ./...
 ```sh
 bin/qtd admin create-workspace acme
 bin/qtd admin create-token acme root --scope admin      # prints the token once
-bin/qtd serve --addr :8080                               # metrics/pprof on 127.0.0.1:9090
+bin/qtd serve --addr :8080                               # metrics on 127.0.0.1:9090 (--pprof adds /debug/pprof)
 ```
 
 ```sh
@@ -44,6 +44,13 @@ claude mcp add --transport http quick-ticket http://localhost:8080/mcp \
 ```sh
 bin/qtload -url http://localhost:8080 -token $ADMIN_TOKEN -agents 32 -tickets 5000 -chain 5
 bin/qtd admin verify acme   # event replay == stored projections
+
+# Chaos: SIGKILL/SIGTERM/SIGSTOP qtd, drop/truncate/slow connections and
+# tear the replica's cache while agents, an SSE watcher and a replica run;
+# then check no acked write was lost or duplicated, the feed is gap-free,
+# the replica matches the server and verify passes.
+bin/qtchaos -duration 60s                  # also: -sync normal, -lock, -seed N
+bin/qtchaos -scenario restore              # server restored from an older backup
 ```
 
 ## Deploy

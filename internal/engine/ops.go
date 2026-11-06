@@ -1,0 +1,859 @@
+package engine
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/brendanstennett/quick-ticket/internal/model"
+)
+
+// Limits.
+const (
+	MaxTitle        = 500
+	MaxBody         = 1 << 20
+	MaxMeta         = 64 << 10
+	MaxComment      = 64 << 10
+	MaxLabel        = 64
+	MaxLabels       = 32
+	MaxDeps         = 256
+	MaxBatchOps     = 500
+	DefaultLeaseTTL = 5 * time.Minute
+	MinLeaseTTL     = 5 * time.Second
+	MaxLeaseTTL     = time.Hour
+)
+
+// --- inputs ---------------------------------------------------------------
+
+type CreateInput struct {
+	Ref       string          `json:"ref,omitempty"`
+	Title     string          `json:"title"`
+	Body      string          `json:"body,omitempty"`
+	Status    string          `json:"status,omitempty"`
+	Assignee  string          `json:"assignee,omitempty"`
+	Priority  *int            `json:"priority,omitempty"`
+	Labels    []string        `json:"labels,omitempty"`
+	Parent    string          `json:"parent,omitempty"`
+	DependsOn []string        `json:"depends_on,omitempty"`
+	Links     []LinkView      `json:"links,omitempty"`
+	Meta      json.RawMessage `json:"meta,omitempty"`
+}
+
+type UpdateInput struct {
+	IfVersion    *uint64         `json:"if_version,omitempty"`
+	Title        *string         `json:"title,omitempty"`
+	Body         *string         `json:"body,omitempty"`
+	Status       *string         `json:"status,omitempty"`
+	Assignee     *string         `json:"assignee,omitempty"`
+	Priority     *int            `json:"priority,omitempty"`
+	Labels       *[]string       `json:"labels,omitempty"`
+	AddLabels    []string        `json:"add_labels,omitempty"`
+	RemoveLabels []string        `json:"remove_labels,omitempty"`
+	Parent       *string         `json:"parent,omitempty"`
+	DependsOn    *[]string       `json:"depends_on,omitempty"`
+	AddDeps      []string        `json:"add_depends_on,omitempty"`
+	RemoveDeps   []string        `json:"remove_depends_on,omitempty"`
+	Links        *[]LinkView     `json:"links,omitempty"`
+	Meta         json.RawMessage `json:"meta,omitempty"` // "null" clears
+}
+
+type ClaimInput struct {
+	Status   string        `json:"status,omitempty"`
+	Labels   []string      `json:"labels,omitempty"`
+	Assignee string        `json:"assignee,omitempty"` // "me", "-" (unassigned) or a name
+	Parent   string        `json:"parent,omitempty"`
+	TTL      time.Duration `json:"-"`
+}
+
+// --- results --------------------------------------------------------------
+
+type WriteResult struct {
+	ID        string         `json:"id"`
+	Version   uint64         `json:"version"`
+	Changed   map[string]any `json:"changed,omitempty"`
+	Unblocked []string       `json:"unblocked,omitempty"`
+}
+
+type ClaimResult struct {
+	Ticket *View `json:"ticket"`
+}
+
+type LeaseResult struct {
+	ID        string    `json:"id"`
+	Holder    string    `json:"holder"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+type CommentResult struct {
+	ID      string `json:"id"`
+	Comment uint64 `json:"comment"`
+}
+
+// --- id resolution --------------------------------------------------------
+
+// refs maps batch temp refs ($name) to ticket numbers; nil outside batches.
+type refs map[string]uint32
+
+func (tx *Tx) resolve(r refs, s string) (uint32, error) {
+	s = strings.TrimSpace(s)
+	if strings.HasPrefix(s, "$") {
+		n, ok := r[s]
+		if !ok {
+			return 0, model.Invalid("unknown ref %q", s).WithHint("refs must be defined by an earlier create in the same batch")
+		}
+		return n, nil
+	}
+	n, err := model.ParseID(s)
+	if err != nil {
+		return 0, err
+	}
+	if tx.s.ticket(n) == nil {
+		return 0, model.NotFound("ticket %s not found", model.FormatID(n))
+	}
+	return n, nil
+}
+
+func (tx *Tx) mustTicket(n uint32) (*model.Ticket, error) {
+	t := tx.s.ticket(n)
+	if t == nil {
+		return nil, model.NotFound("ticket %s not found", model.FormatID(n))
+	}
+	return t, nil
+}
+
+// --- validation helpers ---------------------------------------------------
+
+func validTitle(s string) error {
+	if strings.TrimSpace(s) == "" {
+		return model.Invalid("title is required")
+	}
+	if utf8.RuneCountInString(s) > MaxTitle {
+		return model.Invalid("title longer than %d characters", MaxTitle)
+	}
+	return nil
+}
+
+func validLabelName(l string) error {
+	if l == "" || len(l) > MaxLabel {
+		return model.Invalid("label %q must be 1-%d characters", l, MaxLabel)
+	}
+	for _, r := range l {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || strings.ContainsRune(":_-./", r)) {
+			return model.Invalid("label %q has invalid character %q", l, r).WithHint("labels use a-z 0-9 : _ - . / (e.g. area:auth)")
+		}
+	}
+	if strings.Count(l, ":") > 1 || strings.HasPrefix(l, ":") || strings.HasSuffix(l, ":") {
+		return model.Invalid("label %q: use key:value with a single colon", l)
+	}
+	return nil
+}
+
+func (tx *Tx) labelIDs(names []string) ([]uint32, error) {
+	if len(names) > MaxLabels {
+		return nil, model.Invalid("at most %d labels", MaxLabels)
+	}
+	out := make([]uint32, 0, len(names))
+	for _, raw := range names {
+		l := NormalizeLabel(raw)
+		if err := validLabelName(l); err != nil {
+			return nil, err
+		}
+		if id, ok := tx.s.labelByName[l]; ok {
+			out = append(out, id)
+			continue
+		}
+		if tx.s.settings.StrictLabels {
+			e := model.Errf(model.CodeUnknownLabel, "unknown label %q (strict labels are on)", l)
+			if sug := tx.s.suggestLabel(l); sug != "" {
+				e = e.WithHint(fmt.Sprintf("did you mean %q?", sug)).With("suggestion", sug)
+			} else {
+				e = e.WithHint("an admin must create new labels")
+			}
+			return nil, e
+		}
+		out = append(out, tx.intern(l))
+	}
+	return sortedUnique(out), nil
+}
+
+func validMeta(m json.RawMessage) (json.RawMessage, error) {
+	if len(m) == 0 {
+		return nil, nil
+	}
+	if len(m) > MaxMeta {
+		return nil, model.Invalid("meta larger than %d bytes", MaxMeta)
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(m, &obj); err != nil {
+		return nil, model.Invalid("meta must be a JSON object")
+	}
+	if obj == nil {
+		return nil, nil
+	}
+	var buf bytes.Buffer
+	if err := json.Compact(&buf, m); err != nil {
+		return nil, model.Invalid("meta: %v", err)
+	}
+	return buf.Bytes(), nil
+}
+
+func validPriority(p *int, def uint8) (uint8, error) {
+	if p == nil {
+		return def, nil
+	}
+	if *p < model.MinPriority || *p > model.MaxPriority {
+		return 0, model.Invalid("priority must be %d-%d (0 = most urgent)", model.MinPriority, model.MaxPriority)
+	}
+	return uint8(*p), nil
+}
+
+func (tx *Tx) linkList(r refs, in []LinkView) ([]model.Link, error) {
+	out := make([]model.Link, 0, len(in))
+	for _, l := range in {
+		typ := strings.ToLower(strings.TrimSpace(l.Type))
+		if typ == "" || len(typ) > 32 {
+			return nil, model.Invalid("link type is required (e.g. relates, duplicates)")
+		}
+		n, err := tx.resolve(r, l.Target)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, model.Link{Type: typ, Target: n})
+	}
+	return out, nil
+}
+
+// depList resolves and validates dependencies for ticket n (no self, no cycles).
+func (tx *Tx) depList(r refs, n uint32, in []string) ([]uint32, error) {
+	if len(in) > MaxDeps {
+		return nil, model.Invalid("at most %d dependencies", MaxDeps)
+	}
+	out := make([]uint32, 0, len(in))
+	for _, s := range in {
+		d, err := tx.resolve(r, s)
+		if err != nil {
+			return nil, err
+		}
+		if d == n {
+			return nil, model.Invalid("%s cannot depend on itself", model.FormatID(n))
+		}
+		out = append(out, d)
+	}
+	return sortedUnique(out), nil
+}
+
+// checkNewDeps rejects any dependency edge n→d that would close a cycle.
+func (tx *Tx) checkNewDeps(n uint32, old, deps []uint32) error {
+	for _, d := range deps {
+		if slices.Contains(old, d) {
+			continue
+		}
+		if path := tx.s.pathTo(d, n); path != nil {
+			cyc := append([]uint32{n}, path...)
+			return model.Errf(model.CodeCycle, "dependency would create a cycle: %s", strings.Join(ids(cyc), " → ")).
+				With("cycle", ids(cyc))
+		}
+	}
+	return nil
+}
+
+func (tx *Tx) checkParent(n, p uint32) error {
+	if p == 0 {
+		return nil
+	}
+	if p == n {
+		return model.Invalid("%s cannot be its own parent", model.FormatID(n))
+	}
+	for cur, hops := p, 0; cur != 0; hops++ {
+		if cur == n {
+			return model.Errf(model.CodeCycle, "parent chain would loop through %s", model.FormatID(n))
+		}
+		t := tx.s.ticket(cur)
+		if t == nil || hops > 10000 {
+			break
+		}
+		cur = t.Parent
+	}
+	return nil
+}
+
+// --- create ---------------------------------------------------------------
+
+func (tx *Tx) create(r refs, in *CreateInput) (*model.Ticket, error) {
+	s := tx.s
+	if err := validTitle(in.Title); err != nil {
+		return nil, err
+	}
+	if len(in.Body) > MaxBody {
+		return nil, model.Invalid("body larger than %d bytes", MaxBody)
+	}
+	n := s.nextN()
+	t := &model.Ticket{
+		N: n, Title: in.Title, Body: in.Body,
+		Assignee: strings.TrimSpace(in.Assignee), Version: 1,
+		CreatedAt: tx.now, UpdatedAt: tx.now,
+	}
+	if in.Status != "" {
+		st, err := s.lookupStatus(in.Status)
+		if err != nil {
+			return nil, err
+		}
+		t.StatusID = st.ID
+	} else {
+		t.StatusID = s.settings.ReadyStatusID
+	}
+	var err error
+	if t.Priority, err = validPriority(in.Priority, model.DefaultPriority); err != nil {
+		return nil, err
+	}
+	if t.Labels, err = tx.labelIDs(in.Labels); err != nil {
+		return nil, err
+	}
+	if in.Parent != "" {
+		if t.Parent, err = tx.resolve(r, in.Parent); err != nil {
+			return nil, err
+		}
+	}
+	// A new ticket has no dependents, so its edges cannot form a cycle.
+	if t.DependsOn, err = tx.depList(r, n, in.DependsOn); err != nil {
+		return nil, err
+	}
+	if t.Links, err = tx.linkList(r, in.Links); err != nil {
+		return nil, err
+	}
+	if t.Meta, err = validMeta(in.Meta); err != nil {
+		return nil, err
+	}
+	if in.Ref != "" {
+		if !strings.HasPrefix(in.Ref, "$") {
+			return nil, model.Invalid("ref %q must start with $", in.Ref)
+		}
+		if r == nil {
+			return nil, model.Invalid("ref is only valid inside a batch")
+		}
+		if _, dup := r[in.Ref]; dup {
+			return nil, model.Invalid("ref %q defined twice", in.Ref)
+		}
+		r[in.Ref] = n
+	}
+	t.CreatedSeq = tx.seq() + 1
+	t.UpdatedSeq = t.CreatedSeq
+	tx.put(nil, t)
+	tx.emit(model.EvTicketCreated, n, s.fieldMap(t))
+	return t, nil
+}
+
+// Create is a single-ticket create.
+func (tx *Tx) Create(in *CreateInput) (*WriteResult, error) {
+	t, err := tx.create(nil, in)
+	if err != nil {
+		return nil, err
+	}
+	return &WriteResult{ID: model.FormatID(t.N), Version: t.Version}, nil
+}
+
+// --- update ---------------------------------------------------------------
+
+func (tx *Tx) update(r refs, n uint32, in *UpdateInput) (*WriteResult, error) {
+	s := tx.s
+	old, err := tx.mustTicket(n)
+	if err != nil {
+		return nil, err
+	}
+	if in.IfVersion != nil && *in.IfVersion != old.Version {
+		cur := s.view(old, DefaultFields)
+		return nil, model.Conflict("%s is at version %d, not %d", model.FormatID(n), old.Version, *in.IfVersion).
+			With("current_version", old.Version).With("current", cur).
+			WithHint("re-apply your change against the current version")
+	}
+	t := old.Clone()
+	if in.Title != nil {
+		if err := validTitle(*in.Title); err != nil {
+			return nil, err
+		}
+		t.Title = *in.Title
+	}
+	if in.Body != nil {
+		if len(*in.Body) > MaxBody {
+			return nil, model.Invalid("body larger than %d bytes", MaxBody)
+		}
+		t.Body = *in.Body
+	}
+	if in.Status != nil {
+		st, err := s.lookupStatus(*in.Status)
+		if err != nil {
+			return nil, err
+		}
+		t.StatusID = st.ID
+	}
+	if in.Assignee != nil {
+		t.Assignee = strings.TrimSpace(*in.Assignee)
+	}
+	if t.Priority, err = validPriority(in.Priority, t.Priority); err != nil {
+		return nil, err
+	}
+	if in.Labels != nil || len(in.AddLabels) > 0 || len(in.RemoveLabels) > 0 {
+		names := s.labelSet(t.Labels)
+		if in.Labels != nil {
+			names = *in.Labels
+		}
+		names = append(slices.Clone(names), in.AddLabels...)
+		rm := map[string]bool{}
+		for _, l := range in.RemoveLabels {
+			rm[NormalizeLabel(l)] = true
+		}
+		keep := names[:0]
+		for _, l := range names {
+			if !rm[NormalizeLabel(l)] {
+				keep = append(keep, l)
+			}
+		}
+		if t.Labels, err = tx.labelIDs(keep); err != nil {
+			return nil, err
+		}
+	}
+	if in.Parent != nil {
+		t.Parent = 0
+		if *in.Parent != "" {
+			if t.Parent, err = tx.resolve(r, *in.Parent); err != nil {
+				return nil, err
+			}
+		}
+		if err := tx.checkParent(n, t.Parent); err != nil {
+			return nil, err
+		}
+	}
+	if in.DependsOn != nil || len(in.AddDeps) > 0 || len(in.RemoveDeps) > 0 {
+		cur := ids(t.DependsOn)
+		if in.DependsOn != nil {
+			cur = *in.DependsOn
+		}
+		cur = append(slices.Clone(cur), in.AddDeps...)
+		deps, err := tx.depList(r, n, cur)
+		if err != nil {
+			return nil, err
+		}
+		rmDeps, err := tx.depList(r, 0, in.RemoveDeps)
+		if err != nil {
+			return nil, err
+		}
+		deps = slices.DeleteFunc(deps, func(d uint32) bool { return slices.Contains(rmDeps, d) })
+		if err := tx.checkNewDeps(n, old.DependsOn, deps); err != nil {
+			return nil, err
+		}
+		t.DependsOn = deps
+	}
+	if in.Links != nil {
+		if t.Links, err = tx.linkList(r, *in.Links); err != nil {
+			return nil, err
+		}
+	}
+	if len(in.Meta) > 0 {
+		if string(in.Meta) == "null" {
+			t.Meta = nil
+		} else if t.Meta, err = validMeta(in.Meta); err != nil {
+			return nil, err
+		}
+	}
+	return tx.commitTicket(old, t)
+}
+
+// commitTicket publishes t as the new version of old (if anything changed),
+// handling the status-transition side effects: lease release + unblocking.
+func (tx *Tx) commitTicket(old, t *model.Ticket) (*WriteResult, error) {
+	s := tx.s
+	n := t.N
+	diff := s.diffMap(old, t)
+	if len(diff) == 1 { // only "version": no-op
+		return &WriteResult{ID: model.FormatID(n), Version: old.Version}, nil
+	}
+	t.Version = old.Version + 1
+	diff["version"] = t.Version
+	t.UpdatedAt = tx.now
+	t.UpdatedSeq = tx.seq() + 1
+	wasSat := s.statuses[old.StatusID].Satisfies()
+	tx.put(old, t)
+	tx.emit(model.EvTicketUpdated, n, diff)
+
+	res := &WriteResult{ID: model.FormatID(n), Version: t.Version, Changed: diff}
+	delete(diff, "status_id")
+	delete(diff, "version")
+	if old.StatusID != t.StatusID {
+		if l := s.leases[n]; l != nil {
+			tx.setLease(n, nil)
+			tx.emit(model.EvLeaseReleased, n, map[string]any{"holder": l.Holder, "reason": "status_changed"})
+		}
+		if !wasSat && s.statuses[t.StatusID].Satisfies() {
+			for _, x := range s.unblocks[n] {
+				if s.openDeps[x] == 0 && !s.satisfied(x) {
+					res.Unblocked = append(res.Unblocked, model.FormatID(x))
+				}
+			}
+		}
+	}
+	return res, nil
+}
+
+// Update applies a CAS-guarded patch.
+func (tx *Tx) Update(n uint32, in *UpdateInput) (*WriteResult, error) {
+	return tx.update(nil, n, in)
+}
+
+// --- transitions ----------------------------------------------------------
+
+func (tx *Tx) moveTo(n uint32, st model.Status, ifVersion *uint64) (*WriteResult, error) {
+	old, err := tx.mustTicket(n)
+	if err != nil {
+		return nil, err
+	}
+	if ifVersion != nil && *ifVersion != old.Version {
+		return nil, model.Conflict("%s is at version %d, not %d", model.FormatID(n), old.Version, *ifVersion).
+			With("current_version", old.Version)
+	}
+	t := old.Clone()
+	t.StatusID = st.ID
+	return tx.commitTicket(old, t)
+}
+
+// Complete moves n to the first done-category status.
+func (tx *Tx) Complete(n uint32, ifVersion *uint64) (*WriteResult, error) {
+	st, ok := tx.s.firstInCategory(model.Done)
+	if !ok {
+		return nil, model.Invalid("workspace has no done status")
+	}
+	return tx.moveTo(n, st, ifVersion)
+}
+
+// Advance moves n to the next status in (category, position) order,
+// skipping cancelled-category statuses.
+func (tx *Tx) Advance(n uint32, ifVersion *uint64) (*WriteResult, error) {
+	s := tx.s
+	t, err := tx.mustTicket(n)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.Index(s.order, t.StatusID)
+	for j := i + 1; j < len(s.order); j++ {
+		if st := s.statuses[s.order[j]]; st.Category != model.Cancelled {
+			return tx.moveTo(n, st, ifVersion)
+		}
+	}
+	return nil, model.Invalid("%s is already in its final status (%s)", model.FormatID(n), s.statusName(t.StatusID))
+}
+
+// --- leases ---------------------------------------------------------------
+
+func leaseTTL(d time.Duration) (time.Duration, error) {
+	if d == 0 {
+		return DefaultLeaseTTL, nil
+	}
+	if d < MinLeaseTTL || d > MaxLeaseTTL {
+		return 0, model.Invalid("lease ttl must be between %s and %s", MinLeaseTTL, MaxLeaseTTL)
+	}
+	return d, nil
+}
+
+// Claim atomically leases the most urgent, oldest claimable ticket.
+func (tx *Tx) Claim(in *ClaimInput) (*ClaimResult, error) {
+	s := tx.s
+	ttl, err := leaseTTL(in.TTL)
+	if err != nil {
+		return nil, err
+	}
+	statusID := s.settings.ReadyStatusID
+	if in.Status != "" {
+		st, err := s.lookupStatus(in.Status)
+		if err != nil {
+			return nil, err
+		}
+		statusID = st.ID
+	}
+	q := &Query{Statuses: []string{s.statusName(statusID)}, Labels: in.Labels, Parent: in.Parent}
+	switch in.Assignee {
+	case "":
+	case "me":
+		q.Assignee = tx.actor.Name
+	default:
+		q.Assignee = in.Assignee
+	}
+	cand, err := s.compile(q)
+	if err != nil {
+		return nil, err
+	}
+	cand.AndNot(s.leased)
+	cand.AndNot(s.depsOpen)
+	cand.AndNot(s.kidsOpen) // containers: the work is in their children
+	for p := range s.byPrio {
+		if !cand.Intersects(s.byPrio[p]) {
+			continue
+		}
+		c := cand.Clone()
+		c.And(s.byPrio[p])
+		n := c.Minimum()
+		l := &model.Lease{Holder: tx.actor.Name, StatusID: statusID, AcquiredAt: tx.now, ExpiresAt: tx.now.Add(ttl)}
+		tx.setLease(n, l)
+		tx.emit(model.EvLeaseAcquired, n, map[string]any{
+			"holder": l.Holder, "status": s.statusName(statusID), "status_id": statusID,
+			"expires_at": l.ExpiresAt,
+		})
+		v := s.view(s.tickets[n], DefaultFields|FBody|FLease|FParent|FDependsOn)
+		return &ClaimResult{Ticket: &v}, nil
+	}
+	return &ClaimResult{}, nil
+}
+
+func (tx *Tx) leaseFor(n uint32) (*model.Lease, error) {
+	if _, err := tx.mustTicket(n); err != nil {
+		return nil, err
+	}
+	l := tx.s.leases[n]
+	if l == nil {
+		return nil, model.Errf(model.CodeInvalid, "%s has no active lease", model.FormatID(n)).WithHint("claim it first")
+	}
+	if l.Holder != tx.actor.Name && !tx.actor.Can(model.ScopeAdmin) {
+		return nil, model.Errf(model.CodeLeaseHeld, "%s is leased by %s", model.FormatID(n), l.Holder).
+			With("holder", l.Holder).With("expires_at", l.ExpiresAt)
+	}
+	return l, nil
+}
+
+// Heartbeat extends the caller's lease.
+func (tx *Tx) Heartbeat(n uint32, d time.Duration) (*LeaseResult, error) {
+	l, err := tx.leaseFor(n)
+	if err != nil {
+		return nil, err
+	}
+	ttl, err := leaseTTL(d)
+	if err != nil {
+		return nil, err
+	}
+	nl := *l
+	nl.ExpiresAt = tx.now.Add(ttl)
+	tx.setLease(n, &nl)
+	tx.emit(model.EvLeaseRenewed, n, map[string]any{"holder": nl.Holder, "expires_at": nl.ExpiresAt})
+	return &LeaseResult{ID: model.FormatID(n), Holder: nl.Holder, ExpiresAt: nl.ExpiresAt}, nil
+}
+
+// Release gives up a lease without changing status.
+func (tx *Tx) Release(n uint32) (*WriteResult, error) {
+	l, err := tx.leaseFor(n)
+	if err != nil {
+		return nil, err
+	}
+	tx.setLease(n, nil)
+	tx.emit(model.EvLeaseReleased, n, map[string]any{"holder": l.Holder, "reason": "released"})
+	return &WriteResult{ID: model.FormatID(n), Version: tx.s.tickets[n].Version}, nil
+}
+
+// ExpireLeases removes every lease that expired at or before now.
+func (tx *Tx) ExpireLeases() int {
+	s := tx.s
+	count := 0
+	for {
+		exp, ok := s.nextExpiry()
+		if !ok || exp > tx.now.UnixNano() {
+			return count
+		}
+		e := s.leaseExp[0]
+		l := s.leases[e.n]
+		tx.setLease(e.n, nil)
+		tx.emit(model.EvLeaseExpired, e.n, map[string]any{"holder": l.Holder})
+		count++
+	}
+}
+
+// --- comments -------------------------------------------------------------
+
+func (tx *Tx) Comment(n uint32, body string) (*CommentResult, error) {
+	s := tx.s
+	if _, err := tx.mustTicket(n); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(body) == "" {
+		return nil, model.Invalid("comment body is required")
+	}
+	if len(body) > MaxComment {
+		return nil, model.Invalid("comment larger than %d bytes", MaxComment)
+	}
+	id := s.nextComment
+	s.nextComment++
+	tx.undo = append(tx.undo, func() { s.nextComment-- })
+	tx.emit(model.EvCommentAdded, n, map[string]any{"comment": id, "body": body})
+	tx.comments = append(tx.comments, model.Comment{
+		ID: id, N: n, Author: tx.actor.Name, Body: body, Seq: tx.seq(), CreatedAt: tx.now,
+	})
+	return &CommentResult{ID: model.FormatID(n), Comment: id}, nil
+}
+
+// --- workspace configuration (admin) --------------------------------------
+
+type StatusInput struct {
+	ID            uint16 `json:"id,omitempty"`
+	Name          string `json:"name"`
+	Category      string `json:"category"`
+	Position      int    `json:"position"`
+	SatisfiesDeps bool   `json:"satisfies_deps,omitempty"`
+}
+
+// SetStatuses replaces the workspace's status list. Existing statuses are
+// matched by id (or by name when id is omitted); a status still used by a
+// ticket or lease cannot be removed.
+func (tx *Tx) SetStatuses(in []StatusInput) ([]model.Status, error) {
+	s := tx.s
+	if len(in) == 0 || len(in) > 64 {
+		return nil, model.Invalid("provide 1-64 statuses")
+	}
+	var maxID uint16
+	for id := range s.statuses {
+		maxID = max(maxID, id)
+	}
+	seen := map[string]bool{}
+	keep := map[uint16]bool{}
+	out := make([]model.Status, 0, len(in))
+	hasCat := [4]bool{}
+	for _, si := range in {
+		name := strings.TrimSpace(si.Name)
+		if err := validStatusName(name); err != nil {
+			return nil, err
+		}
+		if seen[name] {
+			return nil, model.Invalid("duplicate status %q", name)
+		}
+		seen[name] = true
+		cat, err := model.ParseCategory(si.Category)
+		if err != nil {
+			return nil, err
+		}
+		id := si.ID
+		if id == 0 {
+			if existing, ok := s.statusByName[name]; ok {
+				id = existing
+			} else {
+				maxID++
+				id = maxID
+			}
+		} else if _, ok := s.statuses[id]; !ok {
+			return nil, model.Invalid("status id %d does not exist; omit id to create", id)
+		}
+		if keep[id] {
+			return nil, model.Invalid("status id %d listed twice", id)
+		}
+		keep[id] = true
+		hasCat[cat] = true
+		out = append(out, model.Status{ID: id, Name: name, Category: cat, Position: si.Position, SatisfiesDeps: si.SatisfiesDeps})
+	}
+	if !hasCat[model.Todo] || !hasCat[model.Done] {
+		return nil, model.Invalid("need at least one todo and one done status")
+	}
+	for id := range s.statuses {
+		if keep[id] {
+			continue
+		}
+		if b := s.byStatus[id]; b != nil && !b.IsEmpty() {
+			return nil, model.Invalid("status %q is in use by %d tickets", s.statusName(id), b.GetCardinality()).
+				WithHint("move those tickets first")
+		}
+		for _, l := range s.leases {
+			if l.StatusID == id {
+				return nil, model.Invalid("status %q has active leases", s.statusName(id))
+			}
+		}
+	}
+	if !keep[s.settings.ReadyStatusID] {
+		return nil, model.Invalid("cannot remove the ready status %q", s.statusName(s.settings.ReadyStatusID)).
+			WithHint("change settings.ready_status first")
+	}
+	prev := s.statusList()
+	s.setStatuses(out)
+	s.rebuildIndexes()
+	tx.undo = append(tx.undo, func() { s.setStatuses(prev); s.rebuildIndexes() })
+	tx.statuses = true
+	tx.emit(model.EvStatusesSet, 0, map[string]any{"statuses": out})
+	return s.statusList(), nil
+}
+
+func validStatusName(n string) error {
+	if n == "" || len(n) > 32 {
+		return model.Invalid("status name must be 1-32 characters")
+	}
+	for _, r := range n {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_' || r == '-') {
+			return model.Invalid("status %q: use a-z 0-9 _ -", n)
+		}
+	}
+	return nil
+}
+
+// statusList returns statuses in display order.
+func (s *State) statusList() []model.Status {
+	out := make([]model.Status, len(s.order))
+	for i, id := range s.order {
+		out[i] = s.statuses[id]
+	}
+	return out
+}
+
+// CreateLabels pre-registers labels (needed under strict mode).
+func (tx *Tx) CreateLabels(names []string) ([]string, error) {
+	var created []string
+	for _, raw := range names {
+		l := NormalizeLabel(raw)
+		if err := validLabelName(l); err != nil {
+			return nil, err
+		}
+		if _, ok := tx.s.labelByName[l]; ok {
+			continue
+		}
+		tx.intern(l)
+		created = append(created, l)
+	}
+	if len(created) > 0 {
+		tx.emit(model.EvLabelsCreated, 0, map[string]any{"labels": created})
+	}
+	return created, nil
+}
+
+type SettingsInput struct {
+	StrictLabels *bool   `json:"strict_labels,omitempty"`
+	ReadyStatus  *string `json:"ready_status,omitempty"`
+}
+
+type SettingsView struct {
+	StrictLabels bool   `json:"strict_labels"`
+	ReadyStatus  string `json:"ready_status"`
+}
+
+func (s *State) settingsView() SettingsView {
+	return SettingsView{StrictLabels: s.settings.StrictLabels, ReadyStatus: s.statusName(s.settings.ReadyStatusID)}
+}
+
+func (tx *Tx) UpdateSettings(in *SettingsInput) (*SettingsView, error) {
+	s := tx.s
+	next := s.settings
+	if in.StrictLabels != nil {
+		next.StrictLabels = *in.StrictLabels
+	}
+	if in.ReadyStatus != nil {
+		st, err := s.lookupStatus(*in.ReadyStatus)
+		if err != nil {
+			return nil, err
+		}
+		if st.Category != model.Todo {
+			return nil, model.Invalid("ready status must be in the todo category")
+		}
+		next.ReadyStatusID = st.ID
+	}
+	prev := s.settings
+	s.settings = next
+	tx.undo = append(tx.undo, func() { s.settings = prev })
+	tx.settings = true
+	v := s.settingsView()
+	tx.emit(model.EvSettingsUpdated, 0, map[string]any{
+		"strict_labels": next.StrictLabels, "ready_status": v.ReadyStatus, "ready_status_id": next.ReadyStatusID,
+	})
+	return &v, nil
+}

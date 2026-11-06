@@ -1,0 +1,518 @@
+# quick-ticket — design draft
+
+Status: **implemented (v1)** · 2026-11-05 — see §12 for decisions made during the build-out
+
+A hosted, headless ticketing service built for teams of agents (and the humans
+directing them). Its two features are **simplicity** and **speed**.
+
+Items marked **(proposed)** are reasonable defaults that have not been decided
+yet; everything else reflects decisions already made. Open questions are
+collected in §11.
+
+---
+
+## 1. Why this exists
+
+Jira and GitHub Issues are slow, and their slowness costs agents more than it
+costs humans — but not where people usually look.
+
+An agent's wall-clock time is dominated by LLM inference (seconds per turn).
+Shaving a ticket call from 300 ms to 3 ms is invisible next to that. What an
+agent *does* feel:
+
+1. **Round trips per task.** "Find unclaimed work → read → claim → re-read to
+   confirm" is four tool calls and four inference turns on Jira/GitHub. It
+   should be one call.
+2. **Payload size.** A Jira issue response is 5–20 KB of JSON. Every byte is
+   input tokens — slower and more expensive.
+3. **Polling.** Agents waiting on state burn calls and turns.
+
+So the design optimises in this order:
+
+1. **Fewer turns** — operations shaped around what agents actually do.
+2. **Fewer tokens** — terse responses by default.
+3. **Lower latency** — microsecond server time, millisecond network time.
+
+The differentiator is *agent-native semantics* (atomic claim, leases,
+dependency-driven readiness, watch-with-cursor, batch transactions, token-cheap
+responses). Raw speed alone is table stakes — Linear is already fast for humans.
+
+### Non-goals
+
+- Custom-field engines, workflow designers, plugin systems.
+- Fine-grained (per-ticket/per-field) permissions.
+- Being a human-first UI product. A UI may come later; the API is the product.
+- Cross-workspace dependencies.
+
+---
+
+## 2. Data model
+
+### 2.1 Ticket
+
+Deliberately small. Extensibility comes from labels and `meta`, not schema.
+
+| Field        | Type                          | Notes |
+|--------------|-------------------------------|-------|
+| `id`         | string                        | Short, human-readable, per-workspace, e.g. `T-1234` **(proposed)** |
+| `title`      | string                        | |
+| `body`       | string (markdown)             | The full task. For agent work, this is the spec. |
+| `status`     | status ref                    | See §3. Carries a category + team-defined name. |
+| `assignee`   | principal ref, optional       | **Ownership** — who is accountable. Not "who is working on it now" (that's the lease, §5). |
+| `priority`   | small int                     | Scale TBD (§11). |
+| `labels`     | string[]                      | See §4. |
+| `parent`     | ticket ref, optional          | **Hierarchy** — at most one. Forms a tree. |
+| `depends_on` | ticket ref[]                  | **Ordering** — forms a DAG. See §5. |
+| `links`      | `{type, id}[]`                | Non-scheduling references: `relates`, `duplicates`. No semantics. |
+| `meta`       | JSON object                   | Opaque escape hatch. Not indexed. |
+| `version`    | u64                           | Monotonic; used for compare-and-set (§6.2). |
+
+**Derived (computed, never written by clients):**
+
+| Field             | Meaning |
+|-------------------|---------|
+| `ready`           | Claimable for its first stage: in a `todo` status, no live lease, all deps satisfied. |
+| `blocked_by_open` | The subset of `depends_on` not yet satisfied. |
+| `unblocks`        | Tickets that list this one in `depends_on`. |
+| `lease`           | Current active claim, if any (§5.4). |
+
+### 2.2 Parent vs depends-on are separate on purpose
+
+They are different relations, and conflating them is a root cause of
+dependency tracking going unused:
+
+- **`parent` = decomposition.** "T-12 is part of epic T-10." Tree.
+- **`depends_on` = sequencing.** "T-14 can't start until T-12 and T-13 are
+  done." DAG.
+
+Siblings under one parent frequently depend on each other; dependencies
+frequently cross epics. Keeping them separate lets you say "these five subtasks
+belong to this epic, and three of them can run in parallel."
+
+---
+
+## 3. Status
+
+### 3.1 Fixed categories, team-named statuses
+
+There are exactly **four hard-coded categories**:
+
+| Category    | Meaning |
+|-------------|---------|
+| `todo`      | Not started. |
+| `active`    | In flight (any stage). |
+| `done`      | Completed successfully. |
+| `cancelled` | Closed without completion. |
+
+All system semantics — readiness, claiming, unblocking — key off the
+**category**, never the name.
+
+Each workspace defines its own **statuses**, each mapped to a category. Many
+statuses may map to one category; this is the intended use:
+
+```
+backlog      (todo,   0)
+todo         (todo,   1)
+in_progress  (active, 0)
+in_review    (active, 1)
+in_qa        (active, 2)
+done         (done,   0)
+wontfix      (cancelled, 0)
+```
+
+### 3.2 Status definition
+
+```
+name            string
+category        todo | active | done | cancelled
+position        int        # ordinal within the category
+satisfies_deps  bool       # default false; see §5.3
+allowed_next    string[]?  # optional guardrail; NOT in v1
+```
+
+- **`position`** gives a total order for boards and for `advance(T)`, which
+  moves a ticket to the next status in order. It is ordering, not workflow.
+- **Transitions are open.** Any status → any status. Agents legitimately move
+  work backwards (QA fails → `in_progress`). Enforced transition graphs are
+  where Jira's complexity lives. `allowed_next` is reserved for later if a
+  team needs a guardrail.
+- Stored as a small int; display names are a per-workspace lookup.
+
+### 3.3 "Blocked" is never a status
+
+Blocked is derived from the dependency graph (`blocked_by_open` non-empty). A
+manually-set "blocked" status goes stale; a derived one can't.
+
+---
+
+## 4. Labels
+
+### 4.1 API: free-form strings
+
+- Normalised on write: lowercase, trimmed.
+- Auto-created on first use.
+- **Convention: `key:value`** — `area:auth`, `type:bug`, `model:opus`. This
+  covers ~90% of what custom fields are used for. Filters support key
+  wildcards: `area:*`.
+
+### 4.2 Storage: interned
+
+- Per-workspace label dictionary: `string → u32`.
+- Tickets hold a small list of label ids.
+- In memory, one **roaring bitmap per label** (and per status, per category,
+  plus a `ready` bitmap). Filters like `area:auth AND type:bug AND ready` are
+  bitmap ANDs — microseconds.
+
+### 4.3 Label drift
+
+Agents will invent `bug`, `bugs`, and `defect` in the same afternoon.
+
+- **Strict mode** (per-workspace, opt-in): unknown labels are rejected with a
+  nearest-match suggestion (`unknown label "bugs" — did you mean "bug"?`).
+- The MCP tool description includes the workspace's known labels so agents
+  pick existing ones first.
+
+---
+
+## 5. Dependencies and work allocation
+
+The goal is that dependencies **drive behaviour**, not just document intent.
+Agents don't maintain Jira's blocked-by links because nothing rewards them for
+it. Here, `claim_next` refuses blocked work, so keeping deps accurate is how an
+agent gets work at all.
+
+### 5.1 Graph rules
+
+- `depends_on` must form a DAG. **Cycles are rejected at write time**, and the
+  error names the cycle (`T-12 → T-14 → T-12`).
+- Dependencies are within a workspace only.
+
+### 5.2 Readiness bookkeeping
+
+Each ticket keeps an in-memory counter of **unsatisfied dependencies**.
+
+- When a ticket enters a dep-satisfying status, decrement the counter on each
+  ticket in its `unblocks` set. Any that hit zero become claimable.
+- When a ticket leaves a dep-satisfying status (e.g. reopened), increment them
+  back.
+- Cost is O(out-degree) per transition regardless of graph size.
+
+### 5.3 What satisfies a dependency
+
+- By default, a dependency is satisfied when it reaches a **`done`-category**
+  status. (`cancelled` does **not** satisfy — see §11.)
+- A status may set `satisfies_deps: true` to unblock dependents early — e.g.
+  `in_review` for stacked-PR workflows where T-14 can start once T-12's PR is
+  up. It is per-status, not per-edge, to keep bookkeeping a single counter.
+
+### 5.4 Leases (separate from assignee)
+
+| Concept    | Meaning | Lifecycle |
+|------------|---------|-----------|
+| `assignee` | Ownership | Set deliberately; changes rarely. |
+| `lease`    | "Agent X is working on this stage right now" | Set by `claim_next`; expires automatically. |
+
+```
+lease = { holder, status, acquired_at, expires_at }
+```
+
+- `claim_next` grants a lease with a TTL; `heartbeat` extends it.
+- **A status change releases the lease.** The ticket re-enters the claimable
+  pool for its new status.
+- A crashed agent's lease expires; the ticket becomes claimable again without
+  touching the assignee.
+- Lease history (holder per stage) is retained in the event log.
+
+### 5.5 Every status is a claim queue
+
+A ticket is **claimable** under a filter when:
+
+1. its status matches the filter (default: the first `todo` status), **and**
+2. it has no live lease, **and**
+3. all of its dependencies are satisfied.
+
+`ready` (§2.1) is just this predicate for the first `todo` status.
+
+This turns status names into stage queues. Different agents pull different
+stages:
+
+```
+claim_next(status="todo",      labels=["area:auth"])   # implementer
+claim_next(status="in_review", labels=["area:auth"])   # reviewer
+claim_next(status="in_qa")                             # QA agent
+```
+
+That generalises a pipeline like impl → qa → review into one primitive.
+
+---
+
+## 6. API
+
+Transports: HTTP/JSON, MCP (streamable HTTP), and a CLI. Same operations in
+each.
+
+### 6.1 Operations
+
+| Operation | Purpose |
+|-----------|---------|
+| `claim_next(filter, lease_ttl)` | Atomically pick the highest-priority claimable ticket matching the filter and lease it. One call replaces find → read → claim → confirm. |
+| `heartbeat(id)` | Extend a lease. |
+| `release(id)` | Give up a lease without changing status. |
+| `advance(id)` | Move to the next status by `position`; releases the lease. |
+| `complete(id)` | Move to `done`. **Returns `unblocked: [...]`** — the tickets that just became claimable — so an orchestrator can fan out immediately. |
+| `get(id, fields?)` | Read one ticket. Terse by default. |
+| `query(filter, fields?, cursor?)` | Filter by status/category/labels/assignee/parent/ready. |
+| `update(id, patch, if_version)` | Compare-and-set write. |
+| `batch(ops[], atomic=true)` | Many ops, one transaction. Supports temp ids. |
+| `watch(filter, since=cursor)` | Stream of changes. SSE/WebSocket, plus a long-poll form for MCP tools. |
+| `get_plan(root)` | The dependency DAG under a ticket, grouped into **parallel waves**, with the **critical path** marked. |
+
+### 6.2 Write semantics
+
+- **Compare-and-set everywhere.** Writes carry `if_version: N`. No locks, no
+  read-before-write. A version mismatch returns the current version and a
+  compact diff so the agent can retry without a separate read.
+- **Idempotency keys** on every write. Agents retry a lot.
+- **Responses are patches.** Writes return the changed fields + new version,
+  not the whole object.
+
+### 6.3 Batch / plan creation
+
+A planning agent should be able to create an epic, its children, and their
+dependency edges in a single atomic call, so a plan never appears half-wired:
+
+```jsonc
+{
+  "atomic": true,
+  "ops": [
+    { "op": "create", "ref": "$epic", "title": "Auth rewrite" },
+    { "op": "create", "ref": "$a", "parent": "$epic", "title": "Token store" },
+    { "op": "create", "ref": "$b", "parent": "$epic", "title": "Session API",
+      "depends_on": ["$a"] },
+    { "op": "create", "ref": "$c", "parent": "$epic", "title": "Login UI",
+      "depends_on": ["$b"] }
+  ]
+}
+```
+
+Temp refs (`$name`) resolve to real ids within the batch; the response maps
+them. Cycle checks run over the whole batch before commit.
+
+### 6.4 Token-cheap responses
+
+- Default field set is a summary: `id, title, status, assignee, priority,
+  labels, ready, version`. `body` and graph fields only on request
+  (`fields=`).
+- Short ids, no nulls/empties in output, no echoed request data.
+- Target: **< 300 tokens** for a default ticket read.
+
+### 6.5 Watch
+
+- Every mutation has a monotonically increasing **cursor** (log offset).
+- `watch(filter, since=cursor)` replays from the cursor, then streams.
+  Reconnect-safe by construction (like k8s `resourceVersion`).
+- Long-poll form for MCP: "block until something matching changes, or 30 s".
+
+---
+
+## 7. Architecture
+
+### 7.1 Key insight: a team's data is tiny
+
+100 k tickets with bodies is a few hundred MB at most. It fits in RAM. That
+licenses a much simpler and faster design than a typical web app.
+
+### 7.2 Shape
+
+```
+           ┌────────────── router (tenant → node) ──────────────┐
+clients ──►│                                                    │
+           └───────┬───────────────────┬───────────────────┬────┘
+                   ▼                   ▼                   ▼
+              node A               node B               node C
+          ┌─────────────┐
+          │ tenant t1   │  single writer per tenant
+          │  in-memory  │  ── materialised state + bitmaps + DAG counters
+          │  event log  │  ── append-only, source of truth
+          │  SQLite WAL │  ── durable, group-committed
+          └──────┬──────┘
+                 ▼
+          object storage (continuous replication)
+```
+
+- **Single writer per tenant.** Each workspace is owned by exactly one
+  process. All mutations are serialised in-process — no distributed locking,
+  no consensus on the hot path.
+- **Reads from memory.** No query planner, no ORM, no network hop to a DB.
+- **Event-sourced.** Every mutation is an append to a per-tenant log; current
+  state is a projection. Audit history, `watch`, lease history, and replay fall
+  out for free.
+- **Durability:** per-tenant SQLite in WAL mode (or a custom append-only log),
+  **group commit** — batch fsyncs on NVMe. Continuous replication to object
+  storage (Litestream-style) for disaster recovery.
+- **Search:** SQLite FTS5 per tenant, or in-memory Tantivy if ranking matters.
+- **Sharding:** tenants are spread across nodes by the router. Tenants move by
+  snapshot + log tail.
+
+### 7.3 Implementation (proposed)
+
+- **Rust** (tokio + axum). Single static binary; no GC pauses, which matters
+  for p99.
+- Persistent HTTP/2 connections; avoid per-call TLS handshakes.
+- MCP over streamable HTTP.
+
+### 7.4 Placement
+
+Once server time is ~1 ms, network distance *is* the latency budget.
+
+- **Co-locate with agents, not humans.** Agents run in cloud regions. Primary
+  region: **Canada (e.g. `ca-central-1`)** — same-region RTT ≈ 1 ms, and
+  satisfies Canadian data-residency requirements.
+- No multi-region writes. If multi-region reads are ever needed, use read
+  replicas fed by the event log; writes go to the tenant's home.
+
+### 7.5 Client-side replica
+
+The CLI/MCP client can maintain a **local SQLite replica** fed by `watch`.
+Reads become zero-RTT; only writes go to the server. Hosted source of truth,
+local-first read speed (the same idea behind Linear's sync engine).
+
+---
+
+## 8. Performance targets
+
+Measure **p99**, not p50 — Jira's problem is the 2-second tail, not the median.
+
+| Metric | Target |
+|--------|--------|
+| Server time per request | p99 < 2 ms |
+| Same-region round trip | p99 < 5 ms |
+| Tool calls to pick up and start a ticket | 1 |
+| Tokens per default ticket read | < 300 |
+| Durable writes per node (group commit, NVMe) | tens of thousands/s **(to validate)** |
+
+---
+
+## 9. Auth and tenancy
+
+- A **workspace** is the tenant and the unit of isolation, sharding, and
+  permissions.
+- Permissions are **coarse, workspace-level** (e.g. read / write / admin) so
+  evaluation is O(1). No per-ticket ACLs.
+- Principals are humans and agents; both can be assignees and lease holders.
+- Token format, identity provider, and agent-identity model: TBD (§11).
+
+---
+
+## 10. Spike plan
+
+Validate the risky parts before committing:
+
+1. Single-tenant Rust server: in-memory model + SQLite WAL event log.
+2. Operations: `claim_next`, CAS `update`, `complete` (with `unblocked`),
+   `batch` with temp refs + cycle check, `watch`.
+3. Ready-count bookkeeping under contention.
+4. Load generator: N concurrent agents claiming from shared and
+   dependency-chained queues. Report p50/p99/p999 and throughput; verify no
+   double-claims and no lost unblocks.
+
+---
+
+## 11. Open questions
+
+1. **Priority scale** — `0–3` / `0–4` fixed, or numeric with free ordering?
+2. **Ticket id format** — per-workspace `T-1234`, or per-project prefixes
+   (`AUTH-12`)?
+3. **Does `cancelled` satisfy a dependency?** Proposed: no — dependents stay
+   blocked and surface for a human/agent to re-plan. Alternative: a
+   per-workspace switch.
+4. **`claim_next` ordering** — priority then age? Should critical-path tickets
+   be boosted?
+5. **Comments / activity** — are comments tickets-adjacent records, or just
+   events in the log? (Not in the field list yet.)
+6. **Body edits** — full replace vs. text patches for long bodies.
+7. **Lease defaults** — TTL, max TTL, behaviour of `complete` from a
+   non-holder.
+8. **Auth** — token type, IdP, how agents are identified vs. the humans who
+   run them.
+9. **Search** — FTS5 vs. Tantivy; is semantic search in scope?
+10. **UI** — read-only board first? Out of scope for v1?
+
+---
+
+## 12. Decisions made during the build-out
+
+These resolve §11 and record where the implementation differs from the
+draft above. Where they conflict, this section wins.
+
+### Resolved open questions
+
+| # | Question | Decision |
+|---|----------|----------|
+| 1 | Priority scale | `0–3`, **0 = most urgent**, default `2`. |
+| 2 | Ticket ids | Per-workspace `T-<n>`; `n` is also the dense internal index. |
+| 3 | Does `cancelled` satisfy a dependency? | **Yes** — cancelled unblocks dependents, same as done. |
+| 4 | `claim_next` ordering | Priority ascending, then creation order (oldest first). No critical-path boost yet. |
+| 5 | Comments | First-class append-only records (`comments` table), also emitted as `comment.added` events. Read with `fields=+comments`. |
+| 6 | Body edits | Full replace. |
+| 7 | Leases | Default TTL 5 min, min 5 s, max 1 h. Only the holder (or an admin) may heartbeat/release. Any writer may complete/advance; a status change releases the lease. |
+| 8 | Auth | Per-principal workspace API tokens (`qt_…`), sha256-hashed at rest, scopes read/write/admin. 30 s auth cache, so revocation takes up to 30 s. IdP later. |
+| 9 | Search | SQLite FTS5 (porter stemming), terms quoted so user input can't inject FTS syntax; `word*` for prefix. No semantic search. |
+| 10 | UI | None in v1. |
+
+### Additional semantics
+
+- **Containers aren't claimable.** A ticket with any open (unsatisfied)
+  child is neither `ready` nor returned by `claim_next` — the work is in its
+  children. Tracked incrementally like dependencies (`openKids` counter).
+- **`ready` is defined by a workspace `ready_status`** (default `todo`), not
+  "any todo-category status", so `backlog` tickets aren't ready. The ready
+  status must be in the todo category.
+- **Strict input.** Unknown JSON fields are rejected (HTTP and batch ops),
+  so agent typos like `depends` for `depends_on` fail loudly.
+- **Reads may run up to one group commit ahead of durability.** Readers see
+  memory, which is updated just before the batch commits. Anything an agent
+  acts on (claim, CAS write, complete) is only returned after commit, and
+  watch/changes only ever deliver committed events.
+
+### Implementation shape (Go)
+
+- **Single writer per tenant** (`engine.Tenant`): drains up to 256 commands,
+  applies them under the write lock with an undo journal, commits once,
+  then acks and publishes. A failed commit poisons the tenant; the registry
+  reloads it from disk on the next request.
+- **Storage:** `mattn/go-sqlite3`, one file per workspace, WAL. Labels,
+  deps and links are stored as JSON id arrays on the ticket row rather than
+  join tables (memory is the index; fewer statements per commit).
+  Automatic checkpoints are disabled; a background connection runs PASSIVE
+  checkpoints so the writer never pays for one inside a commit.
+- **Durability modes** (`qtd serve --sync`): `full` (default; fsync per
+  group commit, survives power loss) or `normal` (survives a process crash;
+  may lose the last few ms on power loss/OS crash).
+- **Events are the source of truth.** `qtd admin verify` replays the log
+  and checks it reproduces the stored projections exactly.
+- **Client replica** (`qt sync`): replays the event stream into the same
+  engine locally (with a JSONL cache) instead of copying rows, so derived
+  fields like `ready` stay exact; reads go over a unix socket.
+- **Backups:** `--backup-dir` writes periodic `VACUUM INTO` snapshots of
+  workspaces that changed; the deploy ships them to S3 (in-region).
+- **Watch:** SSE + long-poll only (no WebSocket).
+
+### Measured (laptop: Ryzen 7 7840HS, consumer NVMe, loopback)
+
+`qtload`, 32 agents + 4 readers, 5,000 tickets in chains of 5, all
+invariants verified from the event log:
+
+| | `--sync full` | `--sync normal` |
+|---|---|---|
+| Throughput | ~4,400 tickets/s (~8,800 writes/s) | ~9,300 tickets/s (~18,600 writes/s) |
+| claim p50 / p99 | 3.5 ms / 6.0 ms | 1.4 ms / 3.8 ms |
+| complete p50 / p99 | 3.0 ms / 5.0 ms | 1.3 ms / 4.2 ms |
+| get p50 / p99 | 0.1 ms / 1.3 ms | 0.3 ms / 1.8 ms |
+| Default ticket read | 105 bytes ≈ 26 tokens | same |
+
+Reads meet the 2 ms p99 target. Writes with `full` are bounded by the
+disk's fsync (~1.5 ms here; a write waits for the in-flight commit plus its
+own); NVMe with power-loss protection fsyncs in tens of microseconds and
+should bring `full` under target — to be measured on real hardware.
+Crash test (`kill -9` mid-load): 0 of 512 acknowledged writes lost.

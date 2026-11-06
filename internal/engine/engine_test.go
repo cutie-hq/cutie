@@ -1,0 +1,500 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math/rand"
+	"reflect"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/brendanstennett/quick-ticket/internal/model"
+)
+
+var (
+	alice = model.Actor{Workspace: "w", Name: "alice", Scope: model.ScopeWrite}
+	bob   = model.Actor{Workspace: "w", Name: "bob", Scope: model.ScopeWrite}
+	admin = model.Actor{Workspace: "w", Name: "root", Scope: model.ScopeAdmin}
+)
+
+type memPersist struct {
+	mu      sync.Mutex
+	batches []*Batch
+	fail    bool
+}
+
+func (m *memPersist) Commit(_ context.Context, b *Batch) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.fail {
+		return fmt.Errorf("disk on fire")
+	}
+	m.batches = append(m.batches, b)
+	return nil
+}
+
+type clock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *clock) now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.t }
+func (c *clock) add(d time.Duration) {
+	c.mu.Lock()
+	c.t = c.t.Add(d)
+	c.mu.Unlock()
+}
+
+func newTenant(t *testing.T) (*Tenant, *memPersist, *clock) {
+	t.Helper()
+	p := &memPersist{}
+	c := &clock{t: time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)}
+	tn := Open("w", NewState(NewSnapshot()), p, Options{Now: c.now})
+	t.Cleanup(tn.Close)
+	return tn, p, c
+}
+
+func do[T any](t *testing.T, tn *Tenant, a model.Actor, fn func(tx *Tx) (T, error)) (T, error) {
+	t.Helper()
+	res, err := tn.Do(context.Background(), a, "", func(tx *Tx) (any, error) { return fn(tx) })
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	return res.Value.(T), nil
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(fmt.Sprintf("unexpected error: %v", err))
+	}
+	return v
+}
+
+func code(err error) string {
+	if me, ok := err.(*model.Error); ok {
+		return me.Code
+	}
+	return fmt.Sprint(err)
+}
+
+func create(t *testing.T, tn *Tenant, in CreateInput) string {
+	t.Helper()
+	r := must(do(t, tn, alice, func(tx *Tx) (*WriteResult, error) { return tx.Create(&in) }))
+	return r.ID
+}
+
+func n(id string) uint32 { v, _ := model.ParseID(id); return v }
+
+func claim(t *testing.T, tn *Tenant, a model.Actor, in ClaimInput) *View {
+	t.Helper()
+	r := must(do(t, tn, a, func(tx *Tx) (*ClaimResult, error) { return tx.Claim(&in) }))
+	return r.Ticket
+}
+
+func TestDependencyFlow(t *testing.T) {
+	tn, _, _ := newTenant(t)
+	a := create(t, tn, CreateInput{Title: "A"})
+	b := create(t, tn, CreateInput{Title: "B", DependsOn: []string{a}})
+	c := create(t, tn, CreateInput{Title: "C", DependsOn: []string{a, b}})
+
+	// Only A is claimable.
+	got := claim(t, tn, alice, ClaimInput{})
+	if got == nil || got.ID != a {
+		t.Fatalf("claim = %+v, want %s", got, a)
+	}
+	if v := claim(t, tn, bob, ClaimInput{}); v != nil {
+		t.Fatalf("bob claimed %s; B and C should be blocked", v.ID)
+	}
+	res := must(do(t, tn, alice, func(tx *Tx) (*WriteResult, error) { return tx.Complete(n(a), nil) }))
+	if !slices.Equal(res.Unblocked, []string{b}) {
+		t.Fatalf("unblocked = %v, want [%s]", res.Unblocked, b)
+	}
+	if got := claim(t, tn, bob, ClaimInput{}); got == nil || got.ID != b {
+		t.Fatalf("bob should get %s, got %+v", b, got)
+	}
+	res = must(do(t, tn, bob, func(tx *Tx) (*WriteResult, error) { return tx.Complete(n(b), nil) }))
+	if !slices.Equal(res.Unblocked, []string{c}) {
+		t.Fatalf("unblocked = %v, want [%s]", res.Unblocked, c)
+	}
+}
+
+func TestCancelledAndSatisfiesDeps(t *testing.T) {
+	tn, _, _ := newTenant(t)
+	a := create(t, tn, CreateInput{Title: "A"})
+	b := create(t, tn, CreateInput{Title: "B", DependsOn: []string{a}})
+
+	// Cancelled unblocks.
+	cancelled := "cancelled"
+	res := must(do(t, tn, alice, func(tx *Tx) (*WriteResult, error) {
+		return tx.Update(n(a), &UpdateInput{Status: &cancelled})
+	}))
+	if !slices.Equal(res.Unblocked, []string{b}) {
+		t.Fatalf("cancel unblocked %v", res.Unblocked)
+	}
+	// Reopen re-blocks.
+	todo := "todo"
+	must(do(t, tn, alice, func(tx *Tx) (*WriteResult, error) { return tx.Update(n(a), &UpdateInput{Status: &todo}) }))
+	_ = tn.Read(func(s *State) error {
+		if !s.depsOpen.Contains(n(b)) {
+			t.Fatal("B should be blocked again after A reopened")
+		}
+		return nil
+	})
+
+	// in_review satisfies deps when configured.
+	sts := []StatusInput{
+		{Name: "backlog", Category: "todo", Position: 0},
+		{Name: "todo", Category: "todo", Position: 1},
+		{Name: "in_progress", Category: "active", Position: 0},
+		{Name: "in_review", Category: "active", Position: 1, SatisfiesDeps: true},
+		{Name: "done", Category: "done"},
+		{Name: "cancelled", Category: "cancelled"},
+	}
+	must(do(t, tn, admin, func(tx *Tx) ([]model.Status, error) { return tx.SetStatuses(sts) }))
+	rev := "in_review"
+	res = must(do(t, tn, alice, func(tx *Tx) (*WriteResult, error) { return tx.Update(n(a), &UpdateInput{Status: &rev}) }))
+	if !slices.Equal(res.Unblocked, []string{b}) {
+		t.Fatalf("in_review should unblock B, got %v", res.Unblocked)
+	}
+}
+
+func TestCycleRejected(t *testing.T) {
+	tn, _, _ := newTenant(t)
+	a := create(t, tn, CreateInput{Title: "A"})
+	b := create(t, tn, CreateInput{Title: "B", DependsOn: []string{a}})
+	c := create(t, tn, CreateInput{Title: "C", DependsOn: []string{b}})
+	_, err := do(t, tn, alice, func(tx *Tx) (*WriteResult, error) {
+		return tx.Update(n(a), &UpdateInput{AddDeps: []string{c}})
+	})
+	if code(err) != model.CodeCycle {
+		t.Fatalf("want cycle error, got %v", err)
+	}
+	cyc := err.(*model.Error).Extra["cycle"].([]string)
+	if !slices.Equal(cyc, []string{a, c, b, a}) {
+		t.Fatalf("cycle path = %v", cyc)
+	}
+}
+
+func TestBatchRefsAndAtomicity(t *testing.T) {
+	tn, p, _ := newTenant(t)
+	var ops []BatchOp
+	must0(t, json.Unmarshal([]byte(`[
+		{"op":"create","ref":"$epic","title":"Auth rewrite"},
+		{"op":"create","ref":"$a","parent":"$epic","title":"Token store"},
+		{"op":"create","ref":"$b","parent":"$epic","title":"Session API","depends_on":["$a"]},
+		{"op":"create","ref":"$c","parent":"$epic","title":"Login UI","depends_on":["$b"]},
+		{"op":"comment","id":"$c","body":"needs design"}
+	]`), &ops))
+	res := must(do(t, tn, alice, func(tx *Tx) (*BatchResult, error) { return tx.Batch(ops) }))
+	if res.Refs["$c"] != "T-4" {
+		t.Fatalf("refs = %v", res.Refs)
+	}
+	plan := must(readPlan(tn, 1))
+	if len(plan.Waves) != 3 || !slices.Equal(plan.CriticalPath, []string{"T-2", "T-3", "T-4"}) {
+		t.Fatalf("plan = %+v", plan)
+	}
+
+	// A failing op rolls back the whole batch, including new labels.
+	before := snapshotJSON(t, tn)
+	batches := len(p.batches)
+	must0(t, json.Unmarshal([]byte(`[
+		{"op":"create","ref":"$x","title":"X","labels":["brand:new"]},
+		{"op":"update","id":"T-2","add_depends_on":["T-4"]}
+	]`), &ops))
+	_, err := do(t, tn, alice, func(tx *Tx) (*BatchResult, error) { return tx.Batch(ops) })
+	if code(err) != model.CodeCycle {
+		t.Fatalf("want cycle, got %v", err)
+	}
+	if after := snapshotJSON(t, tn); after != before {
+		t.Fatalf("state changed after failed batch:\n%s\n%s", before, after)
+	}
+	if len(p.batches) != batches {
+		t.Fatal("failed batch should not be committed")
+	}
+}
+
+func readPlan(tn *Tenant, root uint32) (*Plan, error) {
+	var p *Plan
+	err := tn.Read(func(s *State) error {
+		var err error
+		p, err = s.Plan(root)
+		return err
+	})
+	return p, err
+}
+
+func must0(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func snapshotJSON(t *testing.T, tn *Tenant) string {
+	var out []byte
+	_ = tn.Read(func(s *State) error {
+		var err error
+		out, err = json.Marshal(s.Snapshot())
+		return err
+	})
+	return string(out)
+}
+
+func TestStrictLabels(t *testing.T) {
+	tn, _, _ := newTenant(t)
+	create(t, tn, CreateInput{Title: "x", Labels: []string{"Type:Bug", "area:auth"}})
+	on := true
+	must(do(t, tn, admin, func(tx *Tx) (*SettingsView, error) { return tx.UpdateSettings(&SettingsInput{StrictLabels: &on}) }))
+	_, err := do(t, tn, alice, func(tx *Tx) (*WriteResult, error) {
+		return tx.Create(&CreateInput{Title: "y", Labels: []string{"type:bugs"}})
+	})
+	if code(err) != model.CodeUnknownLabel || err.(*model.Error).Extra["suggestion"] != "type:bug" {
+		t.Fatalf("got %v", err)
+	}
+	// key:* filter.
+	_ = tn.Read(func(s *State) error {
+		r := must(s.Run(&Query{Labels: []string{"type:*"}}))
+		if r.Total != 1 {
+			t.Fatalf("type:* matched %d", r.Total)
+		}
+		return nil
+	})
+}
+
+func TestCASConflict(t *testing.T) {
+	tn, _, _ := newTenant(t)
+	a := create(t, tn, CreateInput{Title: "A"})
+	title := "A2"
+	v1 := uint64(1)
+	must(do(t, tn, alice, func(tx *Tx) (*WriteResult, error) {
+		return tx.Update(n(a), &UpdateInput{Title: &title, IfVersion: &v1})
+	}))
+	_, err := do(t, tn, bob, func(tx *Tx) (*WriteResult, error) {
+		return tx.Update(n(a), &UpdateInput{Title: &title, IfVersion: &v1})
+	})
+	if code(err) != model.CodeConflict || err.(*model.Error).Extra["current_version"] != uint64(2) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestLeaseRulesAndExpiry(t *testing.T) {
+	tn, _, clk := newTenant(t)
+	a := create(t, tn, CreateInput{Title: "A"})
+	claim(t, tn, alice, ClaimInput{TTL: time.Minute})
+	_, err := do(t, tn, bob, func(tx *Tx) (*LeaseResult, error) { return tx.Heartbeat(n(a), 0) })
+	if code(err) != model.CodeLeaseHeld {
+		t.Fatalf("bob heartbeat: %v", err)
+	}
+	clk.add(2 * time.Minute)
+	// Any command triggers due expiries before it runs.
+	got := claim(t, tn, bob, ClaimInput{})
+	if got == nil || got.ID != a || got.Lease.Holder != "bob" {
+		t.Fatalf("bob should reclaim expired %s, got %+v", a, got)
+	}
+	// Status change releases the lease and the ticket joins the next queue.
+	must(do(t, tn, bob, func(tx *Tx) (*WriteResult, error) { return tx.Advance(n(a), nil) }))
+	got = claim(t, tn, alice, ClaimInput{Status: "in_progress"})
+	if got == nil || got.ID != a {
+		t.Fatalf("alice should claim %s from in_progress, got %+v", a, got)
+	}
+}
+
+func TestClaimOrderAndConcurrency(t *testing.T) {
+	tn, _, _ := newTenant(t)
+	p0, p3 := 0, 3
+	create(t, tn, CreateInput{Title: "low", Priority: &p3})
+	urgent := create(t, tn, CreateInput{Title: "urgent", Priority: &p0})
+	for i := 0; i < 200; i++ {
+		create(t, tn, CreateInput{Title: fmt.Sprint(i)})
+	}
+	if got := claim(t, tn, alice, ClaimInput{}); got.ID != urgent {
+		t.Fatalf("first claim %s, want %s", got.ID, urgent)
+	}
+	// 20 agents race; every ticket is claimed exactly once.
+	var mu sync.Mutex
+	seen := map[string]bool{}
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			a := model.Actor{Name: fmt.Sprint("agent", i), Scope: model.ScopeWrite}
+			for {
+				res, err := tn.Do(context.Background(), a, "", func(tx *Tx) (any, error) { return tx.Claim(&ClaimInput{}) })
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				v := res.Value.(*ClaimResult).Ticket
+				if v == nil {
+					return
+				}
+				mu.Lock()
+				if seen[v.ID] {
+					t.Errorf("double claim %s", v.ID)
+				}
+				seen[v.ID] = true
+				mu.Unlock()
+			}
+		}(i)
+	}
+	wg.Wait()
+	if len(seen) != 201 {
+		t.Fatalf("claimed %d, want 201", len(seen))
+	}
+}
+
+func TestIdempotency(t *testing.T) {
+	tn, _, _ := newTenant(t)
+	fn := func(tx *Tx) (any, error) { return tx.Create(&CreateInput{Title: "once"}) }
+	r1, err := tn.Do(context.Background(), alice, "k1", fn)
+	must0(t, err)
+	r2, err := tn.Do(context.Background(), alice, "k1", fn)
+	must0(t, err)
+	if r2.Replay == nil || r1.Value.(*WriteResult).ID != "T-1" {
+		t.Fatalf("expected replay, got %+v", r2)
+	}
+	_ = tn.Read(func(s *State) error {
+		if s.Count() != 1 {
+			t.Fatalf("count = %d", s.Count())
+		}
+		return nil
+	})
+}
+
+func TestCommitFailurePoisons(t *testing.T) {
+	tn, p, _ := newTenant(t)
+	p.fail = true
+	_, err := do(t, tn, alice, func(tx *Tx) (*WriteResult, error) { return tx.Create(&CreateInput{Title: "x"}) })
+	if !IsUnavailable(err) || !tn.Poisoned() {
+		t.Fatalf("want unavailable + poisoned, got %v", err)
+	}
+	if _, err := do(t, tn, alice, func(tx *Tx) (*WriteResult, error) { return tx.Create(&CreateInput{Title: "y"}) }); !IsUnavailable(err) {
+		t.Fatalf("subsequent write: %v", err)
+	}
+}
+
+// TestInvariantsRandomized drives random operations and, after each one,
+// checks every incrementally maintained index against a full rebuild.
+func TestInvariantsRandomized(t *testing.T) {
+	seeds := 20
+	steps := 400
+	if testing.Short() {
+		seeds, steps = 3, 200
+	}
+	for seed := int64(1); seed <= int64(seeds); seed++ {
+		rng := rand.New(rand.NewSource(seed))
+		st := NewState(NewSnapshot())
+		now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		statuses := []string{"backlog", "todo", "in_progress", "in_review", "done", "cancelled"}
+		labels := []string{"area:a", "area:b", "type:bug", "x"}
+		agents := []model.Actor{alice, bob, admin}
+		pick := func() string { return model.FormatID(uint32(rng.Intn(int(st.nextN())) + 1)) }
+		for i := 0; i < steps; i++ {
+			now = now.Add(time.Duration(rng.Intn(90)) * time.Second)
+			tx := newTx(st, agents[rng.Intn(len(agents))], now)
+			var err error
+			switch op := rng.Intn(10); {
+			case op < 3:
+				in := CreateInput{Title: "t", Labels: []string{labels[rng.Intn(len(labels))]}}
+				for k := rng.Intn(3); k > 0 && st.nextN() > 1; k-- {
+					in.DependsOn = append(in.DependsOn, pick())
+				}
+				if rng.Intn(3) == 0 && st.nextN() > 1 {
+					in.Parent = pick()
+				}
+				_, err = tx.Create(&in)
+			case op < 5:
+				s := statuses[rng.Intn(len(statuses))]
+				_, err = tx.Update(n(pick()), &UpdateInput{Status: &s})
+			case op < 6:
+				_, err = tx.Update(n(pick()), &UpdateInput{AddDeps: []string{pick()}, RemoveLabels: []string{"x"}})
+			case op < 7:
+				_, err = tx.Claim(&ClaimInput{Status: statuses[rng.Intn(4)], TTL: time.Duration(rng.Intn(120)+5) * time.Second})
+			case op < 8:
+				_, err = tx.Complete(n(pick()), nil)
+			case op < 9:
+				var ops []BatchOp
+				_ = json.Unmarshal([]byte(fmt.Sprintf(`[{"op":"create","ref":"$a","title":"b"},
+					{"op":"update","id":"%s","add_depends_on":["$a"]},
+					{"op":"update","id":"$a","add_depends_on":["%s"]}]`, pick(), pick())), &ops)
+				_, err = tx.Batch(ops)
+			default:
+				tx.ExpireLeases()
+			}
+			if err != nil {
+				before := len(st.labelNames)
+				tx.rollback()
+				_ = before
+			}
+			checkInvariants(t, st, seed, i)
+		}
+	}
+}
+
+func checkInvariants(t *testing.T, st *State, seed int64, step int) {
+	t.Helper()
+	fresh := NewState(st.Snapshot())
+	fail := func(what string) { t.Fatalf("seed %d step %d: %s diverged from rebuild", seed, step, what) }
+	if !st.depsOpen.Equals(fresh.depsOpen) {
+		fail("depsOpen")
+	}
+	if !st.kidsOpen.Equals(fresh.kidsOpen) {
+		fail("kidsOpen")
+	}
+	if !st.leased.Equals(fresh.leased) {
+		fail("leased")
+	}
+	if !st.all.Equals(fresh.all) {
+		fail("all")
+	}
+	for i := range st.byCat {
+		if !st.byCat[i].Equals(fresh.byCat[i]) {
+			fail("byCat")
+		}
+	}
+	for i := range st.byPrio {
+		if !st.byPrio[i].Equals(fresh.byPrio[i]) {
+			fail("byPrio")
+		}
+	}
+	for id, b := range fresh.byStatus {
+		if !b.Equals(st.byStatus[id]) {
+			fail("byStatus")
+		}
+	}
+	for id, b := range fresh.byLabel {
+		if !b.Equals(st.byLabel[id]) {
+			fail("byLabel")
+		}
+	}
+	for i := range fresh.openDeps {
+		if fresh.openDeps[i] != st.openDeps[i] {
+			fail(fmt.Sprintf("openDeps[%d]", i))
+		}
+		if fresh.openKids[i] != st.openKids[i] {
+			fail(fmt.Sprintf("openKids[%d]", i))
+		}
+		if len(fresh.unblocks[i])+len(st.unblocks[i]) > 0 && !reflect.DeepEqual(fresh.unblocks[i], st.unblocks[i]) {
+			fail(fmt.Sprintf("unblocks[%d]", i))
+		}
+		if len(fresh.children[i])+len(st.children[i]) > 0 && !reflect.DeepEqual(fresh.children[i], st.children[i]) {
+			fail(fmt.Sprintf("children[%d]", i))
+		}
+	}
+	// Acyclic: every ticket can be topologically ordered.
+	for _, tk := range st.tickets {
+		if tk == nil {
+			continue
+		}
+		for _, d := range tk.DependsOn {
+			if st.pathTo(d, tk.N) != nil {
+				t.Fatalf("seed %d step %d: cycle through %d", seed, step, tk.N)
+			}
+		}
+	}
+}

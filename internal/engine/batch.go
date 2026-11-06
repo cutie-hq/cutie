@@ -1,0 +1,168 @@
+package engine
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/brendanstennett/quick-ticket/internal/model"
+)
+
+// BatchOp is one operation in an atomic batch. Fields are flattened so a
+// batch reads naturally:
+//
+//	{"op":"create","ref":"$a","title":"Token store"}
+//	{"op":"update","id":"$a","add_labels":["area:auth"]}
+//	{"op":"complete","id":"T-12"}
+type BatchOp struct {
+	Op      string
+	ID      string
+	Create  *CreateInput
+	Update  *UpdateInput
+	Comment string
+}
+
+func (o *BatchOp) UnmarshalJSON(b []byte) error {
+	var head struct {
+		Op string `json:"op"`
+	}
+	if err := json.Unmarshal(b, &head); err != nil {
+		return err
+	}
+	o.Op = head.Op
+	// Decode strictly so typos ("depends" for "depends_on") are rejected.
+	strict := func(v any) error {
+		dec := json.NewDecoder(bytes.NewReader(b))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(v); err != nil {
+			return fmt.Errorf("op %q: %w", head.Op, err)
+		}
+		return nil
+	}
+	switch head.Op {
+	case "create":
+		var v struct {
+			Op string `json:"op"`
+			CreateInput
+		}
+		if err := strict(&v); err != nil {
+			return err
+		}
+		o.Create = &v.CreateInput
+	case "update":
+		var v struct {
+			Op string `json:"op"`
+			ID string `json:"id"`
+			UpdateInput
+		}
+		if err := strict(&v); err != nil {
+			return err
+		}
+		o.ID, o.Update = v.ID, &v.UpdateInput
+	case "comment":
+		var v struct {
+			Op   string `json:"op"`
+			ID   string `json:"id"`
+			Body string `json:"body"`
+		}
+		if err := strict(&v); err != nil {
+			return err
+		}
+		o.ID, o.Comment = v.ID, v.Body
+	case "complete", "advance", "release":
+		var v struct {
+			Op string `json:"op"`
+			ID string `json:"id"`
+		}
+		if err := strict(&v); err != nil {
+			return err
+		}
+		o.ID = v.ID
+	default:
+		return fmt.Errorf("unknown op %q (create, update, comment, complete, advance, release)", head.Op)
+	}
+	return nil
+}
+
+type BatchResult struct {
+	Refs    map[string]string `json:"refs,omitempty"`
+	Results []any             `json:"results"`
+}
+
+// Batch applies ops atomically: if any op fails, none take effect.
+// Temp refs ($name) defined by creates resolve in later ops.
+func (tx *Tx) Batch(ops []BatchOp) (*BatchResult, error) {
+	if len(ops) == 0 || len(ops) > MaxBatchOps {
+		return nil, model.Invalid("batch must have 1-%d ops", MaxBatchOps)
+	}
+	r := refs{}
+	out := &BatchResult{Results: make([]any, 0, len(ops))}
+	for i, op := range ops {
+		res, err := tx.batchOp(r, &op)
+		if err != nil {
+			if me, ok := err.(*model.Error); ok {
+				return nil, me.With("op_index", i)
+			}
+			return nil, err
+		}
+		out.Results = append(out.Results, res)
+	}
+	if len(r) > 0 {
+		out.Refs = make(map[string]string, len(r))
+		for k, n := range r {
+			out.Refs[k] = model.FormatID(n)
+		}
+	}
+	return out, nil
+}
+
+func (tx *Tx) batchOp(r refs, op *BatchOp) (any, error) {
+	if op.Op == "create" {
+		t, err := tx.create(r, op.Create)
+		if err != nil {
+			return nil, err
+		}
+		return &WriteResult{ID: model.FormatID(t.N), Version: t.Version}, nil
+	}
+	if op.ID == "" {
+		return nil, model.Invalid("op %q needs an id", op.Op)
+	}
+	n, err := tx.resolve(r, op.ID)
+	if err != nil {
+		return nil, err
+	}
+	switch op.Op {
+	case "update":
+		return tx.update(r, n, op.Update)
+	case "comment":
+		return tx.Comment(n, op.Comment)
+	case "complete":
+		return tx.Complete(n, nil)
+	case "advance":
+		return tx.Advance(n, nil)
+	case "release":
+		return tx.Release(n)
+	}
+	return nil, model.Invalid("unknown op %q", op.Op)
+}
+
+// ParseTTL parses a lease TTL given as seconds or a Go duration string.
+func ParseTTL(raw json.RawMessage) (time.Duration, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return 0, nil
+	}
+	var secs float64
+	if err := json.Unmarshal(raw, &secs); err == nil {
+		return time.Duration(secs * float64(time.Second)), nil
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return 0, model.Invalid("ttl must be seconds or a duration like \"10m\"")
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return 0, model.Invalid("ttl must be seconds or a duration like \"10m\"")
+	}
+	return d, nil
+}

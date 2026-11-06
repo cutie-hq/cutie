@@ -1,0 +1,128 @@
+package engine
+
+import (
+	"container/heap"
+	"encoding/json"
+	"time"
+
+	"github.com/brendanstennett/quick-ticket/internal/model"
+)
+
+// Tx is one command's view of State. Every mutation records an inverse in
+// the undo journal so a failed command (or atomic batch) leaves memory
+// exactly as it was.
+type Tx struct {
+	s     *State
+	actor model.Actor
+	now   time.Time
+
+	undo     []func()
+	events   []model.Event
+	comments []model.Comment
+	dirtyT   map[uint32]struct{}
+	dirtyL   map[uint32]struct{}
+	labels   []uint32 // newly interned label ids
+	statuses bool
+	settings bool
+}
+
+func newTx(s *State, actor model.Actor, now time.Time) *Tx {
+	return &Tx{s: s, actor: actor, now: now.UTC()}
+}
+
+func (tx *Tx) rollback() {
+	for i := len(tx.undo) - 1; i >= 0; i-- {
+		tx.undo[i]()
+	}
+	tx.undo = nil
+}
+
+// put publishes nt as the new version of ticket nt.N (old may be nil).
+func (tx *Tx) put(old, nt *model.Ticket) {
+	s := tx.s
+	s.replace(old, nt)
+	tx.undo = append(tx.undo, func() { s.replace(nt, old) })
+	tx.markT(nt.N)
+}
+
+func (tx *Tx) markT(n uint32) {
+	if tx.dirtyT == nil {
+		tx.dirtyT = map[uint32]struct{}{}
+	}
+	tx.dirtyT[n] = struct{}{}
+}
+
+func (tx *Tx) setLease(n uint32, l *model.Lease) {
+	s := tx.s
+	prev, had := s.leases[n]
+	apply := func(v *model.Lease) {
+		if v == nil {
+			delete(s.leases, n)
+			s.leased.Remove(n)
+		} else {
+			s.leases[n] = v
+			s.leased.Add(n)
+		}
+	}
+	apply(l)
+	if l != nil {
+		heap.Push(&s.leaseExp, leaseEntry{n: n, exp: l.ExpiresAt.UnixNano()})
+	}
+	tx.undo = append(tx.undo, func() {
+		if had {
+			apply(prev)
+		} else {
+			apply(nil)
+		}
+	})
+	if tx.dirtyL == nil {
+		tx.dirtyL = map[uint32]struct{}{}
+	}
+	tx.dirtyL[n] = struct{}{}
+}
+
+func (tx *Tx) intern(name string) uint32 {
+	s := tx.s
+	if id, ok := s.labelByName[name]; ok {
+		return id
+	}
+	id := s.internLabel(name)
+	tx.labels = append(tx.labels, id)
+	tx.undo = append(tx.undo, s.dropLastLabel)
+	return id
+}
+
+func (tx *Tx) emit(typ string, n uint32, payload any) {
+	s := tx.s
+	var raw json.RawMessage
+	if payload != nil {
+		b, err := json.Marshal(payload)
+		if err != nil {
+			panic(err) // payloads are internal maps; a failure is a bug
+		}
+		raw = b
+	}
+	s.seq++
+	tx.undo = append(tx.undo, func() { s.seq-- })
+	tx.events = append(tx.events, model.Event{
+		Seq: s.seq, TS: tx.now, Actor: tx.actor.Name, Type: typ,
+		Ticket: n, ID: model.FormatID(n), Payload: raw,
+	})
+}
+
+func (tx *Tx) seq() uint64 { return tx.s.seq }
+
+// mergeInto folds a committed command's effects into the writer's batch.
+func (tx *Tx) mergeInto(b *Batch) {
+	b.Events = append(b.Events, tx.events...)
+	b.Comments = append(b.Comments, tx.comments...)
+	for n := range tx.dirtyT {
+		b.dirtyT[n] = struct{}{}
+	}
+	for n := range tx.dirtyL {
+		b.dirtyL[n] = struct{}{}
+	}
+	b.newLabels = append(b.newLabels, tx.labels...)
+	b.Statuses = b.Statuses || tx.statuses
+	b.SettingsDirty = b.SettingsDirty || tx.settings
+}

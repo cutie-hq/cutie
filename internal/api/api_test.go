@@ -1,0 +1,242 @@
+package api_test
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/brendanstennett/quick-ticket/internal/api"
+	"github.com/brendanstennett/quick-ticket/internal/control"
+	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/brendanstennett/quick-ticket/internal/tenant"
+)
+
+type env struct {
+	t     *testing.T
+	srv   *httptest.Server
+	admin string
+	agent string
+	read  string
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	dir := t.TempDir()
+	ctl, err := control.Open(filepath.Join(dir, "system.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := tenant.NewRegistry(dir, tenant.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := ctl.CreateWorkspace("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &env{t: t}
+	e.admin, _, _ = ctl.CreateToken(w.ID, "root", model.ScopeAdmin)
+	e.agent, _, _ = ctl.CreateToken(w.ID, "agent-1", model.ScopeWrite)
+	e.read, _, _ = ctl.CreateToken(w.ID, "viewer", model.ScopeRead)
+	s := &api.Server{Svc: &api.Service{Ctl: ctl, Reg: reg}}
+	e.srv = httptest.NewServer(s.Handler())
+	t.Cleanup(func() { e.srv.Close(); reg.Close(); ctl.Close() })
+	return e
+}
+
+type resp struct {
+	code   int
+	body   map[string]any
+	raw    string
+	header http.Header
+}
+
+func (e *env) do(tok, method, path string, body any, hdr ...string) resp {
+	e.t.Helper()
+	var rd io.Reader
+	if body != nil {
+		switch b := body.(type) {
+		case string:
+			rd = strings.NewReader(b)
+		default:
+			buf, _ := json.Marshal(b)
+			rd = bytes.NewReader(buf)
+		}
+	}
+	req, _ := http.NewRequest(method, e.srv.URL+path, rd)
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	for i := 0; i+1 < len(hdr); i += 2 {
+		req.Header.Set(hdr[i], hdr[i+1])
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(res.Body)
+	r := resp{code: res.StatusCode, raw: string(raw), header: res.Header}
+	_ = json.Unmarshal(raw, &r.body)
+	return r
+}
+
+func (r resp) errCode() string {
+	if e, ok := r.body["error"].(map[string]any); ok {
+		return e["code"].(string)
+	}
+	return ""
+}
+
+func TestHTTPFlow(t *testing.T) {
+	e := newEnv(t)
+
+	if r := e.do("", "GET", "/v1/me", nil); r.code != 401 {
+		t.Fatalf("no token: %d", r.code)
+	}
+	if r := e.do("qt_nope", "GET", "/v1/me", nil); r.code != 401 {
+		t.Fatalf("bad token: %d", r.code)
+	}
+	if r := e.do(e.read, "POST", "/v1/tickets", map[string]any{"title": "x"}); r.code != 403 {
+		t.Fatalf("read token wrote: %d %s", r.code, r.raw)
+	}
+
+	// Batch plan with refs.
+	r := e.do(e.agent, "POST", "/v1/batch", `{"ops":[
+		{"op":"create","ref":"$e","title":"Epic"},
+		{"op":"create","ref":"$a","parent":"$e","title":"A","labels":["area:auth"],"body":"do a"},
+		{"op":"create","ref":"$b","parent":"$e","title":"B","depends_on":["$a"]}]}`)
+	if r.code != 200 || r.body["refs"].(map[string]any)["$b"] != "T-3" {
+		t.Fatalf("batch: %d %s", r.code, r.raw)
+	}
+	// Strict decoding catches typos.
+	r = e.do(e.agent, "POST", "/v1/batch", `{"ops":[{"op":"create","title":"x","depends":["T-1"]}]}`)
+	if r.code != 400 || !strings.Contains(r.raw, "depends") {
+		t.Fatalf("typo accepted: %d %s", r.code, r.raw)
+	}
+	r = e.do(e.agent, "POST", "/v1/tickets", `{"title":"x","prio":1}`)
+	if r.code != 400 {
+		t.Fatalf("typo accepted: %d %s", r.code, r.raw)
+	}
+
+	// Terse default read.
+	r = e.do(e.agent, "GET", "/v1/tickets/T-2", nil)
+	if r.code != 200 || r.body["body"] != nil || r.body["ready"] != true || r.header.Get("ETag") != "1" {
+		t.Fatalf("get: %d %s", r.code, r.raw)
+	}
+	if len(r.raw) > 200 {
+		t.Fatalf("default read is %d bytes: %s", len(r.raw), r.raw)
+	}
+
+	// Claim skips the epic (container) and the blocked ticket.
+	r = e.do(e.agent, "POST", "/v1/claim", `{"ttl":"10m"}`)
+	tk := r.body["ticket"].(map[string]any)
+	if tk["id"] != "T-2" || tk["body"] != "do a" {
+		t.Fatalf("claim: %s", r.raw)
+	}
+	r = e.do(e.admin, "POST", "/v1/claim", nil)
+	if r.code != 200 || r.body["ticket"] != nil {
+		t.Fatalf("second claim should find nothing: %s", r.raw)
+	}
+
+	// CAS via If-Match.
+	r = e.do(e.agent, "PATCH", "/v1/tickets/T-2", `{"title":"A!"}`, "If-Match", "7")
+	if r.code != 409 || r.errCode() != model.CodeConflict {
+		t.Fatalf("stale If-Match: %d %s", r.code, r.raw)
+	}
+	r = e.do(e.agent, "PATCH", "/v1/tickets/T-2", `{"title":"A!","add_labels":["type:feat"]}`, "If-Match", "1")
+	if r.code != 200 || r.body["version"].(float64) != 2 {
+		t.Fatalf("patch: %d %s", r.code, r.raw)
+	}
+
+	// Long-poll: get cursor, then complete in the background.
+	r = e.do(e.agent, "GET", "/v1/changes", nil)
+	cursor := int(r.body["cursor"].(float64))
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		e.do(e.agent, "POST", "/v1/tickets/T-2/complete", nil, "Idempotency-Key", "done-2")
+	}()
+	r = e.do(e.agent, "GET", "/v1/changes?wait=5s&types=ticket&since="+itoa(cursor), nil)
+	evs := r.body["events"].([]any)
+	if len(evs) != 1 || evs[0].(map[string]any)["type"] != "ticket.updated" {
+		t.Fatalf("changes: %s", r.raw)
+	}
+
+	// Idempotent replay.
+	r = e.do(e.agent, "POST", "/v1/tickets/T-2/complete", nil, "Idempotency-Key", "done-2")
+	if r.header.Get("Idempotent-Replay") != "true" || r.body["unblocked"].([]any)[0] != "T-3" {
+		t.Fatalf("replay: %v %s", r.header, r.raw)
+	}
+
+	// Cycle → 409.
+	r = e.do(e.agent, "PATCH", "/v1/tickets/T-2", `{"add_depends_on":["T-3"]}`)
+	if r.code != 409 || r.errCode() != model.CodeCycle {
+		t.Fatalf("cycle: %d %s", r.code, r.raw)
+	}
+
+	// Query with labels + FTS.
+	r = e.do(e.agent, "GET", "/v1/tickets?label=area:*&q=A&fields=title,labels", nil)
+	if r.body["total"].(float64) != 1 {
+		t.Fatalf("query: %s", r.raw)
+	}
+
+	// Plan.
+	r = e.do(e.agent, "GET", "/v1/plan/T-1", nil)
+	if r.code != 200 || r.body["open"].(float64) != 1 {
+		t.Fatalf("plan: %s", r.raw)
+	}
+
+	// Comments.
+	e.do(e.agent, "POST", "/v1/tickets/T-3/comments", `{"body":"ready to go"}`)
+	r = e.do(e.agent, "GET", "/v1/tickets/T-3?fields=+comments", nil)
+	if cs := r.body["comments"].([]any); len(cs) != 1 {
+		t.Fatalf("comments: %s", r.raw)
+	}
+
+	// Admin: statuses require admin scope.
+	if r := e.do(e.agent, "PATCH", "/v1/settings", `{"strict_labels":true}`); r.code != 403 {
+		t.Fatalf("agent changed settings: %d", r.code)
+	}
+	if r := e.do(e.admin, "PATCH", "/v1/settings", `{"strict_labels":true}`); r.code != 200 {
+		t.Fatalf("settings: %d %s", r.code, r.raw)
+	}
+	r = e.do(e.agent, "POST", "/v1/tickets", `{"title":"x","labels":["area:auht"]}`)
+	if r.code != 422 || !strings.Contains(r.raw, "area:auth") {
+		t.Fatalf("strict suggestion: %d %s", r.code, r.raw)
+	}
+}
+
+func TestSSEWatch(t *testing.T) {
+	e := newEnv(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", e.srv.URL+"/v1/watch?since=0", nil)
+	req.Header.Set("Authorization", "Bearer "+e.agent)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	go e.do(e.agent, "POST", "/v1/tickets", `{"title":"watched"}`)
+	sc := bufio.NewScanner(res.Body)
+	for sc.Scan() {
+		line := sc.Text()
+		if strings.HasPrefix(line, "data: ") {
+			if !strings.Contains(line, `"type":"ticket.created"`) || !strings.Contains(line, `"id":"T-1"`) {
+				t.Fatalf("unexpected event %s", line)
+			}
+			return
+		}
+	}
+	t.Fatalf("stream ended: %v", sc.Err())
+}
+
+func itoa(i int) string { b, _ := json.Marshal(i); return string(b) }

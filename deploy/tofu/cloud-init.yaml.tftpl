@@ -1,0 +1,73 @@
+#cloud-config
+package_update: true
+packages: [docker.io, awscli, xfsprogs]
+
+write_files:
+  - path: /etc/caddy/Caddyfile
+    content: |
+      ${domain} {
+        encode zstd gzip
+        reverse_proxy 127.0.0.1:8080 {
+          flush_interval -1
+        }
+      }
+  - path: /etc/systemd/system/qtd.service
+    content: |
+      [Unit]
+      Description=quick-ticket server
+      After=docker.service data.mount
+      Requires=docker.service data.mount
+      [Service]
+      Restart=always
+      ExecStartPre=-/usr/bin/docker rm -f qtd
+      ExecStart=/usr/bin/docker run --name qtd --network host \
+        -v /data:/data -e QT_SYNC=${sync_mode} -e QT_ADDR=127.0.0.1:8080 -e QT_INTERNAL_ADDR=127.0.0.1:9090 \
+        -e QT_BACKUP_DIR=/data/backups ${image} serve
+      ExecStop=/usr/bin/docker stop -t 15 qtd
+      [Install]
+      WantedBy=multi-user.target
+  - path: /etc/systemd/system/caddy.service
+    content: |
+      [Unit]
+      Description=Caddy TLS proxy
+      After=docker.service
+      Requires=docker.service
+      [Service]
+      Restart=always
+      ExecStartPre=-/usr/bin/docker rm -f caddy
+      ExecStart=/usr/bin/docker run --name caddy --network host \
+        -v /etc/caddy:/etc/caddy:ro -v caddy_data:/data caddy:2.10.2
+      ExecStop=/usr/bin/docker stop caddy
+      [Install]
+      WantedBy=multi-user.target
+  - path: /etc/systemd/system/qt-backup-ship.service
+    content: |
+      [Unit]
+      Description=Ship quick-ticket snapshots to S3
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/bin/aws s3 sync /data/backups s3://${backup_bucket}/snapshots --region ${region} --only-show-errors
+  - path: /etc/systemd/system/qt-backup-ship.timer
+    content: |
+      [Unit]
+      Description=Ship snapshots every 5 minutes
+      [Timer]
+      OnBootSec=5min
+      OnUnitActiveSec=5min
+      [Install]
+      WantedBy=timers.target
+
+runcmd:
+  # The data volume (attached as /dev/sdf) appears as an NVMe device on Nitro.
+  - |
+    for i in $(seq 1 60); do
+      DEV=$(lsblk -dpno NAME,SERIAL | awk '$2 ~ /^vol/ && $1 != "/dev/nvme0n1" {print $1; exit}')
+      [ -n "$DEV" ] && break; sleep 2
+    done
+    blkid "$DEV" || mkfs.xfs "$DEV"
+    mkdir -p /data
+    echo "$DEV /data xfs defaults,noatime,nofail 0 2" >> /etc/fstab
+    mount /data
+    chown 65532:65532 /data
+  - systemctl daemon-reload
+  - systemctl enable --now qtd caddy qt-backup-ship.timer

@@ -1,0 +1,399 @@
+// Package mcp exposes quick-ticket as an MCP server over streamable HTTP.
+// Each session gets its own server bound to the authenticated principal,
+// with tool descriptions rendered from the workspace's live vocabulary
+// (statuses, known labels) to keep agents from inventing new ones.
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/brendanstennett/quick-ticket/internal/api"
+	"github.com/brendanstennett/quick-ticket/internal/engine"
+	"github.com/brendanstennett/quick-ticket/internal/model"
+)
+
+// Version is reported to MCP clients.
+var Version = "dev"
+
+// Handler returns the streamable-HTTP MCP handler. It must be mounted
+// behind api.Server's auth (which puts the actor in the request context).
+func Handler(svc *api.Service, log *slog.Logger) http.Handler {
+	return sdk.NewStreamableHTTPHandler(func(r *http.Request) *sdk.Server {
+		a, ok := api.ActorFrom(r.Context())
+		if !ok {
+			return nil
+		}
+		return newServer(r.Context(), svc, a)
+	}, &sdk.StreamableHTTPOptions{
+		Logger:         log,
+		SessionTimeout: 30 * time.Minute,
+		JSONResponse:   true,
+	})
+}
+
+const instructions = `quick-ticket: an agent-native ticketing system.
+
+Workflow for doing work:
+1. claim_next — atomically leases the most urgent ready ticket (deps done, not leased). Returns the full spec (body).
+2. Work. Call heartbeat before the lease expires for long tasks.
+3. complete (or advance to hand off to the next stage, e.g. review). The response lists tickets you just unblocked.
+
+Planning: use batch to create an epic, its children and their depends_on edges atomically with $refs.
+Dependencies drive scheduling: a ticket is only claimable once everything it depends_on is done.
+"Blocked" is derived, never a status. Tickets with open children are containers and are not claimable.
+Responses are terse; absent fields are empty or false. Ask for more with fields (e.g. "+body" or "all").`
+
+type srv struct {
+	svc   *api.Service
+	actor model.Actor
+}
+
+func newServer(ctx context.Context, svc *api.Service, a model.Actor) *sdk.Server {
+	s := &srv{svc: svc, actor: a}
+	vocab := ""
+	if v, err := svc.Vocabulary(ctx, a); err == nil {
+		vocab = describe(v)
+	}
+	server := sdk.NewServer(&sdk.Implementation{Name: "quick-ticket", Version: Version},
+		&sdk.ServerOptions{Instructions: instructions + vocab})
+
+	ro := &sdk.ToolAnnotations{ReadOnlyHint: true}
+	add(server, &sdk.Tool{Name: "claim_next", Description: "Atomically claim (lease) the most urgent, oldest claimable ticket. " +
+		"Default status is the workspace ready status. Returns {ticket:null} when nothing is claimable." + vocab}, s.claim)
+	add(server, &sdk.Tool{Name: "heartbeat", Description: "Extend your lease on a ticket."}, s.heartbeat)
+	add(server, &sdk.Tool{Name: "release", Description: "Give up your lease without changing status."}, s.release)
+	add(server, &sdk.Tool{Name: "complete", Description: "Mark a ticket done. Returns tickets that just became unblocked."}, s.complete)
+	add(server, &sdk.Tool{Name: "advance", Description: "Move a ticket to the next status (e.g. in_progress → in_review). Releases your lease so the next stage can claim it."}, s.advance)
+	add(server, &sdk.Tool{Name: "get_ticket", Description: "Read one ticket. Default fields are a summary; use fields \"all\", \"+body\", \"+comments\", etc.", Annotations: ro}, s.get)
+	add(server, &sdk.Tool{Name: "query_tickets", Description: "Filter tickets. All clauses are ANDed; label \"key:*\" matches any value." + vocab, Annotations: ro}, s.query)
+	add(server, &sdk.Tool{Name: "create_ticket", Description: "Create one ticket. For several related tickets use batch." + vocab}, s.create)
+	add(server, &sdk.Tool{Name: "update_ticket", Description: "Patch a ticket. Pass if_version to guard against concurrent edits (conflicts return the current version)."}, s.update)
+	add(server, &sdk.Tool{Name: "batch", Description: batchDesc}, s.batch)
+	add(server, &sdk.Tool{Name: "add_comment", Description: "Append a comment to a ticket."}, s.comment)
+	add(server, &sdk.Tool{Name: "get_plan", Description: "Dependency plan under a ticket: open work grouped into parallel waves, plus the critical path.", Annotations: ro}, s.plan)
+	add(server, &sdk.Tool{Name: "wait_for_changes", Description: "Block until events after cursor happen (or wait_seconds pass, max 60). Call without since to get the current cursor.", Annotations: ro}, s.changes)
+	add(server, &sdk.Tool{Name: "describe_workspace", Description: "Statuses (with categories), known labels with counts, and settings.", Annotations: ro}, s.describe)
+	return server
+}
+
+const batchDesc = `Apply several operations atomically (all or nothing). ops is an array of objects:
+  {"op":"create","ref":"$a","title":"…", …create fields…}
+  {"op":"update","id":"T-12" or "$a", …update fields…}
+  {"op":"comment","id":"…","body":"…"}
+  {"op":"complete"|"advance"|"release","id":"…"}
+Refs ($name) defined by a create can be used as id, parent or depends_on in later ops.`
+
+func describe(v *api.Vocabulary) string {
+	var sts []string
+	for _, s := range v.Statuses {
+		sts = append(sts, s.Name+"("+s.Category.String()+")")
+	}
+	var labels []string
+	for i, l := range v.Labels {
+		if i >= 200 {
+			labels = append(labels, "…")
+			break
+		}
+		labels = append(labels, l.Name)
+	}
+	out := "\nStatuses in order: " + strings.Join(sts, ", ") + ". Ready status: " + v.Settings.ReadyStatus + "."
+	if len(labels) > 0 {
+		out += "\nKnown labels (reuse these): " + strings.Join(labels, ", ") + "."
+	}
+	if v.Settings.StrictLabels {
+		out += " Strict labels: unknown labels are rejected."
+	}
+	return out
+}
+
+// add registers a tool whose handler returns any JSON-able value; output is
+// compact JSON text (no duplicate structured content, to save tokens).
+func add[In any](s *sdk.Server, t *sdk.Tool, h func(ctx context.Context, in In) (any, error)) {
+	sdk.AddTool(s, t, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, any, error) {
+		v, err := h(ctx, in)
+		if err != nil {
+			me := api.AsModelError(err)
+			b, _ := json.Marshal(map[string]any{"error": me})
+			return &sdk.CallToolResult{IsError: true, Content: []sdk.Content{&sdk.TextContent{Text: string(b)}}}, nil, nil
+		}
+		var b []byte
+		if raw, ok := v.(json.RawMessage); ok {
+			b = raw
+		} else if b, err = json.Marshal(v); err != nil {
+			return nil, nil, err
+		}
+		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: string(b)}}}, nil, nil
+	})
+}
+
+func (s *srv) write(ctx context.Context, idem string, need model.Scope, fn func(tx *engine.Tx) (any, error)) (any, error) {
+	res, err := s.svc.Write(ctx, s.actor, need, idem, fn)
+	if err != nil {
+		return nil, err
+	}
+	b, err := api.ResultJSON(res)
+	return json.RawMessage(b), err
+}
+
+func id(s string) (uint32, error) { return model.ParseID(s) }
+
+// --- tool inputs ----------------------------------------------------------
+
+type claimIn struct {
+	Status     string   `json:"status,omitempty" jsonschema:"stage queue to claim from (default: the ready status)"`
+	Labels     []string `json:"labels,omitempty" jsonschema:"all must match; key:* matches any value"`
+	Assignee   string   `json:"assignee,omitempty" jsonschema:"me, - (unassigned) or a principal name"`
+	Parent     string   `json:"parent,omitempty" jsonschema:"only children of this ticket"`
+	TTLSeconds int      `json:"ttl_seconds,omitempty" jsonschema:"lease length, 5-3600 (default 300)"`
+}
+
+func (s *srv) claim(ctx context.Context, in claimIn) (any, error) {
+	ci := engine.ClaimInput{Status: in.Status, Labels: in.Labels, Assignee: in.Assignee, Parent: in.Parent,
+		TTL: time.Duration(in.TTLSeconds) * time.Second}
+	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.Claim(&ci) })
+}
+
+type idIn struct {
+	ID string `json:"id" jsonschema:"ticket id, e.g. T-12"`
+}
+
+type heartbeatIn struct {
+	ID         string `json:"id" jsonschema:"ticket id"`
+	TTLSeconds int    `json:"ttl_seconds,omitempty" jsonschema:"new lease length from now (default 300)"`
+}
+
+func (s *srv) heartbeat(ctx context.Context, in heartbeatIn) (any, error) {
+	n, err := id(in.ID)
+	if err != nil {
+		return nil, err
+	}
+	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) {
+		return tx.Heartbeat(n, time.Duration(in.TTLSeconds)*time.Second)
+	})
+}
+
+func (s *srv) release(ctx context.Context, in idIn) (any, error) {
+	n, err := id(in.ID)
+	if err != nil {
+		return nil, err
+	}
+	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.Release(n) })
+}
+
+type transitionIn struct {
+	ID        string  `json:"id" jsonschema:"ticket id"`
+	IfVersion *uint64 `json:"if_version,omitempty" jsonschema:"fail if the ticket is not at this version"`
+}
+
+func (s *srv) complete(ctx context.Context, in transitionIn) (any, error) {
+	n, err := id(in.ID)
+	if err != nil {
+		return nil, err
+	}
+	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.Complete(n, in.IfVersion) })
+}
+
+func (s *srv) advance(ctx context.Context, in transitionIn) (any, error) {
+	n, err := id(in.ID)
+	if err != nil {
+		return nil, err
+	}
+	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.Advance(n, in.IfVersion) })
+}
+
+type getIn struct {
+	ID     string `json:"id" jsonschema:"ticket id"`
+	Fields string `json:"fields,omitempty" jsonschema:"comma list, \"+field\" to add to the summary, or \"all\"; fields: body parent depends_on blocked_by unblocks children links meta lease comments"`
+}
+
+func (s *srv) get(ctx context.Context, in getIn) (any, error) {
+	n, err := id(in.ID)
+	if err != nil {
+		return nil, err
+	}
+	f, err := engine.ParseFields(in.Fields)
+	if err != nil {
+		return nil, err
+	}
+	return s.svc.Get(ctx, s.actor, n, f)
+}
+
+type queryIn struct {
+	Status   []string `json:"status,omitempty" jsonschema:"any of these statuses"`
+	Category []string `json:"category,omitempty" jsonschema:"any of todo, active, done, cancelled"`
+	Labels   []string `json:"labels,omitempty" jsonschema:"all must match; key:* matches any value"`
+	Assignee string   `json:"assignee,omitempty" jsonschema:"principal name or - for unassigned"`
+	Parent   string   `json:"parent,omitempty" jsonschema:"direct children of this ticket"`
+	Ready    *bool    `json:"ready,omitempty" jsonschema:"claimable now"`
+	Blocked  *bool    `json:"blocked,omitempty" jsonschema:"has unfinished dependencies"`
+	Text     string   `json:"text,omitempty" jsonschema:"full-text search over title and body; word* for prefix"`
+	Fields   string   `json:"fields,omitempty"`
+	Order    string   `json:"order,omitempty" jsonschema:"n (oldest first, default), -n, or priority"`
+	Cursor   string   `json:"cursor,omitempty"`
+	Limit    int      `json:"limit,omitempty" jsonschema:"default 50, max 500"`
+}
+
+func (s *srv) query(ctx context.Context, in queryIn) (any, error) {
+	f, err := engine.ParseFields(in.Fields)
+	if err != nil {
+		return nil, err
+	}
+	q := &api.QueryParams{Text: in.Text, Query: engine.Query{
+		Statuses: in.Status, Categories: in.Category, Labels: in.Labels, Assignee: in.Assignee,
+		Parent: in.Parent, Ready: in.Ready, Blocked: in.Blocked, Fields: f &^ engine.FComments,
+		Order: in.Order, Cursor: in.Cursor, Limit: in.Limit,
+	}}
+	return s.svc.Query(ctx, s.actor, q)
+}
+
+type linkIn struct {
+	Type string `json:"type" jsonschema:"e.g. relates, duplicates"`
+	ID   string `json:"id"`
+}
+
+type createIn struct {
+	Title     string         `json:"title"`
+	Body      string         `json:"body,omitempty" jsonschema:"the full task spec (markdown)"`
+	Status    string         `json:"status,omitempty"`
+	Assignee  string         `json:"assignee,omitempty"`
+	Priority  *int           `json:"priority,omitempty" jsonschema:"0 (most urgent) to 3; default 2"`
+	Labels    []string       `json:"labels,omitempty" jsonschema:"key:value labels, e.g. area:auth"`
+	Parent    string         `json:"parent,omitempty"`
+	DependsOn []string       `json:"depends_on,omitempty" jsonschema:"tickets that must be done before this can start"`
+	Links     []linkIn       `json:"links,omitempty"`
+	Meta      map[string]any `json:"meta,omitempty"`
+}
+
+func (c *createIn) toEngine() (*engine.CreateInput, error) {
+	ci := &engine.CreateInput{Title: c.Title, Body: c.Body, Status: c.Status, Assignee: c.Assignee,
+		Priority: c.Priority, Labels: c.Labels, Parent: c.Parent, DependsOn: c.DependsOn}
+	for _, l := range c.Links {
+		ci.Links = append(ci.Links, engine.LinkView{Type: l.Type, Target: l.ID})
+	}
+	if c.Meta != nil {
+		b, err := json.Marshal(c.Meta)
+		if err != nil {
+			return nil, model.Invalid("meta: %v", err)
+		}
+		ci.Meta = b
+	}
+	return ci, nil
+}
+
+func (s *srv) create(ctx context.Context, in createIn) (any, error) {
+	ci, err := in.toEngine()
+	if err != nil {
+		return nil, err
+	}
+	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.Create(ci) })
+}
+
+type updateIn struct {
+	ID           string         `json:"id"`
+	IfVersion    *uint64        `json:"if_version,omitempty"`
+	Title        *string        `json:"title,omitempty"`
+	Body         *string        `json:"body,omitempty" jsonschema:"replaces the whole body"`
+	Status       *string        `json:"status,omitempty"`
+	Assignee     *string        `json:"assignee,omitempty" jsonschema:"empty string unassigns"`
+	Priority     *int           `json:"priority,omitempty"`
+	Labels       []string       `json:"labels,omitempty" jsonschema:"replace all labels"`
+	AddLabels    []string       `json:"add_labels,omitempty"`
+	RemoveLabels []string       `json:"remove_labels,omitempty"`
+	Parent       *string        `json:"parent,omitempty" jsonschema:"empty string clears"`
+	DependsOn    []string       `json:"depends_on,omitempty" jsonschema:"replace all dependencies"`
+	AddDeps      []string       `json:"add_depends_on,omitempty"`
+	RemoveDeps   []string       `json:"remove_depends_on,omitempty"`
+	Meta         map[string]any `json:"meta,omitempty" jsonschema:"replaces meta"`
+}
+
+func (s *srv) update(ctx context.Context, in updateIn) (any, error) {
+	n, err := id(in.ID)
+	if err != nil {
+		return nil, err
+	}
+	ui := &engine.UpdateInput{IfVersion: in.IfVersion, Title: in.Title, Body: in.Body, Status: in.Status,
+		Assignee: in.Assignee, Priority: in.Priority, AddLabels: in.AddLabels, RemoveLabels: in.RemoveLabels,
+		Parent: in.Parent, AddDeps: in.AddDeps, RemoveDeps: in.RemoveDeps}
+	if in.Labels != nil {
+		ui.Labels = &in.Labels
+	}
+	if in.DependsOn != nil {
+		ui.DependsOn = &in.DependsOn
+	}
+	if in.Meta != nil {
+		if ui.Meta, err = json.Marshal(in.Meta); err != nil {
+			return nil, model.Invalid("meta: %v", err)
+		}
+	}
+	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.Update(n, ui) })
+}
+
+type batchIn struct {
+	Ops []map[string]any `json:"ops" jsonschema:"operations, applied in order"`
+}
+
+func (s *srv) batch(ctx context.Context, in batchIn) (any, error) {
+	raw, err := json.Marshal(in.Ops)
+	if err != nil {
+		return nil, err
+	}
+	var ops []engine.BatchOp
+	if err := json.Unmarshal(raw, &ops); err != nil {
+		return nil, model.Invalid("%v", err)
+	}
+	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.Batch(ops) })
+}
+
+type commentIn struct {
+	ID   string `json:"id"`
+	Body string `json:"body"`
+}
+
+func (s *srv) comment(ctx context.Context, in commentIn) (any, error) {
+	n, err := id(in.ID)
+	if err != nil {
+		return nil, err
+	}
+	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.Comment(n, in.Body) })
+}
+
+func (s *srv) plan(ctx context.Context, in idIn) (any, error) {
+	n, err := id(in.ID)
+	if err != nil {
+		return nil, err
+	}
+	return s.svc.Read(ctx, s.actor, func(st *engine.State) (any, error) { return st.Plan(n) })
+}
+
+type changesIn struct {
+	Since       *uint64  `json:"since,omitempty" jsonschema:"cursor from a previous call"`
+	WaitSeconds int      `json:"wait_seconds,omitempty" jsonschema:"max 60; default 30"`
+	Types       []string `json:"types,omitempty" jsonschema:"event types or prefixes, e.g. ticket.updated, lease"`
+	IDs         []string `json:"ids,omitempty" jsonschema:"only these tickets"`
+}
+
+func (s *srv) changes(ctx context.Context, in changesIn) (any, error) {
+	f, err := api.ParseFilter(map[string][]string{"types": in.Types, "ids": in.IDs})
+	if err != nil {
+		return nil, err
+	}
+	wait := time.Duration(in.WaitSeconds) * time.Second
+	if in.WaitSeconds == 0 {
+		wait = 30 * time.Second
+	}
+	return s.svc.Changes(ctx, s.actor, in.Since, wait, f, 0)
+}
+
+type emptyIn struct{}
+
+func (s *srv) describe(ctx context.Context, _ emptyIn) (any, error) {
+	return s.svc.Vocabulary(ctx, s.actor)
+}

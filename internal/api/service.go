@@ -1,0 +1,215 @@
+// Package api exposes quick-ticket over HTTP. Service holds the
+// transport-independent operations shared by the HTTP API and MCP.
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"time"
+
+	"github.com/brendanstennett/quick-ticket/internal/control"
+	"github.com/brendanstennett/quick-ticket/internal/engine"
+	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/brendanstennett/quick-ticket/internal/tenant"
+	"github.com/brendanstennett/quick-ticket/internal/watch"
+)
+
+type Service struct {
+	Ctl *control.Control
+	Reg *tenant.Registry
+}
+
+func (s *Service) handle(ctx context.Context, a model.Actor, need model.Scope) (*tenant.Handle, error) {
+	if !a.Can(need) {
+		return nil, model.Forbidden("token scope %q cannot do this (needs %q)", a.Scope, need)
+	}
+	return s.Reg.Get(ctx, a.Workspace)
+}
+
+// Write runs fn as a durable command with optional idempotency key.
+func (s *Service) Write(ctx context.Context, a model.Actor, need model.Scope, idem string, fn func(tx *engine.Tx) (any, error)) (engine.Result, error) {
+	h, err := s.handle(ctx, a, need)
+	if err != nil {
+		return engine.Result{}, err
+	}
+	return h.Tenant.Do(ctx, a, idem, fn)
+}
+
+// Read runs fn under the workspace read lock.
+func (s *Service) Read(ctx context.Context, a model.Actor, fn func(st *engine.State) (any, error)) (any, error) {
+	h, err := s.handle(ctx, a, model.ScopeRead)
+	if err != nil {
+		return nil, err
+	}
+	var out any
+	err = h.Tenant.Read(func(st *engine.State) error {
+		var err error
+		out, err = fn(st)
+		return err
+	})
+	return out, err
+}
+
+// Get renders a ticket, loading comments from the store when requested.
+func (s *Service) Get(ctx context.Context, a model.Actor, n uint32, f engine.Fields) (*engine.View, error) {
+	h, err := s.handle(ctx, a, model.ScopeRead)
+	if err != nil {
+		return nil, err
+	}
+	var v engine.View
+	if err := h.Tenant.Read(func(st *engine.State) error {
+		var err error
+		v, err = st.Get(n, f)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	if f&engine.FComments != 0 {
+		if v.Comments, err = h.DB.Comments(ctx, n, 0); err != nil {
+			return nil, err
+		}
+	}
+	return &v, nil
+}
+
+// QueryParams is engine.Query plus full-text search.
+type QueryParams struct {
+	engine.Query
+	Text string
+}
+
+func (s *Service) Query(ctx context.Context, a model.Actor, q *QueryParams) (*engine.QueryResult, error) {
+	h, err := s.handle(ctx, a, model.ScopeRead)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(q.Text) != "" {
+		if q.Within, err = h.DB.Search(ctx, q.Text); err != nil {
+			return nil, err
+		}
+	}
+	var res *engine.QueryResult
+	err = h.Tenant.Read(func(st *engine.State) error {
+		var err error
+		res, err = st.Run(&q.Query)
+		return err
+	})
+	return res, err
+}
+
+func (s *Service) Comments(ctx context.Context, a model.Actor, n uint32) ([]model.Comment, error) {
+	h, err := s.handle(ctx, a, model.ScopeRead)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.Tenant.Read(func(st *engine.State) error {
+		if !st.Exists(n) {
+			return model.NotFound("ticket %s not found", model.FormatID(n))
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	cs, err := h.DB.Comments(ctx, n, 0)
+	if cs == nil {
+		cs = []model.Comment{}
+	}
+	return cs, err
+}
+
+// Changes is the long-poll / watch payload.
+type Changes struct {
+	Events []model.Event `json:"events"`
+	Cursor uint64        `json:"cursor"`
+	More   bool          `json:"more,omitempty"`
+}
+
+const MaxWait = 60 * time.Second
+
+// Changes returns committed events after since that match f, waiting up to
+// wait for at least one. since=nil returns just the current cursor.
+func (s *Service) Changes(ctx context.Context, a model.Actor, since *uint64, wait time.Duration, f *watch.Filter, limit int) (*Changes, error) {
+	h, err := s.handle(ctx, a, model.ScopeRead)
+	if err != nil {
+		return nil, err
+	}
+	if limit <= 0 || limit > 1000 {
+		limit = 200
+	}
+	out := &Changes{Events: []model.Event{}, Cursor: h.Hub.Last()}
+	if since == nil {
+		return out, nil
+	}
+	cursor := *since
+	wait = min(max(wait, 0), MaxWait)
+	deadline := time.Now().Add(wait)
+	for {
+		evs, err := h.Hub.Since(ctx, cursor, limit)
+		if err != nil {
+			return nil, err
+		}
+		for i := range evs {
+			if f.Match(&evs[i]) {
+				out.Events = append(out.Events, evs[i])
+			}
+		}
+		if len(evs) > 0 {
+			cursor = evs[len(evs)-1].Seq
+		}
+		out.Cursor = max(cursor, *since)
+		if len(evs) == limit {
+			out.More = true
+			return out, nil
+		}
+		if len(out.Events) > 0 || time.Now().After(deadline) {
+			return out, nil
+		}
+		wctx, cancel := context.WithDeadline(ctx, deadline)
+		err = h.Hub.Wait(wctx, cursor)
+		cancel()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return out, nil // wait elapsed
+		}
+	}
+}
+
+// Me describes the caller.
+type Me struct {
+	Principal string `json:"principal"`
+	Workspace string `json:"workspace"`
+	Scope     string `json:"scope"`
+}
+
+func (s *Service) Me(a model.Actor) Me {
+	return Me{Principal: a.Name, Workspace: a.Workspace, Scope: a.Scope.String()}
+}
+
+// Describe returns workspace vocabulary (statuses, labels, settings): what
+// an agent needs to use the API correctly.
+type Vocabulary struct {
+	Statuses []model.Status      `json:"statuses"`
+	Labels   []engine.LabelInfo  `json:"labels"`
+	Settings engine.SettingsView `json:"settings"`
+}
+
+func (s *Service) Vocabulary(ctx context.Context, a model.Actor) (*Vocabulary, error) {
+	v, err := s.Read(ctx, a, func(st *engine.State) (any, error) {
+		return &Vocabulary{Statuses: st.Statuses(), Labels: st.Labels(), Settings: st.Settings()}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.(*Vocabulary), nil
+}
+
+// ResultJSON returns the JSON body for a command result (replay-aware).
+func ResultJSON(r engine.Result) ([]byte, error) {
+	if r.Replay != nil {
+		return r.Replay, nil
+	}
+	return json.Marshal(r.Value)
+}

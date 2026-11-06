@@ -1,0 +1,155 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/brendanstennett/quick-ticket/internal/engine"
+	"github.com/brendanstennett/quick-ticket/internal/model"
+)
+
+var alice = model.Actor{Name: "alice", Scope: model.ScopeAdmin}
+
+func open(t *testing.T, path string) (*DB, *engine.Tenant) {
+	t.Helper()
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, idem, err := db.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db, engine.Open("w", engine.NewState(snap), db, engine.Options{Idem: idem})
+}
+
+func do(t *testing.T, tn *engine.Tenant, key string, fn func(tx *engine.Tx) (any, error)) engine.Result {
+	t.Helper()
+	r, err := tn.Do(context.Background(), alice, key, fn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func snapJSON(t *testing.T, s *engine.State) string {
+	b, err := json.Marshal(s.Snapshot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestRoundTripAndReplay(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "w.db")
+	db, tn := open(t, path)
+
+	var ops []engine.BatchOp
+	if err := json.Unmarshal([]byte(`[
+		{"op":"create","ref":"$e","title":"Epic","labels":["area:auth"]},
+		{"op":"create","ref":"$a","parent":"$e","title":"Token store","body":"rotate keys nightly","meta":{"k":1}},
+		{"op":"create","ref":"$b","parent":"$e","title":"Session API","depends_on":["$a"],"links":[{"type":"relates","id":"$e"}]},
+		{"op":"comment","id":"$b","body":"careful with expiry"}
+	]`), &ops); err != nil {
+		t.Fatal(err)
+	}
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Batch(ops) })
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Claim(&engine.ClaimInput{TTL: time.Hour}) })
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Heartbeat(2, 30*time.Minute) })
+	do(t, tn, "k", func(tx *engine.Tx) (any, error) { return tx.Complete(2, nil) })
+	on := true
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.UpdateSettings(&engine.SettingsInput{StrictLabels: &on}) })
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.CreateLabels([]string{"type:bug"}) })
+	do(t, tn, "", func(tx *engine.Tx) (any, error) {
+		return tx.SetStatuses([]engine.StatusInput{
+			{Name: "backlog", Category: "todo"}, {Name: "todo", Category: "todo", Position: 1},
+			{Name: "in_progress", Category: "active"}, {Name: "in_review", Category: "active", Position: 1},
+			{Name: "in_qa", Category: "active", Position: 2, SatisfiesDeps: true},
+			{Name: "done", Category: "done"}, {Name: "cancelled", Category: "cancelled"},
+		})
+	})
+	nilMeta := json.RawMessage("null")
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Update(2, &engine.UpdateInput{Meta: nilMeta}) })
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Claim(&engine.ClaimInput{}) })
+
+	var before string
+	_ = tn.Read(func(s *engine.State) error { before = snapJSON(t, s); return nil })
+	tn.Close()
+	db.Close()
+
+	// Reload from projections.
+	db, tn = open(t, path)
+	defer db.Close()
+	defer tn.Close()
+	var after string
+	_ = tn.Read(func(s *engine.State) error { after = snapJSON(t, s); return nil })
+	if before != after {
+		t.Fatalf("reload mismatch:\n%s\n%s", before, after)
+	}
+
+	// Idempotency survives restart.
+	r := do(t, tn, "k", func(tx *engine.Tx) (any, error) { return tx.Complete(2, nil) })
+	if r.Replay == nil {
+		t.Fatal("idempotent replay lost across restart")
+	}
+
+	// Replay from events reproduces the same state and comments.
+	rp := engine.NewReplayer()
+	if err := db.AllEvents(context.Background(), rp.Apply); err != nil {
+		t.Fatal(err)
+	}
+	if got := snapJSON(t, rp.State()); got != before {
+		t.Fatalf("replay mismatch:\n%s\n%s", before, got)
+	}
+	comments, err := db.AllComments(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cj, _ := json.Marshal(comments)
+	rj, _ := json.Marshal(rp.Comments)
+	if string(cj) != string(rj) || len(comments) != 1 {
+		t.Fatalf("comments mismatch: %s vs %s", cj, rj)
+	}
+
+	// Full-text search.
+	hits, err := db.Search(context.Background(), "rotat* nightly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hits.Contains(2) || hits.GetCardinality() != 1 {
+		t.Fatalf("search hits = %v", hits.ToArray())
+	}
+	if _, err := db.Search(context.Background(), `"OR NEAR(`); err != nil {
+		t.Fatalf("hostile query should be quoted, got %v", err)
+	}
+	evs, err := db.EventsSince(context.Background(), 3, 2)
+	if err != nil || len(evs) != 2 || evs[0].Seq != 4 {
+		t.Fatalf("EventsSince = %+v, %v", evs, err)
+	}
+}
+
+func BenchmarkCommit(b *testing.B) {
+	db, err := Open(filepath.Join(b.TempDir(), "b.db"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	snap, _, _ := db.Load()
+	tn := engine.Open("b", engine.NewState(snap), db, engine.Options{})
+	defer tn.Close()
+	b.ReportAllocs()
+	b.SetParallelism(16)
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			_, err := tn.Do(context.Background(), alice, "", func(tx *engine.Tx) (any, error) {
+				return tx.Create(&engine.CreateInput{Title: "bench"})
+			})
+			if err != nil {
+				b.Error(err)
+				return
+			}
+		}
+	})
+}

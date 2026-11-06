@@ -1,0 +1,4 @@
+image  = "ghcr.io/OWNER/quick-ticket:VERSION"
+domain = "tickets.example.com"
+# allowed_cidrs = ["203.0.113.0/24"]
+# data_volume_type = "io2"   # lowest fsync latency for --sync full

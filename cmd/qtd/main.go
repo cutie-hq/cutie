@@ -1,0 +1,385 @@
+// Command qtd is the quick-ticket server.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/pprof"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/brendanstennett/quick-ticket/internal/api"
+	"github.com/brendanstennett/quick-ticket/internal/control"
+	"github.com/brendanstennett/quick-ticket/internal/engine"
+	"github.com/brendanstennett/quick-ticket/internal/mcp"
+	"github.com/brendanstennett/quick-ticket/internal/metrics"
+	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/brendanstennett/quick-ticket/internal/store"
+	"github.com/brendanstennett/quick-ticket/internal/tenant"
+)
+
+var version = "dev"
+
+func main() {
+	if err := root().Execute(); err != nil {
+		os.Exit(1)
+	}
+}
+
+func root() *cobra.Command {
+	var dataDir string
+	cmd := &cobra.Command{Use: "qtd", Short: "quick-ticket server", Version: version, SilenceUsage: true}
+	cmd.PersistentFlags().StringVar(&dataDir, "data", envOr("QT_DATA", "./data"), "data directory (env QT_DATA)")
+	cmd.AddCommand(serveCmd(&dataDir), adminCmd(&dataDir))
+	return cmd
+}
+
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func openControl(dataDir string) (*control.Control, error) {
+	if err := os.MkdirAll(dataDir, 0o750); err != nil {
+		return nil, err
+	}
+	return control.Open(filepath.Join(dataDir, "system.db"))
+}
+
+func serveCmd(dataDir *string) *cobra.Command {
+	var addr, internalAddr, level, syncMode, backupDir string
+	var idle, backupEvery time.Duration
+	var backupKeep int
+	cmd := &cobra.Command{
+		Use:   "serve",
+		Short: "Run the API server",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			var lv slog.Level
+			if err := lv.UnmarshalText([]byte(level)); err != nil {
+				return err
+			}
+			log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: lv}))
+			slog.SetDefault(log)
+
+			ctl, err := openControl(*dataDir)
+			if err != nil {
+				return err
+			}
+			defer ctl.Close()
+			var reg *tenant.Registry
+			m := metrics.New(func() int {
+				if reg == nil {
+					return 0
+				}
+				return reg.Open()
+			})
+			if reg, err = tenant.NewRegistry(*dataDir, tenant.Options{Observer: m, Logger: log, IdleTTL: idle, Sync: store.Sync(syncMode)}); err != nil {
+				return err
+			}
+			svc := &api.Service{Ctl: ctl, Reg: reg}
+			mcp.Version = version
+			srv := &api.Server{Svc: svc, Log: log, Metrics: m, MCP: mcp.Handler(svc, log)}
+
+			public := &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+			imux := http.NewServeMux()
+			imux.Handle("/metrics", m.Handler())
+			imux.HandleFunc("/debug/pprof/", pprof.Index)
+			imux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+			imux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+			imux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+			imux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
+			internal := &http.Server{Addr: internalAddr, Handler: imux, ReadHeaderTimeout: 10 * time.Second}
+
+			if backupDir != "" {
+				go backupLoop(cmd.Context(), log, reg, filepath.Join(*dataDir, "system.db"), backupDir, backupEvery, backupKeep)
+			}
+
+			errc := make(chan error, 2)
+			go func() { errc <- public.ListenAndServe() }()
+			if internalAddr != "" {
+				go func() { errc <- internal.ListenAndServe() }()
+			}
+			log.Info("qtd listening", "sync", syncMode, "addr", addr, "internal", internalAddr, "data", *dataDir, "version", version)
+
+			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			select {
+			case <-ctx.Done():
+			case err := <-errc:
+				if !errors.Is(err, http.ErrServerClosed) {
+					log.Error("listener failed", "err", err)
+				}
+			}
+			log.Info("shutting down")
+			sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_ = public.Shutdown(sctx)
+			_ = internal.Shutdown(sctx)
+			reg.Close()
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&addr, "addr", envOr("QT_ADDR", ":8080"), "public listen address (env QT_ADDR)")
+	cmd.Flags().StringVar(&internalAddr, "internal-addr", envOr("QT_INTERNAL_ADDR", "127.0.0.1:9090"), "metrics/pprof listen address; empty disables")
+	cmd.Flags().StringVar(&level, "log-level", envOr("QT_LOG_LEVEL", "info"), "debug, info, warn, error")
+	cmd.Flags().DurationVar(&idle, "idle-evict", 30*time.Minute, "unload workspaces idle this long")
+	cmd.Flags().StringVar(&backupDir, "backup-dir", envOr("QT_BACKUP_DIR", ""), "write periodic consistent snapshots of active workspaces here (ship with rclone/aws s3 sync)")
+	cmd.Flags().DurationVar(&backupEvery, "backup-every", 15*time.Minute, "snapshot interval")
+	cmd.Flags().IntVar(&backupKeep, "backup-keep", 8, "snapshots to keep per workspace")
+	cmd.Flags().StringVar(&syncMode, "sync", envOr("QT_SYNC", "full"), "durability: full (fsync per commit; survives power loss) or normal (survives process crash only)")
+	return cmd
+}
+
+func printJSON(v any) error {
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}
+
+func adminCmd(dataDir *string) *cobra.Command {
+	cmd := &cobra.Command{Use: "admin", Short: "Administer workspaces and tokens (operates on the data directory directly)"}
+
+	cmd.AddCommand(&cobra.Command{
+		Use: "create-workspace <name>", Short: "Create a workspace", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			ctl, err := openControl(*dataDir)
+			if err != nil {
+				return err
+			}
+			defer ctl.Close()
+			w, err := ctl.CreateWorkspace(args[0])
+			if err != nil {
+				return err
+			}
+			return printJSON(w)
+		},
+	})
+
+	cmd.AddCommand(&cobra.Command{
+		Use: "workspaces", Short: "List workspaces",
+		RunE: func(_ *cobra.Command, _ []string) error {
+			ctl, err := openControl(*dataDir)
+			if err != nil {
+				return err
+			}
+			defer ctl.Close()
+			ws, err := ctl.Workspaces()
+			if err != nil {
+				return err
+			}
+			return printJSON(ws)
+		},
+	})
+
+	var scope string
+	tok := &cobra.Command{
+		Use: "create-token <workspace> <principal>", Short: "Mint an API token (printed once)", Args: cobra.ExactArgs(2),
+		RunE: func(_ *cobra.Command, args []string) error {
+			ctl, err := openControl(*dataDir)
+			if err != nil {
+				return err
+			}
+			defer ctl.Close()
+			w, err := ctl.Workspace(args[0])
+			if err != nil {
+				return err
+			}
+			sc, err := model.ParseScope(scope)
+			if err != nil {
+				return err
+			}
+			raw, info, err := ctl.CreateToken(w.ID, args[1], sc)
+			if err != nil {
+				return err
+			}
+			return printJSON(map[string]any{"token": raw, "info": info, "workspace": w.ID})
+		},
+	}
+	tok.Flags().StringVar(&scope, "scope", "write", "read, write or admin")
+	cmd.AddCommand(tok)
+
+	cmd.AddCommand(&cobra.Command{
+		Use: "tokens <workspace>", Short: "List tokens", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			ctl, err := openControl(*dataDir)
+			if err != nil {
+				return err
+			}
+			defer ctl.Close()
+			w, err := ctl.Workspace(args[0])
+			if err != nil {
+				return err
+			}
+			ts, err := ctl.Tokens(w.ID)
+			if err != nil {
+				return err
+			}
+			return printJSON(ts)
+		},
+	})
+
+	cmd.AddCommand(&cobra.Command{
+		Use: "revoke-token <workspace> <token-id>", Short: "Revoke a token", Args: cobra.ExactArgs(2),
+		RunE: func(_ *cobra.Command, args []string) error {
+			ctl, err := openControl(*dataDir)
+			if err != nil {
+				return err
+			}
+			defer ctl.Close()
+			w, err := ctl.Workspace(args[0])
+			if err != nil {
+				return err
+			}
+			return ctl.RevokeToken(w.ID, args[1])
+		},
+	})
+
+	cmd.AddCommand(&cobra.Command{
+		Use:   "verify <workspace>",
+		Short: "Replay the event log and check it reproduces the stored projections",
+		Long:  "Safe to run against a live server's data directory (read-only use of the tenant DB).",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			ctl, err := openControl(*dataDir)
+			if err != nil {
+				return err
+			}
+			defer ctl.Close()
+			w, err := ctl.Workspace(args[0])
+			if err != nil {
+				return err
+			}
+			return verify(filepath.Join(*dataDir, "tenants", w.ID+".db"))
+		},
+	})
+
+	cmd.AddCommand(&cobra.Command{
+		Use: "backup <workspace> <dest-file>", Short: "Write a consistent snapshot of a workspace (VACUUM INTO)", Args: cobra.ExactArgs(2),
+		RunE: func(_ *cobra.Command, args []string) error {
+			ctl, err := openControl(*dataDir)
+			if err != nil {
+				return err
+			}
+			defer ctl.Close()
+			w, err := ctl.Workspace(args[0])
+			if err != nil {
+				return err
+			}
+			db, err := store.Open(filepath.Join(*dataDir, "tenants", w.ID+".db"))
+			if err != nil {
+				return err
+			}
+			defer db.Close()
+			return db.Backup(args[1])
+		},
+	})
+	return cmd
+}
+
+func verify(path string) error {
+	if _, err := os.Stat(path); err != nil {
+		return fmt.Errorf("workspace database: %w", err)
+	}
+	db, err := store.Open(path)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	snap, _, err := db.Load()
+	if err != nil {
+		return err
+	}
+	loaded, _ := json.Marshal(engine.NewState(snap).Snapshot())
+	rp := engine.NewReplayer()
+	if err := db.AllEvents(context.Background(), rp.Apply); err != nil {
+		return err
+	}
+	replayed, _ := json.Marshal(rp.State().Snapshot())
+	comments, err := db.AllComments(context.Background())
+	if err != nil {
+		return err
+	}
+	cj, _ := json.Marshal(comments)
+	rj, _ := json.Marshal(rp.Comments)
+	if string(loaded) != string(replayed) {
+		return fmt.Errorf("MISMATCH: projections differ from event replay (seq %d)", snap.LastSeq)
+	}
+	if len(comments) > 0 && string(cj) != string(rj) {
+		return fmt.Errorf("MISMATCH: comments differ from event replay")
+	}
+	fmt.Printf("ok: %d tickets, %d comments, seq %d — projections match event replay\n", len(snap.Tickets), len(comments), snap.LastSeq)
+	return nil
+}
+
+// backupLoop snapshots every workspace that changed since its last
+// snapshot (VACUUM INTO: consistent, compacted, doesn't block the writer).
+// Workspaces that are not loaded haven't changed since they were unloaded,
+// and were snapshotted while open.
+func backupLoop(ctx context.Context, log *slog.Logger, reg *tenant.Registry, systemDB, dir string, every time.Duration, keep int) {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		log.Error("backup dir", "err", err)
+		return
+	}
+	lastSeq := map[string]uint64{}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		stamp := time.Now().UTC().Format("20060102T150405Z")
+		reg.ForEach(func(h *tenant.Handle) {
+			seq := h.Tenant.CommittedSeq()
+			if seq == lastSeq[h.ID] {
+				return
+			}
+			dest := filepath.Join(dir, h.ID+"-"+stamp+".db")
+			if err := h.DB.Backup(dest); err != nil {
+				log.Error("backup failed", "workspace", h.ID, "err", err)
+				return
+			}
+			lastSeq[h.ID] = seq
+			prune(dir, h.ID+"-", keep)
+		})
+		// The control DB is small; snapshot it every round.
+		if err := vacuumInto(systemDB, filepath.Join(dir, "system-"+stamp+".db")); err != nil {
+			log.Error("system backup failed", "err", err)
+		} else {
+			prune(dir, "system-", keep)
+		}
+	}
+}
+
+func prune(dir, prefix string, keep int) {
+	matches, _ := filepath.Glob(filepath.Join(dir, prefix+"*.db"))
+	if len(matches) <= keep {
+		return
+	}
+	// Timestamps sort lexically.
+	for _, m := range matches[:len(matches)-keep] {
+		os.Remove(m)
+	}
+}
+
+func vacuumInto(src, dest string) error {
+	db, err := store.OpenReadOnly(src)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	_, err = db.Exec(`VACUUM INTO ?`, dest)
+	return err
+}

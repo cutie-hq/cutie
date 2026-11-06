@@ -1,0 +1,488 @@
+// Command qt is the quick-ticket CLI.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/brendanstennett/quick-ticket/internal/client"
+	"github.com/brendanstennett/quick-ticket/internal/replica"
+)
+
+var version = "dev"
+
+type config struct {
+	URL   string `json:"url"`
+	Token string `json:"token"`
+}
+
+var (
+	cfg       config
+	noReplica bool
+	asJSON    bool
+)
+
+func loadConfig() error {
+	if dir, err := os.UserConfigDir(); err == nil {
+		if b, err := os.ReadFile(filepath.Join(dir, "qt", "config.json")); err == nil {
+			if err := json.Unmarshal(b, &cfg); err != nil {
+				return fmt.Errorf("config: %w", err)
+			}
+		}
+	}
+	if v := os.Getenv("QT_URL"); v != "" {
+		cfg.URL = v
+	}
+	if v := os.Getenv("QT_TOKEN"); v != "" {
+		cfg.Token = v
+	}
+	if cfg.URL == "" || cfg.Token == "" {
+		return errors.New("set QT_URL and QT_TOKEN (or ~/.config/qt/config.json with url and token)")
+	}
+	return nil
+}
+
+func server() *client.Client { return client.New(cfg.URL, cfg.Token) }
+
+// reader prefers a fresh local replica (zero network RTT) for reads.
+func reader() *client.Client {
+	if !noReplica {
+		_, sock := replica.Paths(cfg.URL, cfg.Token)
+		if c := replica.LocalClient(sock, time.Minute); c != nil {
+			return c
+		}
+	}
+	return server()
+}
+
+func ctx() context.Context { return context.Background() }
+
+func main() {
+	root := &cobra.Command{
+		Use: "qt", Short: "quick-ticket CLI", Version: version, SilenceUsage: true,
+		PersistentPreRunE: func(*cobra.Command, []string) error { return loadConfig() },
+	}
+	root.PersistentFlags().BoolVar(&noReplica, "no-replica", false, "always read from the server (read-your-writes)")
+	root.PersistentFlags().BoolVar(&asJSON, "json", false, "print raw JSON")
+	root.AddCommand(meCmd(), claimCmd(), getCmd(), lsCmd(), newCmd(), editCmd(),
+		transitionCmd("advance", "Move to the next status (releases your lease)"),
+		transitionCmd("done", "Complete a ticket; prints what it unblocked"),
+		releaseCmd(), heartbeatCmd(), commentCmd(), planCmd(), watchCmd(), batchCmd(),
+		simpleGet("labels", "/v1/labels", "List labels with usage counts"),
+		simpleGet("statuses", "/v1/statuses", "List statuses"),
+		simpleGet("vocab", "/v1/vocabulary", "Statuses, labels and settings"),
+		syncCmd())
+	if err := root.Execute(); err != nil {
+		os.Exit(1)
+	}
+}
+
+func printJSON(raw json.RawMessage) error {
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		_, err = os.Stdout.Write(raw)
+		return err
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}
+
+func call(c *client.Client, method, path string, in any, opt ...client.Req) error {
+	var out json.RawMessage
+	if err := c.Do(ctx(), method, path, in, &out, opt...); err != nil {
+		return err
+	}
+	return printJSON(out)
+}
+
+func meCmd() *cobra.Command {
+	return &cobra.Command{Use: "me", Short: "Show the authenticated principal", RunE: func(*cobra.Command, []string) error {
+		return call(server(), "GET", "/v1/me", nil)
+	}}
+}
+
+func simpleGet(use, path, short string) *cobra.Command {
+	return &cobra.Command{Use: use, Short: short, RunE: func(*cobra.Command, []string) error {
+		return call(server(), "GET", path, nil)
+	}}
+}
+
+func claimCmd() *cobra.Command {
+	var r client.ClaimRequest
+	cmd := &cobra.Command{Use: "claim", Short: "Atomically lease the next claimable ticket", RunE: func(*cobra.Command, []string) error {
+		return call(server(), "POST", "/v1/claim", r)
+	}}
+	cmd.Flags().StringVar(&r.Status, "status", "", "stage queue (default: ready status)")
+	cmd.Flags().StringSliceVarP(&r.Labels, "label", "l", nil, "required labels (key:* allowed)")
+	cmd.Flags().StringVar(&r.Assignee, "assignee", "", "me, - (unassigned) or a name")
+	cmd.Flags().StringVar(&r.Parent, "parent", "", "only children of this ticket")
+	cmd.Flags().StringVar(&r.TTL, "ttl", "", "lease length, e.g. 10m")
+	return cmd
+}
+
+func getCmd() *cobra.Command {
+	var fields string
+	cmd := &cobra.Command{Use: "get <id>", Short: "Show a ticket", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+		return call(reader(), "GET", "/v1/tickets/"+a[0]+"?fields="+url.QueryEscape(fields), nil)
+	}}
+	cmd.Flags().StringVarP(&fields, "fields", "f", "all", "fields: all, default, +body, +comments, …")
+	return cmd
+}
+
+func lsCmd() *cobra.Command {
+	v := url.Values{}
+	var statuses, labels, categories []string
+	var ready, blocked bool
+	var assignee, parent, text, order, fields, cursor string
+	var limit int
+	cmd := &cobra.Command{Use: "ls", Short: "List tickets", RunE: func(cmd *cobra.Command, _ []string) error {
+		for _, s := range statuses {
+			v.Add("status", s)
+		}
+		for _, l := range labels {
+			v.Add("label", l)
+		}
+		for _, c := range categories {
+			v.Add("category", c)
+		}
+		if cmd.Flags().Changed("ready") {
+			v.Set("ready", strconv.FormatBool(ready))
+		}
+		if cmd.Flags().Changed("blocked") {
+			v.Set("blocked", strconv.FormatBool(blocked))
+		}
+		set := func(k, val string) {
+			if val != "" {
+				v.Set(k, val)
+			}
+		}
+		set("assignee", assignee)
+		set("parent", parent)
+		set("q", text)
+		set("order", order)
+		set("fields", fields)
+		set("cursor", cursor)
+		v.Set("limit", strconv.Itoa(limit))
+		c := reader()
+		if text != "" {
+			c = server() // full-text search is server-side
+		}
+		var raw json.RawMessage
+		if err := c.Do(ctx(), "GET", "/v1/tickets?"+v.Encode(), nil, &raw); err != nil {
+			return err
+		}
+		if asJSON || fields != "" {
+			return printJSON(raw)
+		}
+		var page client.Page
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return err
+		}
+		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		for _, t := range page.Items {
+			flag := ""
+			if t.Ready {
+				flag = "ready"
+			}
+			p := ""
+			if t.Priority != nil {
+				p = "P" + strconv.Itoa(*t.Priority)
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", t.ID, t.Status, p, flag, t.Assignee, t.Title, strings.Join(t.Labels, ","))
+		}
+		tw.Flush()
+		if page.NextCursor != "" {
+			fmt.Fprintf(os.Stderr, "(%d of %d; next: --cursor %s)\n", len(page.Items), page.Total, page.NextCursor)
+		}
+		return nil
+	}}
+	f := cmd.Flags()
+	f.StringSliceVarP(&statuses, "status", "s", nil, "status names")
+	f.StringSliceVarP(&labels, "label", "l", nil, "labels (all must match; key:* allowed)")
+	f.StringSliceVar(&categories, "category", nil, "todo, active, done, cancelled")
+	f.BoolVar(&ready, "ready", false, "only claimable tickets")
+	f.BoolVar(&blocked, "blocked", false, "only tickets with open dependencies")
+	f.StringVar(&assignee, "assignee", "", "name or - for unassigned")
+	f.StringVar(&parent, "parent", "", "children of this ticket")
+	f.StringVarP(&text, "query", "q", "", "full-text search")
+	f.StringVar(&order, "order", "", "n, -n or priority")
+	f.StringVar(&fields, "fields", "", "fields to return (implies --json)")
+	f.IntVar(&limit, "limit", 50, "max results")
+	f.StringVar(&cursor, "cursor", "", "page cursor")
+	return cmd
+}
+
+func readBody(body, file string) (string, error) {
+	if file == "" {
+		return body, nil
+	}
+	var b []byte
+	var err error
+	if file == "-" {
+		b, err = io.ReadAll(os.Stdin)
+	} else {
+		b, err = os.ReadFile(file)
+	}
+	return string(b), err
+}
+
+func newCmd() *cobra.Command {
+	var body, bodyFile, status, assignee, parent string
+	var labels, deps []string
+	var priority int
+	cmd := &cobra.Command{Use: "new <title>", Short: "Create a ticket", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, a []string) error {
+		b, err := readBody(body, bodyFile)
+		if err != nil {
+			return err
+		}
+		in := map[string]any{"title": a[0]}
+		put := func(k string, v any, ok bool) {
+			if ok {
+				in[k] = v
+			}
+		}
+		put("body", b, b != "")
+		put("status", status, status != "")
+		put("assignee", assignee, assignee != "")
+		put("parent", parent, parent != "")
+		put("labels", labels, len(labels) > 0)
+		put("depends_on", deps, len(deps) > 0)
+		put("priority", priority, cmd.Flags().Changed("priority"))
+		return call(server(), "POST", "/v1/tickets", in)
+	}}
+	f := cmd.Flags()
+	f.StringVarP(&body, "body", "b", "", "body (markdown)")
+	f.StringVar(&bodyFile, "body-file", "", "read body from file (- for stdin)")
+	f.StringVar(&status, "status", "", "initial status")
+	f.StringVar(&assignee, "assignee", "", "owner")
+	f.StringVar(&parent, "parent", "", "parent ticket")
+	f.StringSliceVarP(&labels, "label", "l", nil, "labels")
+	f.StringSliceVarP(&deps, "dep", "d", nil, "depends on")
+	f.IntVarP(&priority, "priority", "p", 2, "0 (urgent) – 3")
+	return cmd
+}
+
+func editCmd() *cobra.Command {
+	var title, body, bodyFile, status, assignee, parent string
+	var addL, rmL, addD, rmD []string
+	var priority int
+	var ifVersion uint64
+	cmd := &cobra.Command{Use: "edit <id>", Short: "Patch a ticket", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, a []string) error {
+		in := map[string]any{}
+		ch := cmd.Flags().Changed
+		if ch("title") {
+			in["title"] = title
+		}
+		if ch("body") || ch("body-file") {
+			b, err := readBody(body, bodyFile)
+			if err != nil {
+				return err
+			}
+			in["body"] = b
+		}
+		if ch("status") {
+			in["status"] = status
+		}
+		if ch("assignee") {
+			in["assignee"] = assignee
+		}
+		if ch("parent") {
+			in["parent"] = parent
+		}
+		if ch("priority") {
+			in["priority"] = priority
+		}
+		if ch("if-version") {
+			in["if_version"] = ifVersion
+		}
+		for k, v := range map[string][]string{"add_labels": addL, "remove_labels": rmL, "add_depends_on": addD, "remove_depends_on": rmD} {
+			if len(v) > 0 {
+				in[k] = v
+			}
+		}
+		return call(server(), "PATCH", "/v1/tickets/"+a[0], in)
+	}}
+	f := cmd.Flags()
+	f.StringVar(&title, "title", "", "")
+	f.StringVarP(&body, "body", "b", "", "replace body")
+	f.StringVar(&bodyFile, "body-file", "", "replace body from file (- for stdin)")
+	f.StringVar(&status, "status", "", "")
+	f.StringVar(&assignee, "assignee", "", "empty to unassign")
+	f.StringVar(&parent, "parent", "", "empty to clear")
+	f.IntVarP(&priority, "priority", "p", 2, "")
+	f.StringSliceVar(&addL, "add-label", nil, "")
+	f.StringSliceVar(&rmL, "rm-label", nil, "")
+	f.StringSliceVar(&addD, "add-dep", nil, "")
+	f.StringSliceVar(&rmD, "rm-dep", nil, "")
+	f.Uint64Var(&ifVersion, "if-version", 0, "fail unless the ticket is at this version")
+	return cmd
+}
+
+func transitionCmd(use, short string) *cobra.Command {
+	path := map[string]string{"advance": "advance", "done": "complete"}[use]
+	return &cobra.Command{Use: use + " <id>", Short: short, Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+		return call(server(), "POST", "/v1/tickets/"+a[0]+"/"+path, nil)
+	}}
+}
+
+func releaseCmd() *cobra.Command {
+	return &cobra.Command{Use: "release <id>", Short: "Give up your lease", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+		return call(server(), "POST", "/v1/tickets/"+a[0]+"/release", nil)
+	}}
+}
+
+func heartbeatCmd() *cobra.Command {
+	var ttl string
+	cmd := &cobra.Command{Use: "heartbeat <id>", Short: "Extend your lease", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+		in := map[string]any{}
+		if ttl != "" {
+			in["ttl"] = ttl
+		}
+		return call(server(), "POST", "/v1/tickets/"+a[0]+"/heartbeat", in)
+	}}
+	cmd.Flags().StringVar(&ttl, "ttl", "", "e.g. 10m")
+	return cmd
+}
+
+func commentCmd() *cobra.Command {
+	return &cobra.Command{Use: "comment <id> <text>", Short: "Add a comment", Args: cobra.ExactArgs(2), RunE: func(_ *cobra.Command, a []string) error {
+		return call(server(), "POST", "/v1/tickets/"+a[0]+"/comments", map[string]string{"body": a[1]})
+	}}
+}
+
+func planCmd() *cobra.Command {
+	return &cobra.Command{Use: "plan <id>", Short: "Show parallel waves and the critical path", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+		var raw json.RawMessage
+		if err := reader().Do(ctx(), "GET", "/v1/plan/"+a[0], nil, &raw); err != nil {
+			return err
+		}
+		if asJSON {
+			return printJSON(raw)
+		}
+		var p struct {
+			Waves [][]struct {
+				ID, Title, Status string
+				Ready             bool
+				LeasedBy          string `json:"leased_by"`
+			} `json:"waves"`
+			CriticalPath     []string `json:"critical_path"`
+			Done             []string `json:"done"`
+			ExternalBlockers []string `json:"external_blockers"`
+		}
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return err
+		}
+		for i, w := range p.Waves {
+			fmt.Printf("wave %d:\n", i+1)
+			for _, n := range w {
+				extra := ""
+				if n.Ready {
+					extra = " (ready)"
+				}
+				if n.LeasedBy != "" {
+					extra = " (leased by " + n.LeasedBy + ")"
+				}
+				fmt.Printf("  %-8s %-12s %s%s\n", n.ID, n.Status, n.Title, extra)
+			}
+		}
+		if len(p.CriticalPath) > 0 {
+			fmt.Printf("critical path: %s\n", strings.Join(p.CriticalPath, " → "))
+		}
+		if len(p.ExternalBlockers) > 0 {
+			fmt.Printf("blocked outside this plan by: %s\n", strings.Join(p.ExternalBlockers, ", "))
+		}
+		if len(p.Done) > 0 {
+			fmt.Printf("done: %d\n", len(p.Done))
+		}
+		return nil
+	}}
+}
+
+func watchCmd() *cobra.Command {
+	var since string
+	var types, ids []string
+	cmd := &cobra.Command{Use: "watch", Short: "Stream changes (SSE)", RunE: func(*cobra.Command, []string) error {
+		q := url.Values{}
+		if since != "" {
+			q.Set("since", since)
+		}
+		if len(types) > 0 {
+			q.Set("types", strings.Join(types, ","))
+		}
+		if len(ids) > 0 {
+			q.Set("ids", strings.Join(ids, ","))
+		}
+		c, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+		return server().Watch(c, q, func(e client.Event) error {
+			if asJSON {
+				b, _ := json.Marshal(e)
+				fmt.Println(string(b))
+				return nil
+			}
+			fmt.Printf("%d %s %-16s %-6s %s %s\n", e.Seq, e.TS.Local().Format("15:04:05"), e.Type, e.ID, e.Actor, e.Data)
+			return nil
+		})
+	}}
+	cmd.Flags().StringVar(&since, "since", "", "resume after this cursor")
+	cmd.Flags().StringSliceVar(&types, "types", nil, "event types or prefixes (ticket, lease, comment.added…)")
+	cmd.Flags().StringSliceVar(&ids, "ids", nil, "only these tickets")
+	return cmd
+}
+
+func batchCmd() *cobra.Command {
+	var file string
+	cmd := &cobra.Command{Use: "batch -f <file|->", Short: "Apply an atomic batch ({\"ops\":[…]} or a bare array)", RunE: func(*cobra.Command, []string) error {
+		raw, err := readBody("", file)
+		if err != nil {
+			return err
+		}
+		body := strings.TrimSpace(raw)
+		if strings.HasPrefix(body, "[") {
+			body = `{"ops":` + body + `}`
+		}
+		return call(server(), "POST", "/v1/batch", json.RawMessage(body))
+	}}
+	cmd.Flags().StringVarP(&file, "file", "f", "-", "batch JSON file (- for stdin)")
+	return cmd
+}
+
+func syncCmd() *cobra.Command {
+	return &cobra.Command{Use: "sync", Short: "Run a local replica; reads (get, ls, plan) then skip the network", RunE: func(*cobra.Command, []string) error {
+		log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+		cache, sock := replica.Paths(cfg.URL, cfg.Token)
+		r, err := replica.Open(server(), cache, log)
+		if err != nil {
+			return err
+		}
+		c, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+		errc := make(chan error, 2)
+		go func() { errc <- r.Run(c) }()
+		go func() { errc <- r.Serve(c, sock) }()
+		log.Info("replica running", "socket", sock, "cache", cache, "cursor", r.Cursor())
+		select {
+		case <-c.Done():
+			return nil
+		case err := <-errc:
+			return err
+		}
+	}}
+}

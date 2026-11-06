@@ -1,0 +1,265 @@
+// Package model holds the core quick-ticket domain types shared by every layer.
+package model
+
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Category is one of the four hard-coded status categories. All system
+// semantics (readiness, claiming, unblocking) key off the category.
+type Category uint8
+
+const (
+	Todo Category = iota
+	Active
+	Done
+	Cancelled
+)
+
+var categoryNames = [...]string{"todo", "active", "done", "cancelled"}
+
+func (c Category) String() string {
+	if int(c) < len(categoryNames) {
+		return categoryNames[c]
+	}
+	return "unknown"
+}
+
+func ParseCategory(s string) (Category, error) {
+	for i, n := range categoryNames {
+		if n == s {
+			return Category(i), nil
+		}
+	}
+	return 0, Invalid("unknown category %q", s).WithHint("one of todo, active, done, cancelled")
+}
+
+func (c Category) MarshalJSON() ([]byte, error) { return json.Marshal(c.String()) }
+func (c *Category) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return err
+	}
+	v, err := ParseCategory(s)
+	*c = v
+	return err
+}
+
+// Status is a team-named status mapped onto a category.
+type Status struct {
+	ID            uint16   `json:"id"`
+	Name          string   `json:"name"`
+	Category      Category `json:"category"`
+	Position      int      `json:"position"`
+	SatisfiesDeps bool     `json:"satisfies_deps,omitempty"`
+}
+
+// Satisfies reports whether a ticket in this status satisfies the
+// dependencies of tickets that depend on it.
+func (s Status) Satisfies() bool {
+	return s.Category == Done || s.Category == Cancelled || s.SatisfiesDeps
+}
+
+// Link is a non-scheduling reference to another ticket.
+type Link struct {
+	Type   string `json:"type"`
+	Target uint32 `json:"target"`
+}
+
+// Priority bounds. 0 is most urgent.
+const (
+	MinPriority     = 0
+	MaxPriority     = 3
+	DefaultPriority = 2
+)
+
+// Ticket is immutable once published into engine state: every mutation
+// produces a new *Ticket, so readers may hold a pointer outside any lock.
+type Ticket struct {
+	N          uint32          `json:"n"`
+	Title      string          `json:"title"`
+	Body       string          `json:"body,omitempty"`
+	StatusID   uint16          `json:"status_id"`
+	Assignee   string          `json:"assignee,omitempty"`
+	Priority   uint8           `json:"priority"`
+	Labels     []uint32        `json:"labels,omitempty"`     // sorted label ids
+	Parent     uint32          `json:"parent,omitempty"`     // 0 = none
+	DependsOn  []uint32        `json:"depends_on,omitempty"` // sorted
+	Links      []Link          `json:"links,omitempty"`
+	Meta       json.RawMessage `json:"meta,omitempty"`
+	Version    uint64          `json:"version"`
+	CreatedSeq uint64          `json:"created_seq"`
+	UpdatedSeq uint64          `json:"updated_seq"`
+	CreatedAt  time.Time       `json:"created_at"`
+	UpdatedAt  time.Time       `json:"updated_at"`
+}
+
+// Clone returns a deep copy suitable for mutation.
+func (t *Ticket) Clone() *Ticket {
+	c := *t
+	c.Labels = append([]uint32(nil), t.Labels...)
+	c.DependsOn = append([]uint32(nil), t.DependsOn...)
+	c.Links = append([]Link(nil), t.Links...)
+	if t.Meta != nil {
+		c.Meta = append(json.RawMessage(nil), t.Meta...)
+	}
+	return &c
+}
+
+// Lease is an active, expiring claim on a ticket for one status (stage).
+type Lease struct {
+	Holder     string    `json:"holder"`
+	StatusID   uint16    `json:"status_id"`
+	AcquiredAt time.Time `json:"acquired_at"`
+	ExpiresAt  time.Time `json:"expires_at"`
+}
+
+// Comment is an append-only note on a ticket.
+type Comment struct {
+	ID        uint64    `json:"id"`
+	N         uint32    `json:"-"`
+	Author    string    `json:"author"`
+	Body      string    `json:"body"`
+	Seq       uint64    `json:"-"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// Event is one durable mutation in a tenant's log. Payload is the external
+// (name-based) representation of what changed, sufficient for replay.
+type Event struct {
+	Seq     uint64          `json:"seq"`
+	TS      time.Time       `json:"ts"`
+	Actor   string          `json:"actor"`
+	Type    string          `json:"type"`
+	Ticket  uint32          `json:"-"`
+	ID      string          `json:"id,omitempty"`
+	Payload json.RawMessage `json:"data,omitempty"`
+}
+
+// Event types.
+const (
+	EvTicketCreated   = "ticket.created"
+	EvTicketUpdated   = "ticket.updated"
+	EvLeaseAcquired   = "lease.acquired"
+	EvLeaseRenewed    = "lease.renewed"
+	EvLeaseReleased   = "lease.released"
+	EvLeaseExpired    = "lease.expired"
+	EvCommentAdded    = "comment.added"
+	EvStatusesSet     = "statuses.set"
+	EvLabelsCreated   = "labels.created"
+	EvSettingsUpdated = "settings.updated"
+)
+
+// Scope is a token's permission level within its workspace.
+type Scope uint8
+
+const (
+	ScopeRead Scope = iota + 1
+	ScopeWrite
+	ScopeAdmin
+)
+
+func (s Scope) String() string {
+	switch s {
+	case ScopeRead:
+		return "read"
+	case ScopeWrite:
+		return "write"
+	case ScopeAdmin:
+		return "admin"
+	}
+	return "none"
+}
+
+func ParseScope(s string) (Scope, error) {
+	switch s {
+	case "read":
+		return ScopeRead, nil
+	case "write":
+		return ScopeWrite, nil
+	case "admin":
+		return ScopeAdmin, nil
+	}
+	return 0, Invalid("unknown scope %q", s).WithHint("one of read, write, admin")
+}
+
+// Actor is the authenticated principal performing an operation.
+type Actor struct {
+	Workspace string
+	Name      string
+	Scope     Scope
+}
+
+func (a Actor) Can(s Scope) bool { return a.Scope >= s }
+
+// FormatID renders a ticket number as its external id.
+func FormatID(n uint32) string {
+	if n == 0 {
+		return ""
+	}
+	return "T-" + strconv.FormatUint(uint64(n), 10)
+}
+
+// ParseID accepts "T-12", "t-12" or "12".
+func ParseID(s string) (uint32, error) {
+	s = strings.TrimSpace(s)
+	if len(s) > 2 && (s[0] == 'T' || s[0] == 't') && s[1] == '-' {
+		s = s[2:]
+	}
+	v, err := strconv.ParseUint(s, 10, 32)
+	if err != nil || v == 0 {
+		return 0, Invalid("invalid ticket id %q", s).WithHint("ids look like T-123")
+	}
+	return uint32(v), nil
+}
+
+// Error is the single error type surfaced across the API.
+type Error struct {
+	Code    string         `json:"code"`
+	Message string         `json:"message"`
+	Hint    string         `json:"hint,omitempty"`
+	Extra   map[string]any `json:"extra,omitempty"`
+}
+
+func (e *Error) Error() string { return e.Code + ": " + e.Message }
+
+func (e *Error) WithHint(h string) *Error { e.Hint = h; return e }
+
+func (e *Error) With(k string, v any) *Error {
+	if e.Extra == nil {
+		e.Extra = map[string]any{}
+	}
+	e.Extra[k] = v
+	return e
+}
+
+func newErr(code, format string, args ...any) *Error {
+	return &Error{Code: code, Message: fmt.Sprintf(format, args...)}
+}
+
+// Error codes.
+const (
+	CodeInvalid      = "invalid"
+	CodeNotFound     = "not_found"
+	CodeConflict     = "version_conflict"
+	CodeCycle        = "cycle"
+	CodeForbidden    = "forbidden"
+	CodeUnauthorized = "unauthorized"
+	CodeLeaseHeld    = "lease_held"
+	CodeNoWork       = "no_work"
+	CodeUnknownLabel = "unknown_label"
+	CodeUnavailable  = "unavailable"
+	CodeInternal     = "internal"
+)
+
+func Invalid(f string, a ...any) *Error   { return newErr(CodeInvalid, f, a...) }
+func NotFound(f string, a ...any) *Error  { return newErr(CodeNotFound, f, a...) }
+func Conflict(f string, a ...any) *Error  { return newErr(CodeConflict, f, a...) }
+func Forbidden(f string, a ...any) *Error { return newErr(CodeForbidden, f, a...) }
+func Errf(code, f string, a ...any) *Error {
+	return newErr(code, f, a...)
+}

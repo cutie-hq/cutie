@@ -493,10 +493,10 @@ draft above. Where they conflict, this section wins.
   join tables (memory is the index; fewer statements per commit).
   Automatic checkpoints are disabled; a background connection runs PASSIVE
   checkpoints so the writer never pays for one inside a commit.
-- **Durability modes** (`qtd serve --sync`): `full` (default; fsync per
+- **Durability modes** (`qt serve --sync`): `full` (default; fsync per
   group commit, survives power loss) or `normal` (survives a process crash;
   may lose the last few ms on power loss/OS crash).
-- **Events are the source of truth.** `qtd admin verify` replays the log
+- **Events are the source of truth.** `qt admin verify` replays the log
   and checks it reproduces the stored projections exactly. Admin tools open
   tenant DBs read-only and refuse a schema that differs from the binary's.
 - **Idempotency keys** are scoped to principal + method + path and honoured

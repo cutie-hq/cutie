@@ -1,4 +1,5 @@
-// Command qtd is the quick-ticket server.
+// Server-side commands: `qt serve` runs the API server and `qt admin`
+// administers workspaces and tokens directly on the data directory.
 package main
 
 import (
@@ -28,20 +29,17 @@ import (
 	"github.com/brendanstennett/quick-ticket/internal/tenant"
 )
 
-var version = "dev"
-
-func main() {
-	if err := root().Execute(); err != nil {
-		os.Exit(1)
+// serverCmds returns `serve` and `admin`. They work on a local data
+// directory, so they skip the client's QT_URL/QT_TOKEN config.
+func serverCmds() []*cobra.Command {
+	dataDir := new(string)
+	var cmds []*cobra.Command
+	for _, c := range []*cobra.Command{serveCmd(dataDir), adminCmd(dataDir)} {
+		c.PersistentFlags().StringVar(dataDir, "data", envOr("QT_DATA", "./data"), "data directory (env QT_DATA)")
+		c.PersistentPreRunE = func(*cobra.Command, []string) error { return nil }
+		cmds = append(cmds, c)
 	}
-}
-
-func root() *cobra.Command {
-	var dataDir string
-	cmd := &cobra.Command{Use: "qtd", Short: "quick-ticket server", Version: version, SilenceUsage: true}
-	cmd.PersistentFlags().StringVar(&dataDir, "data", envOr("QT_DATA", "./data"), "data directory (env QT_DATA)")
-	cmd.AddCommand(serveCmd(&dataDir), adminCmd(&dataDir))
-	return cmd
+	return cmds
 }
 
 func envOr(k, def string) string {
@@ -51,11 +49,27 @@ func envOr(k, def string) string {
 	return def
 }
 
-func openControl(dataDir string) (*control.Control, error) {
+// createControl opens the control database, creating the data directory
+// if needed (serve and create-workspace bootstrap a new install).
+func createControl(dataDir string) (*control.Control, error) {
 	if err := os.MkdirAll(dataDir, 0o750); err != nil {
 		return nil, err
 	}
 	return control.Open(filepath.Join(dataDir, "system.db"))
+}
+
+// openControl opens an existing control database. qt is also the everyday
+// CLI, so an admin command run away from the server must fail rather than
+// quietly create an empty install in the working directory.
+func openControl(dataDir string) (*control.Control, error) {
+	path := filepath.Join(dataDir, "system.db")
+	if _, err := os.Stat(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("no quick-ticket data directory at %s (no system.db): run admin commands on the server host, with --data or QT_DATA pointing at its data directory", dataDir)
+		}
+		return nil, err
+	}
+	return control.Open(path)
 }
 
 func serveCmd(dataDir *string) *cobra.Command {
@@ -79,7 +93,7 @@ func serveCmd(dataDir *string) *cobra.Command {
 				return fmt.Errorf("--sync must be full or normal, got %q", syncMode)
 			}
 
-			ctl, err := openControl(*dataDir)
+			ctl, err := createControl(*dataDir)
 			if err != nil {
 				return err
 			}
@@ -127,7 +141,7 @@ func serveCmd(dataDir *string) *cobra.Command {
 			if internalAddr != "" {
 				go func() { errc <- internal.ListenAndServe() }()
 			}
-			log.Info("qtd listening", "sync", syncMode, "addr", addr, "internal", internalAddr, "data", *dataDir, "version", version)
+			log.Info("server listening", "sync", syncMode, "addr", addr, "internal", internalAddr, "data", *dataDir, "version", version)
 
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
@@ -159,7 +173,7 @@ func serveCmd(dataDir *string) *cobra.Command {
 	return cmd
 }
 
-func printJSON(v any) error {
+func printValue(v any) error {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)
@@ -171,7 +185,7 @@ func adminCmd(dataDir *string) *cobra.Command {
 	cmd.AddCommand(&cobra.Command{
 		Use: "create-workspace <name>", Short: "Create a workspace", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
-			ctl, err := openControl(*dataDir)
+			ctl, err := createControl(*dataDir)
 			if err != nil {
 				return err
 			}
@@ -180,7 +194,7 @@ func adminCmd(dataDir *string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return printJSON(w)
+			return printValue(w)
 		},
 	})
 
@@ -196,7 +210,10 @@ func adminCmd(dataDir *string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return printJSON(ws)
+			if ws == nil {
+				ws = []control.Workspace{}
+			}
+			return printValue(ws)
 		},
 	})
 
@@ -221,7 +238,7 @@ func adminCmd(dataDir *string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return printJSON(map[string]any{"token": raw, "info": info, "workspace": w.ID})
+			return printValue(map[string]any{"token": raw, "info": info, "workspace": w.ID})
 		},
 	}
 	tok.Flags().StringVar(&scope, "scope", "write", "read, write or admin")
@@ -243,7 +260,7 @@ func adminCmd(dataDir *string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return printJSON(ts)
+			return printValue(ts)
 		},
 	})
 

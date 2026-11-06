@@ -1,4 +1,5 @@
-// Command qt is the quick-ticket CLI.
+// Command qt is quick-ticket: the CLI (talks to a server over HTTP), the
+// server itself (`qt serve`) and its admin tools (`qt admin`).
 package main
 
 import (
@@ -89,6 +90,7 @@ func main() {
 		simpleGet("stats", "/v1/stats", "Workspace counts: by status, ready, blocked, leased"),
 		historyCmd(),
 		syncCmd())
+	root.AddCommand(serverCmds()...)
 	if err := root.Execute(); err != nil {
 		os.Exit(1)
 	}

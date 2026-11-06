@@ -11,7 +11,7 @@ write_files:
           flush_interval -1
         }
       }
-  - path: /etc/systemd/system/qtd.service
+  - path: /etc/systemd/system/quick-ticket.service
     content: |
       [Unit]
       Description=quick-ticket server
@@ -19,11 +19,11 @@ write_files:
       Requires=docker.service data.mount
       [Service]
       Restart=always
-      ExecStartPre=-/usr/bin/docker rm -f qtd
-      ExecStart=/usr/bin/docker run --name qtd --network host \
+      ExecStartPre=-/usr/bin/docker rm -f quick-ticket
+      ExecStart=/usr/bin/docker run --name quick-ticket --network host \
         -v /data:/data -e QT_SYNC=${sync_mode} -e QT_ADDR=127.0.0.1:8080 -e QT_INTERNAL_ADDR=127.0.0.1:9090 \
         -e QT_BACKUP_DIR=/data/backups ${image} serve
-      ExecStop=/usr/bin/docker stop -t 15 qtd
+      ExecStop=/usr/bin/docker stop -t 15 quick-ticket
       [Install]
       WantedBy=multi-user.target
   - path: /etc/systemd/system/caddy.service
@@ -70,4 +70,4 @@ runcmd:
     mount /data
     chown 65532:65532 /data
   - systemctl daemon-reload
-  - systemctl enable --now qtd caddy qt-backup-ship.timer
+  - systemctl enable --now quick-ticket caddy qt-backup-ship.timer

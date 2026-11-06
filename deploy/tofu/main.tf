@@ -1,7 +1,7 @@
 # quick-ticket: single-node deployment in a Canadian AWS region.
 #
-# One EC2 instance runs qtd (+ Caddy for TLS) with the data directory on a
-# dedicated EBS volume. qtd writes periodic consistent snapshots, which a
+# One EC2 instance runs `qt serve` (+ Caddy for TLS) with the data directory on a
+# dedicated EBS volume. The server writes periodic consistent snapshots, which a
 # systemd timer ships to an S3 bucket in the same region.
 #
 # Validated with `tofu validate` (OpenTofu 1.9.1). Not yet planned/applied

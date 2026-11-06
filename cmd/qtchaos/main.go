@@ -1,9 +1,9 @@
-// Command qtchaos breaks a real qtd process while agents, an SSE watcher
+// Command qtchaos breaks a real `qt serve` process while agents, an SSE watcher
 // and a local replica are using it, then checks that nothing was lost,
 // duplicated or diverged.
 //
 // Faults injected while the workload runs:
-//   - qtd is SIGKILLed, SIGTERMed or SIGSTOPped/SIGCONTed at random
+//   - the server is SIGKILLed, SIGTERMed or SIGSTOPped/SIGCONTed at random
 //   - every client connection goes through a proxy that delays traffic,
 //     resets connections and truncates responses
 //   - the replica is stopped at random and its cache file is torn
@@ -15,7 +15,7 @@
 //   - the change feed is gap-free and replays to the server's state
 //   - the SSE watcher saw every event exactly once, in order
 //   - the replica matches the server field-for-field
-//   - `qtd admin verify` passes (projections == event replay)
+//   - `qt admin verify` passes (projections == event replay)
 package main
 
 import (
@@ -52,13 +52,13 @@ import (
 )
 
 var (
-	qtdBin   = flag.String("qtd", "bin/qtd", "qtd binary")
+	qtBin    = flag.String("qt", "bin/qt", "qt binary (runs `qt serve` and `qt admin`)")
 	dir      = flag.String("dir", "", "work directory (default: a new temp dir)")
 	duration = flag.Duration("duration", 60*time.Second, "how long to inject faults")
 	writers  = flag.Int("writers", 8, "concurrent writer agents")
-	syncMode = flag.String("sync", "full", "qtd --sync mode")
-	noKill   = flag.Bool("no-kill", false, "don't signal qtd (network + replica faults only)")
-	lockDB   = flag.Bool("lock", false, "instead of signalling qtd, hold the workspace's SQLite write lock from another connection (forces commit failures)")
+	syncMode = flag.String("sync", "full", "qt serve --sync mode")
+	noKill   = flag.Bool("no-kill", false, "don't signal the server (network + replica faults only)")
+	lockDB   = flag.Bool("lock", false, "instead of signalling the server, hold the workspace's SQLite write lock from another connection (forces commit failures)")
 	seed     = flag.Uint64("seed", uint64(time.Now().UnixNano()), "random seed (fault schedule and workload)")
 	scenario = flag.String("scenario", "", "run a targeted scenario instead: restore | evict")
 )
@@ -86,20 +86,20 @@ func main() {
 	}
 	fmt.Println("work dir:", *dir, "seed:", *seed)
 	data := filepath.Join(*dir, "data")
-	bin, err := filepath.Abs(*qtdBin)
+	bin, err := filepath.Abs(*qtBin)
 	must(err)
 
 	// --- bootstrap -----------------------------------------------------------
 	var ws struct {
 		ID string `json:"id"`
 	}
-	must(json.Unmarshal(run(bin, "--data", data, "admin", "create-workspace", "chaos"), &ws))
+	must(json.Unmarshal(run(bin, "admin", "--data", data, "create-workspace", "chaos"), &ws))
 	var tok struct {
 		Token string `json:"token"`
 	}
-	must(json.Unmarshal(run(bin, "--data", data, "admin", "create-token", "chaos", "chaos-admin", "--scope", "admin"), &tok))
+	must(json.Unmarshal(run(bin, "admin", "--data", data, "create-token", "chaos", "chaos-admin", "--scope", "admin"), &tok))
 
-	srv := &server{bin: bin, data: data, addr: freeAddr(), log: filepath.Join(*dir, "qtd.log")}
+	srv := &server{bin: bin, data: data, addr: freeAddr(), log: filepath.Join(*dir, "server.log")}
 	srv.start()
 	defer srv.stop()
 
@@ -233,7 +233,7 @@ func main() {
 
 	srv.signal(syscall.SIGTERM)
 	srv.wait()
-	out, err := exec.Command(bin, "--data", data, "admin", "verify", ws.ID).CombinedOutput()
+	out, err := exec.Command(bin, "admin", "--data", data, "verify", ws.ID).CombinedOutput()
 	fmt.Printf("admin verify: %s", out)
 	if err != nil {
 		failf("admin verify: %v", err)
@@ -275,7 +275,7 @@ func freeAddr() string {
 	return l.Addr().String()
 }
 
-// --- qtd process --------------------------------------------------------------
+// --- server process --------------------------------------------------------------
 
 type server struct {
 	bin, data, addr, log string
@@ -287,7 +287,7 @@ type server struct {
 func (s *server) start() {
 	lf, err := os.OpenFile(s.log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	must(err)
-	cmd := exec.Command(s.bin, "--data", s.data, "serve", "--addr", s.addr, "--internal-addr", "",
+	cmd := exec.Command(s.bin, "serve", "--data", s.data, "--addr", s.addr, "--internal-addr", "",
 		"--sync", *syncMode, "--idle-evict", "3s", "--backup-dir", filepath.Join(filepath.Dir(s.data), "backups"), "--backup-every", "2s")
 	cmd.Stdout, cmd.Stderr = lf, lf
 	must(cmd.Start())
@@ -303,7 +303,7 @@ func (s *server) start() {
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	must(fmt.Errorf("qtd did not start; see %s", s.log))
+	must(fmt.Errorf("qt serve did not start; see %s", s.log))
 }
 
 func (s *server) signal(sig os.Signal) {
@@ -321,7 +321,7 @@ func (s *server) wait() {
 	select {
 	case <-d:
 	case <-time.After(15 * time.Second):
-		failf("qtd did not exit within 15s of a signal")
+		failf("qt serve did not exit within 15s of a signal")
 		s.signal(syscall.SIGKILL)
 		<-d
 	}
@@ -921,7 +921,7 @@ func scenarioRestore(srv *server, token, wsID string) {
 	r, cancel, errc := startReplica(c, filepath.Join(*dir, "replica.jsonl"))
 	creates(c, 20, "before-backup")
 	snap := filepath.Join(*dir, "snap.db")
-	run(srv.bin, "--data", srv.data, "admin", "backup", wsID, snap)
+	run(srv.bin, "admin", "--data", srv.data, "backup", wsID, snap)
 	s1 := cursorOf(c)
 	creates(c, 20, "lost-after-backup")
 	s2 := cursorOf(c)

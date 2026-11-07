@@ -80,9 +80,12 @@ gofmt -l internal cmd
 make web          # build web/ into internal/ui/dist (embedded by qt)
 make release      # web + build: qt with the UI inside
 make dev          # qt serve + qtsim agents + Vite on :5180 (scripts/dev.sh)
+make openapi      # regenerate docs/openapi.json + web/src/lib/api/schema.d.ts
+make openapi-check  # fail if either generated file is stale
 
 cd web && npm run check      # svelte-check; must be 0 errors
 cd web && npm run dev:mock   # UI on the in-browser simulator, no server
+cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 ```
 
 - **Never run bare `go test` / `go build`.** The `sqlite_fts5` build tag is
@@ -159,6 +162,9 @@ cd web && npm run dev:mock   # UI on the in-browser simulator, no server
 - `lib/store.svelte.ts` is the board store: `SvelteMap` of tickets, changes
   queued and applied once per animation frame, optimistic `patch` with rollback.
   Server state arrives as full post-images (`Change`), never diffs.
+- `lib/api/schema.d.ts` is generated from `docs/openapi.json`
+  (`make openapi`); never edit it by hand. Use its types for wire shapes
+  instead of hand-writing interfaces.
 - `lib/backend/transport.ts` is the seam. `http.ts` (`HttpBackend`) loads
   `/v1/snapshot`, follows `/v1/ws`, and folds server diffs into a shadow map
   to produce post-images; label names are interned to stable numeric ids.
@@ -174,7 +180,8 @@ cd web && npm run dev:mock   # UI on the in-browser simulator, no server
 
 ## Verifying changes
 
-- Go: `make test` (race), `make vet`, gofmt. API tests run against real
+- Go: `make test` (race), `make vet`, gofmt. After changing a route or a
+  wire type: `make openapi`, then `make openapi-check` once committed. API tests run against real
   SQLite in temp dirs — never mock the store.
 - Sync, watch, replica or commit-path changes: run the chaos harness and
   require `PASS`:

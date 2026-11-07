@@ -1,9 +1,15 @@
 # Go checks on every branch push and merge request: gofmt, vet, and the
 # race-enabled test suite. The Makefile sets GOFLAGS=-tags=sqlite_fts5, and the
 # Debian-based golang image ships gcc, which CGO (mattn/go-sqlite3) needs.
+#
+# On the default branch, the image is then built and pushed to this project's
+# container registry as :<short sha> and :latest. Deployment is deliberately
+# not defined here: a deployment can point the project at its own CI file that
+# includes this one and adds a deploy job.
 
 stages:
   - test
+  - build
 
 variables:
   GOPATH: $CI_PROJECT_DIR/.go
@@ -25,3 +31,26 @@ test:
     - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
       when: never
     - if: $CI_COMMIT_BRANCH
+
+# Rootless BuildKit: no Docker daemon and no privileged container. The runner
+# must allow Unconfined seccomp and AppArmor on the build container (rootlesskit
+# needs mount() for its user namespace).
+build-image:
+  stage: build
+  image:
+    name: moby/buildkit:v0.34.1-rootless
+    entrypoint: [""]
+  variables:
+    BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
+  script:
+    - mkdir -p ~/.docker
+    - echo "{\"auths\":{\"$CI_REGISTRY\":{\"auth\":\"$(printf '%s:%s' "$CI_REGISTRY_USER" "$CI_JOB_TOKEN" | base64 | tr -d '\n')\"}}}" > ~/.docker/config.json
+    - |
+      buildctl-daemonless.sh build \
+        --frontend dockerfile.v0 \
+        --local context="$CI_PROJECT_DIR" \
+        --local dockerfile="$CI_PROJECT_DIR" \
+        --opt build-arg:VERSION="$CI_COMMIT_SHORT_SHA" \
+        --output type=image,\"name=$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA,$CI_REGISTRY_IMAGE:latest\",push=true
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

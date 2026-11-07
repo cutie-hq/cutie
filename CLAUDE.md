@@ -90,7 +90,7 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 
 - **Never run bare `go test` / `go build`.** The `sqlite_fts5` build tag is
   required and the Makefile sets it (`GOFLAGS=-tags=sqlite_fts5`); without it
-  the store panics at init. Outside make: `GOFLAGS=-tags=sqlite_fts5 go test …`.
+  the store panics at init. Outside make: `GOFLAGS=-tags=sqlite_fts5 go test ...`.
 - CGO is required (`mattn/go-sqlite3`).
 - gopls often reports stale "undefined" errors in this repo after edits; trust
   `make build` / `make vet`, not the editor diagnostics.
@@ -144,7 +144,7 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 
 ## Auth
 
-- Bearer tokens `qt_…`, scopes `read` / `write` / `admin`. Auth is cached;
+- Bearer tokens `qt_...`, scopes `read` / `write` / `admin`. Auth is cached;
   revoking a token clears the cache.
 - **Browser sessions:** `POST /v1/session {token}` sets cookie `qt_session`
   (the token itself; HttpOnly, SameSite=Strict, Secure behind TLS). The cookie
@@ -165,7 +165,7 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 - `lib/api/schema.d.ts` is generated from `docs/openapi.json`
   (`make openapi`); never edit it by hand. Only `lib/api/types.ts` imports
   it: that module gives the schemas friendly aliases (`WriteResult`,
-  `UpdateInput`, `Priority`, …), and the rest of the app imports wire types
+  `UpdateInput`, `Priority`, ...), and the rest of the app imports wire types
   from there. Never hand-write a wire shape; add an alias when a call needs
   one, and annotate every request with them (`req<Res, Body>`).
 - `lib/types.ts` holds UI-owned shapes (`Ticket` with interned label ids,

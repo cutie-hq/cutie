@@ -41,7 +41,7 @@
 			type="password"
 			autocomplete="current-password"
 			bind:value={token}
-			placeholder="qt_…"
+			placeholder="qt_..."
 			class="mt-1.5 h-9 w-full rounded-md border border-hairline bg-transparent px-3 text-[13.5px] focus:border-signal focus:outline-none"
 		/>
 		<p class="mt-2 text-[12.5px] text-muted-ink">
@@ -51,6 +51,6 @@
 		{#if error}
 			<p class="mt-3 text-[13px] text-destructive" role="alert">{error}</p>
 		{/if}
-		<Button type="submit" class="mt-5 w-full" disabled={!token.trim() || busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
+		<Button type="submit" class="mt-5 w-full" disabled={!token.trim() || busy}>{busy ? 'Signing in...' : 'Sign in'}</Button>
 	</form>
 </div>

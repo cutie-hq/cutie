@@ -12,10 +12,10 @@
 				? 'Agents paused'
 				: 'Live'
 			: board.link === 'reconnecting'
-				? 'Reconnecting…'
+				? 'Reconnecting...'
 				: board.link === 'signed-out'
 					? 'Signed out'
-					: 'Connecting…'
+					: 'Connecting...'
 	);
 </script>
 

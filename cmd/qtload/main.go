@@ -71,7 +71,7 @@ func main() {
 	}
 
 	// --- setup -------------------------------------------------------------
-	fmt.Printf("creating %d tickets in chains of %d…\n", *tickets, *chain)
+	fmt.Printf("creating %d tickets in chains of %d...\n", *tickets, *chain)
 	start := time.Now()
 	deps := map[string][]string{}
 	var all []string
@@ -164,7 +164,7 @@ func main() {
 		}()
 	}
 
-	fmt.Printf("running %d agents (+%d readers)…\n", *agents, *readers)
+	fmt.Printf("running %d agents (+%d readers)...\n", *agents, *readers)
 	start = time.Now()
 	var wg sync.WaitGroup
 	for i := 0; i < *agents; i++ {
@@ -225,7 +225,7 @@ func main() {
 	}
 
 	if *verify {
-		fmt.Println("\nverifying invariants from the event log…")
+		fmt.Println("\nverifying invariants from the event log...")
 		if err := verifyLog(ctx, admin, since, all, deps); err != nil {
 			fmt.Println("FAIL:", err)
 			os.Exit(1)

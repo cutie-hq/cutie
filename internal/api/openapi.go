@@ -12,7 +12,7 @@ package api
 //   - a field is required unless tagged omitempty/omitzero;
 //   - a pointer without omitempty is nullable; with omitempty it is optional
 //     but never null (responses omit empty values rather than send null);
-//   - struct tags: `jsonschema:"…"` is the description (shared with the MCP
+//   - struct tags: `jsonschema:"..."` is the description (shared with the MCP
 //     tool schemas), `enum:"a,b"` restricts the values.
 
 import (
@@ -209,7 +209,7 @@ func (s *Server) serveOpenAPI(w http.ResponseWriter, _ *http.Request) {
 }
 
 const specDescription = "Headless ticketing for teams of agents.\n\n" +
-	"Authenticate with `Authorization: Bearer qt_…`. The web UI uses the `qt_session` cookie " +
+	"Authenticate with `Authorization: Bearer qt_...`. The web UI uses the `qt_session` cookie " +
 	"from POST /v1/session; cookie-authenticated writes must be same-origin. MCP " +
 	"(streamable HTTP, bearer only) is served at /mcp and is not described here.\n\n" +
 	"Responses are terse: empty values are omitted, never sent as null, and ticket " +
@@ -270,7 +270,7 @@ func buildDocument(routes []route) *document {
 			},
 		},
 		SecuritySchemes: map[string]securityScheme{
-			"bearer":  {Type: "http", Scheme: "bearer", Description: "API token qt_…"},
+			"bearer":  {Type: "http", Scheme: "bearer", Description: "API token qt_..."},
 			"session": {Type: "apiKey", In: "cookie", Name: SessionCookie, Description: "Web UI session from POST /v1/session"},
 		},
 		Schemas: g.schemas,

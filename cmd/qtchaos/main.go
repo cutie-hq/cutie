@@ -483,7 +483,7 @@ func (w *writer) do(ctx context.Context, c *client.Client, method, path string, 
 		}
 		var ae *client.Error
 		if errors.As(err, &ae) && ae.Status < 500 && ae.API.Code != "unavailable" && ae.API.Code != "http_"+fmt.Sprint(ae.Status) {
-			return false // definite rejection (conflict, invalid, not found…)
+			return false // definite rejection (conflict, invalid, not found...)
 		}
 		if time.Now().After(end) {
 			w.led.gaveUp.Add(1)
@@ -535,7 +535,7 @@ func (w *writer) loop(ctx context.Context) {
 					w.do(ctx, w.c, "POST", "/v1/tickets/"+t.ID+"/release", nil, nil)
 				default:
 					w.do(ctx, w.c, "POST", "/v1/tickets/"+t.ID+"/heartbeat", map[string]any{"ttl": "6s"}, nil)
-					// …and abandon it: the lease must expire on its own.
+					// ...and abandon it: the lease must expire on its own.
 				}
 			}
 		case k < 65:
@@ -961,7 +961,7 @@ func scenarioEvict(srv *server, token string) {
 	defer cancel()
 	creates(c, 5, "warm")
 	waitFor("replica", func() bool { return r.Cursor() >= cursorOf(c) }, 10*time.Second)
-	fmt.Println("idle for 65s so the workspace is evicted under the replica's long-poll…")
+	fmt.Println("idle for 65s so the workspace is evicted under the replica's long-poll...")
 	time.Sleep(65 * time.Second)
 	b, _ := os.ReadFile(srv.log)
 	fmt.Println("evicted:", bytes.Contains(b, []byte("workspace evicted")))

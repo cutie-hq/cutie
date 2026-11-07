@@ -803,7 +803,7 @@ export interface components {
             next_cursor?: string;
         };
         SessionRequest: {
-            /** @description API token qt_… */
+            /** @description API token qt_... */
             token: string;
         };
         SettingsInput: {

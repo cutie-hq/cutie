@@ -146,7 +146,7 @@ func getCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "get <id>", Short: "Show a ticket", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
 		return call(reader(), "GET", "/v1/tickets/"+a[0]+"?fields="+url.QueryEscape(fields), nil)
 	}}
-	cmd.Flags().StringVarP(&fields, "fields", "f", "all", "fields: all, default, +body, +comments, …")
+	cmd.Flags().StringVarP(&fields, "fields", "f", "all", "fields: all, default, +body, +comments, ...")
 	return cmd
 }
 
@@ -446,14 +446,14 @@ func watchCmd() *cobra.Command {
 		})
 	}}
 	cmd.Flags().StringVar(&since, "since", "", "resume after this cursor")
-	cmd.Flags().StringSliceVar(&types, "types", nil, "event types or prefixes (ticket, lease, comment.added…)")
+	cmd.Flags().StringSliceVar(&types, "types", nil, "event types or prefixes (ticket, lease, comment.added...)")
 	cmd.Flags().StringSliceVar(&ids, "ids", nil, "only these tickets")
 	return cmd
 }
 
 func batchCmd() *cobra.Command {
 	var file string
-	cmd := &cobra.Command{Use: "batch -f <file|->", Short: "Apply an atomic batch ({\"ops\":[…]} or a bare array)", RunE: func(*cobra.Command, []string) error {
+	cmd := &cobra.Command{Use: "batch -f <file|->", Short: "Apply an atomic batch ({\"ops\":[...]} or a bare array)", RunE: func(*cobra.Command, []string) error {
 		raw, err := readBody("", file)
 		if err != nil {
 			return err

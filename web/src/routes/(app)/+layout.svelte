@@ -50,7 +50,7 @@
 					<button class="mt-3 font-medium text-signal hover:underline" onclick={() => location.reload()}>Try again</button>
 				</div>
 			{:else}
-				<p class="px-4 pt-6 text-muted-ink">Loading the board…</p>
+				<p class="px-4 pt-6 text-muted-ink">Loading the board...</p>
 			{/if}
 		</div>
 	</main>

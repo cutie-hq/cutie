@@ -90,7 +90,7 @@
 			<span class="h-3.5 w-[3px] rounded-full" style:background="var(--cat-{status?.category})"></span>
 			<span class="tnum font-medium">{fmtId(n)}</span>
 			<span class="text-muted-ink">v{t.version}</span>
-			{#if board.pending.has(n)}<span class="text-[12px] text-signal">Saving…</span>{/if}
+			{#if board.pending.has(n)}<span class="text-[12px] text-signal">Saving...</span>{/if}
 			<button
 				onclick={() => (board.open = null)}
 				class="ml-auto rounded p-1.5 text-muted-ink hover:bg-accent hover:text-ink"
@@ -280,7 +280,7 @@
 				readonly={!board.canWrite || !bodyLoaded}
 				onfocus={() => (editing = 'body')}
 				onblur={() => commit('body')}
-				placeholder={bodyLoaded ? 'Add the spec an agent needs to do this work.' : 'Loading…'}
+				placeholder={bodyLoaded ? 'Add the spec an agent needs to do this work.' : 'Loading...'}
 				rows="6"
 				class="w-full resize-y rounded-md border border-hairline bg-transparent px-3 py-2 text-[13.5px] leading-relaxed focus:border-signal focus:outline-none"
 			></textarea>

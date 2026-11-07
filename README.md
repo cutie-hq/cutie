@@ -24,7 +24,7 @@ bin/qt serve --addr :8080                               # metrics on 127.0.0.1:9
 ```
 
 ```sh
-export QT_URL=http://localhost:8080 QT_TOKEN=qt_…
+export QT_URL=http://localhost:8080 QT_TOKEN=qt_...
 qt new "Token store" -l area:auth
 qt new "Session API" -l area:auth -d T-1
 qt claim                 # leases T-1 (T-2 is blocked)

@@ -105,10 +105,10 @@ func newServer(ctx context.Context, svc *api.Service, a model.Actor) *sdk.Server
 }
 
 const batchDesc = `Apply several operations atomically (all or nothing). ops is an array of objects:
-  {"op":"create","ref":"$a","title":"…", …create fields…}
-  {"op":"update","id":"T-12" or "$a", …update fields…}
-  {"op":"comment","id":"…","body":"…"}
-  {"op":"complete"|"advance"|"release","id":"…"}
+  {"op":"create","ref":"$a","title":"...", ...create fields...}
+  {"op":"update","id":"T-12" or "$a", ...update fields...}
+  {"op":"comment","id":"...","body":"..."}
+  {"op":"complete"|"advance"|"release","id":"..."}
 Refs ($name) defined by a create can be used as id, parent or depends_on in later ops.`
 
 func describe(v *api.Vocabulary) string {
@@ -119,7 +119,7 @@ func describe(v *api.Vocabulary) string {
 	var labels []string
 	for i, l := range v.Labels {
 		if i >= 200 {
-			labels = append(labels, "…")
+			labels = append(labels, "...")
 			break
 		}
 		labels = append(labels, l.Name)

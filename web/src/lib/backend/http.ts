@@ -71,7 +71,7 @@ export class HttpBackend implements Backend {
 
 	private labelList(names: unknown): number[] | undefined {
 		if (!Array.isArray(names) || names.length === 0) return undefined;
-		// Ordered by name so chips read area:…, kind:…, risk:… consistently.
+		// Ordered by name so chips read area:..., kind:..., risk:... consistently.
 		return names
 			.map(String)
 			.sort()

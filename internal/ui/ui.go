@@ -24,7 +24,7 @@ const notBuilt = `<!doctype html><meta charset="utf-8"><title>quick-ticket</titl
 <p style="font:14px system-ui;margin:2rem">The web UI is not part of this build. Run <code>make web</code>, then rebuild <code>qt</code>.</p>`
 
 // Handler serves the single-page app. Unknown paths get index.html so
-// client-side routes (/board, /list, …) work on reload; hashed assets are
+// client-side routes (/board, /list, ...) work on reload; hashed assets are
 // cached forever, index.html never.
 func Handler() http.Handler {
 	dist, _ := fs.Sub(embedded, "dist")

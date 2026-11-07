@@ -4,7 +4,7 @@ import (
 	"github.com/brendanstennett/quick-ticket/internal/model"
 )
 
-// pathTo returns a dependency path from → … → to following depends_on
+// pathTo returns a dependency path from → ... → to following depends_on
 // edges, or nil if to is unreachable. Iterative DFS.
 func (s *State) pathTo(from, to uint32) []uint32 {
 	if from == to {

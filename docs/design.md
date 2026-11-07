@@ -521,7 +521,7 @@ draft above. Where they conflict, this section wins.
 | 5 | Comments | First-class append-only records (`comments` table), also emitted as `comment.added` events. Read with `fields=+comments`. |
 | 6 | Body edits | Full replace. |
 | 7 | Leases | Default TTL 5 min, min 5 s, max 1 h. Only the holder (or an admin) may heartbeat/release. Any writer may complete/advance; a status change releases the lease. |
-| 8 | Auth | Per-principal workspace API tokens (`qt_…`), sha256-hashed at rest, scopes read/write/admin. 30 s auth cache, so revocation takes up to 30 s. IdP later. |
+| 8 | Auth | Per-principal workspace API tokens (`qt_...`), sha256-hashed at rest, scopes read/write/admin. 30 s auth cache, so revocation takes up to 30 s. IdP later. |
 | 9 | Search | SQLite FTS5 (porter stemming), terms quoted so user input can't inject FTS syntax; `word*` for prefix. No semantic search. |
 | 10 | UI | None in v1; a web admin (board + list, live over WebSocket) was added afterwards — see §6.6. |
 
@@ -590,8 +590,8 @@ draft above. Where they conflict, this section wins.
   `TestOpenAPIScopes` checks every route refuses lower-scoped tokens and
   pins which routes are admin-only. Mapping follows
   encoding/json: `omitempty` = optional (absent, never null); a pointer
-  without it is nullable; `jsonschema:"…"` tags are descriptions and
-  `enum:"…"` restricts values. MCP (`/mcp`) is not in the spec.
+  without it is nullable; `jsonschema:"..."` tags are descriptions and
+  `enum:"..."` restricts values. MCP (`/mcp`) is not in the spec.
 
 ### Measured (laptop: Ryzen 7 7840HS, consumer NVMe, loopback)
 

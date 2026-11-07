@@ -239,7 +239,7 @@ func (s *Server) routes() []route {
 // --- request and response bodies --------------------------------------------
 
 type sessionReq struct {
-	Token string `json:"token" jsonschema:"API token qt_…"`
+	Token string `json:"token" jsonschema:"API token qt_..."`
 }
 
 type claimReq struct {

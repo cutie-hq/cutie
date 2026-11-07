@@ -88,7 +88,7 @@ interface Agent {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const iso = (ms = Date.now()) => new Date(ms).toISOString();
-// Leave code identifiers (qt …, snake_case) as written.
+// Leave code identifiers (qt ..., snake_case) as written.
 const cap = (s: string) => (/^(qt |\w+_\w+)/.test(s) ? s : s.charAt(0).toUpperCase() + s.slice(1));
 
 export class MockBackend implements Backend {

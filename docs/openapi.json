@@ -3,7 +3,7 @@
   "info": {
     "title": "quick-ticket",
     "version": "1",
-    "description": "Headless ticketing for teams of agents.\n\nAuthenticate with `Authorization: Bearer qt_…`. The web UI uses the `qt_session` cookie from POST /v1/session; cookie-authenticated writes must be same-origin. MCP (streamable HTTP, bearer only) is served at /mcp and is not described here.\n\nResponses are terse: empty values are omitted, never sent as null, and ticket reads return a small default field set unless `fields=` asks for more. Request bodies are strict: unknown fields are rejected.\n\nErrors are `{\"error\":{\"code\",\"message\",\"hint\"}}`; codes include invalid, not_found, version_conflict, cycle, lease_held, unknown_label, forbidden, unauthorized, unavailable and cursor_reset."
+    "description": "Headless ticketing for teams of agents.\n\nAuthenticate with `Authorization: Bearer qt_...`. The web UI uses the `qt_session` cookie from POST /v1/session; cookie-authenticated writes must be same-origin. MCP (streamable HTTP, bearer only) is served at /mcp and is not described here.\n\nResponses are terse: empty values are omitted, never sent as null, and ticket reads return a small default field set unless `fields=` asks for more. Request bodies are strict: unknown fields are rejected.\n\nErrors are `{\"error\":{\"code\",\"message\",\"hint\"}}`; codes include invalid, not_found, version_conflict, cycle, lease_held, unknown_label, forbidden, unauthorized, unavailable and cursor_reset."
   },
   "servers": [
     {
@@ -2516,7 +2516,7 @@
         "properties": {
           "token": {
             "type": "string",
-            "description": "API token qt_…"
+            "description": "API token qt_..."
           }
         },
         "required": [
@@ -3163,7 +3163,7 @@
       "bearer": {
         "type": "http",
         "scheme": "bearer",
-        "description": "API token qt_…"
+        "description": "API token qt_..."
       },
       "session": {
         "type": "apiKey",

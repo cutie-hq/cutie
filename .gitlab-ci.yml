@@ -1,0 +1,27 @@
+# Go checks on every branch push and merge request: gofmt, vet, and the
+# race-enabled test suite. The Makefile sets GOFLAGS=-tags=sqlite_fts5, and the
+# Debian-based golang image ships gcc, which CGO (mattn/go-sqlite3) needs.
+
+stages:
+  - test
+
+variables:
+  GOPATH: $CI_PROJECT_DIR/.go
+  GOCACHE: $CI_PROJECT_DIR/.go-build
+
+test:
+  stage: test
+  image: golang:1.25-bookworm
+  cache:
+    key:
+      files: [go.sum]
+    paths: [.go/pkg/mod, .go-build]
+  script:
+    - test -z "$(gofmt -l internal cmd | tee /dev/stderr)"
+    - make vet
+    - make test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH

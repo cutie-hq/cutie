@@ -14,7 +14,6 @@
 	const total = $derived(board.totals.get(status.id));
 	const collapsed = $derived(board.collapsed.has(status.id));
 	const recency = $derived(status.category === 'done' || status.category === 'cancelled');
-	const over = $derived(dnd.target?.zone === zoneId);
 
 	let scroller = $state<HTMLElement | null>(null);
 	let list = $state<VirtualList<number> | null>(null);
@@ -24,20 +23,13 @@
 			return zoneId;
 		},
 		scroller: () => scroller,
-		resolve(_x, y, n) {
-			if (collapsed || recency || !scroller) return { zone: zoneId, status_id: status.id, y: COLUMN_PAD - 5 };
-			const r = scroller.getBoundingClientRect();
-			const cur = untrack(() => ids);
-			const idx = Math.max(0, Math.min(cur.length, Math.round((y - r.top + scroller.scrollTop - COLUMN_PAD) / CARD_ROW)));
-			let a = idx - 1;
-			if (cur[a] === n) a--;
-			let b = idx;
-			if (cur[b] === n) b++;
-			const pa = cur[a] !== undefined ? board.tickets.get(cur[a])?.priority : undefined;
-			const pb = cur[b] !== undefined ? board.tickets.get(cur[b])?.priority : undefined;
-			return { zone: zoneId, status_id: status.id, priority: pa ?? pb, y: COLUMN_PAD + idx * CARD_ROW - 5 };
-		}
+		resolve: () => ({ zone: zoneId, status_id: status.id })
 	};
+
+	/** Highlight only when the drop would actually move the card. */
+	const over = $derived(
+		dnd.target?.zone === zoneId && dnd.n !== null && board.tickets.get(dnd.n)?.status_id !== status.id
+	);
 
 	// Keep keyboard selection in view.
 	$effect(() => {
@@ -70,6 +62,9 @@
 	<section
 		class="flex h-full w-[288px] shrink-0 flex-col rounded-lg transition-colors"
 		class:bg-signal-wash={over}
+		class:ring-2={over}
+		class:ring-inset={over}
+		class:ring-signal={over}
 		aria-label={statusLabel(status)}
 	>
 		<header class="flex h-9 shrink-0 items-center gap-2 px-2.5">
@@ -106,16 +101,6 @@
 			>
 				{#snippet row(n)}
 					<TicketCard {n} />
-				{/snippet}
-				{#snippet after()}
-					{#if over && dnd.target}
-						<div class="pointer-events-none absolute inset-x-1 z-10 flex items-center" style:top="{dnd.target.y}px">
-							<span class="h-0.5 flex-1 rounded-full bg-signal"></span>
-							{#if dnd.target.priority !== undefined}
-								<span class="tnum ml-1 rounded bg-signal px-1 text-[11px] font-semibold text-white">P{dnd.target.priority}</span>
-							{/if}
-						</div>
-					{/if}
 				{/snippet}
 			</VirtualList>
 		</div>

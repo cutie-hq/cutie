@@ -2,14 +2,13 @@ import {
 	ApiError,
 	type Change,
 	type Comment,
-	type LinkState,
 	type Label,
 	type Snapshot,
 	type Status,
 	type Ticket,
 	type TicketPatch
 } from '$lib/types';
-import type { Backend } from './transport';
+import type { Backend, Subscriber } from './transport';
 
 /*
  * An in-browser stand-in for `qt serve`. It follows the engine's rules
@@ -85,7 +84,6 @@ interface Agent {
 	crashed: boolean;
 }
 
-type Listener = { onChanges: (c: Change[]) => void; onLink: (s: LinkState) => void };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const iso = (ms = Date.now()) => new Date(ms).toISOString();
@@ -107,7 +105,7 @@ export class MockBackend implements Backend {
 	private nextN = 1;
 	private nextComment = 1;
 
-	private listeners = new Set<Listener>();
+	private listeners = new Set<Subscriber>();
 	private outbox: Change[] = [];
 	private flushTimer: ReturnType<typeof setTimeout> | null = null;
 	private offline = false;
@@ -138,26 +136,33 @@ export class MockBackend implements Backend {
 		return {
 			seq: this.seq,
 			me: this.me,
+			scope: 'admin',
 			workspace: this.workspace,
+			leaseTtl: 45_000,
 			statuses: this.statuses.map((s) => ({ ...s })),
 			labels: [...this.labels],
 			tickets: [...this.tickets.values()]
 		};
 	}
 
-	subscribe(_since: number, onChanges: Listener['onChanges'], onLink: Listener['onLink']) {
-		const l = { onChanges, onLink };
-		this.listeners.add(l);
-		onLink('connecting');
+	subscribe(_since: number, sub: Subscriber) {
+		this.listeners.add(sub);
+		sub.onLink('connecting');
 		setTimeout(() => {
-			onLink('live');
+			sub.onLink('live');
 			this.startSim();
 		}, 250);
 		return () => {
-			this.listeners.delete(l);
+			this.listeners.delete(sub);
 			if (this.listeners.size === 0) this.stopSim();
 		};
 	}
+
+	async body(n: number): Promise<string> {
+		return this.must(n).body ?? '';
+	}
+
+	async signOut() {}
 
 	async create(fields: TicketPatch & { title: string }): Promise<Ticket> {
 		await this.latency();
@@ -394,7 +399,7 @@ export class MockBackend implements Backend {
 	private applyUpdate(actor: string, n: number, p: TicketPatch, ifVersion?: number): Ticket {
 		const cur = this.must(n);
 		if (ifVersion !== undefined && ifVersion !== cur.version) {
-			throw new ApiError('conflict', `T-${n} changed since you loaded it.`, 'The latest version is now shown.');
+			throw new ApiError('version_conflict', `T-${n} changed since you loaded it.`, 'The latest version is now shown.');
 		}
 		const next: Ticket = { ...cur };
 		const bits: string[] = [];

@@ -320,6 +320,29 @@ them. Cycle checks run over the whole batch before commit.
   reopened workspace instead of sleeping on the old one.
 - Long-poll form for MCP: "block until something matching changes, or 30 s".
 
+### 6.6 Web UI transport
+
+The browser holds the whole board in memory and follows the log, so every
+view (board, list, filters) is local and changes render within a frame.
+
+- `GET /v1/snapshot` returns every ticket (without bodies), statuses,
+  labels and settings under one read lock, at cursor `seq`; gzipped it is
+  ~0.5 MB for 20k tickets. Bodies are fetched when a ticket is opened.
+- `GET /v1/ws?since=<seq>&since_ts=<ts>` streams JSON frames: `hello`
+  (with the starting cursor), then `events` batches of the same events SSE
+  sends. The browser folds each diff into its copy, as the replica does.
+- A snapshot can be one group commit ahead of the log (reads see applied,
+  not yet committed, state). The socket therefore waits up to 3 s for the
+  log to reach `since` before checking the cursor, rather than resetting.
+- On `cursor_reset` the server sends a `reset` frame and closes with 4410;
+  the browser reloads the snapshot. Unloading the workspace closes with
+  1012 and the browser reconnects from its cursor.
+- Writes use the ordinary REST endpoints with `if_version` and are shown
+  optimistically, rolled back if rejected.
+
+The built UI is embedded in `qt` (`internal/ui`, `go:embed`); every non-API
+`GET` serves it, with hashed assets cached as immutable.
+
 ---
 
 ## 7. Architecture
@@ -408,6 +431,15 @@ Measure **p99**, not p50 — Jira's problem is the 2-second tail, not the median
   evaluation is O(1). No per-ticket ACLs.
 - Principals are humans and agents; both can be assignees and lease holders.
 - Token format, identity provider, and agent-identity model: TBD (§11).
+- **Browser sessions.** `POST /v1/session {token}` validates a token and
+  sets it as the `qt_session` cookie (HttpOnly, SameSite=Strict, Secure
+  over TLS). No server-side session state: revoking the token ends the
+  session. The cookie is accepted on `/v1` routes and `/v1/ws`, never on
+  `/mcp`. Cookie-authenticated writes, sign-in and sign-out must be
+  same-origin (`Sec-Fetch-Site: same-origin`, or `Origin` matching
+  `Host`); a cookie-authenticated WebSocket must have an `Origin` matching
+  `Host`, since browsers send no fetch metadata on the handshake. Bearer
+  requests are unaffected.
 
 ---
 
@@ -510,7 +542,11 @@ draft above. Where they conflict, this section wins.
   fields like `ready` stay exact; reads go over a unix socket.
 - **Backups:** `--backup-dir` writes periodic `VACUUM INTO` snapshots of
   workspaces that changed; the deploy ships them to S3 (in-region).
-- **Watch:** SSE + long-poll only (no WebSocket).
+- **Watch:** SSE and long-poll for agents and the CLI; a WebSocket
+  (`/v1/ws`, `coder/websocket`) for the web UI, fed by the same hub (§6.6).
+- **Web UI:** SvelteKit + shadcn-svelte in `web/`, built into
+  `internal/ui/dist` and embedded in `qt`. `cmd/qtsim` seeds realistic
+  tickets and runs paced agents for development (`make dev`).
 
 ### Measured (laptop: Ryzen 7 7840HS, consumer NVMe, loopback)
 

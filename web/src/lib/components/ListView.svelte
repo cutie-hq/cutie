@@ -20,31 +20,19 @@
 	const zone: Zone = {
 		id: 'list',
 		scroller: () => scroller,
-		resolve(_x, y, n) {
+		resolve(_x, y) {
 			if (!scroller) return null;
 			const rs = untrack(() => rows);
 			const r = scroller.getBoundingClientRect();
-			const yy = y - r.top + scroller.scrollTop - 32;
-			const under = Math.floor(yy / LIST_ROW);
-			const head = rs[under];
-			if (head?.kind === 'group') {
-				return { zone: 'list', status_id: head.status.id, y: (under + 1) * LIST_ROW - 1 };
-			}
-			const idx = Math.max(1, Math.min(rs.length, Math.round(yy / LIST_ROW)));
-			let g = idx - 1;
+			const under = Math.max(0, Math.min(rs.length - 1, Math.floor((y - r.top + scroller.scrollTop - 32) / LIST_ROW)));
+			// The group a row belongs to is the nearest header above it.
+			let g = under;
 			while (g > 0 && rs[g].kind !== 'group') g--;
-			const group = rs[g];
-			if (group.kind !== 'group') return null;
-			let priority: number | undefined;
-			if (board.listSort === 'priority' && group.status.category !== 'done' && group.status.category !== 'cancelled') {
-				const near = (i: number, d: number) => {
-					while (rs[i]?.kind === 'ticket' && (rs[i] as { n: number }).n === n) i += d;
-					const row = rs[i];
-					return row?.kind === 'ticket' ? board.tickets.get(row.n)?.priority : undefined;
-				};
-				priority = near(idx - 1, -1) ?? near(idx, 1);
-			}
-			return { zone: 'list', status_id: group.status.id, priority, y: idx * LIST_ROW - 1 };
+			const head = rs[g];
+			if (head?.kind !== 'group') return null;
+			let end = g + 1;
+			while (end < rs.length && rs[end].kind !== 'group') end++;
+			return { zone: 'list', status_id: head.status.id, band: { y: g * LIST_ROW, h: (end - g) * LIST_ROW } };
 		}
 	};
 
@@ -157,13 +145,12 @@
 						{/if}
 					{/snippet}
 					{#snippet after()}
-						{#if dnd.target?.zone === 'list'}
-							<div class="pointer-events-none absolute inset-x-0 z-10 flex items-center px-2" style:top="{dnd.target.y - 1}px">
-								<span class="h-0.5 flex-1 rounded-full bg-signal"></span>
-								{#if dnd.target.priority !== undefined}
-									<span class="tnum ml-1 rounded bg-signal px-1 text-[11px] font-semibold text-white">P{dnd.target.priority}</span>
-								{/if}
-							</div>
+						{#if dnd.target?.zone === 'list' && dnd.target.band && dnd.n !== null && board.tickets.get(dnd.n)?.status_id !== dnd.target.status_id}
+							<div
+								class="pointer-events-none absolute inset-x-0 z-10 rounded-sm bg-signal-wash/60 ring-2 ring-inset ring-signal"
+								style:top="{dnd.target.band.y}px"
+								style:height="{dnd.target.band.h}px"
+							></div>
 						{/if}
 					{/snippet}
 				</VirtualList>

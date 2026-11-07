@@ -27,6 +27,7 @@ import (
 	"github.com/brendanstennett/quick-ticket/internal/model"
 	"github.com/brendanstennett/quick-ticket/internal/store"
 	"github.com/brendanstennett/quick-ticket/internal/tenant"
+	"github.com/brendanstennett/quick-ticket/internal/ui"
 )
 
 // serverCmds returns `serve` and `admin`. They work on a local data
@@ -76,7 +77,7 @@ func serveCmd(dataDir *string) *cobra.Command {
 	var addr, internalAddr, level, syncMode, backupDir string
 	var idle, backupEvery time.Duration
 	var backupKeep int
-	var enablePprof bool
+	var enablePprof, noUI bool
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the API server",
@@ -111,6 +112,9 @@ func serveCmd(dataDir *string) *cobra.Command {
 			svc := &api.Service{Ctl: ctl, Reg: reg}
 			mcp.Version = version
 			srv := &api.Server{Svc: svc, Log: log, Metrics: m, MCP: mcp.Handler(svc, log)}
+			if !noUI {
+				srv.UI = ui.Handler()
+			}
 
 			// Request contexts derive from base, which is cancelled shortly
 			// after shutdown starts: ordinary requests (milliseconds) finish
@@ -163,6 +167,7 @@ func serveCmd(dataDir *string) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&addr, "addr", envOr("QT_ADDR", ":8080"), "public listen address (env QT_ADDR)")
 	cmd.Flags().StringVar(&internalAddr, "internal-addr", envOr("QT_INTERNAL_ADDR", "127.0.0.1:9090"), "metrics/pprof listen address; empty disables")
+	cmd.Flags().BoolVar(&noUI, "no-ui", os.Getenv("QT_NO_UI") == "1", "do not serve the web admin at / (env QT_NO_UI=1)")
 	cmd.Flags().BoolVar(&enablePprof, "pprof", os.Getenv("QT_PPROF") == "1", "serve /debug/pprof on the internal listener (unauthenticated; env QT_PPROF=1)")
 	cmd.Flags().StringVar(&level, "log-level", envOr("QT_LOG_LEVEL", "info"), "debug, info, warn, error")
 	cmd.Flags().DurationVar(&idle, "idle-evict", 30*time.Minute, "unload workspaces idle this long")

@@ -8,6 +8,7 @@
 	import Moon from '@lucide/svelte/icons/moon';
 	import Sun from '@lucide/svelte/icons/sun';
 	import Command from '@lucide/svelte/icons/command';
+	import LogOut from '@lucide/svelte/icons/log-out';
 
 	const items = [
 		{ href: '/board', label: 'Board', icon: Kanban },
@@ -38,7 +39,15 @@
 		<button class={btn} onclick={toggleMode} title="Toggle theme" aria-label="Toggle theme">
 			{#if mode.current === 'dark'}<Sun class="size-[18px]" />{:else}<Moon class="size-[18px]" />{/if}
 		</button>
-		<span class="mt-2 flex size-8 items-center justify-center rounded-full bg-muted text-[12px] font-semibold" title="Signed in as {board.me}">
+		{#if !board.mock}
+			<button class={btn} onclick={() => board.signOut()} title="Sign out" aria-label="Sign out">
+				<LogOut class="size-[18px]" />
+			</button>
+		{/if}
+		<span
+			class="mt-2 flex size-8 items-center justify-center rounded-full bg-muted text-[12px] font-semibold"
+			title="Signed in as {board.me} ({board.scope} access)"
+		>
 			{board.me.charAt(0).toUpperCase()}
 		</span>
 	</div>

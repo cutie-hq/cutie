@@ -57,7 +57,8 @@ export type EventType =
 	| 'lease.expired'
 	| 'comment.added'
 	| 'statuses.set'
-	| 'labels.created';
+	| 'labels.created'
+	| 'settings.updated';
 
 /**
  * A change is one committed event, normalised for the browser: it carries
@@ -76,10 +77,15 @@ export interface Change {
 	summary?: string;
 }
 
+export type Scope = 'read' | 'write' | 'admin';
+
 export interface Snapshot {
 	seq: number;
 	me: string;
+	scope: Scope;
 	workspace: string;
+	/** Default claim lease, ms; seeds the lease bar for leases already running. */
+	leaseTtl: number;
 	statuses: Status[];
 	labels: Label[];
 	tickets: Ticket[];
@@ -96,7 +102,7 @@ export interface TicketPatch {
 	parent?: number;
 }
 
-export type LinkState = 'connecting' | 'live' | 'reconnecting';
+export type LinkState = 'connecting' | 'live' | 'reconnecting' | 'signed-out';
 
 export class ApiError extends Error {
 	constructor(
@@ -109,6 +115,11 @@ export class ApiError extends Error {
 }
 
 export const fmtId = (n: number) => `T-${n}`;
+/** "T-12" → 12; anything else (including "T-0", "no parent") → undefined. */
+export const parseId = (id: string | undefined | null) => {
+	const n = id ? Number(/^T-(\d+)$/.exec(id)?.[1]) : NaN;
+	return n > 0 ? n : undefined;
+};
 export const statusLabel = (s: Pick<Status, 'name'>) => {
 	const t = s.name.replace(/_/g, ' ');
 	return t.charAt(0).toUpperCase() + t.slice(1);

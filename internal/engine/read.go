@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"time"
+
 	"github.com/brendanstennett/quick-ticket/internal/model"
 )
 
@@ -107,4 +109,67 @@ func (s *State) Stats() Stats {
 	st.Blocked = open.AndCardinality(s.depsOpen)
 	st.Leased = uint64(len(s.leases))
 	return st
+}
+
+// BoardRow is one ticket in a board snapshot: every field the web UI shows
+// on a card or uses to group, filter and sort, without the body.
+type BoardRow struct {
+	N         uint32      `json:"n"`
+	Title     string      `json:"title"`
+	StatusID  uint16      `json:"status_id"`
+	Priority  uint8       `json:"priority"`
+	Assignee  string      `json:"assignee,omitempty"`
+	Labels    []string    `json:"labels,omitempty"`
+	Parent    uint32      `json:"parent,omitempty"`
+	DependsOn []uint32    `json:"depends_on,omitempty"`
+	Version   uint64      `json:"version"`
+	CreatedAt time.Time   `json:"created_at"`
+	UpdatedAt time.Time   `json:"updated_at"`
+	Lease     *BoardLease `json:"lease,omitempty"`
+}
+
+type BoardLease struct {
+	Holder     string    `json:"holder"`
+	StatusID   uint16    `json:"status_id"`
+	AcquiredAt time.Time `json:"acquired_at"`
+	ExpiresAt  time.Time `json:"expires_at"`
+}
+
+// Board is a consistent snapshot of a whole workspace at Seq, for clients
+// that hold the board in memory and then follow the event stream from Seq.
+type Board struct {
+	Seq      uint64         `json:"seq"`
+	Statuses []model.Status `json:"statuses"`
+	Labels   []string       `json:"labels"`
+	Settings SettingsView   `json:"settings"`
+	Tickets  []BoardRow     `json:"tickets"`
+}
+
+// Board exports the workspace for a board client. Caller holds RLock.
+func (s *State) Board() *Board {
+	b := &Board{
+		Seq:      s.seq,
+		Statuses: s.statusList(),
+		Labels:   s.LabelNames(),
+		Settings: s.settingsView(),
+		Tickets:  make([]BoardRow, 0, s.all.GetCardinality()),
+	}
+	for _, t := range s.tickets {
+		if t == nil {
+			continue
+		}
+		r := BoardRow{
+			N: t.N, Title: t.Title, StatusID: t.StatusID, Priority: t.Priority, Assignee: t.Assignee,
+			Parent: t.Parent, DependsOn: t.DependsOn, Version: t.Version,
+			CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
+		}
+		if len(t.Labels) > 0 {
+			r.Labels = s.labelSet(t.Labels)
+		}
+		if l := s.leases[t.N]; l != nil {
+			r.Lease = &BoardLease{Holder: l.Holder, StatusID: l.StatusID, AcquiredAt: l.AcquiredAt, ExpiresAt: l.ExpiresAt}
+		}
+		b.Tickets = append(b.Tickets, r)
+	}
+	return b
 }

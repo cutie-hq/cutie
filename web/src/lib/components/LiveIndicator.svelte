@@ -7,7 +7,15 @@
 	import Unplug from '@lucide/svelte/icons/unplug';
 
 	const label = $derived(
-		board.link === 'live' ? (board.sim.paused ? 'Agents paused' : 'Live') : board.link === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'
+		board.link === 'live'
+			? board.sim.paused
+				? 'Agents paused'
+				: 'Live'
+			: board.link === 'reconnecting'
+				? 'Reconnecting…'
+				: board.link === 'signed-out'
+					? 'Signed out'
+					: 'Connecting…'
 	);
 </script>
 
@@ -32,7 +40,14 @@
 		<span class="font-medium">{label}</span>
 		<span class="tnum text-muted-ink">seq {board.seq.toLocaleString()}</span>
 	</DropdownMenu.Trigger>
-	<DropdownMenu.Content align="end" class="w-60">
+	<DropdownMenu.Content align="end" class="w-64">
+		{#if !board.mock}
+			<DropdownMenu.Label class="text-[12px] leading-relaxed font-normal text-muted-ink">
+				{board.link === 'live'
+					? `Changes stream in as they commit. Cursor ${board.seq.toLocaleString()}.`
+					: 'The connection dropped. Changes made meanwhile will arrive when it reconnects.'}
+			</DropdownMenu.Label>
+		{:else}
 		<DropdownMenu.Label class="text-[12px] font-normal text-muted-ink">
 			Mock data. Six simulated agents are working the queue.
 		</DropdownMenu.Label>
@@ -56,5 +71,6 @@
 		<DropdownMenu.Item onclick={() => board.mock?.dropConnection(3000)}>
 			<Unplug class="size-4" /> Drop the connection for 3s
 		</DropdownMenu.Item>
+		{/if}
 	</DropdownMenu.Content>
 </DropdownMenu.Root>

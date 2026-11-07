@@ -6,3 +6,5 @@ data/
 .terraform/
 .terraform.lock.hcl
 .playwright-mcp/
+internal/ui/dist/*
+!internal/ui/dist/.keep

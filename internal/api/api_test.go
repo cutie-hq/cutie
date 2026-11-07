@@ -22,6 +22,7 @@ import (
 
 type env struct {
 	t     *testing.T
+	svc   *api.Service
 	srv   *httptest.Server
 	admin string
 	agent string
@@ -47,7 +48,8 @@ func newEnv(t *testing.T) *env {
 	e.admin, _, _ = ctl.CreateToken(w.ID, "root", model.ScopeAdmin)
 	e.agent, _, _ = ctl.CreateToken(w.ID, "agent-1", model.ScopeWrite)
 	e.read, _, _ = ctl.CreateToken(w.ID, "viewer", model.ScopeRead)
-	s := &api.Server{Svc: &api.Service{Ctl: ctl, Reg: reg}}
+	e.svc = &api.Service{Ctl: ctl, Reg: reg}
+	s := &api.Server{Svc: e.svc}
 	e.srv = httptest.NewServer(s.Handler())
 	t.Cleanup(func() { e.srv.Close(); reg.Close(); ctl.Close() })
 	return e

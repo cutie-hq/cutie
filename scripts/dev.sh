@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Local development: qt serve + simulated agents (qtsim) + the Vite dev server.
+#
+# The first run creates a "dev" workspace under data/dev, mints an admin token
+# and seeds tickets; later runs reuse them. Vite injects the token into
+# proxied requests, so the browser needs no sign-in.
+#
+#   QT_DEV_DATA     data directory          (default data/dev)
+#   QT_DEV_PORT     qt serve port           (default 8080)
+#   QT_DEV_TICKETS  tickets on first run    (default 5000)
+#   QT_DEV_SPEED    agent pace multiplier   (default 1)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+DATA=${QT_DEV_DATA:-$PWD/data/dev}
+PORT=${QT_DEV_PORT:-8080}
+TICKETS=${QT_DEV_TICKETS:-5000}
+SPEED=${QT_DEV_SPEED:-1}
+URL="http://127.0.0.1:$PORT"
+
+[ -x bin/qt ] && [ -x bin/qtsim ] || make build
+[ -d web/node_modules ] || (cd web && npm ci)
+mkdir -p "$DATA"
+
+seed=0
+if ! bin/qt admin --data "$DATA" workspaces --json 2>/dev/null | grep -q '"name": "dev"'; then
+	bin/qt admin --data "$DATA" create-workspace dev >/dev/null
+	seed=$TICKETS
+fi
+TOKEN_FILE="$DATA/.admin-token"
+if [ ! -s "$TOKEN_FILE" ]; then
+	bin/qt admin --data "$DATA" create-token dev "${USER:-dispatcher}" --scope admin --json |
+		sed -n 's/.*"token": "\(qt_[^"]*\)".*/\1/p' >"$TOKEN_FILE"
+	chmod 600 "$TOKEN_FILE"
+fi
+TOKEN=$(cat "$TOKEN_FILE")
+
+pids=()
+cleanup() {
+	kill "${pids[@]}" 2>/dev/null || true
+	wait 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
+
+bin/qt serve --data "$DATA" --addr "127.0.0.1:$PORT" --internal-addr "" --no-ui &
+pids+=($!)
+until curl -sf "$URL/healthz" >/dev/null; do sleep 0.2; done
+
+bin/qtsim -url "$URL" -token "$TOKEN" -tickets "$seed" -speed "$SPEED" &
+pids+=($!)
+
+echo
+echo "  qt serve   $URL   (data $DATA)"
+echo "  web UI     http://localhost:${WEB_PORT:-5180}"
+echo "  sign-in    $TOKEN_FILE"
+echo
+(cd web && QT_TOKEN="$TOKEN" QT_API_PROXY_TARGET="$URL" npm run dev) &
+pids+=($!)
+wait -n

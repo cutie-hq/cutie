@@ -1,24 +1,31 @@
 import type { Change, Comment, LinkState, Snapshot, Status, Ticket, TicketPatch } from '$lib/types';
 
+/** Receives the live stream. */
+export interface Subscriber {
+	onChanges(changes: Change[]): void;
+	onLink(state: LinkState): void;
+	/** The server's history no longer matches ours: replace everything. */
+	onReset(snapshot: Snapshot): void;
+}
+
 /**
- * The seam between the UI and a server. The mock implements it in memory;
- * phase 2 implements it over HTTP + a WebSocket to `qt serve`.
+ * The seam between the UI and a server. `HttpBackend` talks to `qt serve`
+ * (REST + WebSocket); `MockBackend` simulates one in the browser.
  */
 export interface Backend {
 	load(): Promise<Snapshot>;
 	/** Stream committed changes after `since`. Returns an unsubscribe. */
-	subscribe(
-		since: number,
-		onChanges: (c: Change[]) => void,
-		onLink: (s: LinkState) => void
-	): () => void;
+	subscribe(since: number, sub: Subscriber): () => void;
 
+	/** Ticket bodies are not in the snapshot; fetch one when it is opened. */
+	body(n: number): Promise<string>;
 	create(fields: TicketPatch & { title: string }): Promise<Ticket>;
-	/** Compare-and-set update; rejects with ApiError('conflict') on a stale version. */
+	/** Compare-and-set update; rejects with ApiError('version_conflict') on a stale version. */
 	update(n: number, ifVersion: number, patch: TicketPatch): Promise<Ticket>;
 	release(n: number): Promise<Ticket>;
 	comments(n: number): Promise<Comment[]>;
 	addComment(n: number, body: string): Promise<Comment>;
 	history(n: number): Promise<Change[]>;
 	putStatuses(statuses: Status[]): Promise<Status[]>;
+	signOut(): Promise<void>;
 }

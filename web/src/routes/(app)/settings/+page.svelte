@@ -116,12 +116,16 @@
 				</table>
 			</div>
 			<footer class="flex items-center gap-2 border-t border-hairline px-5 py-3">
+				{#if !board.isAdmin}
+					<p class="text-[12.5px] text-muted-ink">Only an admin token can change statuses.</p>
+				{:else}
 				<Button variant="ghost" size="sm" onclick={() => rows.push({ id: 0, name: 'new_status', category: 'active', position: 0 })}>
 					<Plus class="size-4" /> Add status
 				</Button>
 				{#if dirty}
 					<Button variant="ghost" size="sm" class="ml-auto" onclick={() => (rows = clone())}>Discard</Button>
 					<Button size="sm" disabled={saving} onclick={save}>Save statuses</Button>
+				{/if}
 				{/if}
 			</footer>
 		</section>

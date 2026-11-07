@@ -1,0 +1,360 @@
+// Command qtsim fills a workspace with realistic tickets and runs a handful of
+// paced agents against it, so the web UI has something alive to show in
+// development. It is a demo driver, not a load test (see qtload for that).
+//
+//	qtsim -url http://127.0.0.1:8080 -token $ADMIN_TOKEN -tickets 5000 -agents 6
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"math/rand/v2"
+	"os"
+	"os/signal"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/brendanstennett/quick-ticket/internal/client"
+)
+
+var areas = map[string][]string{
+	"api":    {"ticket PATCH handler", "batch endpoint", "If-Match parsing", "error envelope", "field projection", "idempotency replay", "changes long-poll", "rate limiter", "CAS conflict response", "pagination cursor"},
+	"engine": {"claim_next ordering", "lease expiry heap", "dependency counter", "undo journal", "label dictionary", "status transitions", "container readiness", "plan waves", "critical path", "roaring index rebuild"},
+	"sync":   {"replica cache", "cursor reset handling", "JSONL truncation", "SSE reconnect", "watch hub ring", "backfill query", "since_ts validation", "replayer", "long-poll wakeups", "eviction wakeup"},
+	"cli":    {"qt ls output", "qt claim flags", "config file loading", "JSON output mode", "qt batch -f", "shell completions", "qt watch formatting", "token prompt", "qt plan tree", "exit codes"},
+	"mcp":    {"tool descriptions", "wait_for_changes", "session binding", "claim_next tool", "result truncation", "label hints", "batch tool schema", "error mapping", "streamable HTTP transport", "vocabulary resource"},
+	"auth":   {"token hashing", "scope checks", "token rotation", "create-token command", "allowed_cidrs", "token expiry", "audit actor names", "workspace isolation", "bearer parsing", "revocation"},
+	"deploy": {"OpenTofu VM module", "snapshot lifecycle rules", "cloud-init unit", "Docker image size", "backup verification", "WAL checkpointing", "metrics endpoint", "pprof opt-in", "log rotation", "restore runbook"},
+	"web":    {"board drag and drop", "list virtualisation", "lease bar timing", "ticket sheet", "command palette", "dark theme", "keyboard shortcuts", "label picker", "status settings", "live indicator"},
+}
+
+var kinds = map[string][]string{
+	"bug":     {"{O} drops events after reconnect", "{O} returns 500 on an empty body", "Race in {O} under -race", "{O} leaks goroutines on shutdown", "{O} ignores context cancellation", "Off-by-one in {O}", "{O} panics on a negative cursor", "{O} double-counts after restart"},
+	"feature": {"Add filtering to {O}", "Support {O} in batch", "Expose {O} over MCP", "Add metrics for {O}", "Make {O} configurable", "Show {O} in the CLI"},
+	"chore":   {"Refactor {O}", "Clean up {O} tests", "Rename fields in {O}", "Remove dead code in {O}"},
+	"perf":    {"Speed up {O}", "Cut allocations in {O}", "Benchmark {O} at 20k tickets", "Avoid lock contention in {O}"},
+	"docs":    {"Document {O}", "Write a runbook for {O}", "Update design.md for {O}"},
+}
+
+var contexts = []string{
+	"running the chaos harness with kill -9 faults",
+	"load testing 64 concurrent agents",
+	"reviewing the replica after a restore",
+	"an agent retried the same write three times",
+	"the overnight backfill job",
+	"triaging a report from the review agents",
+}
+
+var accepts = []string{
+	"Done when the chaos run reports zero lost acks.",
+	"Done when a regression test covers it and `make test` passes with -race.",
+	"Done when p99 stays under 2 ms at 20k tickets.",
+	"Done when `qt admin verify` matches projections to the event log.",
+	"Done when the behaviour is documented in docs/design.md.",
+}
+
+var humans = []string{"brendan", "maya", "jon"}
+
+func pick[T any](r *rand.Rand, xs []T) T { return xs[r.IntN(len(xs))] }
+
+func keys(m map[string][]string) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	// Stable order so a seed reproduces the same data.
+	for i := 1; i < len(out); i++ {
+		for j := i; j > 0 && out[j] < out[j-1]; j-- {
+			out[j], out[j-1] = out[j-1], out[j]
+		}
+	}
+	return out
+}
+
+// newTicket returns create fields for one plausible engineering ticket.
+func newTicket(r *rand.Rand) map[string]any {
+	area := pick(r, keys(areas))
+	kind := pick(r, keys(kinds))
+	title := strings.Replace(pick(r, kinds[kind]), "{O}", pick(r, areas[area]), 1)
+	if !strings.HasPrefix(title, "qt ") && !strings.Contains(strings.Fields(title)[0], "_") {
+		title = strings.ToUpper(title[:1]) + title[1:]
+	}
+	x := r.Float64()
+	prio := 2
+	switch {
+	case x < 0.03:
+		prio = 0
+	case x < 0.18:
+		prio = 1
+	case x >= 0.78:
+		prio = 3
+	}
+	labels := []string{"area:" + area, "kind:" + kind}
+	if r.Float64() < 0.1 {
+		labels = append(labels, "risk:high")
+	}
+	if r.Float64() < 0.05 {
+		labels = append(labels, "needs:design")
+	}
+	return map[string]any{
+		"title":    title,
+		"body":     fmt.Sprintf("Seen while %s.\n\n%s", pick(r, contexts), pick(r, accepts)),
+		"priority": prio,
+		"labels":   labels,
+	}
+}
+
+func main() {
+	url := flag.String("url", envOr("QT_URL", "http://127.0.0.1:8080"), "server URL")
+	token := flag.String("token", os.Getenv("QT_TOKEN"), "ADMIN token for the workspace (mints agent tokens)")
+	tickets := flag.Int("tickets", 5000, "tickets to seed (0 = none)")
+	agents := flag.Int("agents", 6, "simulated agents (two thirds implement, one third review)")
+	speed := flag.Float64("speed", 1, "time multiplier for agent pacing")
+	seedOnly := flag.Bool("seed-only", false, "seed and exit without running agents")
+	seed := flag.Uint64("seed", 20261106, "random seed for the generated data")
+	flag.Parse()
+	if *token == "" {
+		fatal(fmt.Errorf("an admin token is required (-token or QT_TOKEN)"))
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	admin := client.New(*url, *token)
+	r := rand.New(rand.NewPCG(*seed, 1))
+
+	if *tickets > 0 {
+		start := time.Now()
+		fatal(seedTickets(ctx, admin, r, *tickets))
+		fmt.Printf("seeded %d tickets in %s\n", *tickets, time.Since(start).Round(time.Millisecond))
+	}
+	if *seedOnly || *agents == 0 {
+		return
+	}
+
+	var wg sync.WaitGroup
+	for i := 0; i < *agents; i++ {
+		role, name := "impl", []string{"ada", "bo", "cy", "dee", "eli", "fay", "gus", "hal", "ivy", "jo"}[i%10]
+		if i%3 == 2 {
+			role = "review"
+		}
+		principal := fmt.Sprintf("%s-%s", role, name)
+		if i >= 10 {
+			principal = fmt.Sprintf("%s-%d", principal, i)
+		}
+		c := client.New(*url, mint(ctx, admin, principal))
+		wg.Add(1)
+		go func(seed uint64) {
+			defer wg.Done()
+			(&agent{c: c, name: principal, role: role, speed: *speed, r: rand.New(rand.NewPCG(seed, 2))}).run(ctx)
+		}(*seed + uint64(i))
+	}
+	triage := client.New(*url, mint(ctx, admin, "triage-bot"))
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		runTriage(ctx, triage, *speed, rand.New(rand.NewPCG(*seed, 3)))
+	}()
+	fmt.Printf("%d agents and a triage bot are working at %g× (ctrl-c to stop)\n", *agents, *speed)
+	wg.Wait()
+}
+
+// seedTickets creates n tickets in batches. Older tickets are mostly done;
+// newer ones fill the backlog and todo, with dependency chains on earlier work.
+func seedTickets(ctx context.Context, c *client.Client, r *rand.Rand, n int) error {
+	ids := make([]string, n) // index → T-id once its batch has committed
+	for lo := 0; lo < n; lo += 500 {
+		hi := min(lo+500, n)
+		ops := make([]map[string]any, 0, hi-lo)
+		for i := lo; i < hi; i++ {
+			op := newTicket(r)
+			op["op"], op["ref"] = "create", fmt.Sprintf("$%d", i)
+			frac, x := float64(i)/float64(n), r.Float64()
+			status := "backlog"
+			switch {
+			case frac < 0.2:
+				status = map[bool]string{true: "done", false: "backlog"}[x < 0.85]
+				if x >= 0.85 && x < 0.9 {
+					status = "cancelled"
+				}
+			case frac < 0.85:
+				switch {
+				case x < 0.2:
+					status = "done"
+				case x < 0.22:
+					status = "cancelled"
+				case x < 0.25:
+					status = "todo"
+				}
+			case x < 0.25:
+				status = "todo"
+			}
+			if status == "todo" && r.Float64() < 0.04 {
+				status = map[bool]string{true: "in_progress", false: "in_review"}[r.Float64() < 0.6]
+			}
+			op["status"] = status
+			if status == "done" || status == "in_progress" || r.Float64() < 0.25 {
+				op["assignee"] = pick(r, humans)
+			}
+			if status != "done" && status != "cancelled" && i > 20 && r.Float64() < 0.18 {
+				var deps []string
+				for k := 1 + r.IntN(3); k > 0; k-- {
+					j := max(0, i-1-r.IntN(200))
+					if ids[j] != "" {
+						deps = append(deps, ids[j])
+					} else {
+						deps = append(deps, fmt.Sprintf("$%d", j))
+					}
+				}
+				op["depends_on"] = dedupe(deps)
+			}
+			ops = append(ops, op)
+		}
+		var res struct {
+			Refs map[string]string `json:"refs"`
+		}
+		if err := c.Do(ctx, "POST", "/v1/batch", map[string]any{"ops": ops}, &res); err != nil {
+			return fmt.Errorf("batch %d-%d: %w", lo, hi, err)
+		}
+		for ref, id := range res.Refs {
+			var i int
+			if _, err := fmt.Sscanf(ref, "$%d", &i); err == nil {
+				ids[i] = id
+			}
+		}
+	}
+	return nil
+}
+
+func dedupe(xs []string) []string {
+	seen := map[string]bool{}
+	out := xs[:0]
+	for _, x := range xs {
+		if !seen[x] {
+			seen[x] = true
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+func mint(ctx context.Context, admin *client.Client, principal string) string {
+	var res struct {
+		Token string `json:"token"`
+	}
+	fatal(admin.Do(ctx, "POST", "/v1/tokens", map[string]string{"principal": principal, "scope": "write"}, &res))
+	return res.Token
+}
+
+type agent struct {
+	c     *client.Client
+	name  string
+	role  string
+	speed float64
+	r     *rand.Rand
+}
+
+func (a *agent) d(lo, hi time.Duration) time.Duration {
+	return time.Duration((float64(lo) + a.r.Float64()*float64(hi-lo)) / a.speed)
+}
+
+func (a *agent) ttl() time.Duration {
+	return max(5*time.Second, time.Duration(float64(45*time.Second)/a.speed))
+}
+
+func sleep(ctx context.Context, d time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(d):
+		return true
+	}
+}
+
+// run loops: claim from this role's queue, heartbeat while "working", then
+// hand the ticket on. Some runs "crash" and let the lease lapse.
+func (a *agent) run(ctx context.Context) {
+	queue := map[string]string{"impl": "todo", "review": "in_review"}[a.role]
+	for sleep(ctx, a.d(200*time.Millisecond, 1500*time.Millisecond)) {
+		t, err := a.c.Claim(ctx, client.ClaimRequest{Status: queue, TTL: a.ttl().String()})
+		if err != nil || t == nil {
+			if !sleep(ctx, a.d(1500*time.Millisecond, 3500*time.Millisecond)) {
+				return
+			}
+			continue
+		}
+		until := time.Now().Add(a.d(6*time.Second, 40*time.Second))
+		if a.r.Float64() < 0.08 { // crash: stop heartbeating, the lease runs out on the board
+			sleep(ctx, a.ttl()+a.d(time.Second, 2*time.Second))
+			continue
+		}
+		for time.Now().Before(until) {
+			if !sleep(ctx, min(a.ttl()/3, time.Until(until))) {
+				return
+			}
+			if time.Now().Before(until) {
+				_ = a.c.Do(ctx, "POST", "/v1/tickets/"+t.ID+"/heartbeat", map[string]any{"ttl": a.ttl().Seconds()}, nil)
+			}
+		}
+		a.finish(ctx, t)
+	}
+}
+
+func (a *agent) finish(ctx context.Context, t *client.Ticket) {
+	comment := func(body string) {
+		_ = a.c.Do(ctx, "POST", "/v1/tickets/"+t.ID+"/comments", map[string]string{"body": body}, nil)
+	}
+	set := func(fields map[string]any) {
+		_ = a.c.Do(ctx, "PATCH", "/v1/tickets/"+t.ID, fields, nil)
+	}
+	if a.role == "impl" {
+		if a.r.Float64() < 0.5 {
+			comment(fmt.Sprintf("Opened PR #%d. Tests pass locally with -race.", 1200+a.r.IntN(900)))
+		}
+		fields := map[string]any{"status": "in_review"}
+		if t.Assignee == "" {
+			fields["assignee"] = a.name
+		}
+		set(fields)
+		return
+	}
+	if a.r.Float64() < 0.82 {
+		_, _ = a.c.Complete(ctx, t.ID, "")
+		return
+	}
+	comment("Changes requested: the new path needs a regression test before this can merge.")
+	set(map[string]any{"status": "todo"})
+}
+
+// runTriage keeps the todo queue fed from the backlog (most urgent first, via
+// claim) and files the occasional new ticket.
+func runTriage(ctx context.Context, c *client.Client, speed float64, r *rand.Rand) {
+	for sleep(ctx, time.Duration((3+r.Float64()*3)*float64(time.Second)/speed)) {
+		var stats struct {
+			ByStatus map[string]int `json:"by_status"`
+		}
+		if c.Do(ctx, "GET", "/v1/stats", nil, &stats) == nil && stats.ByStatus["todo"] < 60 {
+			if t, err := c.Claim(ctx, client.ClaimRequest{Status: "backlog", TTL: "5s"}); err == nil && t != nil {
+				_ = c.Do(ctx, "PATCH", "/v1/tickets/"+t.ID, map[string]any{"status": "todo"}, nil)
+			}
+		}
+		if r.Float64() < 0.35 {
+			_, _ = c.Create(ctx, newTicket(r))
+		}
+	}
+}
+
+func envOr(k, d string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return d
+}
+
+func fatal(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "qtsim:", err)
+		os.Exit(1)
+	}
+}

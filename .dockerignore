@@ -3,3 +3,7 @@ data/
 deploy/
 *.db*
 .git
+web/node_modules/
+web/build/
+web/.svelte-kit/
+.playwright-mcp/

@@ -10,8 +10,9 @@ Requires Go 1.25+ and a C compiler (CGO for `mattn/go-sqlite3`; FTS5 is
 enabled with the `sqlite_fts5` build tag, which the Makefile sets).
 
 ```sh
-make build     # bin/qt (CLI + server + admin), bin/qtload, bin/qtchaos
+make build     # bin/qt (CLI + server + admin), bin/qtload, bin/qtchaos, bin/qtsim
 make test      # go test -race ./...
+make release   # make web + make build: a qt binary with the web UI inside (needs Node 22)
 ```
 
 ## Run
@@ -38,6 +39,26 @@ MCP (streamable HTTP) is served at `/mcp` with the same bearer token:
 claude mcp add --transport http quick-ticket http://localhost:8080/mcp \
   --header "Authorization: Bearer $QT_TOKEN"
 ```
+
+## Web UI
+
+A board and list view of a workspace, live over a WebSocket. `qt serve`
+hosts it at `/` when the binary was built with `make web` (or `make release`;
+the Docker image always includes it). Open it, paste a token on the sign-in
+page, and the server swaps it for an HttpOnly session cookie. A `read` token
+gives a view-only board; changing statuses needs `admin`.
+
+Development, with hot reload against a real server:
+
+```sh
+make dev          # qt serve + bin/qtsim (5,000 tickets, six paced agents) + Vite on :5180
+                  # QT_DEV_SPEED=5 speeds the agents up; data lives in data/dev
+cd web && npm run dev:mock   # the UI alone, on an in-browser simulator (no server)
+```
+
+Behind a reverse proxy, keep the browser's `Host` header (Caddy does by
+default; nginx: `proxy_set_header Host $host`) and allow WebSocket upgrades
+on `/v1/ws`.
 
 ## Load & correctness
 

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -23,7 +25,10 @@ const maxBodyBytes = 4 << 20
 
 type ctxKey int
 
-const actorKey ctxKey = iota
+const (
+	actorKey ctxKey = iota
+	viaCookieKey
+)
 
 // ActorFrom returns the authenticated actor for a request.
 func ActorFrom(ctx context.Context) (model.Actor, bool) {
@@ -42,6 +47,8 @@ type Server struct {
 	Metrics Metrics
 	// MCP, when set, is mounted at /mcp behind the same auth.
 	MCP http.Handler
+	// UI, when set, serves the web admin for every non-API GET.
+	UI http.Handler
 }
 
 // Handler returns the public API handler.
@@ -52,7 +59,11 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 
+	mux.Handle("POST /v1/session", s.instrument("POST /v1/session", http.HandlerFunc(s.createSession)))
+	mux.Handle("DELETE /v1/session", s.instrument("DELETE /v1/session", http.HandlerFunc(s.deleteSession)))
 	route("GET /v1/me", s.me)
+	route("GET /v1/snapshot", s.snapshot)
+	route("GET /v1/ws", s.ws)
 	route("GET /v1/vocabulary", s.vocabulary)
 
 	route("POST /v1/claim", s.claim)
@@ -90,8 +101,17 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("/mcp", mcp)
 		mux.Handle("/mcp/", mcp)
 	}
-	mux.Handle("/", s.instrument("notfound", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	notFound := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, model.NotFound("no route %s %s", r.Method, r.URL.Path))
+	})
+	mux.Handle("/", s.instrument("notfound", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Everything outside the API is the web UI (when mounted).
+		api := strings.HasPrefix(r.URL.Path, "/v1/") || r.URL.Path == "/v1" || strings.HasPrefix(r.URL.Path, "/mcp")
+		if s.UI != nil && !api && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			s.UI.ServeHTTP(w, r)
+			return
+		}
+		notFound(w, r)
 	})))
 	return mux
 }
@@ -125,6 +145,18 @@ func (w *statusWriter) Flush() {
 
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
+// Hijack lets the WebSocket upgrade take over the connection.
+func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	h, ok := w.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, fmt.Errorf("connection cannot be hijacked")
+	}
+	if w.status == 0 {
+		w.status = http.StatusSwitchingProtocols
+	}
+	return h.Hijack()
+}
+
 func (s *Server) instrument(route string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -140,38 +172,119 @@ func (s *Server) instrument(route string, next http.Handler) http.Handler {
 	})
 }
 
-func (s *Server) authenticate(r *http.Request) (model.Actor, error) {
-	h := r.Header.Get("Authorization")
-	tok, ok := strings.CutPrefix(h, "Bearer ")
-	if !ok || tok == "" {
-		return model.Actor{}, model.Errf(model.CodeUnauthorized, "missing bearer token").WithHint("send Authorization: Bearer qt_…")
+// SessionCookie carries a browser's token. It holds the token itself (no
+// server-side session state), is HttpOnly so scripts never see it, and is
+// SameSite=Strict.
+const SessionCookie = "qt_session"
+
+// authenticate resolves the request's token: the Authorization header, or —
+// when allowCookie — the session cookie. viaCookie reports which, because
+// cookie-authenticated requests need cross-site protection that bearer
+// requests do not.
+func (s *Server) authenticate(r *http.Request, allowCookie bool) (a model.Actor, viaCookie bool, err error) {
+	if h := r.Header.Get("Authorization"); h != "" {
+		tok, ok := strings.CutPrefix(h, "Bearer ")
+		if !ok || strings.TrimSpace(tok) == "" {
+			return model.Actor{}, false, model.Errf(model.CodeUnauthorized, "malformed Authorization header").WithHint("send Authorization: Bearer qt_…")
+		}
+		a, err = s.Svc.Ctl.Authenticate(strings.TrimSpace(tok))
+		return a, false, err
 	}
-	return s.Svc.Ctl.Authenticate(strings.TrimSpace(tok))
+	if allowCookie {
+		if c, err := r.Cookie(SessionCookie); err == nil && c.Value != "" {
+			a, err = s.Svc.Ctl.Authenticate(c.Value)
+			return a, true, err
+		}
+	}
+	return model.Actor{}, false, model.Errf(model.CodeUnauthorized, "missing bearer token").WithHint("send Authorization: Bearer qt_…")
 }
+
+// sameOrigin reports whether a browser request came from this site. Fetch
+// metadata is authoritative when present (it survives dev proxies that
+// rewrite Host); otherwise Origin must match Host.
+func sameOrigin(r *http.Request) bool {
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" {
+		return site == "same-origin"
+	}
+	o := r.Header.Get("Origin")
+	if o == "" {
+		return false
+	}
+	u, err := url.Parse(o)
+	return err == nil && u.Host == r.Host
+}
+
+func safeMethod(m string) bool {
+	return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
+}
+
+var errCrossSite = model.Forbidden("cross-site request refused").WithHint("cookie-authenticated writes must come from the quick-ticket web UI")
 
 func (s *Server) auth(h func(w http.ResponseWriter, r *http.Request) error) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		a, err := s.authenticate(r)
+		a, viaCookie, err := s.authenticate(r, true)
 		if err != nil {
 			writeErr(w, err)
 			return
 		}
-		r = r.WithContext(context.WithValue(r.Context(), actorKey, a))
+		if viaCookie && !safeMethod(r.Method) && !sameOrigin(r) {
+			writeErr(w, errCrossSite)
+			return
+		}
+		ctx := context.WithValue(r.Context(), actorKey, a)
+		ctx = context.WithValue(ctx, viaCookieKey, viaCookie)
+		r = r.WithContext(ctx)
 		if err := h(w, r); err != nil {
 			writeErr(w, err)
 		}
 	})
 }
 
+// authHTTP guards non-browser surfaces (MCP): bearer tokens only.
 func (s *Server) authHTTP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		a, err := s.authenticate(r)
+		a, _, err := s.authenticate(r, false)
 		if err != nil {
 			writeErr(w, err)
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), actorKey, a)))
 	})
+}
+
+// createSession exchanges a token for the session cookie the web UI uses.
+func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
+	if !sameOrigin(r) {
+		writeErr(w, errCrossSite)
+		return
+	}
+	var in struct {
+		Token string `json:"token"`
+	}
+	if err := decode(r, &in); err != nil {
+		writeErr(w, err)
+		return
+	}
+	a, err := s.Svc.Ctl.Authenticate(strings.TrimSpace(in.Token))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: SessionCookie, Value: strings.TrimSpace(in.Token), Path: "/",
+		MaxAge: 30 * 24 * 3600, HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
+	})
+	writeJSON(w, 200, s.Svc.Me(a))
+}
+
+func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
+	if !sameOrigin(r) {
+		writeErr(w, errCrossSite)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // --- encoding -------------------------------------------------------------

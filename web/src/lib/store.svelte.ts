@@ -10,6 +10,8 @@ import {
 	type Change,
 	type Label,
 	type LinkState,
+	type Scope,
+	type Snapshot,
 	type Status,
 	type Ticket,
 	type TicketPatch
@@ -130,8 +132,12 @@ class BoardStore {
 	mock: MockBackend | null = null;
 
 	ready = $state(false);
+	/** Why the board could not load (shown instead of the board). */
+	loadError = $state<string | null>(null);
 	workspace = $state('');
 	me = $state('');
+	scope = $state<Scope>('read');
+	leaseTtl = 300_000;
 	statuses = $state.raw<Status[]>([]);
 	labels = $state.raw<Label[]>([]);
 	tickets = new SvelteMap<number, Ticket>();
@@ -166,6 +172,8 @@ class BoardStore {
 	private raf = 0;
 	private leaseSeen = new Map<number, { exp: string; at: number }>();
 
+	canWrite = $derived(this.scope !== 'read');
+	isAdmin = $derived(this.scope === 'admin');
 	statusById = $derived(new Map(this.statuses.map((s) => [s.id, s])));
 	labelById = $derived(new Map(this.labels.map((l) => [l.id, l])));
 	labelByName = $derived(new Map(this.labels.map((l) => [l.name, l])));
@@ -252,13 +260,15 @@ class BoardStore {
 	async init(backend: Backend) {
 		this.backend = backend;
 		this.mock = backend instanceof MockBackend ? backend : null;
-		const snap = await backend.load();
-		this.workspace = snap.workspace;
-		this.me = snap.me;
-		this.statuses = snap.statuses;
-		this.labels = snap.labels;
-		for (const t of snap.tickets) this.tickets.set(t.n, t);
-		this.seq = snap.seq;
+		let snap: Snapshot;
+		try {
+			snap = await backend.load();
+		} catch (e) {
+			if (e instanceof ApiError && e.code === 'unauthorized') this.link = 'signed-out';
+			else this.loadError = e instanceof Error ? e.message : String(e);
+			return;
+		}
+		this.applySnapshot(snap);
 		this.collapsed.clear();
 		for (const s of snap.statuses) {
 			if (s.category === 'done' || s.category === 'cancelled') {
@@ -266,10 +276,54 @@ class BoardStore {
 				this.listCollapsed.add(s.id);
 			}
 		}
-		this.rev++;
 		this.ready = true;
-		backend.subscribe(snap.seq, (cs) => this.enqueue(cs), (l) => (this.link = l));
+		backend.subscribe(snap.seq, {
+			onChanges: (cs) => this.enqueue(cs),
+			onLink: (l) => (this.link = l),
+			onReset: (s) => {
+				this.applySnapshot(s);
+				toast('The board was reloaded', { description: 'The server’s history changed (restored from a backup?).' });
+			}
+		});
 		setInterval(() => (this.now = Date.now()), 1000);
+	}
+
+	/** Replace all board state with a snapshot (first load, or a history reset). */
+	private applySnapshot(snap: Snapshot) {
+		this.queue = [];
+		this.workspace = snap.workspace;
+		this.me = snap.me;
+		this.scope = snap.scope;
+		this.leaseTtl = snap.leaseTtl;
+		this.statuses = snap.statuses;
+		this.labels = snap.labels;
+		this.leaseSeen.clear();
+		this.tickets.clear();
+		for (const t of snap.tickets) this.tickets.set(t.n, t);
+		this.seq = snap.seq;
+		if (this.open !== null && !this.tickets.has(this.open)) this.open = null;
+		this.rev++;
+	}
+
+	async signOut() {
+		try {
+			await this.backend.signOut();
+		} finally {
+			location.assign('/signin');
+		}
+	}
+
+	/** Fetch a ticket's body (not part of the snapshot) into the store. */
+	async loadBody(n: number) {
+		const t = this.tickets.get(n);
+		if (!t || t.body !== undefined) return;
+		try {
+			const body = await this.backend.body(n);
+			const cur = this.tickets.get(n);
+			if (cur && cur.version === t.version && cur.body === undefined) this.tickets.set(n, { ...cur, body: body || '' });
+		} catch (e) {
+			this.fail(e, n);
+		}
 	}
 
 	// ── live changes, applied once per frame ───────────────────────────────
@@ -364,7 +418,7 @@ class BoardStore {
 	leaseWindow(n: number, lease: { expires_at: string; acquired_at: string }) {
 		const seen = this.leaseSeen.get(n);
 		if (seen && seen.exp === lease.expires_at) return seen.at;
-		const at = seen ? Date.now() : Math.max(Date.parse(lease.acquired_at), Date.parse(lease.expires_at) - 45_000);
+		const at = seen ? Date.now() : Math.max(Date.parse(lease.acquired_at), Date.parse(lease.expires_at) - this.leaseTtl);
 		this.leaseSeen.set(n, { exp: lease.expires_at, at });
 		return at;
 	}
@@ -378,6 +432,10 @@ class BoardStore {
 	async patch(n: number, patch: TicketPatch): Promise<boolean> {
 		const prev = this.tickets.get(n);
 		if (!prev) return false;
+		if (!this.canWrite) {
+			toast.error('Your token is read-only.', { description: 'Sign in with a write token to change tickets.' });
+			return false;
+		}
 		const opt: Ticket = { ...prev };
 		if (patch.title !== undefined) opt.title = patch.title;
 		if (patch.body !== undefined) opt.body = patch.body;
@@ -458,7 +516,8 @@ class BoardStore {
 	fail(e: unknown, n?: number) {
 		if (e instanceof ApiError) {
 			toast.error(e.message, { description: e.hint });
-			if (e.code === 'conflict' && n !== undefined) this.bump(n);
+			if (e.code === 'version_conflict' && n !== undefined) this.bump(n);
+			if (e.code === 'unauthorized') this.link = 'signed-out';
 		} else {
 			toast.error(n ? `Could not save ${fmtId(n)}.` : 'Something went wrong.', { description: String(e) });
 		}
@@ -471,14 +530,11 @@ class BoardStore {
 		this.open = n;
 	}
 
-	async moveTo(n: number, statusId: number, priority?: number, from?: DOMRect) {
+	/** Move a ticket to another status (drag, keyboard, status menu). */
+	async moveTo(n: number, statusId: number, from?: DOMRect) {
 		const t = this.tickets.get(n);
-		if (!t) return;
-		const patch: TicketPatch = {};
-		if (statusId !== t.status_id) patch.status_id = statusId;
-		if (priority !== undefined && priority !== t.priority) patch.priority = priority;
-		if (!Object.keys(patch).length) return;
-		const done = this.patch(n, patch);
+		if (!t || t.status_id === statusId) return;
+		const done = this.patch(n, { status_id: statusId });
 		if (from) {
 			await tick();
 			fly(new Map([[n, from]]));
@@ -493,7 +549,7 @@ class BoardStore {
 		const i = this.ordered.findIndex((s) => s.id === t.status_id);
 		const next = this.ordered[i + dir];
 		if (!next) return;
-		this.moveTo(n, next.id, undefined, cards.get(n)?.getBoundingClientRect());
+		this.moveTo(n, next.id, cards.get(n)?.getBoundingClientRect());
 	}
 
 	clearFilters() {

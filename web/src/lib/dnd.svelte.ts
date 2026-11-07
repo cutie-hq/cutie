@@ -3,16 +3,16 @@ import { board } from '$lib/store.svelte';
 /*
  * Pointer-event drag and drop that works inside virtualised columns. The
  * dragged card is cloned into a fixed "ghost" that follows the pointer; drop
- * zones resolve a pointer position into a status + priority + marker offset
- * from their own row geometry, so no per-card hit testing is needed.
+ * zones resolve a pointer position into a target status from their own
+ * geometry, so no per-card hit testing is needed. Dropping changes status
+ * only: order within a status is the claim order (priority, then age).
  */
 
 export interface DropTarget {
 	zone: string;
 	status_id: number;
-	priority?: number;
-	/** Marker offset in px from the top of the zone's scroll content. */
-	y: number;
+	/** Optional highlight band (px within the zone's scroll content), for the list's groups. */
+	band?: { y: number; h: number };
 }
 
 export interface Zone {
@@ -76,7 +76,7 @@ class Dnd {
 		const z = el ? zones.get(el) : undefined;
 		const t = z ? z.resolve(this.x, this.y, this.n) : null;
 		const cur = this.target;
-		if (t?.zone !== cur?.zone || t?.y !== cur?.y || t?.priority !== cur?.priority || t?.status_id !== cur?.status_id) this.target = t;
+		if (t?.zone !== cur?.zone || t?.status_id !== cur?.status_id || t?.band?.y !== cur?.band?.y) this.target = t;
 	}
 
 	private autoscroll = () => {
@@ -116,7 +116,7 @@ class Dnd {
 		this.target = null;
 		document.body.style.cursor = '';
 		document.body.style.userSelect = '';
-		if (drop && n !== null && t) board.moveTo(n, t.status_id, t.priority, rect);
+		if (drop && n !== null && t) board.moveTo(n, t.status_id, rect);
 	}
 }
 
@@ -140,7 +140,7 @@ export function dropzone(node: HTMLElement, zone: Zone) {
 export function draggable(node: HTMLElement, n: number) {
 	let id = n;
 	const down = (e: PointerEvent) => {
-		if (e.button !== 0 || (e.target as HTMLElement).closest('button, a, input, textarea, [data-nodrag]')) return;
+		if (e.button !== 0 || !board.canWrite || (e.target as HTMLElement).closest('button, a, input, textarea, [data-nodrag]')) return;
 		const sx = e.clientX;
 		const sy = e.clientY;
 		let dragging = false;

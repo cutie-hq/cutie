@@ -36,6 +36,12 @@
 		if (editing !== 'assignee') assignee = cur.assignee ?? '';
 	});
 
+	// Bodies are not in the snapshot; fetch on open.
+	$effect(() => {
+		board.loadBody(n);
+	});
+	const bodyLoaded = $derived(t?.body !== undefined);
+
 	let tab = $state<'comments' | 'history'>('comments');
 	let comments = $state.raw<Comment[]>([]);
 	let history = $state.raw<Change[]>([]);
@@ -53,7 +59,7 @@
 		editing = null;
 		if (!t) return;
 		if (field === 'title' && title.trim() && title.trim() !== t.title) board.patch(n, { title: title.trim() });
-		if (field === 'body' && body !== (t.body ?? '')) board.patch(n, { body });
+		if (field === 'body' && t.body !== undefined && body !== t.body) board.patch(n, { body });
 		if (field === 'assignee' && assignee.trim() !== (t.assignee ?? '')) board.patch(n, { assignee: assignee.trim() });
 	}
 
@@ -96,6 +102,7 @@
 
 		<div class="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-8">
 			<textarea
+				readonly={!board.canWrite}
 				bind:value={title}
 				rows="1"
 				onfocus={() => (editing = 'title')}
@@ -120,7 +127,7 @@
 			<div class="mt-3">
 				<div class={field}>
 					<span class={key}>Status</span>
-					<Select.Root type="single" value={String(t.status_id)} onValueChange={(v) => board.moveTo(n, Number(v))}>
+					<Select.Root type="single" disabled={!board.canWrite} value={String(t.status_id)} onValueChange={(v) => board.moveTo(n, Number(v))}>
 						<Select.Trigger size="sm" class="w-48">
 							<span class="flex items-center gap-2">
 								<span class="size-2 rounded-full" style:background="var(--cat-{status?.category})"></span>
@@ -145,6 +152,7 @@
 							<button
 								role="radio"
 								aria-checked={t.priority === p}
+								disabled={!board.canWrite}
 								onclick={() => board.patch(n, { priority: p })}
 								class="inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-[12.5px] text-muted-ink hover:text-ink"
 								class:!bg-ink={t.priority === p}
@@ -163,7 +171,9 @@
 							<LeaseBar {n} lease={t.lease} />
 							<div class="mt-2 flex items-center text-[12px] text-muted-ink">
 								{ago(t.lease.acquired_at, board.now) === 'now' ? 'Claimed just now' : `Claimed ${ago(t.lease.acquired_at, board.now)} ago`}
-								<button class="ml-auto font-medium text-ink hover:underline" onclick={() => board.release(n)}>Release lease</button>
+								{#if board.canWrite}
+									<button class="ml-auto font-medium text-ink hover:underline" onclick={() => board.release(n)}>Release lease</button>
+								{/if}
 							</div>
 						</div>
 					</div>
@@ -174,6 +184,7 @@
 					<input
 						id="assignee"
 						list="people"
+						readonly={!board.canWrite}
 						bind:value={assignee}
 						placeholder="Unassigned"
 						onfocus={() => (editing = 'assignee')}
@@ -192,14 +203,20 @@
 						{#each labelNames as l (l)}
 							<span class="inline-flex h-6 items-center gap-1 rounded-full bg-muted pr-1 pl-2 text-[12px]">
 								{l}
-								<button
-									class="rounded-full p-0.5 text-muted-ink hover:bg-accent hover:text-ink"
-									onclick={() => board.patch(n, { labels: labelNames.filter((x) => x !== l) })}
-									aria-label="Remove {l}"><X class="size-3" /></button
-								>
+								{#if board.canWrite}
+									<button
+										class="rounded-full p-0.5 text-muted-ink hover:bg-accent hover:text-ink"
+										onclick={() => board.patch(n, { labels: labelNames.filter((x) => x !== l) })}
+										aria-label="Remove {l}"><X class="size-3" /></button
+									>
+								{/if}
 							</span>
 						{/each}
-						<LabelPicker value={labelNames} onchange={(names) => board.patch(n, { labels: names })} />
+						{#if board.canWrite}
+							<LabelPicker value={labelNames} onchange={(names) => board.patch(n, { labels: names })} />
+						{:else if !labelNames.length}
+							<span class="pt-1 text-muted-ink">None</span>
+						{/if}
 					</div>
 				</div>
 
@@ -213,13 +230,18 @@
 								<span class="size-2 shrink-0 rounded-full" style:background="var(--cat-{ds?.category})" title={ds ? statusLabel(ds) : ''}></span>
 								<button class="tnum shrink-0 text-muted-ink hover:text-ink hover:underline" onclick={() => board.openTicket(d)}>{fmtId(d)}</button>
 								<span class="truncate" class:text-muted-ink={board.satisfies(dt?.status_id ?? 0)}>{dt?.title}</span>
-								<button
-									class="ml-auto rounded p-0.5 text-muted-ink opacity-0 group-hover:opacity-100 hover:text-ink"
-									onclick={() => board.patch(n, { depends_on: (t.depends_on ?? []).filter((x) => x !== d) })}
-									aria-label="Remove dependency on {fmtId(d)}"><X class="size-3.5" /></button
-								>
+								{#if board.canWrite}
+									<button
+										class="ml-auto rounded p-0.5 text-muted-ink opacity-0 group-hover:opacity-100 hover:text-ink"
+										onclick={() => board.patch(n, { depends_on: (t.depends_on ?? []).filter((x) => x !== d) })}
+										aria-label="Remove dependency on {fmtId(d)}"><X class="size-3.5" /></button
+									>
+								{/if}
 							</div>
 						{/each}
+						{#if !board.canWrite}
+							{#if !t.depends_on?.length}<span class="pt-1 text-muted-ink">None</span>{/if}
+						{:else}
 						<TicketPicker
 							exclude={[n, ...(t.depends_on ?? [])]}
 							onpick={(d) => board.patch(n, { depends_on: [...(t.depends_on ?? []), d] })}
@@ -230,6 +252,7 @@
 								</span>
 							{/snippet}
 						</TicketPicker>
+						{/if}
 					</div>
 				</div>
 
@@ -254,9 +277,10 @@
 			<h3 class="mt-5 mb-1.5 text-[13px] font-semibold">Description</h3>
 			<textarea
 				bind:value={body}
+				readonly={!board.canWrite || !bodyLoaded}
 				onfocus={() => (editing = 'body')}
 				onblur={() => commit('body')}
-				placeholder="Add the spec an agent needs to do this work."
+				placeholder={bodyLoaded ? 'Add the spec an agent needs to do this work.' : 'Loading…'}
 				rows="6"
 				class="w-full resize-y rounded-md border border-hairline bg-transparent px-3 py-2 text-[13.5px] leading-relaxed focus:border-signal focus:outline-none"
 			></textarea>
@@ -287,6 +311,7 @@
 						<li class="text-[12.5px] text-muted-ink">No comments yet.</li>
 					{/each}
 				</ol>
+				{#if board.canWrite}
 				<div class="mt-4">
 					<Textarea
 						bind:value={draft}
@@ -301,6 +326,7 @@
 						<Button size="sm" disabled={!draft.trim() || posting} onclick={post}>Comment</Button>
 					</div>
 				</div>
+				{/if}
 			{:else}
 				<ol class="mt-3 flex flex-col">
 					{#each history as h (h.seq)}

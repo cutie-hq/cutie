@@ -154,6 +154,13 @@ const (
 	EvSettingsUpdated = "settings.updated"
 )
 
+// EventTypes lists every event type (documented as the Event.type enum).
+var EventTypes = []string{
+	EvTicketCreated, EvTicketUpdated,
+	EvLeaseAcquired, EvLeaseRenewed, EvLeaseReleased, EvLeaseExpired,
+	EvCommentAdded, EvStatusesSet, EvLabelsCreated, EvSettingsUpdated,
+}
+
 // Scope is a token's permission level within its workspace.
 type Scope uint8
 

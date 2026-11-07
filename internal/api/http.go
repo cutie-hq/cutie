@@ -54,47 +54,15 @@ type Server struct {
 // Handler returns the public API handler.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	route := func(pattern string, h func(w http.ResponseWriter, r *http.Request) error) {
-		mux.Handle(pattern, s.instrument(pattern, s.auth(h)))
-	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
-
-	mux.Handle("POST /v1/session", s.instrument("POST /v1/session", http.HandlerFunc(s.createSession)))
-	mux.Handle("DELETE /v1/session", s.instrument("DELETE /v1/session", http.HandlerFunc(s.deleteSession)))
-	route("GET /v1/me", s.me)
-	route("GET /v1/snapshot", s.snapshot)
-	route("GET /v1/ws", s.ws)
-	route("GET /v1/vocabulary", s.vocabulary)
-
-	route("POST /v1/claim", s.claim)
-	route("POST /v1/tickets", s.create)
-	route("GET /v1/tickets", s.query)
-	route("GET /v1/tickets/{id}", s.get)
-	route("PATCH /v1/tickets/{id}", s.update)
-	route("POST /v1/tickets/{id}/heartbeat", s.heartbeat)
-	route("POST /v1/tickets/{id}/release", s.release)
-	route("POST /v1/tickets/{id}/advance", s.advance)
-	route("POST /v1/tickets/{id}/complete", s.complete)
-	route("GET /v1/tickets/{id}/comments", s.listComments)
-	route("GET /v1/tickets/{id}/history", s.history)
-	route("GET /v1/stats", s.stats)
-	route("POST /v1/tickets/{id}/comments", s.addComment)
-	route("POST /v1/batch", s.batch)
-	route("GET /v1/plan/{id}", s.plan)
-
-	route("GET /v1/changes", s.changes)
-	route("GET /v1/watch", s.watch)
-
-	route("GET /v1/statuses", s.getStatuses)
-	route("PUT /v1/statuses", s.putStatuses)
-	route("GET /v1/labels", s.getLabels)
-	route("POST /v1/labels", s.postLabels)
-	route("GET /v1/settings", s.getSettings)
-	route("PATCH /v1/settings", s.patchSettings)
-
-	route("GET /v1/tokens", s.listTokens)
-	route("POST /v1/tokens", s.createToken)
-	route("DELETE /v1/tokens/{id}", s.revokeToken)
+	mux.Handle("GET /v1/openapi.json", s.instrument("GET /v1/openapi.json", http.HandlerFunc(s.serveOpenAPI)))
+	for _, rt := range s.routes() {
+		h := s.auth(rt.scope(), rt.Handler)
+		if rt.Public {
+			h = unauthenticated(rt.Handler)
+		}
+		mux.Handle(rt.pattern(), s.instrument(rt.pattern(), h))
+	}
 
 	if s.MCP != nil {
 		mcp := s.instrument("/mcp", s.authHTTP(s.MCP))
@@ -220,11 +188,17 @@ func safeMethod(m string) bool {
 
 var errCrossSite = model.Forbidden("cross-site request refused").WithHint("cookie-authenticated writes must come from the quick-ticket web UI")
 
-func (s *Server) auth(h func(w http.ResponseWriter, r *http.Request) error) http.Handler {
+// auth authenticates the request and checks the route's scope before the
+// handler runs.
+func (s *Server) auth(need model.Scope, h func(w http.ResponseWriter, r *http.Request) error) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a, viaCookie, err := s.authenticate(r, true)
 		if err != nil {
 			writeErr(w, err)
+			return
+		}
+		if !a.Can(need) {
+			writeErr(w, model.Forbidden("token scope %q cannot do this (needs %q)", a.Scope, need))
 			return
 		}
 		if viaCookie && !safeMethod(r.Method) && !sameOrigin(r) {
@@ -234,6 +208,14 @@ func (s *Server) auth(h func(w http.ResponseWriter, r *http.Request) error) http
 		ctx := context.WithValue(r.Context(), actorKey, a)
 		ctx = context.WithValue(ctx, viaCookieKey, viaCookie)
 		r = r.WithContext(ctx)
+		if err := h(w, r); err != nil {
+			writeErr(w, err)
+		}
+	})
+}
+
+func unauthenticated(h func(w http.ResponseWriter, r *http.Request) error) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := h(w, r); err != nil {
 			writeErr(w, err)
 		}
@@ -253,22 +235,17 @@ func (s *Server) authHTTP(next http.Handler) http.Handler {
 }
 
 // createSession exchanges a token for the session cookie the web UI uses.
-func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
+func (s *Server) createSession(w http.ResponseWriter, r *http.Request) error {
 	if !sameOrigin(r) {
-		writeErr(w, errCrossSite)
-		return
+		return errCrossSite
 	}
-	var in struct {
-		Token string `json:"token"`
-	}
+	var in sessionReq
 	if err := decode(r, &in); err != nil {
-		writeErr(w, err)
-		return
+		return err
 	}
 	a, err := s.Svc.Ctl.Authenticate(strings.TrimSpace(in.Token))
 	if err != nil {
-		writeErr(w, err)
-		return
+		return err
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name: SessionCookie, Value: strings.TrimSpace(in.Token), Path: "/",
@@ -276,15 +253,16 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
 	})
 	writeJSON(w, 200, s.Svc.Me(a))
+	return nil
 }
 
-func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
+func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) error {
 	if !sameOrigin(r) {
-		writeErr(w, errCrossSite)
-		return
+		return errCrossSite
 	}
 	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 // --- encoding -------------------------------------------------------------
@@ -441,11 +419,6 @@ func (s *Server) vocabulary(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-type claimReq struct {
-	engine.ClaimInput
-	TTL json.RawMessage `json:"ttl,omitempty"`
-}
-
 func (s *Server) claim(w http.ResponseWriter, r *http.Request) error {
 	var in claimReq
 	if err := decode(r, &in); err != nil {
@@ -551,9 +524,7 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var in struct {
-		TTL json.RawMessage `json:"ttl,omitempty"`
-	}
+	var in heartbeatReq
 	if err := decode(r, &in); err != nil {
 		return err
 	}
@@ -584,10 +555,6 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request) error {
 	}
 	writeResult(w, 200, res)
 	return nil
-}
-
-type transitionReq struct {
-	IfVersion *uint64 `json:"if_version,omitempty"`
 }
 
 func (s *Server) transition(w http.ResponseWriter, r *http.Request, fn func(tx *engine.Tx, n uint32, v *uint64) (*engine.WriteResult, error)) error {
@@ -630,7 +597,7 @@ func (s *Server) listComments(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 200, map[string]any{"comments": cs})
+	writeJSON(w, 200, commentsResp{Comments: cs})
 	return nil
 }
 
@@ -670,9 +637,7 @@ func (s *Server) addComment(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var in struct {
-		Body string `json:"body"`
-	}
+	var in commentReq
 	if err := decode(r, &in); err != nil {
 		return err
 	}
@@ -687,9 +652,7 @@ func (s *Server) addComment(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) batch(w http.ResponseWriter, r *http.Request) error {
-	var in struct {
-		Ops []engine.BatchOp `json:"ops"`
-	}
+	var in batchReq
 	// BatchOp decodes each op itself, so unknown top-level fields are the
 	// only strictness we can apply here.
 	if err := decode(r, &in); err != nil {
@@ -877,7 +840,7 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) getStatuses(w http.ResponseWriter, r *http.Request) error {
 	v, err := s.Svc.Read(r.Context(), actor(r), func(st *engine.State) (any, error) {
-		return map[string]any{"statuses": st.Statuses()}, nil
+		return statusesResp{Statuses: st.Statuses()}, nil
 	})
 	if err != nil {
 		return err
@@ -887,9 +850,7 @@ func (s *Server) getStatuses(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) putStatuses(w http.ResponseWriter, r *http.Request) error {
-	var in struct {
-		Statuses []engine.StatusInput `json:"statuses"`
-	}
+	var in statusesReq
 	if err := decode(r, &in); err != nil {
 		return err
 	}
@@ -898,7 +859,7 @@ func (s *Server) putStatuses(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"statuses": sts}, nil
+		return statusesResp{Statuses: sts}, nil
 	})
 	if err != nil {
 		return err
@@ -909,7 +870,7 @@ func (s *Server) putStatuses(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) getLabels(w http.ResponseWriter, r *http.Request) error {
 	v, err := s.Svc.Read(r.Context(), actor(r), func(st *engine.State) (any, error) {
-		return map[string]any{"labels": st.Labels()}, nil
+		return labelsResp{Labels: st.Labels()}, nil
 	})
 	if err != nil {
 		return err
@@ -919,9 +880,7 @@ func (s *Server) getLabels(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) postLabels(w http.ResponseWriter, r *http.Request) error {
-	var in struct {
-		Labels []string `json:"labels"`
-	}
+	var in labelsReq
 	if err := decode(r, &in); err != nil {
 		return err
 	}
@@ -933,7 +892,7 @@ func (s *Server) postLabels(w http.ResponseWriter, r *http.Request) error {
 		if created == nil {
 			created = []string{}
 		}
-		return map[string]any{"created": created}, nil
+		return labelsCreated{Created: created}, nil
 	})
 	if err != nil {
 		return err
@@ -968,26 +927,17 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) error {
 	a := actor(r)
-	if !a.Can(model.ScopeAdmin) {
-		return model.Forbidden("listing tokens needs admin scope")
-	}
 	ts, err := s.Svc.Ctl.Tokens(a.Workspace)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 200, map[string]any{"tokens": ts})
+	writeJSON(w, 200, tokensResp{Tokens: ts})
 	return nil
 }
 
 func (s *Server) createToken(w http.ResponseWriter, r *http.Request) error {
 	a := actor(r)
-	if !a.Can(model.ScopeAdmin) {
-		return model.Forbidden("creating tokens needs admin scope")
-	}
-	var in struct {
-		Principal string `json:"principal"`
-		Scope     string `json:"scope"`
-	}
+	var in tokenReq
 	if err := decode(r, &in); err != nil {
 		return err
 	}
@@ -999,15 +949,12 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 201, map[string]any{"token": raw, "info": info})
+	writeJSON(w, 201, tokenCreated{Token: raw, Info: info})
 	return nil
 }
 
 func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request) error {
 	a := actor(r)
-	if !a.Can(model.ScopeAdmin) {
-		return model.Forbidden("revoking tokens needs admin scope")
-	}
 	if err := s.Svc.Ctl.RevokeToken(a.Workspace, r.PathValue("id")); err != nil {
 		return err
 	}

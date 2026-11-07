@@ -49,7 +49,7 @@ type Workspace struct {
 type TokenInfo struct {
 	ID        string     `json:"id"` // first 12 hex chars of the hash
 	Principal string     `json:"principal"`
-	Scope     string     `json:"scope"`
+	Scope     string     `json:"scope" enum:"read,write,admin"`
 	CreatedAt time.Time  `json:"created_at"`
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
 }

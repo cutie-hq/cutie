@@ -30,12 +30,12 @@ const (
 // --- inputs ---------------------------------------------------------------
 
 type CreateInput struct {
-	Ref       string          `json:"ref,omitempty"`
+	Ref       string          `json:"ref,omitempty" jsonschema:"batch only: a temp id like $a that later ops can use"`
 	Title     string          `json:"title"`
 	Body      string          `json:"body,omitempty"`
 	Status    string          `json:"status,omitempty"`
 	Assignee  string          `json:"assignee,omitempty"`
-	Priority  *int            `json:"priority,omitempty"`
+	Priority  *int            `json:"priority,omitempty" enum:"0,1,2,3" jsonschema:"0 is most urgent (default 2)"`
 	Labels    []string        `json:"labels,omitempty"`
 	Parent    string          `json:"parent,omitempty"`
 	DependsOn []string        `json:"depends_on,omitempty"`
@@ -44,12 +44,12 @@ type CreateInput struct {
 }
 
 type UpdateInput struct {
-	IfVersion    *uint64         `json:"if_version,omitempty"`
+	IfVersion    *uint64         `json:"if_version,omitempty" jsonschema:"compare-and-set: fail with version_conflict unless the ticket is at this version"`
 	Title        *string         `json:"title,omitempty"`
 	Body         *string         `json:"body,omitempty"`
 	Status       *string         `json:"status,omitempty"`
 	Assignee     *string         `json:"assignee,omitempty"`
-	Priority     *int            `json:"priority,omitempty"`
+	Priority     *int            `json:"priority,omitempty" enum:"0,1,2,3"`
 	Labels       *[]string       `json:"labels,omitempty"`
 	AddLabels    []string        `json:"add_labels,omitempty"`
 	RemoveLabels []string        `json:"remove_labels,omitempty"`
@@ -58,13 +58,13 @@ type UpdateInput struct {
 	AddDeps      []string        `json:"add_depends_on,omitempty"`
 	RemoveDeps   []string        `json:"remove_depends_on,omitempty"`
 	Links        *[]LinkView     `json:"links,omitempty"`
-	Meta         json.RawMessage `json:"meta,omitempty"` // "null" clears
+	Meta         json.RawMessage `json:"meta,omitempty" jsonschema:"replaces meta; null clears"` // "null" clears
 }
 
 type ClaimInput struct {
-	Status   string        `json:"status,omitempty"`
-	Labels   []string      `json:"labels,omitempty"`
-	Assignee string        `json:"assignee,omitempty"` // "me", "-" (unassigned) or a name
+	Status   string        `json:"status,omitempty" jsonschema:"status queue to claim from (default: the ready status)"`
+	Labels   []string      `json:"labels,omitempty" jsonschema:"all must match; key:* matches any value"`
+	Assignee string        `json:"assignee,omitempty" jsonschema:"me, - (unassigned) or a principal name"` // "me", "-" (unassigned) or a name
 	Parent   string        `json:"parent,omitempty"`
 	TTL      time.Duration `json:"-"`
 }
@@ -694,7 +694,7 @@ func (tx *Tx) Comment(n uint32, body string) (*CommentResult, error) {
 type StatusInput struct {
 	ID            uint16 `json:"id,omitempty"`
 	Name          string `json:"name"`
-	Category      string `json:"category"`
+	Category      string `json:"category" enum:"todo,active,done,cancelled"`
 	Position      int    `json:"position"`
 	SatisfiesDeps bool   `json:"satisfies_deps,omitempty"`
 }

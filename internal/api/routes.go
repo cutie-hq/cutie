@@ -1,0 +1,358 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+
+	"github.com/brendanstennett/quick-ticket/internal/control"
+	"github.com/brendanstennett/quick-ticket/internal/engine"
+	"github.com/brendanstennett/quick-ticket/internal/model"
+)
+
+// route is one entry in the API table. The same table registers the
+// handlers (Server.Handler), enforces each route's scope before the handler
+// runs, and generates the OpenAPI document (openapi.go), so the published
+// contract and the server cannot disagree about paths or permissions.
+type route struct {
+	Method, Path string
+	Handler      func(w http.ResponseWriter, r *http.Request) error
+
+	Public bool        // no authentication (session exchange)
+	Scope  model.Scope // minimum token scope; zero means read
+
+	// Documentation.
+	Tag, ID, Summary, Desc string
+	Body                   any // request body type, as a zero value
+	Resp                   any // response body type, as a zero value
+	Query                  any // struct of `query:"name"` fields
+	Status                 int // success status; zero means 200
+
+	Idempotent bool   // goes through Service.Write: honours Idempotency-Key
+	IfMatch    bool   // accepts If-Match for compare-and-set
+	ETag       bool   // response carries the ticket version as ETag
+	Stream     string // streamSSE or streamWS
+}
+
+func (rt *route) pattern() string { return rt.Method + " " + rt.Path }
+
+func (rt *route) scope() model.Scope { return max(rt.Scope, model.ScopeRead) }
+
+func (rt *route) status() int {
+	if rt.Status == 0 {
+		return http.StatusOK
+	}
+	return rt.Status
+}
+
+func (s *Server) routes() []route {
+	return []route{
+		// --- session --------------------------------------------------------
+		{
+			Method: "POST", Path: "/v1/session", Handler: s.createSession, Public: true,
+			Tag: "session", ID: "createSession", Summary: "Exchange a token for a session cookie",
+			Desc: "Sets the HttpOnly `qt_session` cookie the web UI uses. Same-origin requests only.",
+			Body: sessionReq{}, Resp: Me{},
+		},
+		{
+			Method: "DELETE", Path: "/v1/session", Handler: s.deleteSession, Public: true,
+			Tag: "session", ID: "deleteSession", Summary: "Clear the session cookie",
+			Status: http.StatusNoContent,
+		},
+		{
+			Method: "GET", Path: "/v1/me", Handler: s.me,
+			Tag: "session", ID: "getMe", Summary: "Who the token belongs to",
+			Resp: Me{},
+		},
+		{
+			Method: "GET", Path: "/v1/vocabulary", Handler: s.vocabulary,
+			Tag: "session", ID: "getVocabulary", Summary: "Statuses, labels and settings in one read",
+			Desc: "What an agent needs before writing: valid status names, labels in use (with counts) and workspace settings.",
+			Resp: Vocabulary{},
+		},
+
+		// --- tickets --------------------------------------------------------
+		{
+			Method: "POST", Path: "/v1/claim", Handler: s.claim, Scope: model.ScopeWrite, Idempotent: true,
+			Tag: "tickets", ID: "claim", Summary: "Atomically claim the next ready ticket",
+			Desc: "Leases the most urgent ready, unblocked, unleased ticket in a status queue (default: the workspace's ready status) and returns it with body, lease, parent and dependencies. `ticket` is null when there is no work.",
+			Body: claimReq{}, Resp: engine.ClaimResult{},
+		},
+		{
+			Method: "POST", Path: "/v1/tickets", Handler: s.create, Scope: model.ScopeWrite, Idempotent: true,
+			Tag: "tickets", ID: "createTicket", Summary: "Create a ticket",
+			Desc: "`ref` is only valid inside /v1/batch. Dependency cycles are rejected with the loop named.",
+			Body: engine.CreateInput{}, Resp: engine.WriteResult{}, Status: http.StatusCreated,
+		},
+		{
+			Method: "GET", Path: "/v1/tickets", Handler: s.query,
+			Tag: "tickets", ID: "queryTickets", Summary: "Query tickets",
+			Query: ticketQuery{}, Resp: engine.QueryResult{},
+		},
+		{
+			Method: "GET", Path: "/v1/tickets/{id}", Handler: s.get, ETag: true,
+			Tag: "tickets", ID: "getTicket", Summary: "Read a ticket",
+			Desc:  "Default fields are title, status, assignee, priority, labels, ready and version.",
+			Query: fieldsQuery{}, Resp: engine.View{},
+		},
+		{
+			Method: "PATCH", Path: "/v1/tickets/{id}", Handler: s.update, Scope: model.ScopeWrite, Idempotent: true, IfMatch: true,
+			Tag: "tickets", ID: "updateTicket", Summary: "Update a ticket",
+			Desc: "Only the fields sent change. A status change releases the lease. Returns the changed fields and any tickets this unblocked.",
+			Body: engine.UpdateInput{}, Resp: engine.WriteResult{},
+		},
+		{
+			Method: "POST", Path: "/v1/tickets/{id}/heartbeat", Handler: s.heartbeat, Scope: model.ScopeWrite, Idempotent: true,
+			Tag: "tickets", ID: "heartbeat", Summary: "Extend your lease",
+			Body: heartbeatReq{}, Resp: engine.LeaseResult{},
+		},
+		{
+			Method: "POST", Path: "/v1/tickets/{id}/release", Handler: s.release, Scope: model.ScopeWrite, Idempotent: true,
+			Tag: "tickets", ID: "release", Summary: "Release your lease",
+			Resp: engine.WriteResult{},
+		},
+		{
+			Method: "POST", Path: "/v1/tickets/{id}/advance", Handler: s.advance, Scope: model.ScopeWrite, Idempotent: true, IfMatch: true,
+			Tag: "tickets", ID: "advance", Summary: "Move to the next status",
+			Desc: "Hands the ticket to the next status queue in position order (e.g. impl → review) and releases the lease.",
+			Body: transitionReq{}, Resp: engine.WriteResult{},
+		},
+		{
+			Method: "POST", Path: "/v1/tickets/{id}/complete", Handler: s.complete, Scope: model.ScopeWrite, Idempotent: true, IfMatch: true,
+			Tag: "tickets", ID: "complete", Summary: "Mark done",
+			Desc: "Moves the ticket to the first done status. `unblocked` lists tickets that became ready.",
+			Body: transitionReq{}, Resp: engine.WriteResult{},
+		},
+		{
+			Method: "GET", Path: "/v1/tickets/{id}/comments", Handler: s.listComments,
+			Tag: "tickets", ID: "listComments", Summary: "List comments",
+			Resp: commentsResp{},
+		},
+		{
+			Method: "POST", Path: "/v1/tickets/{id}/comments", Handler: s.addComment, Scope: model.ScopeWrite, Idempotent: true,
+			Tag: "tickets", ID: "addComment", Summary: "Add a comment",
+			Body: commentReq{}, Resp: engine.CommentResult{}, Status: http.StatusCreated,
+		},
+		{
+			Method: "GET", Path: "/v1/tickets/{id}/history", Handler: s.history,
+			Tag: "tickets", ID: "getHistory", Summary: "A ticket's events",
+			Query: historyQuery{}, Resp: History{},
+		},
+		{
+			Method: "POST", Path: "/v1/batch", Handler: s.batch, Scope: model.ScopeWrite, Idempotent: true,
+			Tag: "tickets", ID: "batch", Summary: "Apply operations atomically",
+			Desc: "All ops succeed or none do. A create's `ref` (e.g. `$a`) can be used as an id by later ops; `refs` maps them to real ids. A failing op's error carries `op_index`.",
+			Body: batchReq{}, Resp: engine.BatchResult{},
+		},
+		{
+			Method: "GET", Path: "/v1/plan/{id}", Handler: s.plan,
+			Tag: "tickets", ID: "getPlan", Summary: "Execution plan under a ticket",
+			Desc: "The open descendants of a ticket grouped into waves that can run in parallel, with the critical path and blockers outside the tree.",
+			Resp: engine.Plan{},
+		},
+		{
+			Method: "GET", Path: "/v1/stats", Handler: s.stats,
+			Tag: "tickets", ID: "getStats", Summary: "Workspace counts",
+			Resp: engine.Stats{},
+		},
+
+		// --- sync -----------------------------------------------------------
+		{
+			Method: "GET", Path: "/v1/snapshot", Handler: s.snapshot,
+			Tag: "sync", ID: "getSnapshot", Summary: "Full board for a local replica",
+			Desc: "Every ticket in a compact row form plus the vocabulary and `seq`, the cursor to follow with /v1/ws or /v1/changes. Gzipped when accepted.",
+			Resp: snapshotResp{},
+		},
+		{
+			Method: "GET", Path: "/v1/changes", Handler: s.changes,
+			Tag: "sync", ID: "getChanges", Summary: "Events after a cursor (long-poll)",
+			Desc:  "Committed events after `since`. With `wait`, blocks until there is one. A cursor that does not match history (restore, rebuild) is cursor_reset (410): reload the snapshot.",
+			Query: changesQuery{}, Resp: Changes{},
+		},
+		{
+			Method: "GET", Path: "/v1/watch", Handler: s.watch, Stream: streamSSE,
+			Tag: "sync", ID: "watch", Summary: "Server-Sent Events stream",
+			Desc:  "Committed events as they happen. Without `since` only new events are sent.",
+			Query: watchQuery{},
+		},
+		{
+			Method: "GET", Path: "/v1/ws", Handler: s.ws, Stream: streamWS,
+			Tag: "sync", ID: "websocket", Summary: "WebSocket event stream",
+			Desc:  "The web UI's stream. Accepts the session cookie (same-origin).",
+			Query: wsQuery{}, Status: http.StatusSwitchingProtocols,
+		},
+
+		// --- workspace ------------------------------------------------------
+		{
+			Method: "GET", Path: "/v1/statuses", Handler: s.getStatuses,
+			Tag: "workspace", ID: "listStatuses", Summary: "List statuses",
+			Resp: statusesResp{},
+		},
+		{
+			Method: "PUT", Path: "/v1/statuses", Handler: s.putStatuses, Scope: model.ScopeAdmin, Idempotent: true,
+			Tag: "workspace", ID: "setStatuses", Summary: "Replace the status list",
+			Desc: "Existing statuses match by id, else by name. Each category needs at least one status; a status in use cannot be removed.",
+			Body: statusesReq{}, Resp: statusesResp{},
+		},
+		{
+			Method: "GET", Path: "/v1/labels", Handler: s.getLabels,
+			Tag: "workspace", ID: "listLabels", Summary: "List labels with counts",
+			Resp: labelsResp{},
+		},
+		{
+			Method: "POST", Path: "/v1/labels", Handler: s.postLabels, Scope: model.ScopeAdmin, Idempotent: true,
+			Tag: "workspace", ID: "createLabels", Summary: "Create labels",
+			Desc: "Needed only when strict_labels is on; otherwise labels are created on first use.",
+			Body: labelsReq{}, Resp: labelsCreated{},
+		},
+		{
+			Method: "GET", Path: "/v1/settings", Handler: s.getSettings,
+			Tag: "workspace", ID: "getSettings", Summary: "Workspace settings",
+			Resp: engine.SettingsView{},
+		},
+		{
+			Method: "PATCH", Path: "/v1/settings", Handler: s.patchSettings, Scope: model.ScopeAdmin, Idempotent: true,
+			Tag: "workspace", ID: "updateSettings", Summary: "Update workspace settings",
+			Body: engine.SettingsInput{}, Resp: engine.SettingsView{},
+		},
+
+		// --- tokens ---------------------------------------------------------
+		{
+			Method: "GET", Path: "/v1/tokens", Handler: s.listTokens, Scope: model.ScopeAdmin,
+			Tag: "tokens", ID: "listTokens", Summary: "List the workspace's tokens",
+			Resp: tokensResp{},
+		},
+		{
+			Method: "POST", Path: "/v1/tokens", Handler: s.createToken, Scope: model.ScopeAdmin,
+			Tag: "tokens", ID: "createToken", Summary: "Create a token",
+			Desc: "The raw token is returned once; only its hash is stored.",
+			Body: tokenReq{}, Resp: tokenCreated{}, Status: http.StatusCreated,
+		},
+		{
+			Method: "DELETE", Path: "/v1/tokens/{id}", Handler: s.revokeToken, Scope: model.ScopeAdmin,
+			Tag: "tokens", ID: "revokeToken", Summary: "Revoke a token",
+			Desc:   "Takes effect immediately, including open WebSocket streams.",
+			Status: http.StatusNoContent,
+		},
+	}
+}
+
+// --- request and response bodies --------------------------------------------
+
+type sessionReq struct {
+	Token string `json:"token" jsonschema:"API token qt_…"`
+}
+
+type claimReq struct {
+	engine.ClaimInput
+	TTL json.RawMessage `json:"ttl,omitempty"`
+}
+
+type heartbeatReq struct {
+	TTL json.RawMessage `json:"ttl,omitempty"`
+}
+
+type transitionReq struct {
+	IfVersion *uint64 `json:"if_version,omitempty" jsonschema:"compare-and-set: fail with version_conflict unless the ticket is at this version"`
+}
+
+type commentReq struct {
+	Body string `json:"body"`
+}
+
+type commentsResp struct {
+	Comments []model.Comment `json:"comments"`
+}
+
+type batchReq struct {
+	Ops []engine.BatchOp `json:"ops" jsonschema:"1-500 operations applied in order"`
+}
+
+type snapshotResp struct {
+	*engine.Board
+	Me            Me      `json:"me"`
+	WorkspaceName string  `json:"workspace_name"`
+	LeaseTTL      float64 `json:"lease_ttl" jsonschema:"seconds; the default claim lease"`
+}
+
+type statusesReq struct {
+	Statuses []engine.StatusInput `json:"statuses"`
+}
+
+type statusesResp struct {
+	Statuses []model.Status `json:"statuses"`
+}
+
+type labelsReq struct {
+	Labels []string `json:"labels"`
+}
+
+type labelsResp struct {
+	Labels []engine.LabelInfo `json:"labels"`
+}
+
+type labelsCreated struct {
+	Created []string `json:"created" jsonschema:"labels that did not exist before"`
+}
+
+type tokensResp struct {
+	Tokens []control.TokenInfo `json:"tokens"`
+}
+
+type tokenReq struct {
+	Principal string `json:"principal" jsonschema:"who acts with this token (agent or person name)"`
+	Scope     string `json:"scope" enum:"read,write,admin"`
+}
+
+type tokenCreated struct {
+	Token string             `json:"token" jsonschema:"the raw token; shown only once"`
+	Info  *control.TokenInfo `json:"info"`
+}
+
+// --- query parameters (documentation only; parsed by engine.ParseQueryValues
+// and the handlers) ----------------------------------------------------------
+
+type fieldsQuery struct {
+	Fields string `query:"fields" jsonschema:"comma list of fields; +field adds to the defaults; all for everything; +comments for comments"`
+}
+
+type ticketQuery struct {
+	Status   []string `query:"status" jsonschema:"status names (repeat or comma list)"`
+	Category []string `query:"category" enum:"todo,active,done,cancelled"`
+	Label    []string `query:"label" jsonschema:"all must match; key:* matches any value"`
+	Assignee string   `query:"assignee" jsonschema:"principal, or - for unassigned"`
+	Parent   string   `query:"parent" jsonschema:"only children of this ticket"`
+	Ready    bool     `query:"ready" jsonschema:"computed: open, in the ready status, nothing blocking"`
+	Blocked  bool     `query:"blocked" jsonschema:"has unfinished dependencies"`
+	Leased   bool     `query:"leased"`
+	Q        string   `query:"q" jsonschema:"full-text search over title and body"`
+	Order    string   `query:"order" enum:"n,-n,priority" jsonschema:"n (oldest first, default), -n, or priority"`
+	Cursor   string   `query:"cursor" jsonschema:"next_cursor from the previous page"`
+	Limit    int      `query:"limit"`
+	Fields   string   `query:"fields" jsonschema:"comma list of fields; +field adds to the defaults; all for everything (not comments)"`
+}
+
+type historyQuery struct {
+	Since uint64 `query:"since" jsonschema:"events after this cursor"`
+	Limit int    `query:"limit"`
+}
+
+type changesQuery struct {
+	Since   uint64   `query:"since" jsonschema:"cursor from the previous response or the snapshot seq"`
+	SinceTS string   `query:"since_ts" jsonschema:"cursor_ts from the previous response; detects history resets"`
+	Wait    string   `query:"wait" jsonschema:"long-poll up to this long when nothing is new: seconds or a duration like 30s"`
+	Types   []string `query:"types" jsonschema:"event types to include"`
+	IDs     []string `query:"ids" jsonschema:"only events for these tickets"`
+	Limit   int      `query:"limit"`
+}
+
+type watchQuery struct {
+	Since   uint64   `query:"since" jsonschema:"resume after this cursor"`
+	SinceTS string   `query:"since_ts" jsonschema:"cursor_ts paired with since; detects history resets"`
+	Types   []string `query:"types" jsonschema:"event types to include"`
+	IDs     []string `query:"ids" jsonschema:"only events for these tickets"`
+}
+
+type wsQuery struct {
+	Since   uint64 `query:"since" jsonschema:"resume after this cursor (the snapshot seq)"`
+	SinceTS string `query:"since_ts"`
+}

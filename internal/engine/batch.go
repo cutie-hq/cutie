@@ -23,6 +23,29 @@ type BatchOp struct {
 	Comment string
 }
 
+// The wire shapes of each op, decoded strictly (and documented in the
+// OpenAPI spec from these types).
+type (
+	BatchCreateOp struct {
+		Op string `json:"op" enum:"create"`
+		CreateInput
+	}
+	BatchUpdateOp struct {
+		Op string `json:"op" enum:"update"`
+		ID string `json:"id" jsonschema:"ticket id or a $ref from an earlier create"`
+		UpdateInput
+	}
+	BatchCommentOp struct {
+		Op   string `json:"op" enum:"comment"`
+		ID   string `json:"id" jsonschema:"ticket id or a $ref from an earlier create"`
+		Body string `json:"body"`
+	}
+	BatchIDOp struct {
+		Op string `json:"op" enum:"complete,advance,release"`
+		ID string `json:"id" jsonschema:"ticket id or a $ref from an earlier create"`
+	}
+)
+
 func (o *BatchOp) UnmarshalJSON(b []byte) error {
 	var head struct {
 		Op string `json:"op"`
@@ -42,39 +65,25 @@ func (o *BatchOp) UnmarshalJSON(b []byte) error {
 	}
 	switch head.Op {
 	case "create":
-		var v struct {
-			Op string `json:"op"`
-			CreateInput
-		}
+		var v BatchCreateOp
 		if err := strict(&v); err != nil {
 			return err
 		}
 		o.Create = &v.CreateInput
 	case "update":
-		var v struct {
-			Op string `json:"op"`
-			ID string `json:"id"`
-			UpdateInput
-		}
+		var v BatchUpdateOp
 		if err := strict(&v); err != nil {
 			return err
 		}
 		o.ID, o.Update = v.ID, &v.UpdateInput
 	case "comment":
-		var v struct {
-			Op   string `json:"op"`
-			ID   string `json:"id"`
-			Body string `json:"body"`
-		}
+		var v BatchCommentOp
 		if err := strict(&v); err != nil {
 			return err
 		}
 		o.ID, o.Comment = v.ID, v.Body
 	case "complete", "advance", "release":
-		var v struct {
-			Op string `json:"op"`
-			ID string `json:"id"`
-		}
+		var v BatchIDOp
 		if err := strict(&v); err != nil {
 			return err
 		}

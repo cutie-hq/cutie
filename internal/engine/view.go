@@ -16,11 +16,11 @@ type View struct {
 	ID        string          `json:"id"`
 	Title     string          `json:"title,omitempty"`
 	Status    string          `json:"status,omitempty"`
-	Category  string          `json:"category,omitempty"`
+	Category  string          `json:"category,omitempty" enum:"todo,active,done,cancelled"`
 	Assignee  string          `json:"assignee,omitempty"`
-	Priority  *uint8          `json:"priority,omitempty"`
+	Priority  *uint8          `json:"priority,omitempty" enum:"0,1,2,3" jsonschema:"0 is most urgent"`
 	Labels    []string        `json:"labels,omitempty"`
-	Ready     bool            `json:"ready,omitempty"`
+	Ready     bool            `json:"ready,omitempty" jsonschema:"computed: open, in the ready status, nothing blocking"`
 	Version   uint64          `json:"version,omitempty"`
 	Body      string          `json:"body,omitempty"`
 	Parent    string          `json:"parent,omitempty"`
@@ -29,7 +29,7 @@ type View struct {
 	Unblocks  []string        `json:"unblocks,omitempty"`
 	Children  []string        `json:"children,omitempty"`
 	Links     []LinkView      `json:"links,omitempty"`
-	Meta      json.RawMessage `json:"meta,omitempty"`
+	Meta      json.RawMessage `json:"meta,omitempty" jsonschema:"free-form JSON"`
 	Lease     *LeaseView      `json:"lease,omitempty"`
 	CreatedAt *time.Time      `json:"created_at,omitempty"`
 	UpdatedAt *time.Time      `json:"updated_at,omitempty"`

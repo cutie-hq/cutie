@@ -29,12 +29,7 @@ func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) error {
 	if ws, err := s.Svc.Ctl.Workspace(a.Workspace); err == nil {
 		name = ws.Name
 	}
-	out := struct {
-		*engine.Board
-		Me            Me      `json:"me"`
-		WorkspaceName string  `json:"workspace_name"`
-		LeaseTTL      float64 `json:"lease_ttl"` // seconds; the default claim lease
-	}{v.(*engine.Board), s.Svc.Me(a), name, engine.DefaultLeaseTTL.Seconds()}
+	out := snapshotResp{v.(*engine.Board), s.Svc.Me(a), name, engine.DefaultLeaseTTL.Seconds()}
 	writeJSONCompressed(w, r, out)
 	return nil
 }

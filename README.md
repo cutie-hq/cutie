@@ -40,6 +40,12 @@ claude mcp add --transport http quick-ticket http://localhost:8080/mcp \
   --header "Authorization: Bearer $QT_TOKEN"
 ```
 
+The HTTP API is described by an OpenAPI 3.1 document generated from the
+code: `GET /v1/openapi.json`, also committed as
+[`docs/openapi.json`](docs/openapi.json). After changing a route or a
+request/response type, run `make openapi` (it also regenerates the web UI's
+TypeScript types); `make test` fails while the committed spec is stale.
+
 ## Web UI
 
 A board and list view of a workspace, live over a WebSocket. `qt serve`

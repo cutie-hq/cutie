@@ -117,7 +117,7 @@ type BoardRow struct {
 	N         uint32      `json:"n"`
 	Title     string      `json:"title"`
 	StatusID  uint16      `json:"status_id"`
-	Priority  uint8       `json:"priority"`
+	Priority  uint8       `json:"priority" enum:"0,1,2,3"`
 	Assignee  string      `json:"assignee,omitempty"`
 	Labels    []string    `json:"labels,omitempty"`
 	Parent    uint32      `json:"parent,omitempty"`

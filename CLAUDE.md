@@ -194,5 +194,10 @@ cd web && npm run dev:mock   # UI on the in-browser simulator, no server
   `if_version` for compare-and-set.
 - Responses are terse by default (agents pay per token); add fields only
   behind `fields=`.
+- Routes live in the `[]route` table in `internal/api/routes.go`, which
+  registers handlers, enforces `Scope` (zero = read) and generates the
+  OpenAPI spec. A new route or wire type needs `make openapi` and a call in
+  `TestOpenAPIConformance`; a new admin route also goes in the pinned list
+  in `TestOpenAPIScopes`. Use named types for bodies, never `map[string]any`.
 - Update `docs/design.md` (§12 or the relevant section) and the README when
   behaviour or operations change.

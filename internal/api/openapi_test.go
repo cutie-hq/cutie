@@ -1,0 +1,350 @@
+package api_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/brendanstennett/quick-ticket/internal/api"
+)
+
+var update = flag.Bool("update", false, "rewrite docs/openapi.json from the route table")
+
+var goldenSpec = filepath.Join("..", "..", "docs", "openapi.json")
+
+// TestOpenAPIGolden keeps docs/openapi.json (the input to the web UI's
+// generated types) in step with the code. Regenerate with `make openapi`.
+func TestOpenAPIGolden(t *testing.T) {
+	got := append(api.OpenAPI(), '\n')
+	if *update {
+		if err := os.WriteFile(goldenSpec, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(goldenSpec)
+	if err != nil {
+		t.Fatalf("%v (run `make openapi`)", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("docs/openapi.json is stale: run `make openapi`")
+	}
+}
+
+func TestOpenAPIServed(t *testing.T) {
+	e := newEnv(t)
+	r := e.do("", "GET", "/v1/openapi.json", nil)
+	if r.code != 200 || r.body["openapi"] != "3.1.0" {
+		t.Fatalf("served spec: %d %.200s", r.code, r.raw)
+	}
+}
+
+// TestOpenAPIConformance drives every documented operation against a real
+// server and validates each request it sends and each response it gets
+// against the spec. Handlers return `any`, so this is what proves the
+// documented response types are the ones actually sent — and a new route
+// fails here until it is exercised.
+func TestOpenAPIConformance(t *testing.T) {
+	e := newEnv(t)
+	var spec map[string]any
+	if err := json.Unmarshal(api.OpenAPI(), &spec); err != nil {
+		t.Fatal(err)
+	}
+	v := &validator{root: spec}
+	covered := map[string]bool{}
+
+	// call sends a request for the documented operation key ("POST
+	// /v1/tickets/{id}"), validates both bodies and returns the response.
+	call := func(opKey, tok, path, body string, wantCode int, hdr ...string) resp {
+		t.Helper()
+		method, tmpl, _ := strings.Cut(opKey, " ")
+		o, ok := spec["paths"].(map[string]any)[tmpl].(map[string]any)[strings.ToLower(method)].(map[string]any)
+		if !ok {
+			t.Fatalf("%s is not in the spec", opKey)
+		}
+		if body != "" {
+			rb, ok := o["requestBody"].(map[string]any)
+			if !ok {
+				t.Fatalf("%s: sent a body but the spec has none", opKey)
+			}
+			var x any
+			if err := json.Unmarshal([]byte(body), &x); err != nil {
+				t.Fatalf("%s: test body: %v", opKey, err)
+			}
+			if errs := v.check("request", jsonSchema(rb), x); errs != nil {
+				t.Errorf("%s request %s:\n  %s", opKey, body, strings.Join(errs, "\n  "))
+			}
+		}
+		var b any
+		if body != "" {
+			b = body
+		}
+		r := e.do(tok, method, path, b, hdr...)
+		if r.code != wantCode {
+			t.Fatalf("%s %s: got %d, want %d: %s", method, path, r.code, wantCode, r.raw)
+		}
+		res := o["responses"].(map[string]any)
+		ro, ok := res[strconv.Itoa(r.code)].(map[string]any)
+		if !ok {
+			ro = v.resolve(res["default"].(map[string]any))
+		}
+		if s := jsonSchema(ro); s != nil {
+			var x any
+			if err := json.Unmarshal([]byte(r.raw), &x); err != nil {
+				t.Fatalf("%s: response is not JSON: %s", opKey, r.raw)
+			}
+			if errs := v.check("response", s, x); errs != nil {
+				t.Errorf("%s %d response %s:\n  %s", opKey, r.code, r.raw, strings.Join(errs, "\n  "))
+			}
+		} else if strings.TrimSpace(r.raw) != "" {
+			t.Errorf("%s: spec has no body for %d but got %s", opKey, r.code, r.raw)
+		}
+		covered[opKey] = true
+		return r
+	}
+	same := []string{"Sec-Fetch-Site", "same-origin"}
+
+	call("POST /v1/session", "", "/v1/session", fmt.Sprintf(`{"token":%q}`, e.agent), 200, same...)
+	call("DELETE /v1/session", "", "/v1/session", "", 204, same...)
+	call("GET /v1/me", e.agent, "/v1/me", "", 200)
+
+	call("POST /v1/tickets", e.agent, "/v1/tickets",
+		`{"title":"Token store","body":"b","priority":1,"labels":["area:auth"],"meta":{"k":1}}`, 201)
+	call("POST /v1/tickets", e.agent, "/v1/tickets", `{"title":"Login","depends_on":["T-1"],"links":[{"type":"relates","id":"T-1"}]}`, 201)
+	call("GET /v1/vocabulary", e.agent, "/v1/vocabulary", "", 200)
+	call("GET /v1/tickets", e.agent, "/v1/tickets?label=area:*&fields=all&limit=1", "", 200)
+	call("GET /v1/tickets/{id}", e.agent, "/v1/tickets/T-2?fields=all", "", 200)
+	call("GET /v1/tickets/{id}", e.agent, "/v1/tickets/T-2", "", 200)
+	call("GET /v1/tickets/{id}", e.agent, "/v1/tickets/T-99", "", 404)
+
+	call("POST /v1/claim", e.agent, "/v1/claim", `{"ttl":"10m","labels":["area:auth"]}`, 200)
+	call("POST /v1/claim", e.agent, "/v1/claim", "", 200) // nothing ready: ticket is null
+	call("POST /v1/tickets/{id}/heartbeat", e.agent, "/v1/tickets/T-1/heartbeat", `{"ttl":600}`, 200)
+	call("POST /v1/tickets/{id}/release", e.agent, "/v1/tickets/T-1/release", "", 200)
+	call("PATCH /v1/tickets/{id}", e.agent, "/v1/tickets/T-1", `{"title":"Token store v2","add_labels":["type:feat"]}`, 200, "If-Match", "1")
+	call("PATCH /v1/tickets/{id}", e.agent, "/v1/tickets/T-1", `{"title":"stale","if_version":1}`, 409)
+	call("POST /v1/tickets/{id}/comments", e.agent, "/v1/tickets/T-1/comments", `{"body":"note"}`, 201)
+	call("GET /v1/tickets/{id}/comments", e.agent, "/v1/tickets/T-1/comments", "", 200)
+	call("GET /v1/tickets/{id}", e.agent, "/v1/tickets/T-1?fields=all,comments", "", 200)
+	call("POST /v1/tickets/{id}/advance", e.agent, "/v1/tickets/T-1/advance", "", 200)
+	call("POST /v1/tickets/{id}/complete", e.agent, "/v1/tickets/T-1/complete", `{"if_version":3}`, 200)
+	call("GET /v1/tickets/{id}/history", e.agent, "/v1/tickets/T-1/history?limit=2", "", 200)
+
+	call("POST /v1/batch", e.agent, "/v1/batch", `{"ops":[
+		{"op":"create","ref":"$e","title":"Epic"},
+		{"op":"create","ref":"$a","parent":"$e","title":"A"},
+		{"op":"update","id":"$a","add_labels":["area:auth"],"priority":0},
+		{"op":"comment","id":"$a","body":"hi"},
+		{"op":"complete","id":"T-2"}]}`, 200)
+	call("GET /v1/plan/{id}", e.agent, "/v1/plan/T-3", "", 200)
+	call("GET /v1/stats", e.agent, "/v1/stats", "", 200)
+	call("GET /v1/snapshot", e.agent, "/v1/snapshot", "", 200)
+	call("GET /v1/changes", e.agent, "/v1/changes?since=0&limit=50", "", 200)
+
+	r := call("GET /v1/statuses", e.agent, "/v1/statuses", "", 200)
+	sts, _ := json.Marshal(map[string]any{"statuses": r.body["statuses"]})
+	call("PUT /v1/statuses", e.admin, "/v1/statuses", string(sts), 200)
+	call("GET /v1/labels", e.agent, "/v1/labels", "", 200)
+	call("POST /v1/labels", e.admin, "/v1/labels", `{"labels":["area:billing"]}`, 200)
+	call("GET /v1/settings", e.agent, "/v1/settings", "", 200)
+	call("PATCH /v1/settings", e.admin, "/v1/settings", `{"strict_labels":true}`, 200)
+	call("PATCH /v1/settings", e.agent, "/v1/settings", `{"strict_labels":false}`, 403)
+
+	r = call("POST /v1/tokens", e.admin, "/v1/tokens", `{"principal":"bot","scope":"write"}`, 201)
+	call("GET /v1/tokens", e.admin, "/v1/tokens", "", 200)
+	call("DELETE /v1/tokens/{id}", e.admin, "/v1/tokens/"+r.body["info"].(map[string]any)["id"].(string), "", 204)
+
+	// Streams have their own tests (TestSSEWatch, TestWebSocket*).
+	covered["GET /v1/watch"], covered["GET /v1/ws"] = true, true
+	var missing []string
+	for p, ops := range spec["paths"].(map[string]any) {
+		for m := range ops.(map[string]any) {
+			if k := strings.ToUpper(m) + " " + p; !covered[k] {
+				missing = append(missing, k)
+			}
+		}
+	}
+	sort.Strings(missing)
+	if missing != nil {
+		t.Errorf("documented operations not exercised: %v", missing)
+	}
+}
+
+func jsonSchema(o map[string]any) map[string]any {
+	c, _ := o["content"].(map[string]any)
+	j, _ := c["application/json"].(map[string]any)
+	s, _ := j["schema"].(map[string]any)
+	return s
+}
+
+// validator checks JSON values against the subset of JSON Schema the
+// generator emits.
+type validator struct{ root map[string]any }
+
+func (v *validator) resolve(s map[string]any) map[string]any {
+	for {
+		ref, ok := s["$ref"].(string)
+		if !ok {
+			return s
+		}
+		var cur any = v.root
+		for _, p := range strings.Split(strings.TrimPrefix(ref, "#/"), "/") {
+			cur = cur.(map[string]any)[p]
+		}
+		s = cur.(map[string]any)
+	}
+}
+
+func (v *validator) check(at string, s map[string]any, x any) []string {
+	s = v.resolve(s)
+	var errs []string
+	fail := func(f string, a ...any) { errs = append(errs, at+": "+fmt.Sprintf(f, a...)) }
+
+	if alts, ok := s["oneOf"].([]any); ok {
+		n := 0
+		for _, a := range alts {
+			if v.check(at, a.(map[string]any), x) == nil {
+				n++
+			}
+		}
+		if n != 1 {
+			fail("matches %d of oneOf, want 1 (value %v)", n, x)
+		}
+		return errs
+	}
+	if t, ok := s["type"]; ok {
+		var types []string
+		switch t := t.(type) {
+		case string:
+			types = []string{t}
+		case []any:
+			for _, e := range t {
+				types = append(types, e.(string))
+			}
+		}
+		if !slices.Contains(types, jsonType(x)) && !(jsonType(x) == "integer" && slices.Contains(types, "number")) {
+			fail("is %s, want %v", jsonType(x), types)
+			return errs
+		}
+	}
+	if enum, ok := s["enum"].([]any); ok && !slices.Contains(enum, x) {
+		fail("%v not in %v", x, enum)
+	}
+	if n, ok := x.(float64); ok {
+		if m, ok := s["minimum"].(float64); ok && n < m {
+			fail("%v < minimum %v", n, m)
+		}
+		if m, ok := s["maximum"].(float64); ok && n > m {
+			fail("%v > maximum %v", n, m)
+		}
+	}
+	switch x := x.(type) {
+	case map[string]any:
+		props, _ := s["properties"].(map[string]any)
+		for _, r := range asStrings(s["required"]) {
+			if _, ok := x[r]; !ok {
+				fail("missing required %q", r)
+			}
+		}
+		for k, val := range x {
+			if ps, ok := props[k]; ok {
+				errs = append(errs, v.check(at+"."+k, ps.(map[string]any), val)...)
+				continue
+			}
+			switch ap := s["additionalProperties"].(type) {
+			case bool:
+				if !ap {
+					fail("undocumented property %q", k)
+				}
+			case map[string]any:
+				errs = append(errs, v.check(at+"."+k, ap, val)...)
+			}
+		}
+	case []any:
+		if items, ok := s["items"].(map[string]any); ok {
+			for i, e := range x {
+				errs = append(errs, v.check(fmt.Sprintf("%s[%d]", at, i), items, e)...)
+			}
+		}
+	}
+	return errs
+}
+
+func jsonType(x any) string {
+	switch x := x.(type) {
+	case nil:
+		return "null"
+	case bool:
+		return "boolean"
+	case string:
+		return "string"
+	case float64:
+		if x == math.Trunc(x) {
+			return "integer"
+		}
+		return "number"
+	case []any:
+		return "array"
+	case map[string]any:
+		return "object"
+	}
+	return "unknown"
+}
+
+func asStrings(v any) []string {
+	var out []string
+	vs, _ := v.([]any)
+	for _, e := range vs {
+		out = append(out, e.(string))
+	}
+	return out
+}
+
+// TestOpenAPIScopes checks the documented scope is the enforced one: every
+// operation refuses tokens below its x-required-scope before doing anything.
+func TestOpenAPIScopes(t *testing.T) {
+	e := newEnv(t)
+	var spec map[string]any
+	if err := json.Unmarshal(api.OpenAPI(), &spec); err != nil {
+		t.Fatal(err)
+	}
+	// Pinned independently of the route table: dropping Scope from one of
+	// these routes must fail here, not just change the golden file.
+	admin := []string{
+		"DELETE /v1/tokens/{id}", "GET /v1/tokens", "PATCH /v1/settings",
+		"POST /v1/labels", "POST /v1/tokens", "PUT /v1/statuses",
+	}
+	var gotAdmin []string
+	below := map[string][]string{"write": {e.read}, "admin": {e.read, e.agent}}
+	n := 0
+	for p, ops := range spec["paths"].(map[string]any) {
+		for m, o := range ops.(map[string]any) {
+			need, _ := o.(map[string]any)["x-required-scope"].(string)
+			if need == "admin" {
+				gotAdmin = append(gotAdmin, strings.ToUpper(m)+" "+p)
+			}
+			for _, tok := range below[need] {
+				path := strings.ReplaceAll(p, "{id}", "T-1")
+				if r := e.do(tok, strings.ToUpper(m), path, "{}"); r.code != 403 || r.errCode() != "forbidden" {
+					t.Errorf("%s %s with a lower scope than %s: %d %s", strings.ToUpper(m), p, need, r.code, r.raw)
+				}
+				n++
+			}
+		}
+	}
+	if sort.Strings(gotAdmin); !slices.Equal(gotAdmin, admin) {
+		t.Errorf("admin-scoped operations = %v, want %v", gotAdmin, admin)
+	}
+	if n < 20 {
+		t.Fatalf("only %d scope checks ran", n)
+	}
+}

@@ -236,7 +236,7 @@ func (s *Service) Changes(ctx context.Context, a model.Actor, since *uint64, sin
 type Me struct {
 	Principal string `json:"principal"`
 	Workspace string `json:"workspace"`
-	Scope     string `json:"scope"`
+	Scope     string `json:"scope" enum:"read,write,admin"`
 }
 
 func (s *Service) Me(a model.Actor) Me {

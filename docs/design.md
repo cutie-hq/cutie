@@ -573,6 +573,25 @@ draft above. Where they conflict, this section wins.
 - **Web UI:** SvelteKit + shadcn-svelte in `web/`, built into
   `internal/ui/dist` and embedded in `qt`. `cmd/qtsim` seeds realistic
   tickets and runs paced agents for development (`make dev`).
+- **OpenAPI is generated, not written.** `internal/api/routes.go` is the one
+  route table, a flat `[]route` literal: method, path, handler, scope, and
+  the request/response types as zero values (`Body: claimReq{}`). The same
+  table registers the handlers, enforces each route's scope in the auth
+  middleware before the handler runs (so the documented scope is the
+  enforced one), and builds an OpenAPI 3.1 document from the Go types
+  (`internal/api/openapi.go`; no framework and no new dependency, so the
+  hot path is untouched). Served at `GET /v1/openapi.json` (no auth) and
+  committed as `docs/openapi.json`; `make openapi` regenerates it and the
+  web UI's `web/src/lib/api/schema.d.ts` (`openapi-typescript`).
+  `TestOpenAPIGolden` fails when the file is stale, and
+  `TestOpenAPIConformance` calls every documented operation against a real
+  server and validates requests and responses against the spec, so a wrong
+  response type or an undocumented route fails the build;
+  `TestOpenAPIScopes` checks every route refuses lower-scoped tokens and
+  pins which routes are admin-only. Mapping follows
+  encoding/json: `omitempty` = optional (absent, never null); a pointer
+  without it is nullable; `jsonschema:"…"` tags are descriptions and
+  `enum:"…"` restricts values. MCP (`/mcp`) is not in the spec.
 
 ### Measured (laptop: Ryzen 7 7840HS, consumer NVMe, loopback)
 

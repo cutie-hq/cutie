@@ -11,6 +11,7 @@ import {
 	type Ticket,
 	type TicketPatch
 } from '$lib/types';
+import type { BoardRow, Event as ServerEvent, History, SnapshotResponse } from '$lib/api/schema';
 import type { Backend, Subscriber } from './transport';
 
 /*
@@ -19,41 +20,6 @@ import type { Backend, Subscriber } from './transport';
  * class keeps a shadow copy of every ticket and folds each event into it, so
  * the store always receives full post-images (the Change contract).
  */
-
-/** One event as the server sends it (model.Event). */
-interface ServerEvent {
-	seq: number;
-	ts: string;
-	actor: string;
-	type: EventType;
-	id?: string;
-	data?: Record<string, unknown>;
-}
-
-interface BoardRow {
-	n: number;
-	title: string;
-	status_id: number;
-	priority: number;
-	assignee?: string;
-	labels?: string[];
-	parent?: number;
-	depends_on?: number[];
-	version: number;
-	created_at: string;
-	updated_at: string;
-	lease?: { holder: string; status_id: number; acquired_at: string; expires_at: string };
-}
-
-interface SnapshotResponse {
-	seq: number;
-	statuses: Status[];
-	labels: string[];
-	tickets: BoardRow[];
-	me: { principal: string; workspace: string; scope: Snapshot['scope'] };
-	workspace_name: string;
-	lease_ttl: number;
-}
 
 type Frame =
 	| { type: 'hello'; cursor: number }
@@ -370,7 +336,7 @@ export class HttpBackend implements Backend {
 
 	/** A ticket's events, newest first, with summaries rebuilt by replaying them. */
 	async history(n: number): Promise<Change[]> {
-		const r = await this.req<{ events: ServerEvent[] }>('GET', `/v1/tickets/${fmtId(n)}/history?limit=500`);
+		const r = await this.req<History>('GET', `/v1/tickets/${fmtId(n)}/history?limit=500`);
 		let t: Ticket = { n, title: '', status_id: 0, priority: 2, version: 0, created_at: '', updated_at: '' };
 		const out: Change[] = [];
 		for (const e of r.events ?? []) {

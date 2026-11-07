@@ -67,7 +67,7 @@ const (
 
 // wsFrame is every message the server sends on /v1/ws.
 type wsFrame struct {
-	Type    string        `json:"type"` // hello | events | reset | error
+	Type    string        `json:"type" enum:"hello,events,reset,error"`
 	Cursor  uint64        `json:"cursor,omitempty"`
 	Events  []model.Event `json:"events,omitempty"`
 	Message string        `json:"message,omitempty"`

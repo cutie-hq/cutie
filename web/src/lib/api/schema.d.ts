@@ -954,6 +954,13 @@ export interface components {
             };
             unblocked?: string[];
         };
+        WsFrame: {
+            /** @enum {string} */
+            type: "hello" | "events" | "reset" | "error";
+            cursor?: number;
+            events?: components["schemas"]["Event"][];
+            message?: string;
+        };
     };
     responses: {
         /** @description Error; the code says what went wrong and the hint how to fix it */
@@ -976,59 +983,6 @@ export interface components {
     headers: never;
     pathItems: never;
 }
-export type BatchCommentOp = components['schemas']['BatchCommentOp'];
-export type BatchCreateOp = components['schemas']['BatchCreateOp'];
-export type BatchIdOp = components['schemas']['BatchIDOp'];
-export type BatchRequest = components['schemas']['BatchRequest'];
-export type BatchResult = components['schemas']['BatchResult'];
-export type BatchUpdateOp = components['schemas']['BatchUpdateOp'];
-export type BoardLease = components['schemas']['BoardLease'];
-export type BoardRow = components['schemas']['BoardRow'];
-export type Changes = components['schemas']['Changes'];
-export type ClaimRequest = components['schemas']['ClaimRequest'];
-export type ClaimResult = components['schemas']['ClaimResult'];
-export type Comment = components['schemas']['Comment'];
-export type CommentRequest = components['schemas']['CommentRequest'];
-export type CommentResult = components['schemas']['CommentResult'];
-export type CommentsResponse = components['schemas']['CommentsResponse'];
-export type CreateInput = components['schemas']['CreateInput'];
-export type ErrorBody = components['schemas']['ErrorBody'];
-export type ErrorEnvelope = components['schemas']['ErrorEnvelope'];
-export type Event = components['schemas']['Event'];
-export type HeartbeatRequest = components['schemas']['HeartbeatRequest'];
-export type History = components['schemas']['History'];
-export type LabelInfo = components['schemas']['LabelInfo'];
-export type LabelsCreated = components['schemas']['LabelsCreated'];
-export type LabelsRequest = components['schemas']['LabelsRequest'];
-export type LabelsResponse = components['schemas']['LabelsResponse'];
-export type Lease = components['schemas']['Lease'];
-export type LeaseResult = components['schemas']['LeaseResult'];
-export type Link = components['schemas']['Link'];
-export type Me = components['schemas']['Me'];
-export type Plan = components['schemas']['Plan'];
-export type PlanNode = components['schemas']['PlanNode'];
-export type QueryResult = components['schemas']['QueryResult'];
-export type SessionRequest = components['schemas']['SessionRequest'];
-export type SettingsInput = components['schemas']['SettingsInput'];
-export type SettingsView = components['schemas']['SettingsView'];
-export type SnapshotResponse = components['schemas']['SnapshotResponse'];
-export type Stats = components['schemas']['Stats'];
-export type Status = components['schemas']['Status'];
-export type StatusInput = components['schemas']['StatusInput'];
-export type StatusesRequest = components['schemas']['StatusesRequest'];
-export type StatusesResponse = components['schemas']['StatusesResponse'];
-export type Ticket = components['schemas']['Ticket'];
-export type TokenCreated = components['schemas']['TokenCreated'];
-export type TokenInfo = components['schemas']['TokenInfo'];
-export type TokenRequest = components['schemas']['TokenRequest'];
-export type TokensResponse = components['schemas']['TokensResponse'];
-export type TransitionRequest = components['schemas']['TransitionRequest'];
-export type UpdateInput = components['schemas']['UpdateInput'];
-export type Vocabulary = components['schemas']['Vocabulary'];
-export type WriteResult = components['schemas']['WriteResult'];
-export type ResponseError = components['responses']['Error'];
-export type ParameterIdempotencyKey = components['parameters']['IdempotencyKey'];
-export type ParameterIfMatch = components['parameters']['IfMatch'];
 export type $defs = Record<string, never>;
 export interface operations {
     batch: {

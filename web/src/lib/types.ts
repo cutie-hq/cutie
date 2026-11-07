@@ -1,64 +1,24 @@
-// Domain types mirror internal/model's JSON so the real server can drop in
-// behind the Backend seam without the UI noticing.
+// UI-owned shapes. Wire types come from $lib/api/types (the generated
+// OpenAPI schema); the ones the UI uses as-is are re-exported here.
 
-export type Category = 'todo' | 'active' | 'done' | 'cancelled';
+import type { BoardRow, Category, Comment, EventType, Priority, Scope, Status } from '$lib/api/types';
+
+export type { BoardLease as Lease, Category, Comment, EventType, Priority, Scope, Status } from '$lib/api/types';
+
 export const CATEGORY_ORDER: Category[] = ['todo', 'active', 'done', 'cancelled'];
+export const PRIORITIES: Priority[] = [0, 1, 2, 3];
 
-export interface Status {
-	id: number;
-	name: string;
-	category: Category;
-	position: number;
-	satisfies_deps?: boolean;
-}
-
+/** The UI's label: a name interned to a small stable id. */
 export interface Label {
 	id: number;
 	name: string;
 }
 
-export interface Lease {
-	holder: string;
-	status_id: number;
-	acquired_at: string;
-	expires_at: string;
-}
-
-export interface Ticket {
-	n: number;
-	title: string;
-	body?: string;
-	status_id: number;
-	assignee?: string;
-	priority: number; // 0 = most urgent
+/** A board row with labels interned to ids, plus the lazily fetched body. */
+export type Ticket = Omit<BoardRow, 'labels'> & {
 	labels?: number[];
-	parent?: number;
-	depends_on?: number[];
-	version: number;
-	created_at: string;
-	updated_at: string;
-	lease?: Lease;
-}
-
-export interface Comment {
-	id: number;
-	author: string;
-	body: string;
-	created_at: string;
-}
-
-/** Event type names match model.Ev* in the Go server. */
-export type EventType =
-	| 'ticket.created'
-	| 'ticket.updated'
-	| 'lease.acquired'
-	| 'lease.renewed'
-	| 'lease.released'
-	| 'lease.expired'
-	| 'comment.added'
-	| 'statuses.set'
-	| 'labels.created'
-	| 'settings.updated';
+	body?: string;
+};
 
 /**
  * A change is one committed event, normalised for the browser: it carries
@@ -77,8 +37,6 @@ export interface Change {
 	summary?: string;
 }
 
-export type Scope = 'read' | 'write' | 'admin';
-
 export interface Snapshot {
 	seq: number;
 	me: string;
@@ -95,7 +53,7 @@ export interface TicketPatch {
 	title?: string;
 	body?: string;
 	status_id?: number;
-	priority?: number;
+	priority?: Priority;
 	assignee?: string;
 	labels?: string[]; // names; unknown names are created
 	depends_on?: number[];

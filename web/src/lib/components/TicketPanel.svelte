@@ -4,7 +4,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Textarea } from '$lib/components/ui/textarea';
 	import { board } from '$lib/store.svelte';
-	import { fmtId, statusLabel, type Change, type Comment } from '$lib/types';
+	import { fmtId, PRIORITIES, statusLabel, type Change, type Comment } from '$lib/types';
 	import { ago } from '$lib/utils';
 	import LabelPicker from './LabelPicker.svelte';
 	import TicketPicker from './TicketPicker.svelte';
@@ -148,7 +148,7 @@
 				<div class={field}>
 					<span class={key}>Priority</span>
 					<div class="inline-flex w-fit rounded-md border border-hairline p-0.5" role="radiogroup" aria-label="Priority">
-						{#each [0, 1, 2, 3] as p (p)}
+						{#each PRIORITIES as p (p)}
 							<button
 								role="radio"
 								aria-checked={t.priority === p}

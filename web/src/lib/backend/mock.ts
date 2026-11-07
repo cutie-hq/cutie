@@ -3,6 +3,7 @@ import {
 	type Change,
 	type Comment,
 	type Label,
+	type Priority,
 	type Snapshot,
 	type Status,
 	type Ticket,
@@ -268,7 +269,7 @@ export class MockBackend implements Backend {
 		for (let i = 0; i < count && pool.length; i++) {
 			const t = pool[Math.floor(this.rnd() * pool.length)];
 			const cur = this.tickets.get(t.n)!;
-			this.applyUpdate('triage-bot', t.n, { priority: Math.floor(this.rnd() * 4) }, cur.version);
+			this.applyUpdate('triage-bot', t.n, { priority: Math.floor(this.rnd() * 4) as Priority }, cur.version);
 		}
 	}
 

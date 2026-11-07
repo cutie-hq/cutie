@@ -163,8 +163,14 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   queued and applied once per animation frame, optimistic `patch` with rollback.
   Server state arrives as full post-images (`Change`), never diffs.
 - `lib/api/schema.d.ts` is generated from `docs/openapi.json`
-  (`make openapi`); never edit it by hand. Use its types for wire shapes
-  instead of hand-writing interfaces.
+  (`make openapi`); never edit it by hand. Only `lib/api/types.ts` imports
+  it: that module gives the schemas friendly aliases (`WriteResult`,
+  `UpdateInput`, `Priority`, …), and the rest of the app imports wire types
+  from there. Never hand-write a wire shape; add an alias when a call needs
+  one, and annotate every request with them (`req<Res, Body>`).
+- `lib/types.ts` holds UI-owned shapes (`Ticket` with interned label ids,
+  `Change`, `Snapshot`, `TicketPatch`) built on those aliases, and
+  re-exports the wire types the UI uses as-is.
 - `lib/backend/transport.ts` is the seam. `http.ts` (`HttpBackend`) loads
   `/v1/snapshot`, follows `/v1/ws`, and folds server diffs into a shadow map
   to produce post-images; label names are interned to stable numeric ids.

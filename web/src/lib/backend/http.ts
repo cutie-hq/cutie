@@ -5,12 +5,30 @@ import {
 	type Change,
 	type Comment,
 	type Label,
+	type Priority,
 	type Snapshot,
 	type Status,
 	type Ticket,
 	type TicketPatch
 } from '$lib/types';
-import type { BoardRow, Event as ServerEvent, History, SnapshotResponse } from '$lib/api/schema';
+import type {
+	CommentRequest,
+	CommentResult,
+	CommentsResponse,
+	CreateInput,
+	ErrorEnvelope,
+	History,
+	Me,
+	ServerEvent,
+	SessionRequest,
+	SnapshotResponse,
+	StatusesRequest,
+	StatusesResponse,
+	TicketView,
+	UpdateInput,
+	WriteResult,
+	WsFrame
+} from '$lib/api/types';
 import type { Backend, Subscriber } from './transport';
 
 /*
@@ -20,10 +38,8 @@ import type { Backend, Subscriber } from './transport';
  * the store always receives full post-images (the Change contract).
  */
 
-type Frame =
-	| { type: 'hello'; cursor: number }
-	| { type: 'events'; events: ServerEvent[] }
-	| { type: 'reset' | 'error'; message: string };
+/** An event payload: the full field map for ticket.created, a diff otherwise. */
+type EventData = NonNullable<ServerEvent['data']>;
 
 const RESET_CLOSE = 4410;
 const UNAUTHORIZED_CLOSE = 4401;
@@ -39,26 +55,7 @@ export class HttpBackend implements Backend {
 
 	// ── requests ───────────────────────────────────────────────────────────
 
-	private async req<T>(method: string, path: string, body?: unknown): Promise<T> {
-		let res: Response;
-		try {
-			res = await fetch(path, {
-				method,
-				credentials: 'same-origin',
-				headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-				body: body === undefined ? undefined : JSON.stringify(body)
-			});
-		} catch {
-			throw new ApiError('unavailable', 'The server is unreachable.', 'Check that qt serve is running.');
-		}
-		if (res.status === 204) return undefined as T;
-		const data = await res.json().catch(() => ({}));
-		if (!res.ok) {
-			const e = (data as { error?: { code?: string; message?: string; hint?: string } }).error ?? {};
-			throw new ApiError(e.code ?? `http_${res.status}`, e.message ?? res.statusText, e.hint);
-		}
-		return data as T;
-	}
+	private req = req;
 
 	// ── labels: the server speaks names, the UI keys by small ints ─────────
 
@@ -167,14 +164,14 @@ export class HttpBackend implements Backend {
 			let greeted = false;
 			ws = new WebSocket(`${proto}://${location.host}/v1/ws?${q}`);
 			ws.onmessage = (m) => {
-				const f = JSON.parse(m.data as string) as Frame;
+				const f = JSON.parse(m.data as string) as WsFrame;
 				if (f.type === 'hello') {
 					greeted = true;
 					attempt = 0;
 					sub.onLink('live');
 				} else if (f.type === 'events') {
 					const out: Change[] = [];
-					for (const e of f.events) {
+					for (const e of f.events ?? []) {
 						if (e.seq <= this.cursor) continue; // already applied
 						const c = this.fold(e);
 						this.cursor = e.seq;
@@ -204,7 +201,7 @@ export class HttpBackend implements Backend {
 				// was revoked mid-stream; ask whether we are still signed in.
 				if (!greeted || ev.code === UNAUTHORIZED_CLOSE) {
 					try {
-						await this.req('GET', '/v1/me');
+						await this.req<Me>('GET', '/v1/me');
 					} catch (e) {
 						if (e instanceof ApiError && e.code === 'unauthorized') {
 							sub.onLink('signed-out');
@@ -281,11 +278,11 @@ export class HttpBackend implements Backend {
 	}
 
 	/** Apply a create field map or an update diff (internal/engine diffMap). */
-	private patchTicket(cur: Ticket, d: Record<string, unknown>, ts: string): Ticket {
+	private patchTicket(cur: Ticket, d: EventData, ts: string): Ticket {
 		const t: Ticket = { ...cur, updated_at: ts };
 		if ('title' in d) t.title = String(d.title);
 		if ('body' in d) t.body = (d.body as string) || undefined;
-		if ('priority' in d) t.priority = Number(d.priority);
+		if ('priority' in d) t.priority = Number(d.priority) as Priority;
 		if ('assignee' in d) t.assignee = (d.assignee as string) || undefined;
 		if ('labels' in d) t.labels = this.labelList(d.labels);
 		if ('parent' in d) t.parent = parseId(d.parent as string);
@@ -303,7 +300,7 @@ export class HttpBackend implements Backend {
 	}
 
 	/** Human summary of an update diff, for the history timeline. */
-	private describe(cur: Ticket, d: Record<string, unknown>): string {
+	private describe(cur: Ticket, d: EventData): string {
 		const bits: string[] = [];
 		if ('status' in d || 'status_id' in d) {
 			const to = 'status' in d ? String(d.status) : this.statusName(Number(d.status_id));
@@ -322,14 +319,14 @@ export class HttpBackend implements Backend {
 	// ── reads ──────────────────────────────────────────────────────────────
 
 	async body(n: number): Promise<string> {
-		const v = await this.req<{ body?: string; version?: number }>('GET', `/v1/tickets/${fmtId(n)}?fields=body,version`);
+		const v = await this.req<Pick<TicketView, 'body' | 'version'>>('GET', `/v1/tickets/${fmtId(n)}?fields=body,version`);
 		const cur = this.tickets.get(n);
 		if (cur && v.version === cur.version) this.tickets.set(n, { ...cur, body: v.body || undefined });
 		return v.body ?? '';
 	}
 
 	async comments(n: number): Promise<Comment[]> {
-		const r = await this.req<{ comments: Comment[] }>('GET', `/v1/tickets/${fmtId(n)}/comments`);
+		const r = await this.req<CommentsResponse>('GET', `/v1/tickets/${fmtId(n)}/comments`);
 		return r.comments ?? [];
 	}
 
@@ -374,8 +371,9 @@ export class HttpBackend implements Backend {
 
 	// ── writes ─────────────────────────────────────────────────────────────
 
-	private wire(p: TicketPatch): Record<string, unknown> {
-		const out: Record<string, unknown> = {};
+	/** UI patch → wire fields shared by create and update (ids as T-n, status by name). */
+	private wire(p: TicketPatch): UpdateInput {
+		const out: UpdateInput = {};
 		if (p.title !== undefined) out.title = p.title;
 		if (p.body !== undefined) out.body = p.body;
 		if (p.priority !== undefined) out.priority = p.priority;
@@ -388,7 +386,7 @@ export class HttpBackend implements Backend {
 	}
 
 	async create(fields: TicketPatch & { title: string }): Promise<Ticket> {
-		const r = await this.req<{ id: string; version: number }>('POST', '/v1/tickets', this.wire(fields));
+		const r = await this.req<WriteResult, CreateInput>('POST', '/v1/tickets', { ...this.wire(fields), title: fields.title });
 		const n = parseId(r.id)!;
 		const now = new Date().toISOString();
 		const t = this.tickets.get(n) ?? {
@@ -408,7 +406,7 @@ export class HttpBackend implements Backend {
 	}
 
 	async update(n: number, ifVersion: number, patch: TicketPatch): Promise<Ticket> {
-		const r = await this.req<{ version: number; changed?: Record<string, unknown> }>('PATCH', `/v1/tickets/${fmtId(n)}`, {
+		const r = await this.req<WriteResult, UpdateInput>('PATCH', `/v1/tickets/${fmtId(n)}`, {
 			if_version: ifVersion,
 			...this.wire(patch)
 		});
@@ -421,7 +419,7 @@ export class HttpBackend implements Backend {
 	}
 
 	async release(n: number): Promise<Ticket> {
-		await this.req('POST', `/v1/tickets/${fmtId(n)}/release`);
+		await this.req<WriteResult>('POST', `/v1/tickets/${fmtId(n)}/release`);
 		const cur = this.tickets.get(n)!;
 		const t = { ...cur, lease: undefined };
 		this.tickets.set(n, t);
@@ -429,12 +427,12 @@ export class HttpBackend implements Backend {
 	}
 
 	async addComment(n: number, body: string): Promise<Comment> {
-		const r = await this.req<{ comment: number }>('POST', `/v1/tickets/${fmtId(n)}/comments`, { body });
+		const r = await this.req<CommentResult, CommentRequest>('POST', `/v1/tickets/${fmtId(n)}/comments`, { body });
 		return { id: r.comment, author: this.me, body: body.trim(), created_at: new Date().toISOString() };
 	}
 
 	async putStatuses(next: Status[]): Promise<Status[]> {
-		const r = await this.req<{ statuses: Status[] }>('PUT', '/v1/statuses', {
+		const r = await this.req<StatusesResponse, StatusesRequest>('PUT', '/v1/statuses', {
 			statuses: next.map((s) => ({ id: s.id || undefined, name: s.name.trim(), category: s.category, position: s.position, satisfies_deps: !!s.satisfies_deps }))
 		});
 		this.statuses = r.statuses;
@@ -442,20 +440,38 @@ export class HttpBackend implements Backend {
 	}
 
 	async signOut() {
-		await this.req('DELETE', '/v1/session');
+		await this.req<void>('DELETE', '/v1/session');
 	}
 }
 
-/** Exchange a token for the session cookie. */
-export async function signIn(token: string) {
-	const res = await fetch('/v1/session', {
-		method: 'POST',
-		credentials: 'same-origin',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ token })
-	});
-	if (!res.ok) {
-		const e = ((await res.json().catch(() => ({}))) as { error?: { code?: string; message?: string } }).error;
-		throw new ApiError(res.status === 401 ? 'unauthorized' : (e?.code ?? `http_${res.status}`), e?.message ?? res.statusText);
+/**
+ * A JSON request: `Res` and `Body` are wire types from $lib/api/types. Errors
+ * arrive as the server's envelope and are thrown as ApiError; a 401 is always
+ * `unauthorized`.
+ */
+async function req<Res, Body = never>(method: string, path: string, body?: Body): Promise<Res> {
+	let res: Response;
+	try {
+		res = await fetch(path, {
+			method,
+			credentials: 'same-origin',
+			headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+			body: body === undefined ? undefined : JSON.stringify(body)
+		});
+	} catch {
+		throw new ApiError('unavailable', 'The server is unreachable.', 'Check that qt serve is running.');
 	}
+	if (res.status === 204) return undefined as Res;
+	const data: unknown = await res.json().catch(() => ({}));
+	if (!res.ok) {
+		const e: Partial<ErrorEnvelope['error']> = (data as Partial<ErrorEnvelope>).error ?? {};
+		const code = res.status === 401 ? 'unauthorized' : (e.code ?? `http_${res.status}`);
+		throw new ApiError(code, e.message ?? res.statusText, e.hint);
+	}
+	return data as Res;
+}
+
+/** Exchange a token for the session cookie. */
+export async function signIn(token: string): Promise<Me> {
+	return req<Me, SessionRequest>('POST', '/v1/session', { token });
 }

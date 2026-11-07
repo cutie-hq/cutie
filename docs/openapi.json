@@ -1547,7 +1547,10 @@
         ],
         "responses": {
           "101": {
-            "description": "WebSocket upgrade. Frames are JSON text: {type:hello,cursor}, {type:events,events:[Event]}, {type:reset}. Close 4401 = token revoked, 4410 = cursor reset (reload)."
+            "description": "WebSocket upgrade. Frames are JSON text: {type:hello,cursor}, {type:events,events:[Event]}, {type:reset}. Close 4401 = token revoked, 4410 = cursor reset (reload).",
+            "x-message-schema": {
+              "$ref": "#/components/schemas/WsFrame"
+            }
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -3091,6 +3094,37 @@
         "required": [
           "id",
           "version"
+        ],
+        "additionalProperties": false
+      },
+      "WsFrame": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "hello",
+              "events",
+              "reset",
+              "error"
+            ]
+          },
+          "cursor": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Event"
+            }
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
         ],
         "additionalProperties": false
       }

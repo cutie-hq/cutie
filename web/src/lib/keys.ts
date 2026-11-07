@@ -1,5 +1,6 @@
 import { goto } from '$app/navigation';
 import { board } from '$lib/store.svelte';
+import type { Priority } from '$lib/types';
 
 /*
  * Keyboard map. Single keys work anywhere except while typing or inside a
@@ -103,7 +104,7 @@ export function onKey(e: KeyboardEvent) {
 		case '2':
 		case '3':
 		case '4':
-			if (sel !== null) board.patch(sel, { priority: Number(e.key) - 1 });
+			if (sel !== null) board.patch(sel, { priority: (Number(e.key) - 1) as Priority });
 			break;
 		default:
 			handled = false;

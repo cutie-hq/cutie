@@ -105,6 +105,8 @@ type response struct {
 	Description string               `json:"description,omitempty"`
 	Headers     map[string]header    `json:"headers,omitempty"`
 	Content     map[string]mediaType `json:"content,omitempty"`
+	// WebSocket: the schema of each JSON text frame the server sends.
+	MessageSchema *schema `json:"x-message-schema,omitempty"`
 }
 
 type header struct {
@@ -338,6 +340,7 @@ func (g *gen) operation(rt *route) *operation {
 		}}
 	case rt.Stream == streamWS:
 		ok.Description = "WebSocket upgrade. Frames are JSON text: {type:hello,cursor}, {type:events,events:[Event]}, {type:reset}. Close 4401 = token revoked, 4410 = cursor reset (reload)."
+		ok.MessageSchema = g.of(reflect.TypeFor[wsFrame]())
 	case rt.Resp != nil:
 		ok.Content = jsonBody(g.of(reflect.TypeOf(rt.Resp)))
 		if rt.ETag || rt.Idempotent {

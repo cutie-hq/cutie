@@ -5,7 +5,7 @@
 	import { Input } from '$lib/components/ui/input';
 	import { Textarea } from '$lib/components/ui/textarea';
 	import { board } from '$lib/store.svelte';
-	import { statusLabel } from '$lib/types';
+	import { PRIORITIES, statusLabel, type Priority } from '$lib/types';
 	import LabelPicker from './LabelPicker.svelte';
 	import PriorityGlyph from './PriorityGlyph.svelte';
 	import X from '@lucide/svelte/icons/x';
@@ -13,7 +13,7 @@
 	let title = $state('');
 	let body = $state('');
 	let status = $state('1');
-	let priority = $state(2);
+	let priority = $state<Priority>(2);
 	let labels = $state<string[]>([]);
 	let another = $state(false);
 	let saving = $state(false);
@@ -65,7 +65,7 @@
 					</Select.Content>
 				</Select.Root>
 				<div class="inline-flex h-8 rounded-md border border-hairline p-0.5" role="radiogroup" aria-label="Priority">
-					{#each [0, 1, 2, 3] as p (p)}
+					{#each PRIORITIES as p (p)}
 						<button
 							type="button"
 							role="radio"

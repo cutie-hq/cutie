@@ -3,7 +3,12 @@ data/
 deploy/
 *.db*
 .git
+.claude/
+.playwright-mcp/
 web/node_modules/
 web/build/
 web/.svelte-kit/
-.playwright-mcp/
+# The image builds the UI itself; a host build here would leave stale assets.
+internal/ui/dist/
+docker-compose*.yml
+.env

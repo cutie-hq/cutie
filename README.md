@@ -82,6 +82,45 @@ bin/qtchaos -scenario restore              # server restored from an older backu
 
 ## Deploy
 
+### Docker
+
+`make docker` builds `quick-ticket:<git version>`: a distroless, non-root
+image with the web UI embedded. All state is SQLite under `/data`
+(`system.db` plus one database per workspace under `tenants/`); mount a host
+directory there. It must be a local filesystem (SQLite WAL does not work
+over NFS/SMB). The container runs as uid/gid 1000, the first user on most
+Linux hosts, so a directory you created works as-is (on macOS, Docker
+Desktop ignores bind-mount ownership). If the directory belongs to someone
+else, set `QT_UID`/`QT_GID` (Compose) or `--user`, or `chown 1000:1000` it.
+
+With Compose, point `QT_DATA_DIR` at the host directory (env or `.env`):
+
+```sh
+mkdir -p data && cp .env.example .env    # QT_DATA_DIR=data/
+docker compose up -d --build
+docker compose run --rm qt admin create-workspace acme
+docker compose run --rm qt admin create-token acme root --scope admin
+```
+
+Compose publishes the API, MCP and UI on `127.0.0.1:8080` (`QT_BIND`,
+`QT_PORT`); put a TLS proxy in front for anything beyond localhost. Metrics
+and `/healthz` stay on the unpublished internal port 9090, and the image's
+`HEALTHCHECK` probes it with `qt healthcheck`. Snapshots land in
+`$QT_DATA_DIR/backups`; ship them off the host. `run --rm` starts a one-off
+container on the image's `qt` entrypoint against the same data directory
+(about 0.3 s). It is a separate process from the server, so a
+`revoke-token` takes effect within the server's 30 s auth cache TTL rather
+than immediately.
+
+Without Compose:
+
+```sh
+docker run -d --name quick-ticket -p 127.0.0.1:8080:8080 \
+  -v "$PWD/data:/data" quick-ticket:latest
+```
+
+### AWS
+
 `Dockerfile` builds a distroless image. `deploy/tofu` is an OpenTofu module
 for a single EC2 node in `ca-central-1` (Canadian data residency enforced by
 variable validation) with an EBS data volume, Caddy TLS, and snapshot

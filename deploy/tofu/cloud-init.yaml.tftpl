@@ -68,6 +68,6 @@ runcmd:
     mkdir -p /data
     echo "$DEV /data xfs defaults,noatime,nofail 0 2" >> /etc/fstab
     mount /data
-    chown 65532:65532 /data
+    chown 1000:1000 /data
   - systemctl daemon-reload
   - systemctl enable --now quick-ticket caddy qt-backup-ship.timer

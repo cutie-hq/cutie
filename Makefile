@@ -3,7 +3,7 @@ export GOFLAGS := -tags=sqlite_fts5
 
 BIN := bin
 
-.PHONY: all build web release test test-short race bench lint vet clean dev openapi openapi-check
+.PHONY: all build web release docker test test-short race bench lint vet clean dev openapi openapi-check
 
 all: build
 
@@ -31,6 +31,11 @@ openapi-check:
 
 # release is a qt binary with the web UI inside.
 release: web build
+
+# docker builds the deployable image (UI embedded), tagged with the git version.
+VERSION ?= $(shell git describe --always --dirty 2>/dev/null || echo dev)
+docker:
+	docker build --build-arg VERSION=$(VERSION) -t quick-ticket:$(VERSION) -t quick-ticket:latest .
 
 # dev runs qt serve + simulated agents + the Vite dev server (see scripts/dev.sh).
 dev: build

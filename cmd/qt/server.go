@@ -40,7 +40,38 @@ func serverCmds() []*cobra.Command {
 		c.PersistentPreRunE = func(*cobra.Command, []string) error { return nil }
 		cmds = append(cmds, c)
 	}
-	return cmds
+	return append(cmds, healthcheckCmd())
+}
+
+// healthcheckCmd probes the internal listener's /healthz. It exists for
+// container HEALTHCHECKs: the distroless image has no shell or curl.
+func healthcheckCmd() *cobra.Command {
+	var addr string
+	cmd := &cobra.Command{
+		Use: "healthcheck", Short: "Exit 0 if the local server's /healthz answers", Hidden: true,
+		PersistentPreRunE: func(*cobra.Command, []string) error { return nil },
+		RunE: func(*cobra.Command, []string) error {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return fmt.Errorf("--internal-addr %q: %w", addr, err)
+			}
+			if host == "" || host == "0.0.0.0" || host == "::" {
+				host = "127.0.0.1"
+			}
+			c := &http.Client{Timeout: 2 * time.Second}
+			resp, err := c.Get("http://" + net.JoinHostPort(host, port) + "/healthz")
+			if err != nil {
+				return err
+			}
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				return fmt.Errorf("healthz: %s", resp.Status)
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&addr, "internal-addr", envOr("QT_INTERNAL_ADDR", "127.0.0.1:9090"), "the server's internal listen address (env QT_INTERNAL_ADDR)")
+	return cmd
 }
 
 func envOr(k, def string) string {
@@ -56,6 +87,22 @@ func createControl(dataDir string) (*control.Control, error) {
 	if err := os.MkdirAll(dataDir, 0o750); err != nil {
 		return nil, err
 	}
+	// SQLite reports an unwritable directory as "unable to open database
+	// file", which reads like a missing path; say what is actually wrong.
+	probe, err := os.CreateTemp(dataDir, ".write-probe-*")
+	if err != nil {
+		owner := ""
+		if fi, serr := os.Stat(dataDir); serr == nil {
+			if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+				owner = fmt.Sprintf(" (owned by %d:%d)", st.Uid, st.Gid)
+			}
+		}
+		return nil, fmt.Errorf("data directory %s%s is not writable by uid %d: %w\n"+
+			"hint: chown the directory to uid %d, or run qt as its owner (Compose: QT_UID/QT_GID)",
+			dataDir, owner, os.Getuid(), err, os.Getuid())
+	}
+	probe.Close()
+	os.Remove(probe.Name())
 	return control.Open(filepath.Join(dataDir, "system.db"))
 }
 

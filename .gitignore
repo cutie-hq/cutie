@@ -8,3 +8,4 @@ data/
 .playwright-mcp/
 internal/ui/dist/*
 !internal/ui/dist/.keep
+.env

@@ -1,9 +1,12 @@
 # syntax=docker/dockerfile:1
+# Build:  make docker            (or: docker build --build-arg VERSION=$(git describe --always) -t quick-ticket .)
+# Run:    see docker-compose.yml and the README's "Docker" section.
+
 # Web UI: built first, then embedded into the qt binary.
 FROM node:22.19.0-bookworm-slim AS web
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm npm ci
 COPY web/ ./
 RUN npm run build
 
@@ -11,19 +14,35 @@ RUN npm run build
 FROM golang:1.25.11-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
 COPY --from=web /web/build/ internal/ui/dist/
 ARG VERSION=dev
-RUN CGO_ENABLED=1 go build -tags sqlite_fts5 -trimpath \
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=1 go build -tags sqlite_fts5 -trimpath \
       -ldflags "-s -w -X main.version=${VERSION}" -o /out/qt ./cmd/qt
+# An empty /data for the runtime image to own (distroless has no mkdir/chown).
+RUN mkdir /out/data
 
-# Runtime: glibc (for the cgo build), no shell, non-root.
+# Runtime: glibc (for the cgo build), no shell.
+#
+# All state lives in QT_DATA (/data): system.db plus one SQLite database
+# per workspace under tenants/ (each with -wal/-shm files). Mount a host
+# directory or volume there; it must be on a local filesystem (SQLite WAL
+# does not work over NFS/SMB).
+#
+# Runs as 1000:1000, the first user on most Linux hosts, so a directory you
+# created is writable as-is (Docker Desktop on macOS ignores bind-mount
+# ownership). Otherwise run with --user (Compose: QT_UID/QT_GID) or chown the
+# directory to 1000. /data is pre-owned by 1000 so a new named volume works.
 FROM gcr.io/distroless/base-debian12:nonroot
 COPY --from=build /out/qt /usr/local/bin/
+COPY --from=build --chown=1000:1000 /out/data /data
 ENV QT_DATA=/data QT_ADDR=:8080 QT_INTERNAL_ADDR=:9090
 VOLUME /data
 EXPOSE 8080 9090
-USER nonroot
+USER 1000:1000
+HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
+  CMD ["/usr/local/bin/qt", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/qt"]
 CMD ["serve"]

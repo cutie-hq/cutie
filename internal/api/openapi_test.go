@@ -117,6 +117,13 @@ func TestOpenAPIConformance(t *testing.T) {
 	call("DELETE /v1/session", "", "/v1/session", "", 204, same...)
 	call("GET /v1/me", e.agent, "/v1/me", "", 200)
 
+	// A fresh workspace: no tickets, no labels. Empty lists must be [],
+	// never null (the web UI maps over them).
+	call("GET /v1/snapshot", e.agent, "/v1/snapshot", "", 200)
+	call("GET /v1/vocabulary", e.agent, "/v1/vocabulary", "", 200)
+	call("GET /v1/labels", e.agent, "/v1/labels", "", 200)
+	call("GET /v1/tickets", e.agent, "/v1/tickets", "", 200)
+
 	call("POST /v1/tickets", e.agent, "/v1/tickets",
 		`{"title":"Token store","body":"b","priority":1,"labels":["area:auth"],"meta":{"k":1}}`, 201)
 	call("POST /v1/tickets", e.agent, "/v1/tickets", `{"title":"Login","depends_on":["T-1"],"links":[{"type":"relates","id":"T-1"}]}`, 201)

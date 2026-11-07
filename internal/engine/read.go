@@ -43,9 +43,10 @@ func (s *State) Labels() []LabelInfo {
 	return out
 }
 
-// LabelNames returns known label names (for MCP tool descriptions).
+// LabelNames returns known label names. Never nil: it is sent as the
+// snapshot's labels, which must be [] (not null) on a fresh workspace.
 func (s *State) LabelNames() []string {
-	return append([]string(nil), s.labelNames[1:]...)
+	return append(make([]string, 0, len(s.labelNames)-1), s.labelNames[1:]...)
 }
 
 // Settings returns the external settings view.

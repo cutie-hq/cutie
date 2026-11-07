@@ -1,0 +1,110 @@
+<script lang="ts">
+	import * as Popover from '$lib/components/ui/popover';
+	import * as Command from '$lib/components/ui/command';
+	import { board } from '$lib/store.svelte';
+	import PriorityGlyph from './PriorityGlyph.svelte';
+	import Search from '@lucide/svelte/icons/search';
+	import Check from '@lucide/svelte/icons/check';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import X from '@lucide/svelte/icons/x';
+
+	const chip =
+		'inline-flex h-8 items-center gap-1.5 rounded-md border border-hairline bg-surface px-2.5 text-[12.5px] text-muted-ink hover:text-ink data-[on=true]:border-ink/40 data-[on=true]:text-ink';
+
+	const labelText = $derived(
+		board.labelFilter.length === 0
+			? 'Labels'
+			: board.labelFilter.length === 1
+				? board.labelById.get(board.labelFilter[0])?.name
+				: `${board.labelFilter.length} labels`
+	);
+
+	function toggleLabel(id: number) {
+		board.labelFilter = board.labelFilter.includes(id)
+			? board.labelFilter.filter((x) => x !== id)
+			: [...board.labelFilter, id];
+	}
+</script>
+
+<div class="flex min-w-0 flex-wrap items-center gap-1.5">
+	<label class="relative flex items-center">
+		<Search class="pointer-events-none absolute left-2.5 size-3.5 text-muted-ink" />
+		<input
+			id="search"
+			bind:value={board.q}
+			placeholder="Filter by title or ID"
+			class="h-8 w-56 rounded-md border border-hairline bg-surface pr-8 pl-8 text-[13px] placeholder:text-muted-ink focus:border-signal focus:outline-none"
+			onkeydown={(e) => e.key === 'Escape' && (e.currentTarget as HTMLElement).blur()}
+		/>
+		<kbd class="pointer-events-none absolute right-2 rounded border border-hairline px-1 text-[11px] text-muted-ink">/</kbd>
+	</label>
+
+	<Popover.Root>
+		<Popover.Trigger class={chip} data-on={board.labelFilter.length > 0}>
+			{labelText}
+			<ChevronDown class="size-3" />
+		</Popover.Trigger>
+		<Popover.Content class="w-60 p-0" align="start">
+			<Command.Root>
+				<Command.Input placeholder="Find a label" />
+				<Command.List>
+					<Command.Empty>No label by that name.</Command.Empty>
+					{#each board.labels as l (l.id)}
+						<Command.Item value={l.name} onSelect={() => toggleLabel(l.id)}>
+							<Check class="size-3.5 {board.labelFilter.includes(l.id) ? '' : 'invisible'}" />
+							{l.name}
+						</Command.Item>
+					{/each}
+				</Command.List>
+			</Command.Root>
+		</Popover.Content>
+	</Popover.Root>
+
+	<Popover.Root>
+		<Popover.Trigger class={chip} data-on={board.assigneeFilter !== null}>
+			{board.assigneeFilter === null ? 'People and agents' : board.assigneeFilter || 'Unassigned'}
+			<ChevronDown class="size-3" />
+		</Popover.Trigger>
+		<Popover.Content class="w-60 p-0" align="start">
+			<Command.Root>
+				<Command.Input placeholder="Find someone" />
+				<Command.List>
+					<Command.Empty>Nobody by that name.</Command.Empty>
+					<Command.Item value="__anyone" onSelect={() => (board.assigneeFilter = null)}>
+						<Check class="size-3.5 {board.assigneeFilter === null ? '' : 'invisible'}" /> Anyone
+					</Command.Item>
+					<Command.Item value="__unassigned" onSelect={() => (board.assigneeFilter = '')}>
+						<Check class="size-3.5 {board.assigneeFilter === '' ? '' : 'invisible'}" /> Unassigned
+					</Command.Item>
+					{#each board.assignees as a (a)}
+						<Command.Item value={a} onSelect={() => (board.assigneeFilter = a)}>
+							<Check class="size-3.5 {board.assigneeFilter === a ? '' : 'invisible'}" />
+							<span class:text-signal={board.isAgent(a)}>{a}</span>
+						</Command.Item>
+					{/each}
+				</Command.List>
+			</Command.Root>
+		</Popover.Content>
+	</Popover.Root>
+
+	<div class="inline-flex h-8 items-center rounded-md border border-hairline bg-surface p-0.5" role="group" aria-label="Priority filter">
+		{#each [0, 1, 2, 3] as p (p)}
+			<button
+				onclick={() => (board.priorityFilter = board.priorityFilter === p ? null : p)}
+				class="inline-flex h-full items-center gap-1 rounded px-1.5 text-[12px] text-muted-ink hover:text-ink"
+				class:!bg-ink={board.priorityFilter === p}
+				class:!text-surface={board.priorityFilter === p}
+				aria-pressed={board.priorityFilter === p}
+				title="Only P{p}"
+			>
+				<PriorityGlyph {p} />P{p}
+			</button>
+		{/each}
+	</div>
+
+	{#if board.filtering}
+		<button onclick={() => board.clearFilters()} class="inline-flex h-8 items-center gap-1 px-1.5 text-[12.5px] text-muted-ink hover:text-ink">
+			<X class="size-3.5" /> Clear
+		</button>
+	{/if}
+</div>

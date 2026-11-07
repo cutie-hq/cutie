@@ -5,3 +5,4 @@ data/
 *.db-shm
 .terraform/
 .terraform.lock.hcl
+.playwright-mcp/

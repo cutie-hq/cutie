@@ -1,0 +1,635 @@
+import {
+	ApiError,
+	type Change,
+	type Comment,
+	type LinkState,
+	type Label,
+	type Snapshot,
+	type Status,
+	type Ticket,
+	type TicketPatch
+} from '$lib/types';
+import type { Backend } from './transport';
+
+/*
+ * An in-browser stand-in for `qt serve`. It follows the engine's rules
+ * (internal/engine) so the UI cannot drift from the real semantics:
+ * claim order is priority then age; a status change releases the lease;
+ * deps are satisfied by done/cancelled or a `satisfies_deps` status; writes are
+ * compare-and-set on `version`. A small simulator plays agents working the
+ * queue so the board is alive.
+ */
+
+function mulberry32(seed: number) {
+	return () => {
+		seed |= 0;
+		seed = (seed + 0x6d2b79f5) | 0;
+		let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+		t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
+}
+
+const DEFAULT_STATUSES: Status[] = [
+	{ id: 1, name: 'backlog', category: 'todo', position: 0 },
+	{ id: 2, name: 'todo', category: 'todo', position: 1 },
+	{ id: 3, name: 'in_progress', category: 'active', position: 0 },
+	{ id: 4, name: 'in_review', category: 'active', position: 1 },
+	{ id: 5, name: 'done', category: 'done', position: 0 },
+	{ id: 6, name: 'cancelled', category: 'cancelled', position: 0 }
+];
+
+const AREAS: Record<string, string[]> = {
+	api: ['ticket PATCH handler', 'batch endpoint', 'If-Match parsing', 'error envelope', 'field projection', 'idempotency replay', 'changes long-poll', 'rate limiter', 'CAS conflict response', 'pagination cursor'],
+	engine: ['claim_next ordering', 'lease expiry heap', 'dependency counter', 'undo journal', 'label dictionary', 'status transitions', 'container readiness', 'plan waves', 'critical path', 'roaring index rebuild'],
+	sync: ['replica cache', 'cursor reset handling', 'JSONL truncation', 'SSE reconnect', 'watch hub ring', 'backfill query', 'since_ts validation', 'replayer', 'long-poll wakeups', 'eviction wakeup'],
+	cli: ['qt ls output', 'qt claim flags', 'config file loading', 'JSON output mode', 'qt batch -f', 'shell completions', 'qt watch formatting', 'token prompt', 'qt plan tree', 'exit codes'],
+	mcp: ['tool descriptions', 'wait_for_changes', 'session binding', 'claim_next tool', 'result truncation', 'label hints', 'batch tool schema', 'error mapping', 'streamable HTTP transport', 'vocabulary resource'],
+	auth: ['token hashing', 'scope checks', 'token rotation', 'create-token command', 'allowed_cidrs', 'token expiry', 'audit actor names', 'workspace isolation', 'bearer parsing', 'revocation'],
+	deploy: ['OpenTofu VM module', 'snapshot lifecycle rules', 'cloud-init unit', 'Docker image size', 'backup verification', 'WAL checkpointing', 'metrics endpoint', 'pprof opt-in', 'log rotation', 'restore runbook'],
+	web: ['board drag and drop', 'list virtualisation', 'lease bar timing', 'ticket sheet', 'command palette', 'dark theme', 'keyboard shortcuts', 'label picker', 'status settings', 'live indicator']
+};
+
+const KINDS: Record<string, string[]> = {
+	bug: ['{O} drops events after reconnect', '{O} returns 500 on an empty body', 'Race in {O} under -race', '{O} leaks goroutines on shutdown', '{O} ignores context cancellation', 'Off-by-one in {O}', '{O} panics on a negative cursor', '{O} double-counts after restart'],
+	feature: ['Add filtering to {O}', 'Support {O} in batch', 'Expose {O} over MCP', 'Add metrics for {O}', 'Make {O} configurable', 'Show {O} in the CLI'],
+	chore: ['Refactor {O}', 'Clean up {O} tests', 'Rename fields in {O}', 'Remove dead code in {O}'],
+	perf: ['Speed up {O}', 'Cut allocations in {O}', 'Benchmark {O} at 20k tickets', 'Avoid lock contention in {O}'],
+	docs: ['Document {O}', 'Write a runbook for {O}', 'Update design.md for {O}']
+};
+
+const CONTEXTS = [
+	'running the chaos harness with kill -9 faults',
+	'load testing 64 concurrent agents',
+	'reviewing the replica after a restore',
+	'an agent retried the same write three times',
+	'the overnight backfill job',
+	'triaging a report from the review agents'
+];
+const ACCEPTS = [
+	'Done when the chaos run reports zero lost acks.',
+	'Done when a regression test covers it and `make test` passes with -race.',
+	'Done when p99 stays under 2 ms at 20k tickets.',
+	'Done when `qt admin verify` matches projections to the event log.',
+	'Done when the behaviour is documented in docs/design.md.'
+];
+
+const HUMANS = ['brendan', 'maya', 'jon'];
+
+interface Agent {
+	name: string;
+	role: 'impl' | 'review';
+	n?: number;
+	nextAt: number;
+	workUntil: number;
+	crashed: boolean;
+}
+
+type Listener = { onChanges: (c: Change[]) => void; onLink: (s: LinkState) => void };
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const iso = (ms = Date.now()) => new Date(ms).toISOString();
+// Leave code identifiers (qt …, snake_case) as written.
+const cap = (s: string) => (/^(qt |\w+_\w+)/.test(s) ? s : s.charAt(0).toUpperCase() + s.slice(1));
+
+export class MockBackend implements Backend {
+	readonly me = 'brendan';
+	readonly workspace = 'Platform';
+	private rnd = mulberry32(20261106);
+
+	private statuses: Status[] = DEFAULT_STATUSES.map((s) => ({ ...s }));
+	private labels: Label[] = [];
+	private labelId = new Map<string, number>();
+	private tickets = new Map<number, Ticket>();
+	private comments_ = new Map<number, Comment[]>();
+	private hist = new Map<number, Change[]>();
+	private seq = 0;
+	private nextN = 1;
+	private nextComment = 1;
+
+	private listeners = new Set<Listener>();
+	private outbox: Change[] = [];
+	private flushTimer: ReturnType<typeof setTimeout> | null = null;
+	private offline = false;
+
+	// simulator
+	speed = 1;
+	paused = false;
+	private pausedAt = 0;
+	private agents: Agent[] = [
+		{ name: 'impl-ada', role: 'impl', nextAt: 0, workUntil: 0, crashed: false },
+		{ name: 'impl-bo', role: 'impl', nextAt: 0, workUntil: 0, crashed: false },
+		{ name: 'impl-cy', role: 'impl', nextAt: 0, workUntil: 0, crashed: false },
+		{ name: 'impl-dee', role: 'impl', nextAt: 0, workUntil: 0, crashed: false },
+		{ name: 'review-eli', role: 'review', nextAt: 0, workUntil: 0, crashed: false },
+		{ name: 'review-fay', role: 'review', nextAt: 0, workUntil: 0, crashed: false }
+	];
+	private triageAt = 0;
+	private timer: ReturnType<typeof setInterval> | null = null;
+
+	constructor(count = 5000) {
+		this.seed(count);
+	}
+
+	// ── Backend ────────────────────────────────────────────────────────────
+
+	async load(): Promise<Snapshot> {
+		await sleep(60);
+		return {
+			seq: this.seq,
+			me: this.me,
+			workspace: this.workspace,
+			statuses: this.statuses.map((s) => ({ ...s })),
+			labels: [...this.labels],
+			tickets: [...this.tickets.values()]
+		};
+	}
+
+	subscribe(_since: number, onChanges: Listener['onChanges'], onLink: Listener['onLink']) {
+		const l = { onChanges, onLink };
+		this.listeners.add(l);
+		onLink('connecting');
+		setTimeout(() => {
+			onLink('live');
+			this.startSim();
+		}, 250);
+		return () => {
+			this.listeners.delete(l);
+			if (this.listeners.size === 0) this.stopSim();
+		};
+	}
+
+	async create(fields: TicketPatch & { title: string }): Promise<Ticket> {
+		await this.latency();
+		return this.createTicket(this.me, fields);
+	}
+
+	async update(n: number, ifVersion: number, patch: TicketPatch): Promise<Ticket> {
+		await this.latency();
+		return this.applyUpdate(this.me, n, patch, ifVersion);
+	}
+
+	async release(n: number): Promise<Ticket> {
+		await this.latency();
+		const t = this.must(n);
+		if (!t.lease) return t;
+		return this.dropLease(this.me, t, 'lease.released');
+	}
+
+	async comments(n: number): Promise<Comment[]> {
+		await sleep(20);
+		this.must(n);
+		return [...(this.comments_.get(n) ?? [])];
+	}
+
+	async addComment(n: number, body: string): Promise<Comment> {
+		await this.latency();
+		return this.comment(this.me, n, body);
+	}
+
+	async history(n: number): Promise<Change[]> {
+		await sleep(20);
+		this.must(n);
+		return [...(this.hist.get(n) ?? [])].reverse();
+	}
+
+	async putStatuses(next: Status[]): Promise<Status[]> {
+		await this.latency();
+		const names = new Set<string>();
+		for (const s of next) {
+			const name = s.name.trim().toLowerCase().replace(/\s+/g, '_');
+			if (!name) throw new ApiError('invalid', 'Status names cannot be empty.');
+			if (names.has(name)) throw new ApiError('invalid', `Two statuses are named “${name}”.`);
+			names.add(name);
+			s.name = name;
+		}
+		const keep = new Set(next.filter((s) => s.id).map((s) => s.id));
+		for (const t of this.tickets.values()) {
+			if (!keep.has(t.status_id)) {
+				const st = this.statuses.find((s) => s.id === t.status_id)!;
+				throw new ApiError('in_use', `“${st.name}” still has tickets.`, 'Move its tickets to another status first.');
+			}
+		}
+		if (!next.some((s) => s.category === 'todo') || !next.some((s) => s.category === 'done')) {
+			throw new ApiError('invalid', 'Keep at least one todo and one done status.');
+		}
+		let maxId = Math.max(0, ...this.statuses.map((s) => s.id));
+		this.statuses = next.map((s) => ({ ...s, id: s.id || ++maxId }));
+		this.emit({ actor: this.me, type: 'statuses.set', statuses: this.statuses.map((s) => ({ ...s })) });
+		return this.statuses;
+	}
+
+	// ── simulator controls (mock only) ─────────────────────────────────────
+
+	setSpeed(x: number) {
+		// Rescale what agents are already waiting on, so a speed change is felt now.
+		const now = Date.now();
+		const k = this.speed / x;
+		for (const a of this.agents) {
+			a.nextAt = now + Math.max(0, a.nextAt - now) * k;
+			a.workUntil = now + Math.max(0, a.workUntil - now) * k;
+		}
+		this.speed = x;
+	}
+
+	setPaused(p: boolean) {
+		if (p === this.paused) return;
+		this.paused = p;
+		if (p) {
+			this.pausedAt = Date.now();
+			return;
+		}
+		// Time stood still for the agents: shift every lease and timer forward
+		// so nothing expires just because the dispatcher paused the run.
+		const gap = Date.now() - this.pausedAt;
+		for (const a of this.agents) {
+			a.nextAt += gap;
+			a.workUntil += gap;
+		}
+		for (const t of this.tickets.values()) {
+			if (!t.lease) continue;
+			const lease = {
+				...t.lease,
+				acquired_at: iso(Date.parse(t.lease.acquired_at) + gap),
+				expires_at: iso(Date.parse(t.lease.expires_at) + gap)
+			};
+			this.put({ ...t, lease }, 'lease.renewed', t.lease.holder);
+		}
+	}
+
+	/** Apply `count` priority shuffles at once to stress the render path. */
+	burst(count = 200) {
+		const pool = [...this.tickets.values()].filter((t) => t.status_id === 1);
+		for (let i = 0; i < count && pool.length; i++) {
+			const t = pool[Math.floor(this.rnd() * pool.length)];
+			const cur = this.tickets.get(t.n)!;
+			this.applyUpdate('triage-bot', t.n, { priority: Math.floor(this.rnd() * 4) }, cur.version);
+		}
+	}
+
+	/** Drop the live link for a few seconds; changes queue and replay on reconnect. */
+	dropConnection(ms = 3000) {
+		this.offline = true;
+		for (const l of this.listeners) l.onLink('reconnecting');
+		setTimeout(() => {
+			this.offline = false;
+			for (const l of this.listeners) l.onLink('live');
+			this.flush();
+		}, ms);
+	}
+
+	// ── engine ─────────────────────────────────────────────────────────────
+
+	private latency() {
+		return sleep(8 + this.rnd() * 22);
+	}
+
+	private must(n: number) {
+		const t = this.tickets.get(n);
+		if (!t) throw new ApiError('not_found', `T-${n} does not exist.`);
+		return t;
+	}
+
+	private status(id: number) {
+		return this.statuses.find((s) => s.id === id);
+	}
+
+	private satisfies(statusId: number) {
+		const s = this.status(statusId);
+		return !!s && (s.category === 'done' || s.category === 'cancelled' || !!s.satisfies_deps);
+	}
+
+	private depsOpen(t: Ticket) {
+		return (t.depends_on ?? []).some((d) => {
+			const dep = this.tickets.get(d);
+			return dep && !this.satisfies(dep.status_id);
+		});
+	}
+
+	private labelIds(names: string[], actor: string): number[] {
+		const created: Label[] = [];
+		const ids = names.map((raw) => {
+			const name = raw.trim().toLowerCase();
+			let id = this.labelId.get(name);
+			if (id === undefined) {
+				id = this.labels.length + 1;
+				this.labelId.set(name, id);
+				const l = { id, name };
+				this.labels.push(l);
+				created.push(l);
+			}
+			return id;
+		});
+		if (created.length) this.emit({ actor, type: 'labels.created', labels: created });
+		return [...new Set(ids)].sort((a, b) => a - b);
+	}
+
+	private checkDeps(n: number, deps: number[]) {
+		for (const d of deps) {
+			if (d === n) throw new ApiError('invalid', 'A ticket cannot depend on itself.');
+			if (!this.tickets.has(d)) throw new ApiError('not_found', `T-${d} does not exist.`);
+		}
+		// Adding n → d makes a cycle if n is reachable from d.
+		const seen = new Set<number>();
+		const stack = [...deps];
+		while (stack.length) {
+			const cur = stack.pop()!;
+			if (cur === n) throw new ApiError('cycle', `That dependency would make a cycle through T-${n}.`);
+			if (seen.has(cur)) continue;
+			seen.add(cur);
+			stack.push(...(this.tickets.get(cur)?.depends_on ?? []));
+		}
+	}
+
+	private put(t: Ticket, type: Change['type'], actor: string, summary?: string) {
+		this.tickets.set(t.n, t);
+		this.emit({ actor, type, ticket: t, summary });
+		return t;
+	}
+
+	private emit(c: Omit<Change, 'seq' | 'ts'>) {
+		const ch: Change = { ...c, seq: ++this.seq, ts: iso() };
+		const n = ch.ticket?.n ?? ch.comment?.n;
+		if (n !== undefined) {
+			const h = this.hist.get(n) ?? [];
+			h.push(ch);
+			if (h.length > 60) h.shift();
+			this.hist.set(n, h);
+		}
+		this.outbox.push(ch);
+		if (!this.flushTimer) this.flushTimer = setTimeout(() => this.flush(), 4);
+	}
+
+	private flush() {
+		this.flushTimer = null;
+		if (this.offline || this.outbox.length === 0) return;
+		const batch = this.outbox;
+		this.outbox = [];
+		for (const l of this.listeners) l.onChanges(batch);
+	}
+
+	private createTicket(actor: string, f: TicketPatch & { title: string }): Ticket {
+		const title = f.title.trim();
+		if (!title) throw new ApiError('invalid', 'A ticket needs a title.');
+		const n = this.nextN++;
+		if (f.depends_on?.length) this.checkDeps(n, f.depends_on);
+		const now = iso();
+		const t: Ticket = {
+			n,
+			title,
+			body: f.body || undefined,
+			status_id: f.status_id ?? 1,
+			priority: f.priority ?? 2,
+			assignee: f.assignee || undefined,
+			labels: f.labels?.length ? this.labelIds(f.labels, actor) : undefined,
+			depends_on: f.depends_on?.length ? [...f.depends_on].sort((a, b) => a - b) : undefined,
+			parent: f.parent || undefined,
+			version: 1,
+			created_at: now,
+			updated_at: now
+		};
+		return this.put(t, 'ticket.created', actor, 'created');
+	}
+
+	private applyUpdate(actor: string, n: number, p: TicketPatch, ifVersion?: number): Ticket {
+		const cur = this.must(n);
+		if (ifVersion !== undefined && ifVersion !== cur.version) {
+			throw new ApiError('conflict', `T-${n} changed since you loaded it.`, 'The latest version is now shown.');
+		}
+		const next: Ticket = { ...cur };
+		const bits: string[] = [];
+		if (p.title !== undefined && p.title.trim() !== cur.title) {
+			if (!p.title.trim()) throw new ApiError('invalid', 'A ticket needs a title.');
+			next.title = p.title.trim();
+			bits.push('title');
+		}
+		if (p.body !== undefined && p.body !== (cur.body ?? '')) {
+			next.body = p.body || undefined;
+			bits.push('description');
+		}
+		if (p.priority !== undefined && p.priority !== cur.priority) {
+			bits.push(`P${cur.priority} → P${p.priority}`);
+			next.priority = p.priority;
+		}
+		if (p.assignee !== undefined && p.assignee !== (cur.assignee ?? '')) {
+			next.assignee = p.assignee || undefined;
+			bits.push(p.assignee ? `assigned ${p.assignee}` : 'unassigned');
+		}
+		if (p.labels !== undefined) {
+			const ids = this.labelIds(p.labels, actor);
+			next.labels = ids.length ? ids : undefined;
+			bits.push('labels');
+		}
+		if (p.depends_on !== undefined) {
+			this.checkDeps(n, p.depends_on);
+			const d = [...new Set(p.depends_on)].sort((a, b) => a - b);
+			next.depends_on = d.length ? d : undefined;
+			bits.push('dependencies');
+		}
+		if (p.parent !== undefined) {
+			next.parent = p.parent || undefined;
+			bits.push('parent');
+		}
+		if (p.status_id !== undefined && p.status_id !== cur.status_id) {
+			const to = this.status(p.status_id);
+			if (!to) throw new ApiError('invalid', 'Unknown status.');
+			bits.push(`${this.status(cur.status_id)?.name} → ${to.name}`);
+			next.status_id = p.status_id;
+			next.lease = undefined; // a status change releases the lease
+		}
+		if (!bits.length) return cur;
+		next.version = cur.version + 1;
+		next.updated_at = iso();
+		return this.put(next, 'ticket.updated', actor, bits.join(', '));
+	}
+
+	private comment(actor: string, n: number, body: string): Comment {
+		this.must(n);
+		const text = body.trim();
+		if (!text) throw new ApiError('invalid', 'A comment needs some text.');
+		const c: Comment = { id: this.nextComment++, author: actor, body: text, created_at: iso() };
+		const list = this.comments_.get(n) ?? [];
+		list.push(c);
+		this.comments_.set(n, list);
+		this.emit({ actor, type: 'comment.added', comment: { ...c, n }, summary: 'commented' });
+		return c;
+	}
+
+	private claim(holder: string, statusName: string, ttl: number): Ticket | undefined {
+		const st = this.statuses.find((s) => s.name === statusName);
+		if (!st) return;
+		let best: Ticket | undefined;
+		for (const t of this.tickets.values()) {
+			if (t.status_id !== st.id || t.lease || this.depsOpen(t)) continue;
+			if (!best || t.priority < best.priority || (t.priority === best.priority && t.n < best.n)) best = t;
+		}
+		if (!best) return;
+		const now = Date.now();
+		const lease = { holder, status_id: st.id, acquired_at: iso(now), expires_at: iso(now + ttl) };
+		return this.put({ ...best, lease }, 'lease.acquired', holder, `claimed by ${holder}`);
+	}
+
+	private dropLease(actor: string, t: Ticket, type: 'lease.released' | 'lease.expired') {
+		const holder = t.lease?.holder;
+		const next = { ...t, lease: undefined };
+		return this.put(next, type, actor, type === 'lease.expired' ? `lease expired (${holder})` : `released by ${actor}`);
+	}
+
+	// ── simulation loop ────────────────────────────────────────────────────
+
+	private startSim() {
+		if (this.timer) return;
+		const now = Date.now();
+		this.agents.forEach((a, i) => (a.nextAt = now + 300 + i * 450));
+		this.triageAt = now + 2000;
+		this.timer = setInterval(() => this.step(), 100);
+	}
+
+	private stopSim() {
+		if (this.timer) clearInterval(this.timer);
+		this.timer = null;
+	}
+
+	private ttl() {
+		return 45_000 / this.speed;
+	}
+
+	private step() {
+		if (this.paused) return;
+		const now = Date.now();
+		const sp = this.speed;
+
+		for (const t of this.tickets.values()) {
+			if (t.lease && Date.parse(t.lease.expires_at) <= now) this.dropLease('system', t, 'lease.expired');
+		}
+
+		for (const a of this.agents) {
+			if (a.nextAt > now) continue;
+			const t = a.n !== undefined ? this.tickets.get(a.n) : undefined;
+			const holding = t?.lease?.holder === a.name;
+
+			if (!holding) {
+				// Idle, or the lease lapsed out from under a crashed agent: claim afresh.
+				a.n = undefined;
+				a.crashed = false;
+				const got = this.claim(a.name, a.role === 'impl' ? 'todo' : 'in_review', this.ttl());
+				if (!got) {
+					a.nextAt = now + (1500 + this.rnd() * 2000) / sp;
+					continue;
+				}
+				a.n = got.n;
+				a.workUntil = now + (6_000 + this.rnd() * 34_000) / sp;
+				a.crashed = this.rnd() < 0.08;
+				a.nextAt = now + this.ttl() / 3;
+				continue;
+			}
+
+			if (a.crashed) {
+				// A crashed agent stops heartbeating; the lease runs out on the board.
+				a.nextAt = Date.parse(t!.lease!.expires_at) + 2000 / sp;
+				continue;
+			}
+
+			if (now < a.workUntil) {
+				const lease = { ...t!.lease!, expires_at: iso(now + this.ttl()) };
+				this.put({ ...t!, lease }, 'lease.renewed', a.name, `heartbeat from ${a.name}`);
+				a.nextAt = now + this.ttl() / 3;
+				continue;
+			}
+
+			// Finished the stage.
+			if (a.role === 'impl') {
+				if (this.rnd() < 0.5) this.comment(a.name, t!.n, `Opened PR #${1200 + t!.n % 900}. Tests pass locally with -race.`);
+				this.applyUpdate(a.name, t!.n, { status_id: 4, assignee: t!.assignee ?? a.name });
+			} else if (this.rnd() < 0.82) {
+				this.applyUpdate(a.name, t!.n, { status_id: 5 });
+			} else {
+				this.comment(a.name, t!.n, 'Changes requested: the new path needs a regression test before this can merge.');
+				this.applyUpdate(a.name, t!.n, { status_id: 2 });
+			}
+			a.n = undefined;
+			a.nextAt = now + (500 + this.rnd() * 1500) / sp;
+		}
+
+		if (now >= this.triageAt) {
+			this.triageAt = now + (3000 + this.rnd() * 3000) / sp;
+			let todo = 0;
+			let pick: Ticket | undefined;
+			for (const t of this.tickets.values()) {
+				if (t.status_id === 2) todo++;
+				if (t.status_id === 1 && (!pick || t.priority < pick.priority || (t.priority === pick.priority && t.n < pick.n))) pick = t;
+			}
+			if (todo < 60 && pick) this.applyUpdate('triage-bot', pick.n, { status_id: 2 });
+			if (this.rnd() < 0.35) this.createTicket('triage-bot', this.makeTicket());
+		}
+	}
+
+	// ── seed data ──────────────────────────────────────────────────────────
+
+	private pick<T>(xs: T[]): T {
+		return xs[Math.floor(this.rnd() * xs.length)];
+	}
+
+	private makeTicket(): TicketPatch & { title: string } {
+		const area = this.pick(Object.keys(AREAS));
+		const kind = this.pick(Object.keys(KINDS));
+		const title = cap(this.pick(KINDS[kind]).replace('{O}', this.pick(AREAS[area])));
+		const r = this.rnd();
+		const priority = r < 0.03 ? 0 : r < 0.18 ? 1 : r < 0.78 ? 2 : 3;
+		const labels = [`area:${area}`, `kind:${kind}`];
+		if (this.rnd() < 0.1) labels.push('risk:high');
+		if (this.rnd() < 0.05) labels.push('needs:design');
+		const body = `Seen while ${this.pick(CONTEXTS)}.\n\n${this.pick(ACCEPTS)}`;
+		return { title, body, priority, labels, status_id: 1 };
+	}
+
+	private seed(count: number) {
+		for (const name of ['area:api', 'area:engine', 'area:sync', 'area:cli', 'area:mcp', 'area:auth', 'area:deploy', 'area:web', 'kind:bug', 'kind:feature', 'kind:chore', 'kind:perf', 'kind:docs', 'risk:high', 'needs:design']) {
+			this.labelId.set(name, this.labels.length + 1);
+			this.labels.push({ id: this.labels.length + 1, name });
+		}
+		const DAY = 86_400_000;
+		const start = Date.now() - 90 * DAY;
+		for (let n = 1; n <= count; n++) {
+			const f = this.makeTicket();
+			const r = n / count;
+			const x = this.rnd();
+			let status = 1;
+			if (r < 0.2) status = x < 0.85 ? 5 : x < 0.9 ? 6 : 1;
+			else if (r < 0.85) status = x < 0.2 ? 5 : x < 0.22 ? 6 : x < 0.25 ? 2 : 1;
+			else status = x < 0.25 ? 2 : 1;
+
+			const created = start + r * 88 * DAY + this.rnd() * DAY;
+			const updated = status >= 5 ? created + this.rnd() * 3 * DAY : created;
+			const t: Ticket = {
+				n,
+				title: f.title,
+				body: f.body,
+				status_id: status,
+				priority: f.priority!,
+				labels: f.labels!.map((l) => this.labelId.get(l)!).sort((a, b) => a - b),
+				version: 1 + Math.floor(this.rnd() * 4),
+				created_at: iso(created),
+				updated_at: iso(updated)
+			};
+			if (status < 5 && n > 20 && this.rnd() < 0.18) {
+				const deps = new Set<number>();
+				const k = 1 + Math.floor(this.rnd() * 3);
+				for (let i = 0; i < k; i++) deps.add(Math.max(1, n - 1 - Math.floor(this.rnd() * 200)));
+				t.depends_on = [...deps].sort((a, b) => a - b);
+			}
+			if (status === 5) t.assignee = this.rnd() < 0.7 ? this.pick(this.agents).name : this.pick(HUMANS);
+			else if (this.rnd() < 0.25) t.assignee = this.pick(HUMANS);
+			this.tickets.set(n, t);
+			this.seq += t.version;
+		}
+		this.nextN = count + 1;
+
+		// A handful of tickets people are holding by hand, and some awaiting review.
+		const todo = [...this.tickets.values()].filter((t) => t.status_id === 2 && !this.depsOpen(t));
+		for (let i = 0; i < 12 && todo.length; i++) {
+			const t = todo.splice(Math.floor(this.rnd() * todo.length), 1)[0];
+			this.tickets.set(t.n, { ...t, status_id: i < 7 ? 3 : 4, assignee: this.pick(HUMANS) });
+		}
+	}
+}

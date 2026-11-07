@@ -1,0 +1,45 @@
+<script lang="ts">
+	import { page } from '$app/state';
+	import { toggleMode, mode } from 'mode-watcher';
+	import { board } from '$lib/store.svelte';
+	import Kanban from '@lucide/svelte/icons/square-kanban';
+	import Rows from '@lucide/svelte/icons/rows-3';
+	import Settings from '@lucide/svelte/icons/settings-2';
+	import Moon from '@lucide/svelte/icons/moon';
+	import Sun from '@lucide/svelte/icons/sun';
+	import Command from '@lucide/svelte/icons/command';
+
+	const items = [
+		{ href: '/board', label: 'Board', icon: Kanban },
+		{ href: '/list', label: 'List', icon: Rows },
+		{ href: '/settings', label: 'Settings', icon: Settings }
+	];
+	const btn = 'flex size-9 items-center justify-center rounded-md text-muted-ink hover:bg-surface hover:text-ink';
+</script>
+
+<nav class="hidden w-14 shrink-0 flex-col items-center gap-1 border-r border-hairline py-3 md:flex" aria-label="Main">
+	<a href="/board" class="mb-3 flex size-9 items-center justify-center rounded-md bg-ink text-[13px] font-bold tracking-tight text-surface" title="quick-ticket">qt</a>
+	{#each items as it (it.href)}
+		<a
+			href={it.href}
+			class={btn}
+			class:!bg-surface={page.url.pathname === it.href}
+			class:!text-ink={page.url.pathname === it.href}
+			title={it.label}
+			aria-label={it.label}
+		>
+			<it.icon class="size-[18px]" />
+		</a>
+	{/each}
+	<div class="mt-auto flex flex-col items-center gap-1">
+		<button class={btn} onclick={() => (board.palette = true)} title="Command palette (⌘K)" aria-label="Command palette">
+			<Command class="size-[18px]" />
+		</button>
+		<button class={btn} onclick={toggleMode} title="Toggle theme" aria-label="Toggle theme">
+			{#if mode.current === 'dark'}<Sun class="size-[18px]" />{:else}<Moon class="size-[18px]" />{/if}
+		</button>
+		<span class="mt-2 flex size-8 items-center justify-center rounded-full bg-muted text-[12px] font-semibold" title="Signed in as {board.me}">
+			{board.me.charAt(0).toUpperCase()}
+		</span>
+	</div>
+</nav>

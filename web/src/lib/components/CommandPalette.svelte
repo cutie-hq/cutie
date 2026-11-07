@@ -1,0 +1,68 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { toggleMode } from 'mode-watcher';
+	import * as Command from '$lib/components/ui/command';
+	import { board } from '$lib/store.svelte';
+	import { fmtId, statusLabel, type Ticket } from '$lib/types';
+
+	let q = $state('');
+
+	const actions = $derived([
+		{ label: 'New ticket', key: 'C', run: () => (board.creating = true) },
+		{ label: 'Go to board', key: 'B', run: () => goto('/board') },
+		{ label: 'Go to list', key: 'L', run: () => goto('/list') },
+		{ label: 'Workspace settings', key: '', run: () => goto('/settings') },
+		{ label: 'Toggle dark theme', key: '', run: toggleMode },
+		{ label: board.sim.paused ? 'Resume agents' : 'Pause agents', key: '', run: () => board.setPaused(!board.sim.paused) },
+		{ label: 'Clear filters', key: '', run: () => board.clearFilters() }
+	]);
+	const shownActions = $derived(actions.filter((a) => a.label.toLowerCase().includes(q.trim().toLowerCase())));
+
+	const tickets = $derived.by(() => {
+		const s = q.trim().toLowerCase();
+		if (!s) return [];
+		const id = /^t?-?(\d+)$/.exec(s)?.[1];
+		const out: Ticket[] = [];
+		for (const t of untrack(() => [...board.tickets.values()]).reverse()) {
+			if (id ? String(t.n).startsWith(id) : t.title.toLowerCase().includes(s)) out.push(t);
+			if (out.length >= 40) break;
+		}
+		return out;
+	});
+
+	function run(fn: () => unknown) {
+		board.palette = false;
+		q = '';
+		fn();
+	}
+</script>
+
+<Command.Dialog bind:open={board.palette} shouldFilter={false} title="Command palette" description="Jump to a ticket or run a command">
+	<Command.Input placeholder="Jump to a ticket, or type a command" bind:value={q} />
+	<Command.List class="max-h-[420px]">
+		<Command.Empty>Nothing matches “{q}”.</Command.Empty>
+		{#if tickets.length}
+			<Command.Group heading="Tickets">
+				{#each tickets as t (t.n)}
+					{@const s = board.statusById.get(t.status_id)}
+					<Command.Item value="t{t.n}" onSelect={() => run(() => board.openTicket(t.n))}>
+						<span class="tnum w-14 shrink-0 text-muted-ink">{fmtId(t.n)}</span>
+						<span class="truncate">{t.title}</span>
+						<span class="ml-auto shrink-0 text-[12px] text-muted-ink">{s ? statusLabel(s) : ''}</span>
+					</Command.Item>
+				{/each}
+			</Command.Group>
+		{/if}
+		{#if shownActions.length}
+			<Command.Group heading="Commands">
+				{#each shownActions as a (a.label)}
+					<Command.Item value={a.label} onSelect={() => run(a.run)}>
+						{a.label}
+						{#if a.key}<Command.Shortcut>{a.key}</Command.Shortcut>{/if}
+					</Command.Item>
+				{/each}
+			</Command.Group>
+		{/if}
+	</Command.List>
+</Command.Dialog>

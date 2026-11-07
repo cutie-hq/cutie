@@ -1,0 +1,42 @@
+<script lang="ts">
+	import { page } from '$app/state';
+	import { Button } from '$lib/components/ui/button';
+	import { board } from '$lib/store.svelte';
+	import FilterBar from './FilterBar.svelte';
+	import LiveIndicator from './LiveIndicator.svelte';
+	import Plus from '@lucide/svelte/icons/plus';
+
+	const views = [
+		{ href: '/board', label: 'Board', key: 'b' },
+		{ href: '/list', label: 'List', key: 'l' }
+	];
+	const onTickets = $derived(page.url.pathname !== '/settings');
+</script>
+
+<header class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-3 pb-2">
+	<h1 class="text-[15px] font-semibold">{board.workspace}</h1>
+	{#if onTickets}
+		<nav class="inline-flex h-8 items-center rounded-md bg-muted p-0.5" aria-label="View">
+			{#each views as v (v.href)}
+				<a
+					href={v.href}
+					class="inline-flex h-full items-center rounded px-3 text-[12.5px] text-muted-ink hover:text-ink"
+					class:!bg-surface={page.url.pathname === v.href}
+					class:!text-ink={page.url.pathname === v.href}
+					class:font-medium={page.url.pathname === v.href}
+					aria-current={page.url.pathname === v.href ? 'page' : undefined}
+					title="{v.label} ({v.key})">{v.label}</a
+				>
+			{/each}
+		</nav>
+		<FilterBar />
+	{:else}
+		<span class="text-muted-ink">Settings</span>
+	{/if}
+	<div class="ml-auto flex items-center gap-2">
+		<LiveIndicator />
+		<Button size="sm" onclick={() => (board.creating = true)} title="New ticket (c)">
+			<Plus class="size-4" /> New ticket
+		</Button>
+	</div>
+</header>

@@ -1,0 +1,518 @@
+import { tick, untrack } from 'svelte';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+import { toast } from 'svelte-sonner';
+import type { Backend } from '$lib/backend/transport';
+import { MockBackend } from '$lib/backend/mock';
+import {
+	ApiError,
+	CATEGORY_ORDER,
+	fmtId,
+	type Change,
+	type Label,
+	type LinkState,
+	type Status,
+	type Ticket,
+	type TicketPatch
+} from '$lib/types';
+
+/** Board card row: 108px card + 8px gap. Fixed so columns can virtualise. */
+export const CARD_ROW = 116;
+export const COLUMN_PAD = 8;
+export const LIST_ROW = 36;
+
+export type ListRow = { kind: 'group'; status: Status; count: number } | { kind: 'ticket'; n: number };
+export type ListSort = 'priority' | 'updated' | 'id';
+
+const reducedMotion = () =>
+	typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Mounted card elements by ticket, so finding one never scans the document. */
+export const cards = new Map<number, HTMLElement>();
+
+export function registerCard(node: HTMLElement, n: number) {
+	let id = n;
+	cards.set(id, node);
+	return {
+		update(next: number) {
+			if (cards.get(id) === node) cards.delete(id);
+			id = next;
+			cards.set(id, node);
+		},
+		destroy() {
+			if (cards.get(id) === node) cards.delete(id);
+		}
+	};
+}
+
+/** More moves than this in one frame is a bulk change: wash, don't fly. */
+const MAX_FLIGHTS = 12;
+
+/**
+ * Flies cards from where they were to where they are now. Fixed-position
+ * clones do the flying so they are not clipped by the column scrollers, while
+ * the real cards stay hidden until they land. All rects are read before any
+ * DOM is written, so layout is computed once per batch.
+ */
+export function fly(moves: Map<number, DOMRect>) {
+	if (reducedMotion() || moves.size === 0 || moves.size > MAX_FLIGHTS) return;
+	const plan: { el: HTMLElement; from: DOMRect; to: DOMRect }[] = [];
+	for (const [n, from] of moves) {
+		const el = cards.get(n);
+		if (!el) continue;
+		const to = el.getBoundingClientRect();
+		if (Math.abs(from.left - to.left) < 1 && Math.abs(from.top - to.top) < 1) continue;
+		plan.push({ el, from, to });
+	}
+	for (const { el, from, to } of plan) {
+		const clone = el.cloneNode(true) as HTMLElement;
+		Object.assign(clone.style, {
+			position: 'fixed',
+			left: `${to.left}px`,
+			top: `${to.top}px`,
+			width: `${to.width}px`,
+			height: `${to.height}px`,
+			margin: '0',
+			zIndex: '60',
+			pointerEvents: 'none',
+			boxShadow: '0 8px 24px rgb(15 23 42 / 0.16)'
+		});
+		document.body.appendChild(clone);
+		el.style.visibility = 'hidden';
+		const a = clone.animate(
+			[{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)` }, { transform: 'none' }],
+			{ duration: 420, easing: 'cubic-bezier(.2,.75,.25,1)' }
+		);
+		const done = () => {
+			clone.remove();
+			el.style.visibility = '';
+		};
+		a.onfinish = done;
+		a.oncancel = done;
+	}
+}
+
+/**
+ * One signal per key. Unlike SvelteMap/SvelteSet, reading a key that is not
+ * there does not subscribe to the whole collection — so a card asking "am I
+ * pending?" only re-runs when *its* answer changes, not on every agent event.
+ */
+class Cell<V> {
+	v = $state<V | undefined>(undefined);
+}
+export class Keyed<V> {
+	#cells = new Map<number, Cell<V>>();
+	#cell(k: number) {
+		let c = this.#cells.get(k);
+		if (!c) this.#cells.set(k, (c = new Cell<V>()));
+		return c;
+	}
+	get(k: number) {
+		return this.#cell(k).v;
+	}
+	has(k: number) {
+		return this.#cell(k).v !== undefined;
+	}
+	set(k: number, v: V) {
+		this.#cell(k).v = v;
+	}
+	add(k: number) {
+		this.#cell(k).v = true as V;
+	}
+	delete(k: number) {
+		const c = this.#cells.get(k);
+		if (c) c.v = undefined;
+	}
+}
+
+
+class BoardStore {
+	backend!: Backend;
+	mock: MockBackend | null = null;
+
+	ready = $state(false);
+	workspace = $state('');
+	me = $state('');
+	statuses = $state.raw<Status[]>([]);
+	labels = $state.raw<Label[]>([]);
+	tickets = new SvelteMap<number, Ticket>();
+	/** Bumped once per applied batch; derived views key off it, not off 5,000 signals. */
+	rev = $state(0);
+	seq = $state(0);
+	link = $state<LinkState>('connecting');
+	now = $state(Date.now());
+
+	// filters
+	q = $state('');
+	labelFilter = $state.raw<number[]>([]);
+	assigneeFilter = $state<string | null>(null);
+	priorityFilter = $state<number | null>(null);
+
+	// UI
+	selected = $state<number | null>(null);
+	open = $state<number | null>(null);
+	creating = $state(false);
+	palette = $state(false);
+	listSort = $state<ListSort>('priority');
+	collapsed = new SvelteSet<number>();
+	listCollapsed = new SvelteSet<number>();
+	pending = new Keyed<true>();
+	/** n → seq of the agent change that last touched it (drives the wash). */
+	touched = new Keyed<number>();
+	/** n → bump counter so the open ticket can refresh comments/history. */
+	activity = new Keyed<number>();
+	sim = $state({ speed: 1, paused: false });
+
+	private queue: Change[] = [];
+	private raf = 0;
+	private leaseSeen = new Map<number, { exp: string; at: number }>();
+
+	statusById = $derived(new Map(this.statuses.map((s) => [s.id, s])));
+	labelById = $derived(new Map(this.labels.map((l) => [l.id, l])));
+	labelByName = $derived(new Map(this.labels.map((l) => [l.name, l])));
+	ordered = $derived(
+		[...this.statuses].sort(
+			(a, b) => CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category) || a.position - b.position
+		)
+	);
+	filtering = $derived(
+		this.q.trim() !== '' || this.labelFilter.length > 0 || this.assigneeFilter !== null || this.priorityFilter !== null
+	);
+
+	/** Every ticket's id, bucketed by status and sorted the way agents claim them. */
+	columns = $derived.by(() => {
+		void this.rev;
+		const q = this.q.trim().toLowerCase();
+		const idQ = /^t?-?(\d+)$/i.exec(q)?.[1];
+		const labels = this.labelFilter;
+		const who = this.assigneeFilter;
+		const prio = this.priorityFilter;
+		const buckets = new Map<number, Ticket[]>();
+		for (const s of this.statuses) buckets.set(s.id, []);
+		const all = untrack(() => [...this.tickets.values()]);
+		for (const t of all) {
+			if (idQ ? !String(t.n).startsWith(idQ) : q && !t.title.toLowerCase().includes(q)) continue;
+			if (labels.length && !labels.every((l) => t.labels?.includes(l))) continue;
+			if (who !== null && (who === '' ? !!t.assignee : t.assignee !== who && t.lease?.holder !== who)) continue;
+			if (prio !== null && t.priority !== prio) continue;
+			buckets.get(t.status_id)?.push(t);
+		}
+		const out = new Map<number, number[]>();
+		for (const [sid, list] of buckets) {
+			const cat = this.statusById.get(sid)?.category;
+			if (cat === 'done' || cat === 'cancelled') list.sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
+			else list.sort((a, b) => a.priority - b.priority || a.n - b.n);
+			out.set(sid, list.map((t) => t.n));
+		}
+		return out;
+	});
+
+	totals = $derived.by(() => {
+		void this.rev;
+		const out = new Map<number, { all: number; leased: number; ready: number }>();
+		for (const s of this.statuses) out.set(s.id, { all: 0, leased: 0, ready: 0 });
+		for (const t of untrack(() => [...this.tickets.values()])) {
+			const c = out.get(t.status_id);
+			if (!c) continue;
+			c.all++;
+			if (t.lease) c.leased++;
+			else if (!this.blockedBy(t, true).length) c.ready++;
+		}
+		return out;
+	});
+
+	listRows = $derived.by(() => {
+		const rows: ListRow[] = [];
+		const sort = this.listSort;
+		for (const s of this.ordered) {
+			let ids = this.columns.get(s.id) ?? [];
+			rows.push({ kind: 'group', status: s, count: ids.length });
+			if (this.listCollapsed.has(s.id)) continue;
+			if (sort === 'id') ids = [...ids].sort((a, b) => b - a);
+			else if (sort === 'updated') {
+				const at = (n: number) => untrack(() => this.tickets.get(n)?.updated_at ?? '');
+				ids = [...ids].sort((a, b) => (at(a) < at(b) ? 1 : -1));
+			}
+			for (const n of ids) rows.push({ kind: 'ticket', n });
+		}
+		return rows;
+	});
+
+	assignees = $derived.by(() => {
+		void this.rev;
+		const s = new Set<string>();
+		for (const t of untrack(() => [...this.tickets.values()])) {
+			if (t.assignee) s.add(t.assignee);
+			if (t.lease) s.add(t.lease.holder);
+		}
+		return [...s].sort();
+	});
+
+	// ── lifecycle ──────────────────────────────────────────────────────────
+
+	async init(backend: Backend) {
+		this.backend = backend;
+		this.mock = backend instanceof MockBackend ? backend : null;
+		const snap = await backend.load();
+		this.workspace = snap.workspace;
+		this.me = snap.me;
+		this.statuses = snap.statuses;
+		this.labels = snap.labels;
+		for (const t of snap.tickets) this.tickets.set(t.n, t);
+		this.seq = snap.seq;
+		this.collapsed.clear();
+		for (const s of snap.statuses) {
+			if (s.category === 'done' || s.category === 'cancelled') {
+				this.collapsed.add(s.id);
+				this.listCollapsed.add(s.id);
+			}
+		}
+		this.rev++;
+		this.ready = true;
+		backend.subscribe(snap.seq, (cs) => this.enqueue(cs), (l) => (this.link = l));
+		setInterval(() => (this.now = Date.now()), 1000);
+	}
+
+	// ── live changes, applied once per frame ───────────────────────────────
+
+	private enqueue(cs: Change[]) {
+		this.queue.push(...cs);
+		if (!this.raf) this.raf = requestAnimationFrame(() => this.drain());
+	}
+
+	private async drain() {
+		this.raf = 0;
+		const cs = this.queue;
+		this.queue = [];
+		if (!cs.length) return;
+
+		// Measure cards an agent is about to move, before the DOM changes.
+		const movers: number[] = [];
+		for (const c of cs) {
+			const t = c.ticket;
+			if (!t || c.actor === this.me || !cards.has(t.n)) continue;
+			const prev = this.tickets.get(t.n);
+			if (prev && (prev.status_id !== t.status_id || prev.priority !== t.priority)) movers.push(t.n);
+		}
+		const from = new Map<number, DOMRect>();
+		if (movers.length <= 12) for (const n of movers) from.set(n, cards.get(n)!.getBoundingClientRect());
+
+		for (const c of cs) this.apply(c);
+		this.seq = cs[cs.length - 1].seq;
+		this.rev++;
+
+		if (from.size) {
+			await tick();
+			fly(from);
+		}
+	}
+
+	private apply(c: Change) {
+		if (c.ticket) {
+			const t = c.ticket;
+			const cur = this.tickets.get(t.n);
+			if (!cur || t.version > cur.version) this.tickets.set(t.n, t);
+			else if (t.version === cur.version) {
+				// Lease traffic does not bump the version; keep any optimistic
+				// field edits and take only the lease.
+				this.tickets.set(t.n, this.pending.has(t.n) ? { ...cur, lease: t.lease } : t);
+			}
+			if (c.actor !== this.me) this.touched.set(t.n, c.seq);
+			this.bump(t.n);
+		}
+		if (c.comment) this.bump(c.comment.n);
+		if (c.statuses) this.statuses = c.statuses;
+		if (c.labels) {
+			const have = new Set(this.labels.map((l) => l.id));
+			this.labels = [...this.labels, ...c.labels.filter((l) => !have.has(l.id))];
+		}
+	}
+
+	private bump(n: number) {
+		if (this.open === n) this.activity.set(n, (untrack(() => this.activity.get(n)) ?? 0) + 1);
+	}
+
+	// ── derived helpers ────────────────────────────────────────────────────
+
+	satisfies(statusId: number) {
+		const s = this.statusById.get(statusId);
+		return !!s && (s.category === 'done' || s.category === 'cancelled' || !!s.satisfies_deps);
+	}
+
+	/** Open dependencies. `quiet` reads without tracking each dep (bulk counting). */
+	blockedBy(t: Ticket, quiet = false): number[] {
+		if (!t.depends_on?.length) return [];
+		const read = () =>
+			t.depends_on!.filter((d) => {
+				const dep = this.tickets.get(d);
+				return dep && !this.satisfies(dep.status_id);
+			});
+		return quiet ? untrack(read) : read();
+	}
+
+	/** Tickets that depend on n. */
+	dependents(n: number): number[] {
+		void this.rev;
+		const out: number[] = [];
+		for (const t of untrack(() => [...this.tickets.values()])) if (t.depends_on?.includes(n)) out.push(t.n);
+		return out;
+	}
+
+	/**
+	 * When the browser first saw the current lease expiry. A remounted card
+	 * (virtual scroll) seeks its bar to the same point instead of refilling.
+	 */
+	leaseWindow(n: number, lease: { expires_at: string; acquired_at: string }) {
+		const seen = this.leaseSeen.get(n);
+		if (seen && seen.exp === lease.expires_at) return seen.at;
+		const at = seen ? Date.now() : Math.max(Date.parse(lease.acquired_at), Date.parse(lease.expires_at) - 45_000);
+		this.leaseSeen.set(n, { exp: lease.expires_at, at });
+		return at;
+	}
+
+	isAgent(name?: string) {
+		return !!name && /^(impl|review)-|bot$/.test(name);
+	}
+
+	// ── writes (optimistic) ────────────────────────────────────────────────
+
+	async patch(n: number, patch: TicketPatch): Promise<boolean> {
+		const prev = this.tickets.get(n);
+		if (!prev) return false;
+		const opt: Ticket = { ...prev };
+		if (patch.title !== undefined) opt.title = patch.title;
+		if (patch.body !== undefined) opt.body = patch.body;
+		if (patch.priority !== undefined) opt.priority = patch.priority;
+		if (patch.assignee !== undefined) opt.assignee = patch.assignee || undefined;
+		if (patch.depends_on !== undefined) opt.depends_on = patch.depends_on;
+		if (patch.parent !== undefined) opt.parent = patch.parent || undefined;
+		if (patch.labels !== undefined) {
+			opt.labels = patch.labels
+				.map((name) => this.labelByName.get(name)?.id)
+				.filter((x): x is number => x !== undefined);
+		}
+		if (patch.status_id !== undefined && patch.status_id !== prev.status_id) {
+			opt.status_id = patch.status_id;
+			opt.lease = undefined;
+		}
+		this.tickets.set(n, opt);
+		this.pending.add(n);
+		this.rev++;
+		try {
+			const t = await this.backend.update(n, prev.version, patch);
+			const cur = this.tickets.get(n);
+			if (!cur || t.version >= cur.version) this.tickets.set(n, t);
+			if (prev.lease && opt.status_id !== prev.status_id) {
+				toast(`Released ${prev.lease.holder}’s lease on ${fmtId(n)}.`, {
+					description: 'A status change ends the lease; the agent will pick up other work.'
+				});
+			}
+			return true;
+		} catch (e) {
+			if (this.tickets.get(n) === opt) this.tickets.set(n, prev);
+			this.fail(e, n);
+			return false;
+		} finally {
+			this.pending.delete(n);
+			this.rev++;
+		}
+	}
+
+	async create(fields: TicketPatch & { title: string }) {
+		try {
+			const t = await this.backend.create(fields);
+			this.tickets.set(t.n, t);
+			this.rev++;
+			toast.success(`Created ${fmtId(t.n)}`, {
+				description: t.title,
+				action: { label: 'Open', onClick: () => this.openTicket(t.n) }
+			});
+			return t;
+		} catch (e) {
+			this.fail(e);
+			return null;
+		}
+	}
+
+	async release(n: number) {
+		try {
+			const t = await this.backend.release(n);
+			this.tickets.set(n, t);
+			this.rev++;
+		} catch (e) {
+			this.fail(e, n);
+		}
+	}
+
+	async saveStatuses(next: Status[]) {
+		try {
+			this.statuses = await this.backend.putStatuses(next);
+			this.rev++;
+			toast.success('Statuses saved');
+			return true;
+		} catch (e) {
+			this.fail(e);
+			return false;
+		}
+	}
+
+	fail(e: unknown, n?: number) {
+		if (e instanceof ApiError) {
+			toast.error(e.message, { description: e.hint });
+			if (e.code === 'conflict' && n !== undefined) this.bump(n);
+		} else {
+			toast.error(n ? `Could not save ${fmtId(n)}.` : 'Something went wrong.', { description: String(e) });
+		}
+	}
+
+	// ── board actions ──────────────────────────────────────────────────────
+
+	openTicket(n: number) {
+		this.selected = n;
+		this.open = n;
+	}
+
+	async moveTo(n: number, statusId: number, priority?: number, from?: DOMRect) {
+		const t = this.tickets.get(n);
+		if (!t) return;
+		const patch: TicketPatch = {};
+		if (statusId !== t.status_id) patch.status_id = statusId;
+		if (priority !== undefined && priority !== t.priority) patch.priority = priority;
+		if (!Object.keys(patch).length) return;
+		const done = this.patch(n, patch);
+		if (from) {
+			await tick();
+			fly(new Map([[n, from]]));
+		}
+		await done;
+	}
+
+	/** Move the selected ticket one status left/right in board order. */
+	step(n: number, dir: -1 | 1) {
+		const t = this.tickets.get(n);
+		if (!t) return;
+		const i = this.ordered.findIndex((s) => s.id === t.status_id);
+		const next = this.ordered[i + dir];
+		if (!next) return;
+		this.moveTo(n, next.id, undefined, cards.get(n)?.getBoundingClientRect());
+	}
+
+	clearFilters() {
+		this.q = '';
+		this.labelFilter = [];
+		this.assigneeFilter = null;
+		this.priorityFilter = null;
+	}
+
+	// ── simulator (mock only) ──────────────────────────────────────────────
+
+	setSpeed(x: number) {
+		this.mock?.setSpeed(x);
+		this.sim.speed = x;
+	}
+	setPaused(p: boolean) {
+		this.mock?.setPaused(p);
+		this.sim.paused = p;
+	}
+}
+
+export const board = new BoardStore();

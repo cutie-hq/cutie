@@ -1,0 +1,60 @@
+<script lang="ts">
+	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
+	import { board } from '$lib/store.svelte';
+	import Pause from '@lucide/svelte/icons/pause';
+	import Play from '@lucide/svelte/icons/play';
+	import Zap from '@lucide/svelte/icons/zap';
+	import Unplug from '@lucide/svelte/icons/unplug';
+
+	const label = $derived(
+		board.link === 'live' ? (board.sim.paused ? 'Agents paused' : 'Live') : board.link === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'
+	);
+</script>
+
+<DropdownMenu.Root>
+	<DropdownMenu.Trigger
+		class="inline-flex h-8 items-center gap-2 rounded-md px-2 text-[12.5px] hover:bg-surface"
+		title="Live connection and simulator"
+	>
+		<span class="relative flex size-2">
+			{#if board.link === 'live' && !board.sim.paused}
+				{#key board.seq}
+					<span class="absolute inset-0 rounded-full bg-signal opacity-60 motion-safe:animate-ping [animation-iteration-count:1]"></span>
+				{/key}
+			{/if}
+			<span
+				class="relative size-2 rounded-full"
+				class:bg-signal={board.link === 'live' && !board.sim.paused}
+				class:bg-expiring={board.link !== 'live'}
+				class:bg-muted-ink={board.link === 'live' && board.sim.paused}
+			></span>
+		</span>
+		<span class="font-medium">{label}</span>
+		<span class="tnum text-muted-ink">seq {board.seq.toLocaleString()}</span>
+	</DropdownMenu.Trigger>
+	<DropdownMenu.Content align="end" class="w-60">
+		<DropdownMenu.Label class="text-[12px] font-normal text-muted-ink">
+			Mock data. Six simulated agents are working the queue.
+		</DropdownMenu.Label>
+		<DropdownMenu.Separator />
+		<DropdownMenu.Item onclick={() => board.setPaused(!board.sim.paused)}>
+			{#if board.sim.paused}<Play class="size-4" /> Resume agents{:else}<Pause class="size-4" /> Pause agents{/if}
+		</DropdownMenu.Item>
+		<DropdownMenu.Sub>
+			<DropdownMenu.SubTrigger>Agent speed: {board.sim.speed}×</DropdownMenu.SubTrigger>
+			<DropdownMenu.SubContent>
+				<DropdownMenu.RadioGroup value={String(board.sim.speed)} onValueChange={(v) => board.setSpeed(Number(v))}>
+					{#each [1, 5, 20] as s (s)}
+						<DropdownMenu.RadioItem value={String(s)}>{s}×</DropdownMenu.RadioItem>
+					{/each}
+				</DropdownMenu.RadioGroup>
+			</DropdownMenu.SubContent>
+		</DropdownMenu.Sub>
+		<DropdownMenu.Item onclick={() => board.mock?.burst(200)}>
+			<Zap class="size-4" /> Send 200 updates at once
+		</DropdownMenu.Item>
+		<DropdownMenu.Item onclick={() => board.mock?.dropConnection(3000)}>
+			<Unplug class="size-4" /> Drop the connection for 3s
+		</DropdownMenu.Item>
+	</DropdownMenu.Content>
+</DropdownMenu.Root>

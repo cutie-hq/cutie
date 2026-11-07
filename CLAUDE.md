@@ -1,0 +1,198 @@
+# quick-ticket
+
+A headless ticketing service for teams of agents: atomic claims with leases,
+dependency-driven readiness, watch-with-cursor, batch transactions, and terse
+responses. **Simplicity and speed are the product.** One Go binary (`qt`) is
+the CLI, the server (`qt serve`) and the admin tool (`qt admin`); a SvelteKit
+admin UI is embedded in it.
+
+Read `docs/design.md` before changing semantics. §12 ("Decisions made during
+the build-out") overrides anything earlier in that file.
+
+## Why this exists
+
+It started from frustration with how slow Jira and GitHub Issues are for teams
+of agents, and a goal: an ultra-fast, simple, **hosted** (teams, not
+local-only) ticketing service built for agentic systems. Two findings shaped
+everything:
+
+1. **Agents are slowed by turns and tokens, not server milliseconds.** An
+   agent's time goes to LLM inference, which takes seconds per turn, so 300 ms
+   vs 3 ms per call barely registers. What agents do feel is round trips per
+   task, payload size (every byte is input tokens), and polling. So we
+   optimise in this order: **fewer turns → fewer tokens → lower latency.**
+2. **Raw speed is table stakes; agent-native semantics are the
+   differentiator.** Linear is already fast for humans. What no incumbent has:
+   atomic `claim_next` with leases, compare-and-set writes, batch transactions
+   with temp ids, watch-with-cursor, and token-cheap responses.
+
+### Principles: test every change against these
+
+- **One call per agent intent.** If a common workflow takes several calls
+  (find → read → claim → confirm), add or reshape an operation rather than
+  documenting the sequence. `complete` returns what it unblocked; CAS failures
+  return the current state, so no re-read is needed.
+- **Terse by default.** The default ticket read is about 100 bytes, against a
+  target of under 300 tokens. New fields go behind `fields=`. Never echo
+  request data, and never send nulls or empty values.
+- **Dependencies must drive behaviour, not document intent.** Agents ignore
+  Jira's blocked-by links because nothing rewards keeping them. Here
+  `claim_next` refuses blocked work, `ready` is computed, cycles are rejected
+  at write time with the loop named, and `get_plan` returns parallel waves.
+- **Keep the ticket small.** The fields are title, body, status, assignee,
+  priority, labels, parent, depends_on, links and meta. Extensibility comes
+  from `key:value` labels and `meta`, never from a custom-field engine.
+- **Separate concepts stay separate:**
+  - `parent` (a tree of decomposition) vs `depends_on` (a DAG of ordering);
+  - `assignee` (ownership) vs `lease` (who is working on this stage right
+    now, which expires on its own);
+  - `links` carry no scheduling meaning.
+- **No workflow engine.** There are four fixed categories (todo / active /
+  done / cancelled), and all logic keys off the category. Teams name their own
+  statuses, and many can share a category. Transitions are open, because
+  agents send work backwards. Every status is a claim queue, which is how
+  impl → review → QA hand-offs work. "Blocked" is derived, never a status.
+- **Coarse permissions.** Workspace-level read/write/admin, evaluated in
+  O(1), with no per-ticket ACLs.
+- **The data is tiny, so keep it in memory.** One writer per workspace, reads
+  from RAM, an event log as the source of truth, group-committed durability.
+  No query planner or ORM on the hot path.
+- **Network distance is the latency floor.** Co-locate with the agents (a
+  Canadian region, for data residency) rather than with the humans, and let
+  clients keep a local replica fed by watch.
+- **Measure p99, not averages.** Jira's problem is the 2-second tail.
+  Targets: server p99 under 2 ms, same-region round trip p99 under 5 ms,
+  1 tool call to pick up and start a ticket.
+- **The API is the product.** The web UI is an admin view over the same API
+  and stream. It must not grow semantics the API lacks.
+
+Non-goals: custom-field engines, workflow designers, plugin systems,
+fine-grained permissions, cross-workspace dependencies, and being a
+human-first product.
+
+## Commands
+
+```sh
+make build        # bin/qt, bin/qtload, bin/qtchaos, bin/qtsim
+make test         # go test -race ./...   — always via make (see below)
+make vet          # go vet ./...
+gofmt -l internal cmd
+make web          # build web/ into internal/ui/dist (embedded by qt)
+make release      # web + build: qt with the UI inside
+make dev          # qt serve + qtsim agents + Vite on :5180 (scripts/dev.sh)
+
+cd web && npm run check      # svelte-check; must be 0 errors
+cd web && npm run dev:mock   # UI on the in-browser simulator, no server
+```
+
+- **Never run bare `go test` / `go build`.** The `sqlite_fts5` build tag is
+  required and the Makefile sets it (`GOFLAGS=-tags=sqlite_fts5`); without it
+  the store panics at init. Outside make: `GOFLAGS=-tags=sqlite_fts5 go test …`.
+- CGO is required (`mattn/go-sqlite3`).
+- gopls often reports stale "undefined" errors in this repo after edits; trust
+  `make build` / `make vet`, not the editor diagnostics.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `cmd/qt` | CLI, `serve`, `admin` (one binary) |
+| `cmd/qtload` | load generator; verifies invariants from the event log |
+| `cmd/qtchaos` | fault-injection harness (kill/stop/term, network faults, torn replica caches) |
+| `cmd/qtsim` | dev data: seeds realistic tickets, runs paced agents and a triage bot |
+| `internal/engine` | in-memory state, ops, replay, the single-writer `Tenant` |
+| `internal/store` | per-workspace SQLite (WAL), migrations, FTS5 |
+| `internal/tenant` | registry: loads/evicts workspaces |
+| `internal/control` | system DB: workspaces, tokens (sha256 at rest), auth cache |
+| `internal/watch` | event hub (ring + backfill) behind SSE, long-poll and WebSocket |
+| `internal/api` | HTTP API (`http.go`), service layer, `/v1/snapshot` + `/v1/ws` (`ws.go`) |
+| `internal/mcp` | MCP over streamable HTTP at `/mcp` |
+| `internal/replica` | `qt sync`: local replica that replays the event stream |
+| `internal/ui` | `go:embed all:dist` + SPA handler; `dist/` is build output (only `.keep` is committed) |
+| `web/` | SvelteKit + shadcn-svelte admin UI |
+| `deploy/tofu` | OpenTofu VM deployment |
+
+## Server invariants (easy to break)
+
+- **Single writer per workspace.** `engine.Tenant` drains up to 256 commands,
+  applies them under the write lock with an undo journal, commits once, then
+  acks and publishes. No other code path may mutate state.
+- **Events are the source of truth.** Every mutation is an event; tables are
+  projections. `qt admin verify` replays the log and must reproduce them
+  exactly. A new mutation needs an event type, a payload that replays
+  (`engine/replay.go`), and the web reducer updated.
+- **Event payloads:** `ticket.created` carries the full field map;
+  `ticket.updated` carries only changed fields plus `version`, with cleared
+  values explicit (`""`, `[]`, `T-0` for no parent). Labels travel by name,
+  statuses by name *and* `status_id`. `lease.*` carry holder, `status_id`,
+  `expires_at`. Lease events do not bump `version`.
+- **Reads can be one group commit ahead of durability.** A snapshot's `seq`
+  may exceed the hub's committed cursor; `/v1/ws` waits (`AwaitCursor`) before
+  `CheckCursor` instead of resetting. Watch/changes deliver committed events
+  only.
+- **Cursor resets.** Resuming with a `since`/`since_ts` that doesn't match
+  history (restore, rebuild) is `cursor_reset` (HTTP 410 / WS close 4410); the
+  client reloads.
+- **Strict input.** Unknown JSON fields are rejected on purpose.
+- Priority is `0–3`, 0 most urgent. A status change releases the lease.
+  Containers (tickets with open children) are not claimable.
+- Schema changes go in `internal/store/migrations/NNNN_*.sql`; admin tools
+  refuse a DB at a different schema version than the binary.
+
+## Auth
+
+- Bearer tokens `qt_…`, scopes `read` / `write` / `admin`. Auth is cached;
+  revoking a token clears the cache.
+- **Browser sessions:** `POST /v1/session {token}` sets cookie `qt_session`
+  (the token itself; HttpOnly, SameSite=Strict, Secure behind TLS). The cookie
+  is accepted on `/v1/*` and `/v1/ws` only; **`/mcp` is bearer-only**.
+- Cookie-authenticated unsafe methods and WebSocket upgrades must pass
+  `sameOrigin()` (`Sec-Fetch-Site`, else Origin host == Host). Browsers send
+  no `Sec-Fetch-Site` on WS handshakes, so **proxies must preserve `Host`**
+  (the Vite proxy deliberately has no `changeOrigin`).
+- `/v1/ws` re-authenticates before each batch/ping; revocation closes with 4401.
+
+## Web UI (`web/`)
+
+- Svelte 5 runes only. Performance is a feature: 20k tickets with agents at
+  20× must stay ~60 fps.
+- `lib/store.svelte.ts` is the board store: `SvelteMap` of tickets, changes
+  queued and applied once per animation frame, optimistic `patch` with rollback.
+  Server state arrives as full post-images (`Change`), never diffs.
+- `lib/backend/transport.ts` is the seam. `http.ts` (`HttpBackend`) loads
+  `/v1/snapshot`, follows `/v1/ws`, and folds server diffs into a shadow map
+  to produce post-images; label names are interned to stable numeric ids.
+  `mock.ts` (`MockBackend`) is an in-browser simulator and must keep
+  implementing the same interface.
+- Drag and drop changes **status only, never priority** (product decision);
+  order within a status is claim order (priority, then age).
+- Read-only scope hides/disables every write affordance (`board.canWrite`);
+  statuses need `board.isAdmin`.
+- Routes: `(app)/` holds board, list and settings behind the backend boot;
+  `/signin` stands alone.
+- npm dependencies are pinned to exact versions.
+
+## Verifying changes
+
+- Go: `make test` (race), `make vet`, gofmt. API tests run against real
+  SQLite in temp dirs — never mock the store.
+- Sync, watch, replica or commit-path changes: run the chaos harness and
+  require `PASS`:
+  `make build && bin/qtchaos -duration 2m` (`-seed N` reproduces a schedule;
+  `-scenario restore|evict` for targeted cases).
+- UI changes: `npm run check`, then drive the real stack (`make dev`, or
+  `bin/qt serve` + `bin/qtsim -speed 20` against a production build) in
+  Playwright. Check frame times, not just correctness; compare the browser's
+  board to a fresh `/v1/snapshot` after reconnects.
+- Keep scratch data out of the repo: `data/` and `bin/` are gitignored; put
+  throwaway workspaces in a temp dir.
+
+## Conventions
+
+- Errors are `{"error":{"code","message","hint"}}`; codes include
+  `version_conflict`, `unauthorized`, `forbidden`, `cursor_reset`. Writes use
+  `if_version` for compare-and-set.
+- Responses are terse by default (agents pay per token); add fields only
+  behind `fields=`.
+- Update `docs/design.md` (§12 or the relevant section) and the README when
+  behaviour or operations change.

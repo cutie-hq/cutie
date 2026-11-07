@@ -37,6 +37,29 @@ The differentiator is *agent-native semantics* (atomic claim, leases,
 dependency-driven readiness, watch-with-cursor, batch transactions, token-cheap
 responses). Raw speed alone is table stakes — Linear is already fast for humans.
 
+### Design principles
+
+Use these to judge any new feature or change. Each one records a choice we
+made deliberately, the alternative we rejected, and the reason.
+
+| Principle | Rejected alternative | Why |
+|---|---|---|
+| One call per agent intent (`claim_next`, `complete` → `unblocked`, CAS errors carry current state) | Generic CRUD that agents chain together | Every extra call is an inference turn, which costs seconds. |
+| Terse by default; more only through `fields=` | Full objects echoed back | Every byte is input tokens. |
+| Dependencies drive scheduling (§5) | Advisory "blocked by" links | Agents don't maintain links that change nothing. When `claim_next` refuses blocked work, keeping dependencies accurate is how an agent gets work. |
+| `parent` (tree) and `depends_on` (DAG) are separate fields (§2.2) | One "depends on / parent" field | One field can't say "five subtasks in this epic, three of which can run in parallel". |
+| `assignee` (ownership) and `lease` (current claim) are separate (§5.4) | Assignee doubling as the "working on it" marker | A crashed agent would leave a stale owner; a lease just expires. |
+| Fixed categories with team-named statuses and open transitions (§3) | A workflow engine with a transition graph | That is where Jira's complexity and slowness come from. Agents legitimately send work backwards. |
+| "Blocked" is derived (§3.3) | A blocked status | A hand-set status goes stale. |
+| Every status is a claim queue (§5.5) | Separate queues or roles subsystems | Hand-offs like impl → review → QA fall out of one primitive. |
+| `satisfies_deps` is set per status (§5.3) | Per-edge dependency rules | Readiness stays a single counter per ticket. |
+| Labels are free-form `key:value`, interned and held as bitmaps (§4) | Custom fields | They cover about 90% of what custom fields are used for, and filters cost microseconds. |
+| Workspace-level read/write/admin (§9) | Per-ticket or per-field ACLs | Permission checks stay O(1). |
+| In-memory state, one writer per workspace, event log as truth (§7) | A shared database on the hot path | One team's data is tiny. Audit history, watch and replay come for free. |
+| Co-locate with agents; clients can keep a local replica (§7.4–7.5) | Optimising for human latency | Once the server takes about 1 ms, network distance is the budget. |
+| Measure p99 (§8) | Averages | Jira's problem is the 2-second tail. |
+| The API is the product; a UI only views it | A UI-first product | Agents are the primary users. A UI that grows its own semantics splits the model. |
+
 ### Non-goals
 
 - Custom-field engines, workflow designers, plugin systems.
@@ -386,10 +409,11 @@ clients ──►│                                                    │
 - **Sharding:** tenants are spread across nodes by the router. Tenants move by
   snapshot + log tail.
 
-### 7.3 Implementation (proposed)
+### 7.3 Implementation
 
-- **Rust** (tokio + axum). Single static binary; no GC pauses, which matters
-  for p99.
+- A single static binary (see §12, "Implementation shape"). Keep GC and
+  allocation pressure off the hot path: compact, interned state, and
+  workspaces unloaded when idle.
 - Persistent HTTP/2 connections; avoid per-call TLS handshakes.
 - MCP over streamable HTTP.
 
@@ -449,7 +473,7 @@ Measure **p99**, not p50 — Jira's problem is the 2-second tail, not the median
 
 Validate the risky parts before committing:
 
-1. Single-tenant Rust server: in-memory model + SQLite WAL event log.
+1. Single-tenant server: in-memory model + SQLite WAL event log.
 2. Operations: `claim_next`, CAS `update`, `complete` (with `unblocked`),
    `batch` with temp refs + cycle check, `watch`.
 3. Ready-count bookkeeping under contention.
@@ -499,7 +523,7 @@ draft above. Where they conflict, this section wins.
 | 7 | Leases | Default TTL 5 min, min 5 s, max 1 h. Only the holder (or an admin) may heartbeat/release. Any writer may complete/advance; a status change releases the lease. |
 | 8 | Auth | Per-principal workspace API tokens (`qt_…`), sha256-hashed at rest, scopes read/write/admin. 30 s auth cache, so revocation takes up to 30 s. IdP later. |
 | 9 | Search | SQLite FTS5 (porter stemming), terms quoted so user input can't inject FTS syntax; `word*` for prefix. No semantic search. |
-| 10 | UI | None in v1. |
+| 10 | UI | None in v1; a web admin (board + list, live over WebSocket) was added afterwards — see §6.6. |
 
 ### Additional semantics
 

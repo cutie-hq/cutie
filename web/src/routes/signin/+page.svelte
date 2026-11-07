@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Button } from '$lib/components/ui/button';
 	import { signIn } from '$lib/backend/http';
+	import { ApiError } from '$lib/types';
 
 	let token = $state('');
 	let error = $state('');
@@ -16,10 +17,11 @@
 			// A full load, so the board boots with the new session.
 			location.assign('/board');
 		} catch (err) {
-			error =
-				err instanceof Error && 'code' in err && err.code === 'unauthorized'
+			error = !(err instanceof ApiError)
+				? 'Could not reach the server. Check that qt serve is running.'
+				: err.code === 'unauthorized'
 					? 'That token is not valid, or it has been revoked.'
-					: 'Could not reach the server. Check that qt serve is running.';
+					: err.message;
 			busy = false;
 		}
 	}

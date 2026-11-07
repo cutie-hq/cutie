@@ -336,7 +336,9 @@ view (board, list, filters) is local and changes render within a frame.
   log to reach `since` before checking the cursor, rather than resetting.
 - On `cursor_reset` the server sends a `reset` frame and closes with 4410;
   the browser reloads the snapshot. Unloading the workspace closes with
-  1012 and the browser reconnects from its cursor.
+  1012 and the browser reconnects from its cursor. The token is re-checked
+  before every batch and keepalive, so a revoked token's stream ends with
+  an `error` frame and close 4401.
 - Writes use the ordinary REST endpoints with `if_version` and are shown
   optimistically, rolled back if rejected.
 

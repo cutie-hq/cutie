@@ -286,6 +286,39 @@ func TestWebSocketAuth(t *testing.T) {
 	}
 }
 
+func TestWebSocketStopsOnRevocation(t *testing.T) {
+	e := newEnv(t)
+	a, err := e.svc.Ctl.Authenticate(e.read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, info, err := e.svc.Ctl.CreateToken(a.Workspace, "browser", model.ScopeRead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _, err := dialWS(t, e.srv.URL, tok, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseNow()
+	if f := readFrame(t, c); f.Type != "hello" {
+		t.Fatalf("hello: %+v", f)
+	}
+	if err := e.svc.Ctl.RevokeToken(a.Workspace, info.ID); err != nil {
+		t.Fatal(err)
+	}
+	// The next event must not reach the revoked session.
+	e.do(e.agent, "POST", "/v1/tickets", map[string]any{"title": "secret"})
+	if f := readFrame(t, c); f.Type != "error" {
+		t.Fatalf("want error frame after revocation, got %+v", f)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, _, err := c.Read(ctx); websocket.CloseStatus(err) != 4401 {
+		t.Fatalf("close status after revocation: %v", err)
+	}
+}
+
 func TestWebSocketClosesOnShutdown(t *testing.T) {
 	dir := t.TempDir()
 	ctl, err := control.Open(filepath.Join(dir, "system.db"))

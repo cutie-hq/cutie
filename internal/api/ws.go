@@ -66,6 +66,8 @@ const (
 	// wsStatusReset closes a stream whose cursor no longer matches the
 	// server's history; the client must reload its snapshot.
 	wsStatusReset websocket.StatusCode = 4410
+	// wsStatusUnauthorized closes a stream whose token was revoked.
+	wsStatusUnauthorized websocket.StatusCode = 4401
 )
 
 // wsFrame is every message the server sends on /v1/ws.
@@ -143,6 +145,14 @@ func (s *Server) ws(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	for {
+		// The stream outlives the upgrade's auth check: re-check (cached) so
+		// a revoked token or a signed-out session stops receiving events.
+		if _, _, err := s.authenticate(r, true); err != nil {
+			me := AsModelError(err)
+			_ = send(wsFrame{Type: "error", Message: me.Message})
+			c.Close(wsStatusUnauthorized, "unauthorized")
+			return nil
+		}
 		evs, err := h.Hub.Since(ctx, cursor, wsBatch)
 		if err != nil {
 			return nil

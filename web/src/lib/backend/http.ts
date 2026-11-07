@@ -61,6 +61,7 @@ type Frame =
 	| { type: 'reset' | 'error'; message: string };
 
 const RESET_CLOSE = 4410;
+const UNAUTHORIZED_CLOSE = 4401;
 
 export class HttpBackend implements Backend {
 	private tickets = new Map<number, Ticket>();
@@ -128,11 +129,12 @@ export class HttpBackend implements Backend {
 	async load(): Promise<Snapshot> {
 		const s = await this.req<SnapshotResponse>('GET', '/v1/snapshot');
 		this.tickets.clear();
-		this.labelIds.clear();
 		this.freshLabels = [];
 		this.statuses = s.statuses;
 		this.me = s.me.principal;
-		for (const name of s.labels) this.label(name);
+		// labelIds survives reloads: a name keeps its id, so ids the store
+		// holds (an active label filter) still mean the same label after a reset.
+		const labels = s.labels.map((name) => ({ id: this.label(name), name }));
 		for (const r of s.tickets) {
 			this.tickets.set(r.n, {
 				n: r.n,
@@ -151,7 +153,8 @@ export class HttpBackend implements Backend {
 		}
 		this.cursor = s.seq;
 		this.cursorTs = '';
-		const labels = this.freshLabels;
+		// Labels only seen on tickets (not in the vocabulary) were minted above.
+		labels.push(...this.freshLabels.filter((l) => !s.labels.includes(l.name)));
 		this.freshLabels = [];
 		return {
 			seq: s.seq,
@@ -232,8 +235,9 @@ export class HttpBackend implements Backend {
 					return;
 				}
 				sub.onLink('reconnecting');
-				// A refused upgrade carries no status; ask whether we are still signed in.
-				if (!greeted) {
+				// A refused upgrade carries no status, and 4401 means the token
+				// was revoked mid-stream; ask whether we are still signed in.
+				if (!greeted || ev.code === UNAUTHORIZED_CLOSE) {
 					try {
 						await this.req('GET', '/v1/me');
 					} catch (e) {
@@ -486,7 +490,7 @@ export async function signIn(token: string) {
 		body: JSON.stringify({ token })
 	});
 	if (!res.ok) {
-		const e = ((await res.json().catch(() => ({}))) as { error?: { message?: string } }).error;
-		throw new ApiError(res.status === 401 ? 'unauthorized' : `http_${res.status}`, e?.message ?? res.statusText);
+		const e = ((await res.json().catch(() => ({}))) as { error?: { code?: string; message?: string } }).error;
+		throw new ApiError(res.status === 401 ? 'unauthorized' : (e?.code ?? `http_${res.status}`), e?.message ?? res.statusText);
 	}
 }

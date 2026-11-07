@@ -2870,14 +2870,7 @@
             "description": "the raw token; shown only once"
           },
           "info": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/TokenInfo"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/TokenInfo"
           }
         },
         "required": [

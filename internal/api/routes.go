@@ -304,8 +304,8 @@ type tokenReq struct {
 }
 
 type tokenCreated struct {
-	Token string             `json:"token" jsonschema:"the raw token; shown only once"`
-	Info  *control.TokenInfo `json:"info"`
+	Token string            `json:"token" jsonschema:"the raw token; shown only once"`
+	Info  control.TokenInfo `json:"info"`
 }
 
 // --- query parameters (documentation only; parsed by engine.ParseQueryValues

@@ -4,7 +4,6 @@ import {
 	parseId,
 	type Change,
 	type Comment,
-	type EventType,
 	type Label,
 	type Snapshot,
 	type Status,

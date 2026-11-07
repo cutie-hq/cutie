@@ -896,7 +896,7 @@ export interface components {
         TokenCreated: {
             /** @description the raw token; shown only once */
             token: string;
-            info: components["schemas"]["TokenInfo"] | null;
+            info: components["schemas"]["TokenInfo"];
         };
         TokenInfo: {
             id: string;

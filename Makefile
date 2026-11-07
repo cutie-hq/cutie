@@ -3,7 +3,7 @@ export GOFLAGS := -tags=sqlite_fts5
 
 BIN := bin
 
-.PHONY: all build web release test test-short race bench lint vet clean dev openapi
+.PHONY: all build web release test test-short race bench lint vet clean dev openapi openapi-check
 
 all: build
 
@@ -17,10 +17,17 @@ web:
 	cp -R web/build/. internal/ui/dist/
 
 # openapi regenerates docs/openapi.json from the route table and the web
-# UI's types from it. TestOpenAPIGolden fails when either is stale.
+# UI's types (web/src/lib/api/schema.d.ts) from it.
 openapi:
 	go test ./internal/api -run '^TestOpenAPIGolden$$' -count=1 -update
 	cd web && npm run gen:api
+
+# openapi-check fails when either generated file is stale (make test only
+# covers docs/openapi.json; the web types need Node).
+openapi-check:
+	go test ./internal/api -run '^TestOpenAPIGolden$$' -count=1
+	cd web && npm run gen:api
+	git diff --exit-code -- web/src/lib/api/schema.d.ts
 
 # release is a qt binary with the web UI inside.
 release: web build

@@ -9,7 +9,7 @@
 	let q = $state('');
 
 	const actions = $derived([
-		{ label: 'New ticket', key: 'C', run: () => (board.creating = true) },
+		...(board.canWrite ? [{ label: 'New ticket', key: 'C', run: () => (board.creating = true) }] : []),
 		{ label: 'Go to board', key: 'B', run: () => goto('/board') },
 		{ label: 'Go to list', key: 'L', run: () => goto('/list') },
 		{ label: 'Workspace settings', key: '', run: () => goto('/settings') },

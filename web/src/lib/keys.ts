@@ -64,7 +64,8 @@ export function onKey(e: KeyboardEvent) {
 			document.getElementById('search')?.focus();
 			break;
 		case 'c':
-			board.creating = true;
+			if (board.canWrite) board.creating = true;
+			else handled = false;
 			break;
 		case 'b':
 			goto('/board');

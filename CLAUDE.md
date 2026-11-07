@@ -200,6 +200,15 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 - Keep scratch data out of the repo: `data/` and `bin/` are gitignored; put
   throwaway workspaces in a temp dir.
 
+## Landing changes
+
+- **Never merge to `main` locally or push to `main` directly.** Work on a
+  branch, push it, and open a merge request on GitLab (`glab mr create`).
+  The project requires a passing pipeline to merge.
+- CI (`.gitlab-ci.yml`) runs gofmt, `make vet` and `make test` on branch
+  pushes and MRs. Run the same checks locally first; CI is the gate, not the
+  first test.
+
 ## Conventions
 
 - Errors are `{"error":{"code","message","hint"}}`; codes include

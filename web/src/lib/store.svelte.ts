@@ -97,28 +97,44 @@ export function fly(moves: Map<number, DOMRect>) {
  * One signal per key. Unlike SvelteMap/SvelteSet, reading a key that is not
  * there does not subscribe to the whole collection — so a card asking "am I
  * pending?" only re-runs when *its* answer changes, not on every agent event.
+ *
+ * Reads never create a key's signal: Svelte does not track state created
+ * inside the reaction that reads it, so a lazily created cell would leave its
+ * first reader unsubscribed for good (an open ticket's history never
+ * refreshed). A read of a missing key subscribes to the key's bucket instead,
+ * created up front; the write that creates the cell ticks the bucket, and the
+ * reader re-runs and subscribes to the cell itself.
  */
 class Cell<V> {
 	v = $state<V | undefined>(undefined);
 }
+const BUCKETS = 1024;
 export class Keyed<V> {
 	#cells = new Map<number, Cell<V>>();
-	#cell(k: number) {
-		let c = this.#cells.get(k);
-		if (!c) this.#cells.set(k, (c = new Cell<V>()));
-		return c;
-	}
+	#created = Array.from({ length: BUCKETS }, () => new Cell<number>());
 	get(k: number) {
-		return this.#cell(k).v;
+		const c = this.#cells.get(k);
+		if (c) return c.v;
+		void this.#created[k % BUCKETS].v;
+		return undefined;
 	}
 	has(k: number) {
-		return this.#cell(k).v !== undefined;
+		return this.get(k) !== undefined;
 	}
 	set(k: number, v: V) {
-		this.#cell(k).v = v;
+		const c = this.#cells.get(k);
+		if (c) {
+			c.v = v;
+			return;
+		}
+		const fresh = new Cell<V>();
+		fresh.v = v;
+		this.#cells.set(k, fresh);
+		const b = this.#created[k % BUCKETS];
+		b.v = (untrack(() => b.v) ?? 0) + 1;
 	}
 	add(k: number) {
-		this.#cell(k).v = true as V;
+		this.set(k, true as V);
 	}
 	delete(k: number) {
 		const c = this.#cells.get(k);

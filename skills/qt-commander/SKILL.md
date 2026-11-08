@@ -14,7 +14,10 @@ the ready queue instead (*Auto mode*). You spawn, brief, watch and gate.
 - **The board is the config.** The pipeline comes from `describe_workspace`; the
   team's choices are the *Team rules* below. This installed copy is the team's:
   edit it.
-- **quick-ticket holds the state.** Leases show what's being worked on; comments
+- **All work goes through you, and you hold the leases.** You claim each ticket
+  before anything is spawned for it, keep its lease alive, and make every status
+  move. Workers never claim, advance or release: they do one stage and report.
+- **quick-ticket holds the state.** Your leases show what's in flight; comments
   hold decisions, approved plans and outcomes. Nothing is written to disk.
 - **Workers run through a pluggable backend** (*Backends* below). This file is
   the workflow and is the same for every backend; `backends/<name>.md` beside it
@@ -35,19 +38,33 @@ the ready queue instead (*Auto mode*). You spawn, brief, watch and gate.
 
 From `describe_workspace`:
 
-- **Ready status** (e.g. `todo`): the implementation queue. Impl claims here.
+- **Ready status** (e.g. `todo`): the implementation queue.
 - **Stages**: active statuses, in board order, that match a stage skill (e.g.
   `in_qa`, `in_review`). Active statuses with no skill (e.g. `in_progress`) are
   skipped; the lease shows the work.
 - **End**: the first done status. You `complete` at close-out.
-- **Doing column**, if the team set one: impl claims from ready, advances into it,
-  then claims from it (two extra calls).
+- **Doing column**, if the team set one: after claiming from ready, advance into
+  it and claim it again there.
 - No QA status on the board but QA requested? Say so. A team adds one in the board
   settings as an active status before review (e.g. `in_qa`).
 
 A ticket's route is impl → [QA if routed] → each review-type stage → close-out.
-**Every move is an explicit `advance`/`complete`**: each brief names its hand-off,
-and nothing moves on claim.
+**Every move is your explicit `advance`/`complete`**; nothing moves on claim.
+
+## Leases
+
+- **Claim before you spawn**: `claim_next(status: <the ticket's status>, ids: ["T-n"], ttl_seconds: 1800)`.
+  A refusal says why (leased by someone else, blocked, a container): report it and
+  don't start that ticket.
+- **Keep them alive**: `heartbeat` every lease you hold **each time you wake**.
+  The backend's **watch** wakes you at least every half lease, so a lease only
+  lapses if you're gone, and then the tickets go back to their stage queues.
+- **Hand off between stages** in two calls: `advance(T-n, to: "<next stage>")`
+  (it releases the lease), then claim it again from that stage. If that claim is
+  refused, someone else took the ticket in between: report it, don't fight over it.
+- **Send work back** (changes requested, QA found what it couldn't fix, a red
+  gate): comment why, then `advance(T-n, to: "<ready status>")`. The ticket is
+  back in the queue and no longer yours.
 
 ## Backends
 
@@ -61,7 +78,7 @@ implements them, with no change to this file:
 | **workspace** | Create a worktree for a ticket's branch from a given base in this repo, and return its path. |
 | **start** | Start a named worker agent in that worktree with a permission mode (plan or auto), a model and an effort. Verify it really started, in that directory. |
 | **send** | Deliver a brief to a worker without blocking on it. |
-| **watch** | Run as a background job and wake you when the worker has *finished*, is *blocked* at a gate, or has *gone*. Never poll from your own turns. |
+| **watch** | Run as a background job and wake you when the worker has *finished*, is *blocked* at a gate, or has *gone*, and in any case at least every half lease (so you can heartbeat). Never poll from your own turns. |
 | **gate** | Show a blocked worker's gate (plan dialog, question, permission prompt), and answer it: approve, approve with feedback, or pick options. |
 | **stop** | Exit a worker and close its place, after the next stage's place exists. |
 | **list** | Live workers and their directories, for recovery. |
@@ -78,6 +95,9 @@ backends exist. Don't fall back to a different one silently.
   children): list its claimable children and ask.
 - `get_ticket` each, `fields: "+body,+comments"`. A ticket with no clear "Done
   when", or one already leased: ask before starting.
+- Claim the picked tickets that can start now (*Leases*). One that waits on another
+  picked ticket is claimed when your `complete` of that one lists it in
+  `unblocked`.
 - Note `git status` of this checkout. You never touch it beyond `git fetch`.
 
 ## 2. Per ticket: worktree and implement
@@ -101,10 +121,15 @@ backends exist. Don't fall back to a different one silently.
 
 ## 3. QA (only when routed), then review
 
-When a worker reports, confirm on the board that the ticket moved where its brief
-said (`get_ticket`) and that its commits are on the branch. Then **start** the next
-stage's fresh worker in the same worktree, and only then **stop** the finished one.
-A worker left alive keeps committing behind the next stage.
+When a worker reports, read its outcome (its report and its comment on the
+ticket) and check its commits are on the branch. Then you decide:
+
+- **Stage passed:** hand off to the next stage (*Leases*), **start** the next
+  stage's fresh worker in the same worktree, and only then **stop** the finished
+  one. A worker left alive keeps committing behind the next stage. After the last
+  stage, go to close-out.
+- **Stage failed** (review hit its cap with 🔴 open, QA found breakage it couldn't
+  fix): send it back (*Leases*), **stop** the worker, tear down, and report.
 
 - QA brief: `/qt-qa T-n`, BASE = `START`. Provenance only; never your hunches
   about where bugs are.
@@ -115,12 +140,11 @@ A worker left alive keeps committing behind the next stage.
 
 A worker starts with zero context. Every brief carries:
 
-- the ticket id ("read it yourself") and the **status to claim from**: `claim_next(status, ids: ["T-n"], ttl_seconds: 1800)`;
+- the ticket id ("read it yourself, with its comments");
+- **"I hold this ticket's lease and move it on the board. Don't claim,
+  heartbeat, advance, complete or release it. When your stage is done, post one
+  outcome comment and report: passed, or failed and why."**;
 - the worktree path, the branch and **`START`** (literal SHA);
-- **the hand-off**, exactly: impl → `advance(T-n, to: "<next stage>")`; QA →
-  `advance(T-n, to: "<next stage>")`; the last stage → "comment your outcome and
-  report; don't advance or complete"; can't finish → "comment, then
-  `advance(T-n, to: "<ready status>")`";
 - "follow the repo's CLAUDE.md / AGENTS.md; run its checks; commit with its
   conventions";
 - "do not push, merge or open a merge request";
@@ -128,8 +152,8 @@ A worker starts with zero context. Every brief carries:
   cause: fix it only if trivial (🔧, its own commit, at most 3), otherwise report it
   as a 📋 draft with a plain-language abstract";
 - the process rules (below), verbatim;
-- impl only: "plan first; after approval build, run the checks, commit, hand off,
-  and report the commits and the test counts". Put the build and commit steps in
+- impl only: "plan first; after approval build, run the checks, commit, and
+  report the commits and the test counts". Put the build and commit steps in
   the opening brief, or the approved plan ends as uncommitted work.
 
 Withhold your hypotheses about where bugs are. Give a known failure its whole
@@ -147,15 +171,16 @@ mechanism, not just its name.
 ## Waiting
 
 After each **send**, **watch** the worker: a background job that wakes you when it
-finishes, blocks at a gate or goes away. The board confirms: read the ticket's
-status and lease. **Re-watch after every interaction** with a worker. Don't loop on
+finishes, blocks at a gate or goes away. **On every wake, heartbeat your leases
+first.** **Re-watch after every interaction** with a worker. Don't loop on
 `wait_for_changes` from your own turns: each call costs a turn, and it can't see a
 plan gate.
 
 **After a restart or compaction**, rebuild state before anything else:
-`query_tickets` for the picked ids (`fields: "+lease"`) plus the backend's
-**list**. A ticket whose lease lapsed with no live worker: re-dispatch its stage
-from the stage it's in.
+`query_tickets` for your tickets (`fields: "+lease"`) plus the backend's **list**,
+and heartbeat what you still hold. A lease that lapsed: claim the ticket again
+from the stage it's in. A live worker carries on; with none, re-dispatch the
+stage.
 
 ## 4. Close-out (run it, don't ask)
 
@@ -165,8 +190,7 @@ Per ticket, after the last stage reports:
    workers reported, the repo's fast checks pass **when you run them**, and each
    e2e result was on the final tip (or is reported as not run). Review's cap hit
    with 🔴 open is red.
-2. **Red**: comment why on the ticket, `advance(T-n, to: "<ready status>")`, stop
-   and report.
+2. **Red**: send it back (*Leases*), stop and report.
 3. **Green**: `git fetch`, rebase onto the fresh base (conflicts: hand them to a
    worker, never resolve by taking one side wholesale), re-run the fast checks,
    `git push -u origin <branch>`, and open the merge request the repo's way.
@@ -183,11 +207,10 @@ gates, close-out) is the same per ticket.
 
 - **Slots:** up to N tickets in flight (default 5). Propose fewer if the repo's
   dev server or e2e lane can't run twice at once.
-- **Filling a slot, you pick:** the worktree comes before the worker, so you need
-  the id first. `query_tickets(ready: true, order: "priority", labels)`, skip ids
-  already in flight, take the top one, then intake and *Per ticket* as usual. The
-  impl worker claims that id; if the claim is refused (someone else took it),
-  stop it, tear down, and fill the slot again.
+- **Filling a slot:** `claim_next(labels, ttl_seconds: 1800)` leases the most
+  urgent ready ticket for you in one call, so nothing else can take it. Then intake
+  and *Per ticket* as usual. A ticket that turns out not to be startable (unclear
+  "Done when"): comment why, `release` it, and claim the next.
 - **A slot frees** when its ticket finishes close-out or goes back to the ready
   status. Each worker's **watch** is what wakes you to refill; stay in this one
   session rather than re-invoking the skill.
@@ -213,6 +236,6 @@ reach a shared or live database.
 ## Don't
 
 - Wrap this in an outer loop. The review loop is where the value converges.
-- Do a stage's work yourself, or advance a ticket for a worker whose stage isn't
-  done.
+- Do a stage's work yourself, or advance a ticket whose stage didn't pass.
+- Hold a lease on a ticket nothing is working on: release it.
 - Push without fetching and rebasing first.

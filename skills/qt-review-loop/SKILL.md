@@ -11,13 +11,15 @@ runs the same loop with no board steps.
 
 ## On the board
 
+- **Started by a commander?** It holds the lease and moves the ticket: skip the
+  claim, heartbeat and hand-off steps here. Do the stage, post the outcome
+  comment, and report passed or failed with why.
 - **Claim first:** `claim_next(status: <review stage>, ids: ["T-12"], ttl_seconds: 1800)`
   (the review stage is the status the ticket sits in, e.g. `in_review`). If it is
   leased by someone else, stop and say so.
 - **Heartbeat** between passes so the lease never lapses mid-review.
-- **One outcome comment** at the end (below), then **hand off exactly as your brief
-  says**. Run standalone, with no brief: plain `advance` (the next status in board
-  order). Claiming never moves the ticket; you move it.
+- **One outcome comment** at the end (below), then hand off: plain `advance`
+  (the next status in board order). Claiming never moves the ticket; you move it.
 - **Can't finish clean** (cap hit with 🔴 still open, or a contested 🔴):
   `advance(id, to: <the ready status>)` after the comment, so it goes back to
   implementation. Defects in this change are never filed as tickets.
@@ -75,4 +77,5 @@ hook blocks you, stop and report it**; never `--no-verify` or any other bypass.
   e2e: re-run, 42 passed.
   ```
 
-- Then hand off (see *On the board*) and report the same to whoever started you.
+- Then hand off (see *On the board*; not under a commander) and report the same
+  to whoever started you.

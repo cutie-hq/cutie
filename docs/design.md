@@ -551,12 +551,14 @@ draft above. Where they conflict, this section wins.
 - **Orchestration is a skill, and the board is its config.** `qt-commander`
   derives its pipeline from `describe_workspace`: the ready status is the
   implementation queue, active statuses with a stage skill (`qt-qa`,
-  `qt-review-loop`) are stages, and the rest are skipped. Each worker's
-  brief names its exact hand-off (`advance to:`); the last stage reports,
-  and the commander `complete`s after pushing and opening the merge request.
-  Workers share whatever token their session has, since a lease means "being
-  worked on", not who. State lives on the board (leases, plus comments for
-  approved plans and outcomes), not in files, and the skills hard-code no
+  `qt-review-loop`) are stages, and the rest are skipped. Every
+  ticket goes through the commander, which **holds the lease** from before the
+  worker is spawned until close-out: it heartbeats on every wake, makes every
+  move (`advance` then re-claim at each stage, `complete` after pushing and
+  opening the merge request), and re-spawns a dead worker without losing the
+  ticket. Workers never touch leases or status; they do one stage and report.
+  State lives on the board (leases, plus comments for approved plans and
+  outcomes), not in files, and the skills hard-code no
   paths (a test checks this). **Backends are pluggable:** the workflow uses
   only a small set of operations (workspace, start, send, watch, gate, stop,
   list, teardown), and each backend is a `backends/<name>.md` implementing

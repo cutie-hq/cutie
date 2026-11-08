@@ -11,11 +11,14 @@ the team's or qt-commander's call.
 
 ## On the board
 
+- **Started by a commander?** It holds the lease and moves the ticket: skip the
+  claim, heartbeat and hand-off steps here. Do the stage, post the outcome
+  comment, and report passed or failed with why.
 - **Claim first:** `claim_next(status: <QA stage>, ids: ["T-12"], ttl_seconds: 1800)`.
   If someone else holds the lease, stop and say so.
 - **Heartbeat** while probing; QA runs long.
-- **One outcome comment** at the end, then **hand off exactly as your brief says**.
-  Run standalone: plain `advance` (the next status in board order).
+- **One outcome comment** at the end, then hand off: plain `advance` (the next
+  status in board order).
 - **Broken and you can't fix it:** comment what breaks, then
   `advance(id, to: <the ready status>)`.
 

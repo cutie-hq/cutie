@@ -38,8 +38,9 @@ hard-code a status name another team might not have.
      board order; name the stage to be explicit, e.g.
      `advance(id, to: "in_review")`, since the next status after `todo` may be
      `in_progress`, not review.
-   - **If your brief names the hand-off, do exactly that**: whoever started you
-     owns the pipeline.
+   - **Started by a commander?** It holds the lease and moves the ticket: don't
+     claim, heartbeat, advance or release. Do your stage, comment the outcome,
+     and report.
    - Both return `unblocked`: tickets that just became claimable. Dependents
      unblock when a ticket reaches done, or earlier at any status the team
      marked `satisfies_deps` (e.g. review, for stacked PRs).

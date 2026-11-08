@@ -498,3 +498,101 @@ func checkInvariants(t *testing.T, st *State, seed int64, step int) {
 		}
 	}
 }
+
+func TestClaimHandPicked(t *testing.T) {
+	tn, _, c := newTenant(t)
+	p0, p1, p2 := 0, 1, 2
+	create(t, tn, CreateInput{Title: "urgent, not picked", Priority: &p0})
+	low := create(t, tn, CreateInput{Title: "low", Priority: &p2})
+	mid := create(t, tn, CreateInput{Title: "mid", Priority: &p1})
+
+	// The most urgent claimable ticket among the ids wins, not one outside them.
+	if got := claim(t, tn, alice, ClaimInput{IDs: []string{low, mid}}); got == nil || got.ID != mid {
+		t.Fatalf("claim picked %v, want %s", got, mid)
+	}
+	if got := claim(t, tn, alice, ClaimInput{IDs: []string{"t-" + low[2:]}}); got == nil || got.ID != low {
+		t.Fatalf("claim by lowercase id got %v, want %s", got, low)
+	}
+
+	// Build one ticket per reason it can't be claimed.
+	backlog := create(t, tn, CreateInput{Title: "parked", Status: "backlog"})
+	labelled := create(t, tn, CreateInput{Title: "other area", Labels: []string{"area:web"}})
+	dep := create(t, tn, CreateInput{Title: "dep"})
+	blocked := create(t, tn, CreateInput{Title: "blocked", DependsOn: []string{dep}})
+	parent := create(t, tn, CreateInput{Title: "epic"})
+	create(t, tn, CreateInput{Title: "child", Parent: parent})
+	held := create(t, tn, CreateInput{Title: "held"})
+	claim(t, tn, bob, ClaimInput{IDs: []string{held}})
+
+	r := must(do(t, tn, alice, func(tx *Tx) (*ClaimResult, error) {
+		return tx.Claim(&ClaimInput{
+			Labels: []string{"area:web"},
+			IDs:    []string{"T-999", backlog, blocked, parent, held, mid, low},
+		})
+	}))
+	if r.Ticket != nil {
+		t.Fatalf("nothing should be claimable, got %s", r.Ticket.ID)
+	}
+	exp := c.now().Add(DefaultLeaseTTL).UTC().Format(time.RFC3339)
+	want := map[string]string{
+		"T-999": "not found",
+		backlog: "status backlog, not todo",
+		blocked: "doesn't match the labels/parent/assignee filter",
+		parent:  "doesn't match the labels/parent/assignee filter",
+		held:    "doesn't match the labels/parent/assignee filter",
+		mid:     "doesn't match the labels/parent/assignee filter",
+		low:     "doesn't match the labels/parent/assignee filter",
+	}
+	if !reflect.DeepEqual(r.Why, want) {
+		t.Fatalf("why (label filter) = %v\nwant %v", r.Why, want)
+	}
+
+	// Without the label filter the deeper reasons show.
+	r = must(do(t, tn, alice, func(tx *Tx) (*ClaimResult, error) {
+		return tx.Claim(&ClaimInput{IDs: []string{blocked, parent, held, mid, labelled}})
+	}))
+	// labelled is claimable here, so it must be the one claimed.
+	if r.Ticket == nil || r.Ticket.ID != labelled {
+		t.Fatalf("expected %s claimed, got %+v", labelled, r)
+	}
+	if r.Why != nil {
+		t.Fatalf("why must be absent when a ticket was claimed: %v", r.Why)
+	}
+	r = must(do(t, tn, alice, func(tx *Tx) (*ClaimResult, error) {
+		return tx.Claim(&ClaimInput{IDs: []string{blocked, parent, held, mid}})
+	}))
+	want = map[string]string{
+		blocked: "blocked by " + dep,
+		parent:  "has open children",
+		held:    "leased by bob until " + exp,
+		mid:     "leased by alice until " + exp,
+	}
+	if r.Ticket != nil || !reflect.DeepEqual(r.Why, want) {
+		t.Fatalf("why = %v (ticket %v)\nwant %v", r.Why, r.Ticket, want)
+	}
+
+	// Another status queue can be hand-picked.
+	review := create(t, tn, CreateInput{Title: "review me", Status: "in_review"})
+	if got := claim(t, tn, alice, ClaimInput{Status: "in_review", IDs: []string{review}}); got == nil || got.ID != review {
+		t.Fatalf("in_review hand-pick got %v", got)
+	}
+
+	// A plain claim never explains itself, even with nothing left.
+	tn2, _, _ := newTenant(t)
+	r = must(do(t, tn2, alice, func(tx *Tx) (*ClaimResult, error) { return tx.Claim(&ClaimInput{}) }))
+	if r.Ticket != nil || r.Why != nil {
+		t.Fatalf("plain empty claim = %+v", r)
+	}
+
+	// Bad input.
+	if _, err := do(t, tn, alice, func(tx *Tx) (*ClaimResult, error) { return tx.Claim(&ClaimInput{IDs: []string{"nope"}}) }); code(err) != model.CodeInvalid {
+		t.Fatalf("malformed id: %v", err)
+	}
+	many := make([]string, MaxClaimIDs+1)
+	for i := range many {
+		many[i] = fmt.Sprint(i + 1)
+	}
+	if _, err := do(t, tn, alice, func(tx *Tx) (*ClaimResult, error) { return tx.Claim(&ClaimInput{IDs: many}) }); code(err) != model.CodeInvalid {
+		t.Fatalf("too many ids: %v", err)
+	}
+}

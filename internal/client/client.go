@@ -172,6 +172,7 @@ type ClaimRequest struct {
 	Labels   []string `json:"labels,omitempty"`
 	Assignee string   `json:"assignee,omitempty"`
 	Parent   string   `json:"parent,omitempty"`
+	IDs      []string `json:"ids,omitempty"`
 	TTL      string   `json:"ttl,omitempty"`
 }
 

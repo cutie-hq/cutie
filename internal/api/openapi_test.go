@@ -134,7 +134,8 @@ func TestOpenAPIConformance(t *testing.T) {
 	call("GET /v1/tickets/{id}", e.agent, "/v1/tickets/T-99", "", 404)
 
 	call("POST /v1/claim", e.agent, "/v1/claim", `{"ttl":"10m","labels":["area:auth"]}`, 200)
-	call("POST /v1/claim", e.agent, "/v1/claim", "", 200) // nothing ready: ticket is null
+	call("POST /v1/claim", e.agent, "/v1/claim", `{"ids":["T-1","T-2"]}`, 200) // hand-picked, none claimable: why
+	call("POST /v1/claim", e.agent, "/v1/claim", "", 200)                      // nothing ready: ticket is null
 	call("POST /v1/tickets/{id}/heartbeat", e.agent, "/v1/tickets/T-1/heartbeat", `{"ttl":600}`, 200)
 	call("POST /v1/tickets/{id}/release", e.agent, "/v1/tickets/T-1/release", "", 200)
 	call("PATCH /v1/tickets/{id}", e.agent, "/v1/tickets/T-1", `{"title":"Token store v2","add_labels":["type:feat"]}`, 200, "If-Match", "1")

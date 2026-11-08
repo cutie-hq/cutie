@@ -267,6 +267,11 @@ claim_next(status="in_qa")                             # QA agent
 
 That generalises a pipeline like impl → qa → review into one primitive.
 
+An `ids` filter hand-picks: only those tickets are candidates, under the
+same three rules, and the most urgent claimable one wins
+(`claim_next(ids=["T-4","T-7"])`, `qt claim T-4 T-7`). It narrows the
+candidate set; it doesn't change which queue is claimed from.
+
 ---
 
 ## 6. API
@@ -533,6 +538,17 @@ draft above. Where they conflict, this section wins.
 - **`ready` is defined by a workspace `ready_status`** (default `todo`), not
   "any todo-category status", so `backlog` tickets aren't ready. The ready
   status must be in the todo category.
+- **Hand-picked claims (`ids`).** `claim_next` takes an `ids` filter (at
+  most 100) rather than a separate `claim(id)` op, so one call covers a
+  single pick and a set, ordered like any claim (priority, then age). The
+  status queue is unchanged: the ready status by default, `status=` for
+  another stage, so a picked ticket in `backlog` is not claimed. When ids
+  were given and none is claimable, the result is
+  `{"ticket":null,"why":{"T-9":"blocked by T-5","T-4":"has open children"}}`
+  (reasons: not found, wrong status, filter mismatch, leased by whom until
+  when, blocked by which open deps, has open children). `why` only appears
+  in that case, so plain claims stay terse. A malformed id is `invalid`; a
+  well-formed id that doesn't exist is reported in `why` as `not found`.
 - **Strict input.** Unknown JSON fields are rejected (HTTP and batch ops),
   so agent typos like `depends` for `depends_on` fail loudly.
 - **Reads may run up to one group commit ahead of durability.** Readers see

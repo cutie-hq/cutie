@@ -59,7 +59,7 @@ export interface paths {
         put?: never;
         /**
          * Atomically claim the next ready ticket
-         * @description Leases the most urgent ready, unblocked, unleased ticket in a status queue (default: the workspace's ready status) and returns it with body, lease, parent and dependencies. `ticket` is null when there is no work.
+         * @description Leases the most urgent ready, unblocked, unleased ticket in a status queue (default: the workspace's ready status) and returns it with body, lease, parent and dependencies. `ticket` is null when there is no work. `ids` hand-picks: only those tickets are candidates (most urgent first), and when none is claimable `why` gives the reason for each.
          *
          *     Requires `write` scope.
          */
@@ -671,11 +671,17 @@ export interface components {
             /** @description me, - (unassigned) or a principal name */
             assignee?: string;
             parent?: string;
+            /** @description hand-pick: only these tickets (the most urgent claimable one wins); if none is claimable the result says why */
+            ids?: string[];
             /** @description lease length: seconds or a duration string (default 5m, max 1h) */
             ttl?: number | string;
         };
         ClaimResult: {
             ticket: components["schemas"]["Ticket"] | null;
+            /** @description when ids were given and none was claimable: the reason for each id */
+            why?: {
+                [key: string]: string;
+            };
         };
         Comment: {
             id: number;

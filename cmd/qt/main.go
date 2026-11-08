@@ -130,7 +130,8 @@ func simpleGet(use, path, short string) *cobra.Command {
 
 func claimCmd() *cobra.Command {
 	var r client.ClaimRequest
-	cmd := &cobra.Command{Use: "claim", Short: "Atomically lease the next claimable ticket", RunE: func(*cobra.Command, []string) error {
+	cmd := &cobra.Command{Use: "claim [id...]", Short: "Atomically lease the next claimable ticket (or the most urgent of the given ids)", RunE: func(_ *cobra.Command, a []string) error {
+		r.IDs = a
 		return call(server(), "POST", "/v1/claim", r)
 	}}
 	cmd.Flags().StringVar(&r.Status, "status", "", "stage queue (default: ready status)")

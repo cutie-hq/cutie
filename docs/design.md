@@ -625,7 +625,10 @@ draft above. Where they conflict, this section wins.
   and writes go through `os.Root`, so a symlink can't escape it. Hashes
   normalise CRLF so `core.autocrlf` checkouts don't read as edits. A stamp
   from a newer semver `qt` is left alone by an older one, so teammates on
-  mixed versions don't revert each other's committed skills. `qt skill diff`
+  mixed versions don't revert each other's committed skills. Only semver
+  release builds can be ordered (`-X main.version`, or the module version
+  from `go install …@vX.Y.Z`); `dev` and bare-SHA builds never count as
+  newer. `qt skill diff`
   shows installed → built-in, i.e. exactly what `--force` would change
   (`internal/skills`; small LCS diff, no new dependency).
 

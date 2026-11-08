@@ -104,6 +104,9 @@ func TestInstallLifecycle(t *testing.T) {
 	if a := install(t, v1, dir, false); a != Unchanged {
 		t.Fatalf("reinstall = %s", a)
 	}
+	if a := install(t, v1, dir, true); a != Unchanged {
+		t.Fatalf("forced reinstall of a clean skill = %s, want unchanged", a)
+	}
 
 	// Upstream changes; the untouched install is outdated and updates in place.
 	v2 := demoFS(strings.Replace(demoMD, "Line two.", "Line two, revised.", 1), "helper v1\n")
@@ -294,6 +297,9 @@ func TestNewUpstreamFileNeverClobbersLocalFile(t *testing.T) {
 	if a := install(t, v2, fresh, false); a != Skipped {
 		t.Fatalf("fresh install over user file = %s", a)
 	}
+	if a := install(t, v2, fresh, true); a != Overwritten {
+		t.Fatalf("forced fresh install over user file = %s, want overwritten", a)
+	}
 }
 
 func TestMergedDeliversNewUpstreamFiles(t *testing.T) {
@@ -396,6 +402,9 @@ func TestNewerInstallIsLeftAlone(t *testing.T) {
 	}
 	if !strings.Contains(read(t, filepath.Join(dir, "demo", "SKILL.md")), "From v0.3.0.") {
 		t.Fatal("older qt reverted the skill")
+	}
+	if a, _ := Install(v1, dir, "demo", "v0.2.0", true); a != Updated {
+		t.Fatalf("forced older install = %s, want updated", a)
 	}
 	// dev builds and git-describe versions: only parseable semver counts.
 	for _, tc := range []struct {

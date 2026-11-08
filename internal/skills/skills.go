@@ -372,9 +372,13 @@ func Install(src fs.FS, dir, name, version string, force bool) (Action, error) {
 	}
 	act := Installed
 	switch {
-	case force && st.Installed:
+	case force && (st.Modified || len(st.Conflicts) > 0):
 		act = Overwritten
+	case force && !st.Installed:
+	case force && !st.Newer && !st.Outdated:
+		return Unchanged, nil
 	case force:
+		act = Updated
 	case st.Newer:
 		return Newer, nil
 	case len(st.Conflicts) > 0:

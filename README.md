@@ -69,7 +69,10 @@ and run `qt skill install <name> --merged` to mark it current while keeping
 your edits, or take the new version with `qt skill install <name> --force`.
 Files removed upstream are never deleted, and a plain `install` never
 overwrites a file you added at a path a newer skill uses. If a teammate's
-newer `qt` installed a skill, an older `qt` leaves it alone ("newer").
+newer `qt` installed a skill, an older `qt` leaves it alone ("newer"). This
+needs semver release builds (`vX.Y.Z`); `dev` builds and bare commit
+versions can't be ordered, so keep teammates on the same `qt` until you tag
+releases.
 
 The HTTP API is described by an OpenAPI 3.1 document generated from the
 code: `GET /v1/openapi.json`, also committed as

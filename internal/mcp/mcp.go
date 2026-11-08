@@ -62,7 +62,7 @@ const instructions = `quick-ticket: an agent-native ticketing system.
 Workflow for doing work:
 1. claim_next — atomically leases the most urgent ready ticket (deps done, not leased). Returns the full spec (body).
 2. Work. Call heartbeat before the lease expires for long tasks.
-3. complete (or advance to hand off to the next stage, e.g. review). The response lists tickets you just unblocked.
+3. complete, or advance to hand off to the next stage (to: "in_review" names it). Claiming never moves a ticket; your lease shows you're on it, and you advance explicitly when the stage is done. The response lists tickets you just unblocked.
 
 Planning: use batch to create an epic, its children and their depends_on edges atomically with $refs.
 Dependencies drive scheduling: a ticket is only claimable once everything it depends_on is done.
@@ -90,7 +90,7 @@ func newServer(ctx context.Context, svc *api.Service, a model.Actor) *sdk.Server
 	add(server, &sdk.Tool{Name: "heartbeat", Description: "Extend your lease on a ticket."}, s.heartbeat)
 	add(server, &sdk.Tool{Name: "release", Description: "Give up your lease without changing status."}, s.release)
 	add(server, &sdk.Tool{Name: "complete", Description: "Mark a ticket done. Returns tickets that just became unblocked."}, s.complete)
-	add(server, &sdk.Tool{Name: "advance", Description: "Move a ticket to the next status (e.g. in_progress → in_review). Releases your lease so the next stage can claim it."}, s.advance)
+	add(server, &sdk.Tool{Name: "advance", Description: "Hand a ticket to the next stage: the next status in order, or the one named in to (e.g. to: \"in_review\"). Releases your lease so that stage can claim it. Returns tickets that just became unblocked."}, s.advance)
 	add(server, &sdk.Tool{Name: "get_ticket", Description: "Read one ticket. Default fields are a summary; use fields \"all\", \"+body\", \"+comments\", etc.", Annotations: ro}, s.get)
 	add(server, &sdk.Tool{Name: "query_tickets", Description: "Filter tickets. All clauses are ANDed; label \"key:*\" matches any value." + vocab, Annotations: ro}, s.query)
 	add(server, &sdk.Tool{Name: "create_ticket", Description: "Create one ticket. For several related tickets use batch." + vocab}, s.create)
@@ -109,7 +109,8 @@ const batchDesc = `Apply several operations atomically (all or nothing). ops is 
   {"op":"create","ref":"$a","title":"...", ...create fields...}
   {"op":"update","id":"T-12" or "$a", ...update fields...}
   {"op":"comment","id":"...","body":"..."}
-  {"op":"complete"|"advance"|"release","id":"..."}
+  {"op":"complete"|"release","id":"..."}
+  {"op":"advance","id":"...","to":"in_review"}   (to is optional; default: the next status)
 Refs ($name) defined by a create can be used as id, parent or depends_on in later ops.`
 
 func describe(v *api.Vocabulary) string {
@@ -231,12 +232,18 @@ func (s *srv) complete(ctx context.Context, in transitionIn) (any, error) {
 	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.Complete(n, in.IfVersion) })
 }
 
-func (s *srv) advance(ctx context.Context, in transitionIn) (any, error) {
+type advanceIn struct {
+	ID        string  `json:"id" jsonschema:"ticket id"`
+	To        string  `json:"to,omitempty" jsonschema:"target status, e.g. in_review (default: the next status in order)"`
+	IfVersion *uint64 `json:"if_version,omitempty" jsonschema:"fail if the ticket is not at this version"`
+}
+
+func (s *srv) advance(ctx context.Context, in advanceIn) (any, error) {
 	n, err := id(in.ID)
 	if err != nil {
 		return nil, err
 	}
-	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.Advance(n, in.IfVersion) })
+	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.Advance(n, in.To, in.IfVersion) })
 }
 
 type getIn struct {

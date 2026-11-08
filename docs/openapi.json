@@ -939,8 +939,8 @@
     "/v1/tickets/{id}/advance": {
       "post": {
         "operationId": "advance",
-        "summary": "Move to the next status",
-        "description": "Hands the ticket to the next status queue in position order (e.g. impl → review) and releases the lease.\n\nRequires `write` scope.",
+        "summary": "Move to the next (or a named) status",
+        "description": "Hands the ticket to the next status queue in position order (e.g. impl → review), or to the status named in `to`, and releases the lease. Claiming never moves a ticket; advance is how a stage hands off.\n\nRequires `write` scope.",
         "tags": [
           "tickets"
         ],
@@ -966,7 +966,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TransitionRequest"
+                "$ref": "#/components/schemas/AdvanceRequest"
               }
             }
           }
@@ -1562,6 +1562,45 @@
   },
   "components": {
     "schemas": {
+      "AdvanceRequest": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string",
+            "description": "target status (default: the next status in order); transitions are open, so any status works"
+          },
+          "if_version": {
+            "type": "integer",
+            "description": "compare-and-set: fail with version_conflict unless the ticket is at this version",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "BatchAdvanceOp": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "advance"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "ticket id or a $ref from an earlier create"
+          },
+          "to": {
+            "type": "string",
+            "description": "target status (default: the next status in order)"
+          }
+        },
+        "required": [
+          "op",
+          "id"
+        ],
+        "additionalProperties": false
+      },
       "BatchCommentOp": {
         "type": "object",
         "properties": {
@@ -1657,7 +1696,6 @@
             "type": "string",
             "enum": [
               "complete",
-              "advance",
               "release"
             ]
           },
@@ -1691,12 +1729,15 @@
                 },
                 {
                   "$ref": "#/components/schemas/BatchIDOp"
+                },
+                {
+                  "$ref": "#/components/schemas/BatchAdvanceOp"
                 }
               ],
               "discriminator": {
                 "propertyName": "op",
                 "mapping": {
-                  "advance": "#/components/schemas/BatchIDOp",
+                  "advance": "#/components/schemas/BatchAdvanceOp",
                   "comment": "#/components/schemas/BatchCommentOp",
                   "complete": "#/components/schemas/BatchIDOp",
                   "create": "#/components/schemas/BatchCreateOp",

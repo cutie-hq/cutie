@@ -536,13 +536,22 @@ func (tx *Tx) Complete(n uint32, ifVersion *uint64) (*WriteResult, error) {
 	return tx.moveTo(n, st, ifVersion)
 }
 
-// Advance moves n to the next status in (category, position) order,
-// skipping cancelled-category statuses.
-func (tx *Tx) Advance(n uint32, ifVersion *uint64) (*WriteResult, error) {
+// Advance moves n to status to, or, when to is empty, to the next status in
+// (category, position) order, skipping cancelled-category statuses.
+// Transitions are open: to may be any status, backwards included; moving to
+// the current status is a no-op.
+func (tx *Tx) Advance(n uint32, to string, ifVersion *uint64) (*WriteResult, error) {
 	s := tx.s
 	t, err := tx.mustTicket(n)
 	if err != nil {
 		return nil, err
+	}
+	if to != "" {
+		st, err := s.lookupStatus(to)
+		if err != nil {
+			return nil, err
+		}
+		return tx.moveTo(n, st, ifVersion)
 	}
 	i := slices.Index(s.order, t.StatusID)
 	for j := i + 1; j < len(s.order); j++ {
@@ -550,7 +559,8 @@ func (tx *Tx) Advance(n uint32, ifVersion *uint64) (*WriteResult, error) {
 			return tx.moveTo(n, st, ifVersion)
 		}
 	}
-	return nil, model.Invalid("%s is already in its final status (%s)", model.FormatID(n), s.statusName(t.StatusID))
+	return nil, model.Invalid("%s is already in its final status (%s)", model.FormatID(n), s.statusName(t.StatusID)).
+		WithHint("name a target status with to")
 }
 
 // --- leases ---------------------------------------------------------------

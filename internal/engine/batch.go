@@ -21,6 +21,7 @@ type BatchOp struct {
 	Create  *CreateInput
 	Update  *UpdateInput
 	Comment string
+	To      string // advance: target status (empty = next)
 }
 
 // The wire shapes of each op, decoded strictly (and documented in the
@@ -41,8 +42,13 @@ type (
 		Body string `json:"body"`
 	}
 	BatchIDOp struct {
-		Op string `json:"op" enum:"complete,advance,release"`
+		Op string `json:"op" enum:"complete,release"`
 		ID string `json:"id" jsonschema:"ticket id or a $ref from an earlier create"`
+	}
+	BatchAdvanceOp struct {
+		Op string `json:"op" enum:"advance"`
+		ID string `json:"id" jsonschema:"ticket id or a $ref from an earlier create"`
+		To string `json:"to,omitempty" jsonschema:"target status (default: the next status in order)"`
 	}
 )
 
@@ -82,12 +88,18 @@ func (o *BatchOp) UnmarshalJSON(b []byte) error {
 			return err
 		}
 		o.ID, o.Comment = v.ID, v.Body
-	case "complete", "advance", "release":
+	case "complete", "release":
 		var v BatchIDOp
 		if err := strict(&v); err != nil {
 			return err
 		}
 		o.ID = v.ID
+	case "advance":
+		var v BatchAdvanceOp
+		if err := strict(&v); err != nil {
+			return err
+		}
+		o.ID, o.To = v.ID, v.To
 	default:
 		return fmt.Errorf("unknown op %q (create, update, comment, complete, advance, release)", head.Op)
 	}
@@ -149,7 +161,7 @@ func (tx *Tx) batchOp(r refs, op *BatchOp) (any, error) {
 	case "complete":
 		return tx.Complete(n, nil)
 	case "advance":
-		return tx.Advance(n, nil)
+		return tx.Advance(n, op.To, nil)
 	case "release":
 		return tx.Release(n)
 	}

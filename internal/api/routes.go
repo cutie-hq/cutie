@@ -113,9 +113,9 @@ func (s *Server) routes() []route {
 		},
 		{
 			Method: "POST", Path: "/v1/tickets/{id}/advance", Handler: s.advance, Scope: model.ScopeWrite, Idempotent: true, IfMatch: true,
-			Tag: "tickets", ID: "advance", Summary: "Move to the next status",
-			Desc: "Hands the ticket to the next status queue in position order (e.g. impl → review) and releases the lease.",
-			Body: transitionReq{}, Resp: engine.WriteResult{},
+			Tag: "tickets", ID: "advance", Summary: "Move to the next (or a named) status",
+			Desc: "Hands the ticket to the next status queue in position order (e.g. impl → review), or to the status named in `to`, and releases the lease. Claiming never moves a ticket; advance is how a stage hands off.",
+			Body: advanceReq{}, Resp: engine.WriteResult{},
 		},
 		{
 			Method: "POST", Path: "/v1/tickets/{id}/complete", Handler: s.complete, Scope: model.ScopeWrite, Idempotent: true, IfMatch: true,
@@ -253,6 +253,11 @@ type heartbeatReq struct {
 }
 
 type transitionReq struct {
+	IfVersion *uint64 `json:"if_version,omitempty" jsonschema:"compare-and-set: fail with version_conflict unless the ticket is at this version"`
+}
+
+type advanceReq struct {
+	To        string  `json:"to,omitempty" jsonschema:"target status (default: the next status in order); transitions are open, so any status works"`
 	IfVersion *uint64 `json:"if_version,omitempty" jsonschema:"compare-and-set: fail with version_conflict unless the ticket is at this version"`
 }
 

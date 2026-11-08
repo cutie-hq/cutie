@@ -581,7 +581,26 @@ func (s *Server) transition(w http.ResponseWriter, r *http.Request, fn func(tx *
 }
 
 func (s *Server) advance(w http.ResponseWriter, r *http.Request) error {
-	return s.transition(w, r, (*engine.Tx).Advance)
+	n, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var in advanceReq
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	v, err := ifVersion(r, in.IfVersion)
+	if err != nil {
+		return err
+	}
+	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeWrite, idem(r), func(tx *engine.Tx) (any, error) {
+		return tx.Advance(n, in.To, v)
+	})
+	if err != nil {
+		return err
+	}
+	writeResult(w, 200, res)
+	return nil
 }
 
 func (s *Server) complete(w http.ResponseWriter, r *http.Request) error {

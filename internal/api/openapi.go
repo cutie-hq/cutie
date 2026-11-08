@@ -446,7 +446,8 @@ func (g *gen) batchOp() *schema {
 		{[]string{"create"}, reflect.TypeFor[engine.BatchCreateOp]()},
 		{[]string{"update"}, reflect.TypeFor[engine.BatchUpdateOp]()},
 		{[]string{"comment"}, reflect.TypeFor[engine.BatchCommentOp]()},
-		{[]string{"complete", "advance", "release"}, reflect.TypeFor[engine.BatchIDOp]()},
+		{[]string{"complete", "release"}, reflect.TypeFor[engine.BatchIDOp]()},
+		{[]string{"advance"}, reflect.TypeFor[engine.BatchAdvanceOp]()},
 	}
 	s := &schema{Discriminator: &discriminator{PropertyName: "op", Mapping: map[string]string{}}}
 	for _, v := range variants {

@@ -87,7 +87,7 @@ func main() {
 	root.PersistentFlags().BoolVar(&noReplica, "no-replica", false, "always read from the server (read-your-writes)")
 	root.PersistentFlags().BoolVar(&asJSON, "json", false, "print raw JSON")
 	root.AddCommand(meCmd(), claimCmd(), getCmd(), lsCmd(), newCmd(), editCmd(),
-		transitionCmd("advance", "Move to the next status (releases your lease)"),
+		transitionCmd("advance", "Hand off to the next status, or --to a named one (releases your lease)"),
 		transitionCmd("done", "Complete a ticket; prints what it unblocked"),
 		releaseCmd(), heartbeatCmd(), commentCmd(), planCmd(), watchCmd(), batchCmd(),
 		simpleGet("labels", "/v1/labels", "List labels with usage counts"),
@@ -348,9 +348,18 @@ func editCmd() *cobra.Command {
 
 func transitionCmd(use, short string) *cobra.Command {
 	path := map[string]string{"advance": "advance", "done": "complete"}[use]
-	return &cobra.Command{Use: use + " <id>", Short: short, Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
-		return call(server(), "POST", "/v1/tickets/"+a[0]+"/"+path, nil)
+	var to string
+	cmd := &cobra.Command{Use: use + " <id>", Short: short, Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+		var in any
+		if to != "" {
+			in = map[string]string{"to": to}
+		}
+		return call(server(), "POST", "/v1/tickets/"+a[0]+"/"+path, in)
 	}}
+	if use == "advance" {
+		cmd.Flags().StringVar(&to, "to", "", "target status (default: the next one)")
+	}
+	return cmd
 }
 
 func releaseCmd() *cobra.Command {

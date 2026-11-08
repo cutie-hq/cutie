@@ -1,0 +1,208 @@
+package mcp_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/brendanstennett/quick-ticket/internal/api"
+	"github.com/brendanstennett/quick-ticket/internal/control"
+	"github.com/brendanstennett/quick-ticket/internal/mcp"
+	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/brendanstennett/quick-ticket/internal/skills"
+	"github.com/brendanstennett/quick-ticket/internal/tenant"
+	embedded "github.com/brendanstennett/quick-ticket/skills"
+)
+
+func session(t *testing.T, scope model.Scope) *sdk.ClientSession {
+	t.Helper()
+	dir := t.TempDir()
+	ctl, err := control.Open(filepath.Join(dir, "system.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ctl.Close() })
+	reg, err := tenant.NewRegistry(dir, tenant.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { reg.Close() })
+	w, _ := ctl.CreateWorkspace("acme")
+	tok, _, _ := ctl.CreateToken(w.ID, "reader", scope)
+	svc := &api.Service{Ctl: ctl, Reg: reg}
+	srv := httptest.NewServer((&api.Server{Svc: svc, MCP: mcp.Handler(svc, nil)}).Handler())
+	t.Cleanup(srv.Close)
+	client := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "0"}, nil)
+	sess, err := client.Connect(context.Background(), &sdk.StreamableClientTransport{
+		Endpoint:   srv.URL + "/mcp",
+		HTTPClient: &http.Client{Transport: bearer{tok, http.DefaultTransport}},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sess.Close() })
+	return sess
+}
+
+type skillsHead struct {
+	How    string `json:"how"`
+	Skills []struct {
+		Name  string   `json:"name"`
+		State string   `json:"state"`
+		Files []string `json:"files"`
+	} `json:"skills"`
+}
+
+// getSkills returns the summary and the file blocks keyed "skill/path".
+func getSkills(t *testing.T, sess *sdk.ClientSession, args map[string]any) (skillsHead, map[string]string) {
+	t.Helper()
+	res, err := sess.CallTool(context.Background(), &sdk.CallToolParams{Name: "get_skills", Arguments: args})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError {
+		t.Fatalf("get_skills: %s", res.Content[0].(*sdk.TextContent).Text)
+	}
+	var head skillsHead
+	if err := json.Unmarshal([]byte(res.Content[0].(*sdk.TextContent).Text), &head); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for _, c := range res.Content[1:] {
+		text := c.(*sdk.TextContent).Text
+		hdr, body, _ := strings.Cut(text, "\n")
+		key := strings.TrimSuffix(strings.TrimPrefix(hdr, "==> "), " <==")
+		files[key] = body
+	}
+	return head, files
+}
+
+func TestGetSkills(t *testing.T) {
+	old := mcp.Version
+	mcp.Version = "v1.2.0"
+	t.Cleanup(func() { mcp.Version = old })
+	sess := session(t, model.ScopeRead) // read scope is enough
+	list, err := skills.List(embedded.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Nothing installed: every skill is new, and the files are exactly what
+	// `qt skill install` writes, as raw text blocks.
+	head, files := getSkills(t, sess, map[string]any{})
+	if len(head.Skills) != len(list) || head.How == "" {
+		t.Fatalf("fresh: %d skills (want %d), how %q", len(head.Skills), len(list), head.How)
+	}
+	for _, s := range head.Skills {
+		if s.State != "new" {
+			t.Fatalf("%s: state %s, want new", s.Name, s.State)
+		}
+		want, err := skills.Render(embedded.FS, s.Name, "v1.2.0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(s.Files) != len(want) {
+			t.Fatalf("%s: %d files listed, want %d", s.Name, len(s.Files), len(want))
+		}
+		for f, b := range want {
+			if files[s.Name+"/"+f] != string(b) {
+				t.Fatalf("%s/%s differs from Render:\n%q\nwant\n%q", s.Name, f, files[s.Name+"/"+f], b)
+			}
+		}
+	}
+
+	// Current hash: nothing to do, no how.
+	h, _ := skills.Hash(embedded.FS, "quick-ticket")
+	head, files = getSkills(t, sess, map[string]any{"names": []string{"quick-ticket"},
+		"installed": []map[string]any{{"name": "quick-ticket", "hash": h}}})
+	if len(head.Skills) != 0 || head.How != "" || len(files) != 0 {
+		t.Fatalf("current: %+v", head)
+	}
+
+	// Old hash and no files: outdated, asking for the files.
+	head, files = getSkills(t, sess, map[string]any{"names": []string{"quick-ticket"},
+		"installed": []map[string]any{{"name": "quick-ticket", "hash": "sha256:old"}}})
+	if len(head.Skills) != 1 || head.Skills[0].State != "outdated" || len(files) != 0 {
+		t.Fatalf("outdated: %+v", head)
+	}
+
+	// An older, unedited install (stamped from different upstream content):
+	// update. The same install with a team edit: merge.
+	md, _ := embedded.FS.ReadFile("quick-ticket/SKILL.md")
+	older := fstest.MapFS{"quick-ticket/SKILL.md": {Data: []byte(strings.Replace(string(md), "# Working with quick-ticket", "# Working with qt", 1))}}
+	prev, err := skills.Render(older, "quick-ticket", "v1.1.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(content string) skillsHead {
+		head, _ := getSkills(t, sess, map[string]any{"names": []string{"quick-ticket"},
+			"installed": []map[string]any{{"name": "quick-ticket", "files": map[string]string{"SKILL.md": content}}}})
+		return head
+	}
+	if head := send(string(prev["SKILL.md"])); len(head.Skills) != 1 || head.Skills[0].State != "update" {
+		t.Fatalf("unedited older install: %+v", head)
+	}
+	edited := strings.Replace(string(prev["SKILL.md"]), "## Labels (customise here)", "## Labels (customise here)\n\nTeam: area:billing is ours.", 1)
+	head = send(edited)
+	if len(head.Skills) != 1 || head.Skills[0].State != "merge" {
+		t.Fatalf("edited older install: %+v", head)
+	}
+
+	// Merging the team edit into the returned files keeps their stamp: the
+	// result reads as modified but current, and get_skills leaves it alone.
+	_, files = getSkills(t, sess, map[string]any{"names": []string{"quick-ticket"},
+		"installed": []map[string]any{{"name": "quick-ticket", "files": map[string]string{"SKILL.md": edited}}}})
+	merged := strings.Replace(files["quick-ticket/SKILL.md"], "## Labels (customise here)", "## Labels (customise here)\n\nTeam: area:billing is ours.", 1)
+	st, err := skills.Check(embedded.FS, "quick-ticket", "v1.2.0", map[string][]byte{"SKILL.md": []byte(merged)})
+	if err != nil || !st.Modified || st.Outdated {
+		t.Fatalf("merged result: %s %+v (%v)", st, st, err)
+	}
+	if head := send(merged); len(head.Skills) != 0 {
+		t.Fatalf("merged install should need nothing: %+v", head)
+	}
+
+	// Installed by a newer quick-ticket: left alone.
+	newer, _ := skills.Render(older, "quick-ticket", "v9.0.0")
+	if head := send(string(newer["SKILL.md"])); len(head.Skills) != 1 || head.Skills[0].State != "newer" {
+		t.Fatalf("newer: %+v", head)
+	}
+
+	// Unknown skill names are an error that lists the real ones.
+	res, err := sess.CallTool(context.Background(), &sdk.CallToolParams{Name: "get_skills", Arguments: map[string]any{"names": []string{"nope"}}})
+	if err != nil || !res.IsError || !strings.Contains(res.Content[0].(*sdk.TextContent).Text, "quick-ticket") {
+		t.Fatalf("unknown name: %+v %v", res, err)
+	}
+}
+
+func TestInstallSkillsPrompt(t *testing.T) {
+	sess := session(t, model.ScopeRead)
+	ctx := context.Background()
+	list, err := sess.ListPrompts(ctx, nil)
+	if err != nil || len(list.Prompts) != 1 || list.Prompts[0].Name != "install-skills" {
+		t.Fatalf("prompts: %+v %v", list, err)
+	}
+	for scope, want := range map[string]string{"": "ask me whether", "repo": "Install them in this repo", "global": "Install them globally"} {
+		args := map[string]string{}
+		if scope != "" {
+			args["scope"] = scope
+		}
+		p, err := sess.GetPrompt(ctx, &sdk.GetPromptParams{Name: "install-skills", Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := p.Messages[0].Content.(*sdk.TextContent).Text
+		if !strings.Contains(text, want) || !strings.Contains(text, "get_skills") {
+			t.Fatalf("scope %q: %s", scope, text)
+		}
+	}
+	if _, err := sess.GetPrompt(ctx, &sdk.GetPromptParams{Name: "install-skills", Arguments: map[string]string{"scope": "team"}}); err == nil {
+		t.Fatal("bad scope accepted")
+	}
+}

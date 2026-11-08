@@ -557,3 +557,84 @@ func roundTrips(md []byte) bool {
 	back, _ := unstamp(st)
 	return bytes.Equal(back, md)
 }
+
+// Render is exactly what Install writes, so every install path (CLI, MCP,
+// HTTP) produces byte-identical files.
+func TestRenderMatchesInstall(t *testing.T) {
+	src := demoFS(demoMD, "h\n")
+	dir := t.TempDir()
+	install(t, src, dir, false)
+	files, err := Render(src, "demo", "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 2 {
+		t.Fatalf("render gave %d files, want 2", len(files))
+	}
+	for f, b := range files {
+		if got := read(t, filepath.Join(dir, "demo", filepath.FromSlash(f))); got != string(b) {
+			t.Fatalf("%s: rendered\n%s\ninstalled\n%s", f, b, got)
+		}
+	}
+	h, err := Hash(src, "demo")
+	if err != nil || !strings.Contains(string(files["SKILL.md"]), h) {
+		t.Fatalf("rendered SKILL.md doesn't carry Hash %q (%v)", h, err)
+	}
+}
+
+// Check on in-memory files agrees with Status on the same files on disk.
+func TestCheckMatchesStatus(t *testing.T) {
+	src := demoFS(demoMD, "h\n")
+	newer := demoFS(strings.Replace(demoMD, "Line two.", "Line two, revised.", 1), "h\n")
+	cases := []struct {
+		name string
+		prep func(dir string)
+		src  fstest.MapFS
+	}{
+		{"current", func(string) {}, src},
+		{"outdated", func(string) {}, newer},
+		{"edited", func(dir string) {
+			p := filepath.Join(dir, "demo", "SKILL.md")
+			os.WriteFile(p, []byte(strings.Replace(read(t, p), "Line one.", "Team line.", 1)), 0o644)
+		}, src},
+		{"edited+outdated", func(dir string) {
+			os.WriteFile(filepath.Join(dir, "demo", "ref", "helper.md"), []byte("ours\n"), 0o644)
+		}, newer},
+		{"crlf", func(dir string) {
+			p := filepath.Join(dir, "demo", "SKILL.md")
+			os.WriteFile(p, []byte(strings.ReplaceAll(read(t, p), "\n", "\r\n")), 0o644)
+		}, src},
+		{"helper deleted", func(dir string) { os.Remove(filepath.Join(dir, "demo", "ref", "helper.md")) }, src},
+		{"stamp escapes", func(dir string) {
+			p := filepath.Join(dir, "demo", "SKILL.md")
+			os.WriteFile(p, []byte(strings.Replace(read(t, p), "ref/helper.md", "../../etc/passwd", 1)), 0o644)
+		}, src},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			install(t, src, dir, false)
+			c.prep(dir)
+			want, err := Status(c.src, dir, "demo", "v1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			local := map[string][]byte{}
+			for _, f := range []string{"SKILL.md", "ref/helper.md"} {
+				if b, err := os.ReadFile(filepath.Join(dir, "demo", filepath.FromSlash(f))); err == nil {
+					local[f] = b
+				}
+			}
+			got, err := Check(c.src, "demo", "v1", local)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.String() != want.String() || got.Modified != want.Modified || got.Outdated != want.Outdated {
+				t.Fatalf("Check = %s %+v, Status = %s %+v", got, got, want, want)
+			}
+		})
+	}
+	if st, _ := Check(src, "demo", "v1", nil); st.Installed {
+		t.Fatal("no files must read as not installed")
+	}
+}

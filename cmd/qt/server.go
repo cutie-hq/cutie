@@ -158,7 +158,7 @@ func serveCmd(dataDir *string) *cobra.Command {
 			}
 			svc := &api.Service{Ctl: ctl, Reg: reg}
 			mcp.Version = version
-			srv := &api.Server{Svc: svc, Log: log, Metrics: m, MCP: mcp.Handler(svc, log)}
+			srv := &api.Server{Svc: svc, Log: log, Metrics: m, MCP: mcp.Handler(svc, log), Version: version}
 			if !noUI {
 				srv.UI = ui.Handler()
 			}

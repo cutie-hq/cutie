@@ -206,7 +206,34 @@ func Status(src fs.FS, dir, name, version string) (State, error) {
 		return State{}, err
 	}
 	defer root.Close()
-	return status(root, up, version)
+	return status(rootGetter(root), up, version)
+}
+
+// Check is Status for a skill held in memory (path → content), e.g. files an
+// agent sent over MCP. Missing paths count as missing files.
+func Check(src fs.FS, name, version string, local map[string][]byte) (State, error) {
+	_, up, err := upstream(src, name)
+	if err != nil {
+		return State{}, err
+	}
+	return status(func(f string) ([]byte, error) { return local[f], nil }, up, version)
+}
+
+// Hash is the content hash of the embedded skill: what a current install's
+// qt_skill_hash stamp holds.
+func Hash(src fs.FS, name string) (string, error) {
+	_, up, err := upstream(src, name)
+	if err != nil {
+		return "", err
+	}
+	return contentHash(up), nil
+}
+
+// getter reads one file of an installed skill; a missing file is (nil, nil).
+type getter func(path string) ([]byte, error)
+
+func rootGetter(root *os.Root) getter {
+	return func(f string) ([]byte, error) { return readLocal(root, f) }
 }
 
 // openSkill opens dir/<name> as an os.Root, so no read or write (even via a
@@ -235,16 +262,16 @@ func readLocal(root *os.Root, f string) ([]byte, error) {
 	return b, err
 }
 
-func status(root *os.Root, up map[string][]byte, version string) (State, error) {
+func status(get getter, up map[string][]byte, version string) (State, error) {
 	var st State
-	md, err := readLocal(root, skillFile)
+	md, err := get(skillFile)
 	if err != nil {
 		return st, err
 	}
 	tracked := map[string]bool{}
 	if md != nil {
 		st.Installed = true
-		if err := st.check(root, md, version, contentHash(up), tracked); err != nil {
+		if err := st.check(get, md, version, contentHash(up), tracked); err != nil {
 			return st, err
 		}
 	}
@@ -255,7 +282,7 @@ func status(root *os.Root, up map[string][]byte, version string) (State, error) 
 		if f == skillFile || tracked[f] {
 			continue
 		}
-		have, err := readLocal(root, f)
+		have, err := get(f)
 		if err != nil {
 			return st, err
 		}
@@ -271,7 +298,7 @@ func status(root *os.Root, up map[string][]byte, version string) (State, error) 
 }
 
 // check fills in the stamp-derived fields for an installed SKILL.md.
-func (st *State) check(root *os.Root, md []byte, version, upHash string, tracked map[string]bool) error {
+func (st *State) check(get getter, md []byte, version, upHash string, tracked map[string]bool) error {
 	body, stamp := unstamp(md)
 	if stamp[keyHash] == "" {
 		st.Modified = true
@@ -293,7 +320,7 @@ func (st *State) check(root *os.Root, md []byte, version, upHash string, tracked
 	}
 	installed := map[string][]byte{skillFile: body}
 	for _, f := range st.files[1:] {
-		b, err := readLocal(root, f)
+		b, err := get(f)
 		if err != nil || b == nil {
 			// Deleted, unreadable, or a symlink out of the skill dir
 			// (refused by os.Root): any of those is a local edit.
@@ -366,7 +393,7 @@ func Install(src fs.FS, dir, name, version string, force bool) (Action, error) {
 		return "", err
 	}
 	defer root.Close()
-	st, err := status(root, up, version)
+	st, err := status(rootGetter(root), up, version)
 	if err != nil {
 		return "", err
 	}
@@ -393,25 +420,52 @@ func Install(src fs.FS, dir, name, version string, force bool) (Action, error) {
 	default:
 		act = Updated
 	}
-	stamp := map[string]string{keyVersion: version, keyHash: contentHash(up)}
-	if len(s.Files) > 1 {
-		stamp[keyFiles] = strings.Join(s.Files[1:], " ")
-	}
-	md, err := addStamp(up[skillFile], stamp)
+	out, err := render(s, up, version)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", name, err)
+		return "", err
 	}
 	// Helpers first, SKILL.md (and its new stamp) last: a failed write leaves
 	// the old stamp, so the skill reads as modified rather than current.
 	for _, f := range s.Files[1:] {
-		if err := writeLocal(root, f, up[f]); err != nil {
+		if err := writeLocal(root, f, out[f]); err != nil {
 			return "", err
 		}
 	}
-	if err := writeLocal(root, skillFile, md); err != nil {
+	if err := writeLocal(root, skillFile, out[skillFile]); err != nil {
 		return "", err
 	}
 	return act, nil
+}
+
+// Render returns the files Install writes for a fresh install, SKILL.md
+// stamped with version: the one rendering the CLI, MCP and HTTP all share.
+func Render(src fs.FS, name, version string) (map[string][]byte, error) {
+	s, up, err := upstream(src, name)
+	if err != nil {
+		return nil, err
+	}
+	return render(s, up, version)
+}
+
+func render(s Skill, up map[string][]byte, version string) (map[string][]byte, error) {
+	md, err := addStamp(up[skillFile], stampFor(s, up, version))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", s.Name, err)
+	}
+	out := make(map[string][]byte, len(up))
+	for f, b := range up {
+		out[f] = b
+	}
+	out[skillFile] = md
+	return out, nil
+}
+
+func stampFor(s Skill, up map[string][]byte, version string) map[string]string {
+	stamp := map[string]string{keyVersion: version, keyHash: contentHash(up)}
+	if len(s.Files) > 1 {
+		stamp[keyFiles] = strings.Join(s.Files[1:], " ")
+	}
+	return stamp
 }
 
 func writeLocal(root *os.Root, f string, b []byte) error {
@@ -470,11 +524,7 @@ func MarkMerged(src fs.FS, dir, name, version string) ([]string, error) {
 			added = append(added, f)
 		}
 	}
-	stamp := map[string]string{keyVersion: version, keyHash: contentHash(up)}
-	if len(s.Files) > 1 {
-		stamp[keyFiles] = strings.Join(s.Files[1:], " ")
-	}
-	out, err := addStamp(body, stamp)
+	out, err := addStamp(body, stampFor(s, up, version))
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
@@ -495,7 +545,7 @@ func Diff(src fs.FS, dir, name string) (string, error) {
 		return "", err
 	}
 	defer root.Close()
-	st, err := status(root, up, "")
+	st, err := status(rootGetter(root), up, "")
 	if err != nil {
 		return "", err
 	}

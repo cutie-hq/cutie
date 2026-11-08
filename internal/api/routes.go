@@ -70,6 +70,20 @@ func (s *Server) routes() []route {
 			Resp: Vocabulary{},
 		},
 
+		// --- agent skills ---------------------------------------------------
+		{
+			Method: "GET", Path: "/v1/skills", Handler: s.listSkills,
+			Tag: "skills", ID: "listSkills", Summary: "Agent skills, as files to install",
+			Desc: "Every built-in agent skill with its files, SKILL.md stamped exactly as `qt skill install` writes it. " +
+				"Write the files verbatim into a skills directory, one subdirectory per skill. MCP clients can use the get_skills tool, which also handles upgrades.",
+			Resp: SkillsResp{},
+		},
+		{
+			Method: "GET", Path: "/v1/skills/{name}", Handler: s.getSkill,
+			Tag: "skills", ID: "getSkill", Summary: "One agent skill, as files to install",
+			Resp: SkillFiles{},
+		},
+
 		// --- tickets --------------------------------------------------------
 		{
 			Method: "POST", Path: "/v1/claim", Handler: s.claim, Scope: model.ScopeWrite, Idempotent: true,
@@ -238,6 +252,17 @@ func (s *Server) routes() []route {
 }
 
 // --- request and response bodies --------------------------------------------
+
+// SkillFiles is one agent skill, ready to write as files.
+type SkillFiles struct {
+	Name        string            `json:"name"`
+	Description string            `json:"description"`
+	Files       map[string]string `json:"files" jsonschema:"path within the skill's directory -> content"`
+}
+
+type SkillsResp struct {
+	Skills []SkillFiles `json:"skills"`
+}
 
 type sessionReq struct {
 	Token string `json:"token" jsonschema:"API token qt_..."`

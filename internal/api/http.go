@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -18,7 +19,9 @@ import (
 
 	"github.com/brendanstennett/quick-ticket/internal/engine"
 	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/brendanstennett/quick-ticket/internal/skills"
 	"github.com/brendanstennett/quick-ticket/internal/watch"
+	embedded "github.com/brendanstennett/quick-ticket/skills"
 )
 
 const maxBodyBytes = 4 << 20
@@ -49,6 +52,8 @@ type Server struct {
 	MCP http.Handler
 	// UI, when set, serves the web admin for every non-API GET.
 	UI http.Handler
+	// Version stamps served agent skills (qt_skill_version).
+	Version string
 }
 
 // Handler returns the public API handler.
@@ -979,4 +984,56 @@ func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request) error {
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) error {
+	list, err := skills.List(embedded.FS)
+	if err != nil {
+		return err
+	}
+	out := SkillsResp{Skills: make([]SkillFiles, 0, len(list))}
+	for _, sk := range list {
+		f, err := s.skillFiles(sk)
+		if err != nil {
+			return err
+		}
+		out.Skills = append(out.Skills, f)
+	}
+	writeJSON(w, 200, out)
+	return nil
+}
+
+func (s *Server) getSkill(w http.ResponseWriter, r *http.Request) error {
+	sk, err := skills.Get(embedded.FS, r.PathValue("name"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return model.NotFound("no skill named %q", r.PathValue("name")).WithHint("GET /v1/skills lists them")
+	}
+	if err != nil {
+		return err
+	}
+	f, err := s.skillFiles(sk)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, f)
+	return nil
+}
+
+func (s *Server) skillFiles(sk skills.Skill) (SkillFiles, error) {
+	files, err := skills.Render(embedded.FS, sk.Name, s.version())
+	if err != nil {
+		return SkillFiles{}, err
+	}
+	out := SkillFiles{Name: sk.Name, Description: sk.Description, Files: make(map[string]string, len(files))}
+	for p, b := range files {
+		out.Files[p] = string(b)
+	}
+	return out, nil
+}
+
+func (s *Server) version() string {
+	if s.Version == "" {
+		return "dev"
+	}
+	return s.Version
 }

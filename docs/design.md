@@ -564,7 +564,19 @@ draft above. Where they conflict, this section wins.
   list, teardown), and each backend is a `backends/<name>.md` implementing
   them. The backend is a personal choice, so it is **detected per session**
   from each backend's preconditions (Herdr: `HERDR_ENV=1`), never set in the
-  team's repo; team rules are edited in place in the repo-scoped skill copy. Herdr is the first; others (T-11) add a file without touching the
+  team's repo; team rules are edited in place in the repo-scoped skill copy.
+- **Skills install over MCP, and upgrades are merged by the agent.** Most
+  hosted users have only an MCP URL and a token, so the server serves the
+  embedded skills (`get_skills`, the `install-skills` prompt, `GET
+  /v1/skills`), rendered by the same code as `qt skill install` and stamped
+  with the server's version. Customisation stays in files: a repo-scoped
+  install is the team's copy and is edited in place (no TEAM.md, no
+  server-side settings). `get_skills` takes the installed stamps and answers
+  per skill: new / current (omitted) / outdated (resend with files) / update
+  / merge / newer. For `merge`, the agent merges the team's edits into the
+  returned files, keeping their stamp, so the result reads modified but
+  current, the same as `qt skill install --merged`. Files travel as raw text
+  blocks, not JSON strings, so the agent copies them verbatim. Herdr is the first; others (T-11) add a file without touching the
   workflow.
 - **Hand-picked claims (`ids`).** `claim_next` takes an `ids` filter (at
   most 100) rather than a separate `claim(id)` op, so one call covers a

@@ -590,6 +590,17 @@ func isStampKey(l string) (string, string, bool) {
 	return "", "", false
 }
 
+// isMetadataLine matches the top-level `metadata:` key opening a block map,
+// allowing trailing spaces and a `# comment`.
+func isMetadataLine(l string) bool {
+	rest, ok := strings.CutPrefix(l, "metadata:")
+	if !ok {
+		return false
+	}
+	rest = strings.TrimSpace(rest)
+	return rest == "" || strings.HasPrefix(rest, "#")
+}
+
 // addStamp inserts the stamp keys under `metadata:`, creating the map just
 // before the closing `---` when the skill has none.
 func addStamp(md []byte, stamp map[string]string) ([]byte, error) {
@@ -606,7 +617,7 @@ func addStamp(md []byte, stamp map[string]string) ([]byte, error) {
 	}
 	at := -1
 	for i := 1; i < end; i++ {
-		if strings.TrimRight(lines[i], "\r") == "metadata:" {
+		if isMetadataLine(lines[i]) {
 			at = i + 1
 			break
 		}
@@ -634,7 +645,7 @@ func unstamp(md []byte) ([]byte, map[string]string) {
 	for i, l := range lines {
 		if i > 0 && i < end {
 			switch k, v, isKey := isStampKey(l); {
-			case strings.TrimRight(l, "\r") == "metadata:":
+			case isMetadataLine(l):
 				meta, inMeta = len(out), true
 			case isKey && inMeta:
 				stamp[k] = v

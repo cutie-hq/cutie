@@ -2,6 +2,7 @@ package skills
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -14,6 +15,11 @@ func unified(nameA, nameB, a, b string) string {
 		return ""
 	}
 	x, y := splitLines(a), splitLines(b)
+	if slices.Equal(x, y) {
+		// Same lines; only the newline at end of file differs.
+		return fmt.Sprintf("--- %s\n+++ %s\n\\ newline at end of file differs (%s: %v, %s: %v)\n",
+			nameA, nameB, nameA, strings.HasSuffix(a, "\n"), nameB, strings.HasSuffix(b, "\n"))
+	}
 
 	// lcs[i][j] = length of the LCS of x[i:] and y[j:].
 	lcs := make([][]int, len(x)+1)

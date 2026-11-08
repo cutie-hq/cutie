@@ -460,6 +460,21 @@ func TestStampKeepsExistingMetadata(t *testing.T) {
 	if string(back) != md || stamp[keyHash] != "sha256:x" {
 		t.Fatalf("unstamp = %q %v", back, stamp)
 	}
+	// A comment or trailing space on the metadata line is still the same map.
+	for _, line := range []string{"metadata: # notes", "metadata:  "} {
+		md := strings.Replace(md, "metadata:", line, 1)
+		st, err := addStamp([]byte(md), map[string]string{keyVersion: "v1", keyHash: "sha256:x"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(string(st), "metadata:"); n != 1 {
+			t.Fatalf("%q: %d metadata keys:\n%s", line, n, st)
+		}
+		back, stamp := unstamp(st)
+		if string(back) != md || stamp[keyHash] != "sha256:x" {
+			t.Fatalf("%q: unstamp = %q %v", line, back, stamp)
+		}
+	}
 	if _, err := addStamp([]byte("no frontmatter\n"), nil); err == nil {
 		t.Fatal("addStamp without frontmatter succeeded")
 	}
@@ -479,6 +494,9 @@ func TestUnifiedHunks(t *testing.T) {
 	}
 	if !strings.Contains(d, "@@ -1,5 +1,5 @@\n") || !strings.Contains(d, "@@ -15,6 +15,6 @@\n") {
 		t.Fatalf("hunk headers:\n%s", d)
+	}
+	if d := unified("a", "b", "x\ny\n", "x\ny"); !strings.Contains(d, "newline at end of file differs") {
+		t.Fatalf("trailing-newline-only diff:\n%s", d)
 	}
 	if unified("a", "b", "same\n", "same\n") != "" {
 		t.Fatal("equal inputs produced a diff")

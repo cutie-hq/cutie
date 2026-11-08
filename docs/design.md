@@ -548,6 +548,16 @@ draft above. Where they conflict, this section wins.
   needs derived workflow rules (which column is "start", resuming dropped
   work, triage claims). Orchestration (commander, T-9) drives stage moves
   from the board's own statuses.
+- **Orchestration is a skill, and the board is its config.** `qt-commander`
+  derives its pipeline from `describe_workspace`: the ready status is the
+  implementation queue, active statuses with a stage skill (`qt-qa`,
+  `qt-review-loop`) are stages, and the rest are skipped. Each worker's
+  brief names its exact hand-off (`advance to:`); the last stage reports,
+  and the commander `complete`s after pushing and opening the merge request.
+  Workers share whatever token their session has, since a lease means "being
+  worked on", not who. State lives on the board (leases, plus comments for
+  approved plans and outcomes), not in files, and the skills hard-code no
+  paths (a test checks this).
 - **Hand-picked claims (`ids`).** `claim_next` takes an `ids` filter (at
   most 100) rather than a separate `claim(id)` op, so one call covers a
   single pick and a set, ordered like any claim (priority, then age). The

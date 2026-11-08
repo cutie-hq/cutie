@@ -57,6 +57,19 @@ qt skill install quick-ticket    # or just some
 qt skill show quick-ticket       # print to stdout, for agents that don't read .claude/skills
 ```
 
+| Skill | What it does |
+|---|---|
+| `quick-ticket` | Day-to-day use: claim, work, hand off, plan work as tickets. |
+| `qt-commander` | Drives hand-picked tickets through the board's stages with worker agents (one worktree per ticket, plan gates, explicit hand-offs, merge requests). Needs [Herdr](https://herdr.dev). |
+| `qt-review` | One read-only review pass over a diff, findings ranked 🔴🟠🟡🔵. |
+| `qt-review-loop` | Review → fix → re-review until clean, then files pre-existing defects as linked tickets and hands the ticket on. |
+| `qt-qa` | Adversarial QA: probes the running app, fixes what the change broke, hands the ticket on. |
+
+The stage skills work on their own or under `qt-commander`. Commander reads
+its pipeline from the board (`describe_workspace`), so a board with other
+columns needs no edits; team choices (which status runs which skill, when QA
+runs) are a short table at the top of the installed `qt-commander` skill.
+
 **Customising.** Edit the installed files and commit them with your project.
 Each `SKILL.md` carries a `metadata` stamp (`qt_skill_version`,
 `qt_skill_hash`) that lets `qt` tell your edits from upstream changes. Leave

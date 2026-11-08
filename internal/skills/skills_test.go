@@ -527,6 +527,17 @@ func TestEmbeddedSkills(t *testing.T) {
 			if strings.ContainsAny(f, " \t") {
 				t.Errorf("%s: file %q has whitespace (qt_skill_files is space-separated)", s.Name, f)
 			}
+			// Skills run on anyone's machine: no paths into one user's home.
+			// Reference sibling files relative to the skill's directory.
+			b, err := embedded.FS.ReadFile(s.Name + "/" + f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, bad := range []string{"~/", "/home/", "/Users/", "$HOME"} {
+				if strings.Contains(string(b), bad) {
+					t.Errorf("%s/%s: contains %q; skills must not hard-code home or user paths", s.Name, f, bad)
+				}
+			}
 		}
 		dir := t.TempDir()
 		if a, err := Install(embedded.FS, dir, s.Name, "test", false); err != nil || a != Installed {

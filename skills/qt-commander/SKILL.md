@@ -1,13 +1,15 @@
 ---
 name: qt-commander
-description: Drive quick-ticket tickets through the team's board with worker agents - one worktree per ticket, a fresh agent per stage (implement, QA, review), plan gates surfaced to the human, explicit hand-offs, then push and open the merge request. Use for "/qt-commander T-4 T-7", "run these tickets", or orchestrating several agents on the board. Runs workers through a pluggable backend (Herdr today).
+description: Drive quick-ticket tickets through the team's board with worker agents - one worktree per ticket, a fresh agent per stage (implement, QA, review), plan gates surfaced to the human, explicit hand-offs, then push and open the merge request. Use for "/qt-commander T-4 T-7", "/qt-commander auto", "run these tickets", "work the queue", or orchestrating several agents on the board. Runs workers through a pluggable backend (Herdr today).
 ---
 
 # qt-commander
 
 `/qt-commander T-4 T-7 [with QA] [fully auto]` takes hand-picked tickets from the
-board to open merge requests, in **the repo this session runs in**. You spawn,
-brief, watch and gate. **Workers do the work; you never do.**
+board to open merge requests, in **the repo this session runs in**.
+`/qt-commander auto [max N] [labels a:b,...]` keeps up to N tickets moving from
+the ready queue instead (*Auto mode*). You spawn, brief, watch and gate.
+**Workers do the work; you never do.**
 
 - **The board is the config.** The pipeline comes from `describe_workspace`; the
   team's choices are the *Team rules* below. This installed copy is the team's:
@@ -173,6 +175,29 @@ Per ticket, after the last stage reports:
 5. **stop** any remaining workers, then **teardown**. **The branch survives.**
 6. **Report**: per ticket, the merge request, the counts, what wasn't run, what
    you answered under `fully auto`.
+
+## Auto mode
+
+`auto` replaces hand-picking with a queue. Everything else (pipeline, briefs,
+gates, close-out) is the same per ticket.
+
+- **Slots:** up to N tickets in flight (default 5). Propose fewer if the repo's
+  dev server or e2e lane can't run twice at once.
+- **Filling a slot, you pick:** the worktree comes before the worker, so you need
+  the id first. `query_tickets(ready: true, order: "priority", labels)`, skip ids
+  already in flight, take the top one, then intake and *Per ticket* as usual. The
+  impl worker claims that id; if the claim is refused (someone else took it),
+  stop it, tear down, and fill the slot again.
+- **A slot frees** when its ticket finishes close-out or goes back to the ready
+  status. Each worker's **watch** is what wakes you to refill; stay in this one
+  session rather than re-invoking the skill.
+- **Gates queue.** When several workers wait at gates, surface them to the human
+  one at a time, most urgent ticket first. While any gate waits, start no new
+  tickets, but keep the running ones going.
+- **Stop** when the queue is empty (finish what's in flight), when the human says
+  so, or when only blocked tickets remain (report what blocks them).
+- **Exit summary:** completed (with merge requests), sent back, failed, not
+  started, each with ticket ids.
 
 ## Gates stop; close-out doesn't
 

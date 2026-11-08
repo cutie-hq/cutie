@@ -81,7 +81,8 @@ A ticket's route is impl → [QA if routed] → each review-type stage → close
   lease to the 300 s default.
   The backend's **watch** wakes you at least every half lease, so a lease only
   lapses if you're gone. Then the ticket stays, unleased, in the column it was
-  in (the Active column or a stage), and recovery picks it up (*Waiting*).
+  in (the ready status, the Active column or a stage), and recovery picks it up
+  (*Waiting*).
 - **Hand off between stages** in two calls: `advance(T-n, to: "<next stage>")`
   (it releases the lease), then claim it again from that stage. If that claim is
   refused, someone else took the ticket in between: report it, don't fight over it.
@@ -122,8 +123,9 @@ their own user-level CLAUDE.md, never in the repo.
 - `get_ticket` each, `fields: "+body,+comments"`. A ticket with no clear "Done
   when", or one already leased: ask before starting.
 - Claim the picked tickets that can start now (*Leases*). One that waits on another
-  picked ticket is claimed when your `complete` of that one lists it in
-  `unblocked`.
+  picked ticket is claimed when any `advance` or `complete` of yours lists it in
+  `unblocked` (on a board that marks review `satisfies_deps`, that's the advance
+  into review).
 - Note `git status` of this checkout. You never touch it beyond `git fetch`.
 
 ## 2. Per ticket: worktree and implement
@@ -132,8 +134,8 @@ their own user-level CLAUDE.md, never in the repo.
    `t-<n>-<slug>` from `origin/<default branch>`. Check that its HEAD equals the
    base you just fetched (an existing branch keeps its own HEAD; bring it up to
    date first). Record **`START`**, the literal SHA.
-   - **A dependency done but not merged yet** (you complete at close-out, before
-     the human merges): its code isn't on the default branch. Base this ticket on
+   - **A dependency not merged yet** (done at close-out before the human merges,
+     or only past a `satisfies_deps` stage): its code isn't on the default branch. Base this ticket on
      the dependency's branch instead and stack its merge request on that branch,
      saying so in the merge request and at the plan gate. Never build a
      dependent without the code it depends on.
@@ -216,7 +218,8 @@ timer of your harness running (about 14 minutes for a 30-minute lease, never
 `&`). On each wake, heartbeat and re-arm it, until the gate is answered.
 
 **After a restart or compaction**, rebuild state before anything else:
-`query_tickets` on the Active column and the stage statuses (`fields: "+lease"`),
+`query_tickets` on the ready status, the Active column and the stage statuses
+(`fields: "+lease"`),
 plus the backend's **list** (live workers and their worktrees). Heartbeat what you
 still hold. An unleased ticket there with a worktree of yours is one whose lease
 lapsed: claim it again from the column it's in. A live worker carries on; with

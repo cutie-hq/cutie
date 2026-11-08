@@ -73,12 +73,16 @@ func skillsResult(in skillsIn, version string) ([]skillState, map[string]map[str
 	for _, s := range all {
 		known = append(known, s.Name)
 	}
-	// Each name once: repeats would render and return the same skill again
-	// (an unbounded response for a tiny request), and the set is small.
+	// Each name once, and only known names: repeats would render the same
+	// skill again (an unbounded response for a tiny request). Rejecting an
+	// unknown name as soon as it's seen keeps names no longer than known.
 	names := known
 	if len(in.Names) > 0 {
 		names = nil
 		for _, n := range in.Names {
+			if !slices.Contains(known, n) {
+				return nil, nil, model.Invalid("no skill named %q", n).WithHint(fmt.Sprintf("skills: %v", known))
+			}
 			if !slices.Contains(names, n) {
 				names = append(names, n)
 			}
@@ -91,9 +95,6 @@ func skillsResult(in skillsIn, version string) ([]skillState, map[string]map[str
 	var states []skillState
 	files := map[string]map[string][]byte{}
 	for _, name := range names {
-		if !slices.Contains(known, name) {
-			return nil, nil, model.Invalid("no skill named %q", name).WithHint(fmt.Sprintf("skills: %v", known))
-		}
 		state, err := skillStateOf(name, installed[name], version)
 		if err != nil {
 			return nil, nil, err

@@ -3,12 +3,14 @@ package mcp_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -225,6 +227,32 @@ func TestGetSkills(t *testing.T) {
 	headD, filesD := getSkills(t, sess, map[string]any{"names": []string{"qt-qa", "qt-qa", "qt-qa"}})
 	if len(headD.Skills) != 1 || len(filesD) != 1 {
 		t.Fatalf("duplicate names: %d skills, %d files", len(headD.Skills), len(filesD))
+	}
+
+	// Input limits: many names stay cheap (unknown ones fail at once), and
+	// too many files or too many bytes are refused.
+	many := make([]string, 100000)
+	for i := range many {
+		many[i] = fmt.Sprintf("skill-%d", i)
+	}
+	start := time.Now()
+	resL, err := sess.CallTool(context.Background(), &sdk.CallToolParams{Name: "get_skills", Arguments: map[string]any{"names": many}})
+	if err != nil || !resL.IsError || time.Since(start) > 2*time.Second {
+		t.Fatalf("100k names: err %v, isError %v, took %s", err, resL != nil && resL.IsError, time.Since(start))
+	}
+	tooMany := map[string]string{}
+	for i := 0; i < 65; i++ {
+		tooMany[fmt.Sprintf("f%d.md", i)] = "x"
+	}
+	for label, files := range map[string]map[string]string{
+		"65 files":   tooMany,
+		"over 1 MiB": {"SKILL.md": strings.Repeat("x", 1<<20+1)},
+	} {
+		resL, err := sess.CallTool(context.Background(), &sdk.CallToolParams{Name: "get_skills", Arguments: map[string]any{
+			"names": []string{"quick-ticket"}, "installed": []map[string]any{{"name": "quick-ticket", "files": files}}}})
+		if err != nil || !resL.IsError {
+			t.Fatalf("%s accepted: %v", label, err)
+		}
 	}
 
 	// Unknown skill names are an error that lists the real ones.

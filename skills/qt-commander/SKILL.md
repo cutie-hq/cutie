@@ -62,7 +62,9 @@ A ticket's route is impl → [QA if routed] → each review-type stage → close
 - **Claim before you spawn**: `claim_next(status: <the ticket's status>, ids: ["T-n"], ttl_seconds: 1800)`.
   A refusal says why (leased by someone else, blocked, a container): report it and
   don't start that ticket.
-- **Keep them alive**: `heartbeat` every lease you hold **each time you wake**.
+- **Keep them alive**: `heartbeat(T-n, ttl_seconds: 1800)` every lease you hold
+  **each time you wake**. Always pass the ttl: without it a heartbeat resets the
+  lease to the 300 s default.
   The backend's **watch** wakes you at least every half lease, so a lease only
   lapses if you're gone, and then the tickets go back to their stage queues.
 - **Hand off between stages** in two calls: `advance(T-n, to: "<next stage>")`

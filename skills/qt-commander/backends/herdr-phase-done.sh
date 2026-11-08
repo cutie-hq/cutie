@@ -23,14 +23,16 @@
 #   GONE             the agent is no longer listed
 #
 # usage: herdr-phase-done.sh <agent> [--worktree PATH --base SHA] [--interval 30]
-#                      [--dwell 3] [--shell-dwell 40] [--max 840] [--report 60]
+#                      [--dwell 3] [--shell-dwell 20] [--max 840] [--report 60]
 #
 # --max defaults to 840 s, under half of qt-commander's 1800 s lease, so the
 # commander wakes in time to heartbeat even while a worker is still busy.
+# --shell-dwell (20 x 30 s = 600 s) must stay under --max / --interval, or
+# IDLE-WITH-SHELL could never fire.
 set -u
 agent="${1:?usage: herdr-phase-done.sh <agent> [--worktree PATH --base SHA] [--interval S] [--dwell N] [--shell-dwell N] [--max S] [--report N]}"
 shift
-wt=""; base=""; every=30; need=3; shell_need=40; max=840; report=60
+wt=""; base=""; every=30; need=3; shell_need=20; max=840; report=60
 while [ $# -gt 0 ]; do
   case "$1" in
     --worktree) wt="$2"; shift 2 ;;

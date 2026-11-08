@@ -126,6 +126,11 @@ func TestGetSkills(t *testing.T) {
 	if len(head.Skills) != 0 || head.How != "" || len(files) != 0 {
 		t.Fatalf("current: %+v", head)
 	}
+	raw, err := sess.CallTool(context.Background(), &sdk.CallToolParams{Name: "get_skills", Arguments: map[string]any{
+		"names": []string{"quick-ticket"}, "installed": []map[string]any{{"name": "quick-ticket", "hash": h}}}})
+	if err != nil || raw.Content[0].(*sdk.TextContent).Text != "{}" {
+		t.Fatalf("nothing to do must be {}, got %v %v", raw, err)
+	}
 
 	// Old hash and no files: outdated, asking for the files.
 	head, files = getSkills(t, sess, map[string]any{"names": []string{"quick-ticket"},
@@ -185,6 +190,15 @@ func TestGetSkills(t *testing.T) {
 	// An unstamped (hand-written) SKILL.md is merged, not overwritten.
 	if head := send("---\nname: quick-ticket\ndescription: ours\n---\n# Ours\n"); len(head.Skills) != 1 || head.Skills[0].State != "merge" {
 		t.Fatalf("unmanaged install: %+v", head)
+	}
+
+	// Newer wins over a conflict, as in the CLI: never merge older files over it.
+	nc, _ := skills.Render(embedded.FS, "qt-commander", "v9.0.0")
+	headN, _ := getSkills(t, sess, map[string]any{"names": []string{"qt-commander"},
+		"installed": []map[string]any{{"name": "qt-commander", "files": map[string]string{
+			"SKILL.md": string(nc["SKILL.md"]), "backends/herdr.md": "ours\n"}}}})
+	if len(headN.Skills) != 1 || headN.Skills[0].State != "newer" {
+		t.Fatalf("newer with a conflicting file: %+v", headN)
 	}
 
 	// Installed by a newer quick-ticket: left alone.

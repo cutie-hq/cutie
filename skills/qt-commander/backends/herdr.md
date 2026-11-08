@@ -88,7 +88,7 @@ for 3 samples in a row.
 |---|---|---|
 | FINISHED | at rest; prints the commits since base and the report's tail | check the board, read the report |
 | BLOCKED | blocked on 2 samples | **gate** |
-| IDLE-WITH-SHELL | idle for a long time but a shell is still listed | read the pane: a kept server (finished) or a long job (re-arm) |
+| IDLE-WITH-SHELL | idle and unchanged for 10 minutes but a shell is still listed | read the pane: a kept server (finished) or a long job (re-arm) |
 | TIMEOUT | still working after `--max` seconds | re-arm |
 | GONE | the agent is not listed | find out why |
 

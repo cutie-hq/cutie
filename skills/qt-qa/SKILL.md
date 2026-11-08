@@ -16,7 +16,8 @@ the team's or qt-commander's call.
   below, and report passed or failed with why.
 - **Claim first:** `claim_next(status: <QA stage>, ids: ["T-12"], ttl_seconds: 1800)`.
   If someone else holds the lease, stop and say so.
-- **Heartbeat** while probing; QA runs long.
+- **Heartbeat** while probing, with the same `ttl_seconds: 1800` (without it the
+  lease drops to 300 s); QA runs long.
 - **Comment** a breakage the next stage must know about as you find it, and
   **one outcome comment** at the end. Then hand off: plain `advance` (the next
   status in board order).

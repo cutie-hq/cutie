@@ -141,13 +141,14 @@ func skillStateOf(name string, inst installedSkill, version string) (string, err
 	if err != nil {
 		return "", err
 	}
+	// Same precedence as skills.Install: newer, then conflicts, then the rest.
 	switch {
+	case st.Newer:
+		return "newer", nil
 	case len(st.Conflicts) > 0:
 		return "merge", nil // local files where upstream would write: never overwrite them
 	case !st.Installed:
 		return "new", nil
-	case st.Newer:
-		return "newer", nil
 	case !st.Managed:
 		return "merge", nil
 	case !st.Outdated:
@@ -177,8 +178,9 @@ func addSkills(server *sdk.Server) {
 				b, _ := json.Marshal(map[string]any{"error": api.AsModelError(err)})
 				return &sdk.CallToolResult{IsError: true, Content: []sdk.Content{&sdk.TextContent{Text: string(b)}}}, nil, nil
 			}
-			head := map[string]any{"skills": states}
+			head := map[string]any{} // nothing to do: {} (never a null)
 			if len(states) > 0 {
+				head["skills"] = states
 				head["how"] = skillsHow
 			}
 			var buf bytes.Buffer

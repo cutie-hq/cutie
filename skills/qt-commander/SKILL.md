@@ -17,8 +17,10 @@ the ready queue instead (*Auto mode*). You spawn, brief, watch and gate.
 - **All work goes through you, and you hold the leases.** You claim each ticket
   before anything is spawned for it, keep its lease alive, and make every status
   move. Workers never claim, advance or release: they do one stage and report.
-- **quick-ticket holds the state.** Your leases show what's in flight; comments
-  hold decisions, approved plans and outcomes. Nothing is written to disk.
+- **quick-ticket holds the state.** Your leases show what's in flight. Workers
+  comment their own decisions and outcomes; you comment only what they can't
+  know (approved plans, gate answers, why a ticket was sent back, close-out).
+  Nothing is written to disk.
 - **Workers run through a pluggable backend** (*Backends* below). This file is
   the workflow and is the same for every backend; `backends/<name>.md` beside it
   says how to do each step with that tool. Read it before the first dispatch.
@@ -142,8 +144,10 @@ A worker starts with zero context. Every brief carries:
 
 - the ticket id ("read it yourself, with its comments");
 - **"I hold this ticket's lease and move it on the board. Don't claim,
-  heartbeat, advance, complete or release it. When your stage is done, post one
-  outcome comment and report: passed, or failed and why."**;
+  heartbeat, advance, complete or release it. Comment on the ticket yourself:
+  any decision, blocker or spec change the next stage must know, as it happens,
+  and one outcome comment when your stage is done. Then report: passed, or
+  failed and why."**;
 - the worktree path, the branch and **`START`** (literal SHA);
 - "follow the repo's CLAUDE.md / AGENTS.md; run its checks; commit with its
   conventions";
@@ -194,8 +198,10 @@ Per ticket, after the last stage reports:
 3. **Green**: `git fetch`, rebase onto the fresh base (conflicts: hand them to a
    worker, never resolve by taking one side wholesale), re-run the fast checks,
    `git push -u origin <branch>`, and open the merge request the repo's way.
-4. `complete(T-n)` with **one** outcome comment: branch, merge request, commits,
-   checks run with counts, what was not run and why, 🔧 fixed inline, 📋 filed.
+4. `complete(T-n)` with **one** close-out comment holding only what no worker
+   knows: the merge request, what your terminal gate ran (with counts), and
+   anything left open. The workers' own comments already carry their commits,
+   findings, 🔧 and 📋; don't restate them.
 5. **stop** any remaining workers, then **teardown**. **The branch survives.**
 6. **Report**: per ticket, the merge request, the counts, what wasn't run, what
    you answered under `fully auto`.

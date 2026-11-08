@@ -56,8 +56,14 @@ hard-code a status name another team might not have.
   questions. Open with one or two plain sentences: what is wrong or wanted, and
   why it matters. Then the spec, then a **Done when** list that someone else could
   check.
-- **Comment, don't rewrite.** Progress, decisions and outcomes are comments. Edit
-  the body only when the spec itself changes, and say so in a comment.
+- **Comment what the next reader needs, as you learn it.** Whoever works the
+  ticket comments directly: one outcome comment when the stage ends, plus, as
+  they happen, any decision that narrows or changes the spec, a blocker you found,
+  or why something can't be done as written. Never progress logs ("starting
+  tests now"): every comment is input for every agent that reads the ticket
+  later.
+- **Comment, don't rewrite.** Edit the body only when the spec itself changes,
+  and say so in a comment.
 - **Not doing it:** move it to the team's cancelled status with a comment saying
   why. Tickets are never deleted; the history stays.
 - **Edits race.** Pass `if_version` when you change something another agent may be

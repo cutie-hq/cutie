@@ -109,7 +109,8 @@ const batchDesc = `Apply several operations atomically (all or nothing). ops is 
   {"op":"create","ref":"$a","title":"...", ...create fields...}
   {"op":"update","id":"T-12" or "$a", ...update fields...}
   {"op":"comment","id":"...","body":"..."}
-  {"op":"complete"|"advance"|"release","id":"..."}
+  {"op":"complete"|"release","id":"..."}
+  {"op":"advance","id":"...","to":"in_review"}   (to is optional; default: the next status)
 Refs ($name) defined by a create can be used as id, parent or depends_on in later ops.`
 
 func describe(v *api.Vocabulary) string {

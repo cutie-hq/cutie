@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"syscall"
@@ -74,6 +75,11 @@ func reader() *client.Client {
 func ctx() context.Context { return context.Background() }
 
 func main() {
+	// `go install …@vX.Y.Z` builds carry the module version; prefer it over
+	// "dev" (skill stamps compare it to spot installs by a newer qt).
+	if bi, ok := debug.ReadBuildInfo(); ok && version == "dev" && strings.HasPrefix(bi.Main.Version, "v") {
+		version = bi.Main.Version
+	}
 	root := &cobra.Command{
 		Use: "qt", Short: "quick-ticket CLI", Version: version, SilenceUsage: true,
 		PersistentPreRunE: func(*cobra.Command, []string) error { return loadConfig() },
@@ -89,7 +95,7 @@ func main() {
 		simpleGet("vocab", "/v1/vocabulary", "Statuses, labels and settings"),
 		simpleGet("stats", "/v1/stats", "Workspace counts: by status, ready, blocked, leased"),
 		historyCmd(),
-		syncCmd())
+		syncCmd(), skillCmd())
 	root.AddCommand(serverCmds()...)
 	if err := root.Execute(); err != nil {
 		os.Exit(1)

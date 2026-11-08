@@ -608,6 +608,29 @@ draft above. Where they conflict, this section wins.
   encoding/json: `omitempty` = optional (absent, never null); a pointer
   without it is nullable; `jsonschema:"..."` tags are descriptions and
   `enum:"..."` restricts values. MCP (`/mcp`) is not in the spec.
+- **Agent skills are files the user owns, not a plugin.** Skills encode team
+  conventions, so they will be edited. They live in `skills/<name>/`
+  (SKILL.md + helpers), are embedded in `qt`, and `qt skill install` writes
+  them to `.claude/skills/` (git root) or `~/.claude/skills/`. The installed
+  SKILL.md gets a stamp under the Agent Skills `metadata` map:
+  `qt_skill_version`, `qt_skill_hash` (sha256 over the files as written,
+  stamp removed) and, when there are helpers, `qt_skill_files`. Recomputing
+  the hash detects local edits, and comparing it with the embedded skill's
+  hash detects upstream changes. Edited skills are never overwritten without
+  `--force`, and files dropped upstream are left in place. After a hand
+  merge, `install --merged` moves the stamp to the current upstream hash
+  without touching content, so the skill stays "modified" but is no longer
+  "outdated" until upstream changes again. `qt_skill_files` entries must stay
+  inside the skill directory: they must pass `fs.ValidPath`, and all reads
+  and writes go through `os.Root`, so a symlink can't escape it. Hashes
+  normalise CRLF so `core.autocrlf` checkouts don't read as edits. A stamp
+  from a newer semver `qt` is left alone by an older one, so teammates on
+  mixed versions don't revert each other's committed skills. Only semver
+  release builds can be ordered (`-X main.version`, or the module version
+  from `go install …@vX.Y.Z`); `dev` and bare-SHA builds never count as
+  newer. `qt skill diff`
+  shows installed → built-in, i.e. exactly what `--force` would change
+  (`internal/skills`; small LCS diff, no new dependency).
 
 ### Measured (laptop: Ryzen 7 7840HS, consumer NVMe, loopback)
 

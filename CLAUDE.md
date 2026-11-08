@@ -189,10 +189,14 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 - Go: `make test` (race), `make vet`, gofmt. After changing a route or a
   wire type: `make openapi`, then `make openapi-check` once committed. API tests run against real
   SQLite in temp dirs — never mock the store.
-- Sync, watch, replica or commit-path changes: run the chaos harness and
-  require `PASS`:
+- The chaos harness is for crash/recovery code, not everyday changes. Run it
+  (and require `PASS`) only when touching `internal/store`, the `Tenant`
+  commit/ack path, `internal/watch`, `internal/replica`, or cursor/resume
+  handling (`/v1/ws`, watch, changes):
   `make build && bin/qtchaos -duration 2m` (`-seed N` reproduces a schedule;
-  `-scenario restore|evict` for targeted cases).
+  `-scenario restore|evict` for targeted cases). Engine semantics that only
+  emit existing event types are covered by `make test`: the store round-trip
+  test replays the log and checks the projections match.
 - UI changes: `npm run check`, then drive the real stack (`make dev`, or
   `bin/qt serve` + `bin/qtsim -speed 20` against a production build) in
   Playwright. Check frame times, not just correctness; compare the browser's

@@ -60,7 +60,7 @@ qt skill show quick-ticket       # print to stdout, for agents that don't read .
 | Skill | What it does |
 |---|---|
 | `quick-ticket` | Day-to-day use: claim, work, hand off, plan work as tickets. |
-| `qt-commander` | Drives hand-picked tickets through the board's stages with worker agents (one worktree per ticket, plan gates, explicit hand-offs, merge requests). Needs [Herdr](https://herdr.dev). |
+| `qt-commander` | Drives hand-picked tickets through the board's stages with worker agents (one worktree per ticket, plan gates, explicit hand-offs, merge requests). Workers run through a pluggable backend: [Herdr](https://herdr.dev) today, more to come. |
 | `qt-review` | One read-only review pass over a diff, findings ranked 🔴🟠🟡🔵. |
 | `qt-review-loop` | Review → fix → re-review until clean, then files pre-existing defects as linked tickets and hands the ticket on. |
 | `qt-qa` | Adversarial QA: probes the running app, fixes what the change broke, hands the ticket on. |

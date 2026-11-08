@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# phase-done.sh: has this Herdr worker agent finished its stage?
+# herdr-phase-done.sh: has this Herdr worker agent finished its stage?
 #
 # Run it as a background job of your agent harness (never `&`): it exits with
 # one line saying what happened, then details.
@@ -22,10 +22,10 @@
 #   TIMEOUT          --max seconds passed; still working (re-arm)
 #   GONE             the agent is no longer listed
 #
-# usage: phase-done.sh <agent> [--worktree PATH --base SHA] [--interval 30]
+# usage: herdr-phase-done.sh <agent> [--worktree PATH --base SHA] [--interval 30]
 #                      [--dwell 3] [--shell-dwell 40] [--max 7000] [--report 60]
 set -u
-agent="${1:?usage: phase-done.sh <agent> [--worktree PATH --base SHA] [--interval S] [--dwell N] [--shell-dwell N] [--max S] [--report N]}"
+agent="${1:?usage: herdr-phase-done.sh <agent> [--worktree PATH --base SHA] [--interval S] [--dwell N] [--shell-dwell N] [--max S] [--report N]}"
 shift
 wt=""; base=""; every=30; need=3; shell_need=40; max=7000; report=60
 while [ $# -gt 0 ]; do

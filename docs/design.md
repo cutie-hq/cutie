@@ -557,7 +557,11 @@ draft above. Where they conflict, this section wins.
   Workers share whatever token their session has, since a lease means "being
   worked on", not who. State lives on the board (leases, plus comments for
   approved plans and outcomes), not in files, and the skills hard-code no
-  paths (a test checks this).
+  paths (a test checks this). **Backends are pluggable:** the workflow uses
+  only a small set of operations (workspace, start, send, watch, gate, stop,
+  list, teardown), and each backend is a `backends/<name>.md` implementing
+  them. Herdr is the first; others (T-11) add a file without touching the
+  workflow.
 - **Hand-picked claims (`ids`).** `claim_next` takes an `ids` filter (at
   most 100) rather than a separate `claim(id)` op, so one call covers a
   single pick and a set, ordered like any claim (priority, then age). The

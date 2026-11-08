@@ -1,6 +1,6 @@
 ---
 name: qt-commander
-description: Drive quick-ticket tickets through the team's board with worker agents - one worktree per ticket, a fresh agent per stage (implement, QA, review), plan gates surfaced to the human, explicit hand-offs, then push and open the merge request. Use for "/qt-commander T-4 T-7", "run these tickets", or orchestrating several agents on the board. Requires Herdr.
+description: Drive quick-ticket tickets through the team's board with worker agents - one worktree per ticket, a fresh agent per stage (implement, QA, review), plan gates surfaced to the human, explicit hand-offs, then push and open the merge request. Use for "/qt-commander T-4 T-7", "run these tickets", or orchestrating several agents on the board. Runs workers through a pluggable backend (Herdr today).
 ---
 
 # qt-commander
@@ -14,14 +14,15 @@ brief, watch and gate. **Workers do the work; you never do.**
   edit it.
 - **quick-ticket holds the state.** Leases show what's being worked on; comments
   hold decisions, approved plans and outcomes. Nothing is written to disk.
-- **The backend is Herdr**, and its mechanics are in `herdr.md` beside this file:
-  read it before the first dispatch. If `HERDR_ENV` isn't `1`, stop: other
-  backends are not yet supported.
+- **Workers run through a pluggable backend** (*Backends* below). This file is
+  the workflow and is the same for every backend; `backends/<name>.md` beside it
+  says how to do each step with that tool. Read it before the first dispatch.
 
 ## Team rules (edit these)
 
 | Rule | Default |
 |---|---|
+| Backend | `herdr` (`backends/herdr.md`) |
 | Stage skills (status name → skill) | `*review*` → `/qt-review-loop` · `*qa*` → `/qt-qa` |
 | QA runs for | label `qa:required`, "with QA" on the command, or label `area:web` (UI-visible) |
 | Doing column | none |
@@ -46,6 +47,28 @@ A ticket's route is impl → [QA if routed] → each review-type stage → close
 **Every move is an explicit `advance`/`complete`**: each brief names its hand-off,
 and nothing moves on claim.
 
+## Backends
+
+A backend is how workers get a place to run and how you talk to them. Herdr is the
+only one implemented so far, and more are coming. The workflow below uses only
+these operations, so a new backend is one more `backends/<name>.md` that
+implements them, with no change to this file:
+
+| Operation | What it must do |
+|---|---|
+| **workspace** | Create a worktree for a ticket's branch from a given base in this repo, and return its path. |
+| **start** | Start a named worker agent in that worktree with a permission mode (plan or auto), a model and an effort. Verify it really started, in that directory. |
+| **send** | Deliver a brief to a worker without blocking on it. |
+| **watch** | Run as a background job and wake you when the worker has *finished*, is *blocked* at a gate, or has *gone*. Never poll from your own turns. |
+| **gate** | Show a blocked worker's gate (plan dialog, question, permission prompt), and answer it: approve, approve with feedback, or pick options. |
+| **stop** | Exit a worker and close its place, after the next stage's place exists. |
+| **list** | Live workers and their directories, for recovery. |
+| **teardown** | Remove a ticket's worktree and keep its branch. |
+
+**Choosing:** use the *Backend* team rule. If its file isn't beside this one, or
+its preconditions fail (each backend file starts with them), stop and say which
+backends exist. Don't fall back to a different one silently.
+
 ## 1. Intake
 
 - `get_plan` for the picked ids. Order them by `depends_on`. A dependency outside
@@ -57,13 +80,14 @@ and nothing moves on claim.
 
 ## 2. Per ticket: worktree and implement
 
-1. `git fetch origin --prune`, then create a worktree for branch `t-<n>-<slug>` from
-   `origin/<default branch>` (`herdr.md`). Check that its HEAD equals the base you
-   just fetched. Record **`START`**, the literal SHA.
+1. `git fetch origin --prune`, then **workspace**: a worktree for branch
+   `t-<n>-<slug>` from `origin/<default branch>`. Check that its HEAD equals the
+   base you just fetched (an existing branch keeps its own HEAD; bring it up to
+   date first). Record **`START`**, the literal SHA.
 2. Bootstrap the worktree as the repo's CLAUDE.md / README says (installs,
    generated files), or tell the worker to.
-3. Start the impl worker **in plan mode** and send its brief (below). Arm the
-   watcher (*Waiting*).
+3. **start** the impl worker (`impl-t<n>`) **in plan mode**, **send** its brief
+   (below), and **watch** it.
 4. **Plan gate.** When it blocks at the plan dialog, read the plan file it names,
    **and open the files it touches**. Then surface to the human: what the plan gets
    wrong about the code, what it leaves undecided, what it doesn't know from the
@@ -76,10 +100,9 @@ and nothing moves on claim.
 ## 3. QA (only when routed), then review
 
 When a worker reports, confirm on the board that the ticket moved where its brief
-said (`get_ticket`) and that its commits are on the branch. Then **create the next
-stage's tab first, close the finished worker's tab**, and dispatch the next stage
-in the same worktree with a fresh agent. A worker left alive keeps committing
-behind the next stage.
+said (`get_ticket`) and that its commits are on the branch. Then **start** the next
+stage's fresh worker in the same worktree, and only then **stop** the finished one.
+A worker left alive keeps committing behind the next stage.
 
 - QA brief: `/qt-qa T-n`, BASE = `START`. Provenance only; never your hunches
   about where bugs are.
@@ -102,7 +125,7 @@ A worker starts with zero context. Every brief carries:
 - **minimal change**: "change only what this ticket needs. A defect you didn't
   cause: fix it only if trivial (🔧, its own commit, at most 3), otherwise report it
   as a 📋 draft with a plain-language abstract";
-- the process rules from `herdr.md`, verbatim;
+- the process rules (below), verbatim;
 - impl only: "plan first; after approval build, run the checks, commit, hand off,
   and report the commits and the test counts". Put the build and commit steps in
   the opening brief, or the approved plan ends as uncommitted work.
@@ -110,24 +133,27 @@ A worker starts with zero context. Every brief carries:
 Withhold your hypotheses about where bugs are. Give a known failure its whole
 mechanism, not just its name.
 
+**Process rules** (paste into every brief, verbatim):
+
+> Start anything long-lived as a background job of your harness. Never `&`, `nohup`
+> or `( ... & )`. Stop what you started through the harness that started it, or by
+> the pid you captured at spawn. Never signal a process by pattern (`pkill -f`,
+> `pgrep -f | xargs kill`): every checkout's dev server has the same command line,
+> so a pattern kill takes them all. Never stop or reuse a server or container you
+> didn't start; if a port you need is taken, report it.
+
 ## Waiting
 
-Dispatch, then start `phase-done.sh` (beside this file) as a **background job of
-your harness**, never `&`:
-
-```bash
-bash <this skill's dir>/phase-done.sh <agent> --worktree <path> --base <START>
-```
-
-It wakes you on FINISHED, BLOCKED, IDLE-WITH-SHELL, TIMEOUT (re-arm) or GONE.
-The board confirms: read the ticket's status and lease. **Re-arm after every
-interaction** with a worker. Don't loop on `wait_for_changes`: each call costs a
-turn, and it can't see a plan gate.
+After each **send**, **watch** the worker: a background job that wakes you when it
+finishes, blocks at a gate or goes away. The board confirms: read the ticket's
+status and lease. **Re-watch after every interaction** with a worker. Don't loop on
+`wait_for_changes` from your own turns: each call costs a turn, and it can't see a
+plan gate.
 
 **After a restart or compaction**, rebuild state before anything else:
-`query_tickets` for the picked ids (`fields: "+lease"`) plus `herdr agent list`.
-A ticket whose lease lapsed with no live worker: re-dispatch its stage from the
-stage it's in.
+`query_tickets` for the picked ids (`fields: "+lease"`) plus the backend's
+**list**. A ticket whose lease lapsed with no live worker: re-dispatch its stage
+from the stage it's in.
 
 ## 4. Close-out (run it, don't ask)
 
@@ -144,8 +170,7 @@ Per ticket, after the last stage reports:
    `git push -u origin <branch>`, and open the merge request the repo's way.
 4. `complete(T-n)` with **one** outcome comment: branch, merge request, commits,
    checks run with counts, what was not run and why, 🔧 fixed inline, 📋 filed.
-5. **Tear down**: exit the workers, close their tabs, remove the worktree. **The
-   branch survives.**
+5. **stop** any remaining workers, then **teardown**. **The branch survives.**
 6. **Report**: per ticket, the merge request, the counts, what wasn't run, what
    you answered under `fully auto`.
 

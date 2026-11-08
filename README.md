@@ -49,7 +49,7 @@ plain files you own, not a plugin, so edit them to match your conventions.
 These commands need no server or token:
 
 ```sh
-qt skill list                    # built-in skills; status: - / installed / outdated / modified
+qt skill list                    # built-in skills: - / installed / outdated / modified / unmanaged
 qt skill install                 # all of them into <git root>/.claude/skills (--user: ~/.claude/skills, --dir PATH)
 qt skill install quick-ticket    # or just some
 qt skill show quick-ticket       # print to stdout, for agents that don't read .claude/skills
@@ -60,12 +60,14 @@ Each `SKILL.md` carries a `metadata` stamp (`qt_skill_version`,
 `qt_skill_hash`) that lets `qt` tell your edits from upstream changes. Leave
 the stamp in place.
 
-**Updating.** After upgrading `qt`, run `qt skill install`: unedited skills
-update in place, and edited ones are skipped with a note. For a skipped
-skill, `qt skill diff <name>` shows exactly what `install --force` would
-change (installed → built-in). Merge the parts you want by hand, or take
-the new version with `qt skill install <name> --force`. Files removed
-upstream are never deleted.
+**Updating.** After upgrading `qt`, run `qt skill install`. Unedited skills
+update in place, and edited skills with nothing new upstream are kept. An
+edited skill that also changed upstream is skipped with a note. For a
+skipped skill, `qt skill diff <name>` shows exactly what `install --force`
+would change (installed → built-in). Either merge the parts you want by hand
+and run `qt skill install <name> --merged` to mark it current while keeping
+your edits, or take the new version with `qt skill install <name> --force`.
+Files removed upstream are never deleted.
 
 The HTTP API is described by an OpenAPI 3.1 document generated from the
 code: `GET /v1/openapi.json`, also committed as

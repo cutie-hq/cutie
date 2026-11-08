@@ -176,6 +176,85 @@ func TestRefuseModified(t *testing.T) {
 	}
 }
 
+func TestCustomisedSkillLifecycle(t *testing.T) {
+	dir := t.TempDir()
+	v1 := demoFS(demoMD, "")
+	install(t, v1, dir, false)
+	p := filepath.Join(dir, "demo", "SKILL.md")
+	edit := func(old, new string) {
+		t.Helper()
+		b := read(t, p)
+		if !strings.Contains(b, old) {
+			t.Fatalf("%q not in SKILL.md", old)
+		}
+		if err := os.WriteFile(p, []byte(strings.Replace(b, old, new, 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edit("Line one.", "Our rule.")
+
+	// Edited, nothing new upstream: kept, not an error.
+	if st := state(t, v1, dir); st.String() != "modified" {
+		t.Fatalf("after edit: %s", st)
+	}
+	if a := install(t, v1, dir, false); a != Kept {
+		t.Fatalf("install over current edit = %s", a)
+	}
+
+	// Upstream changes: skipped; merge by hand, then mark merged.
+	v2 := demoFS(strings.Replace(demoMD, "Line two.", "Line 2.", 1), "")
+	if a := install(t, v2, dir, false); a != Skipped {
+		t.Fatalf("install over edit with upstream change = %s", a)
+	}
+	edit("Line two.", "Line 2.")
+	if err := MarkMerged(v2, dir, "demo", "v2"); err != nil {
+		t.Fatal(err)
+	}
+	st := state(t, v2, dir)
+	if st.String() != "modified" || st.Version != "v2" {
+		t.Fatalf("after merge: %+v", st)
+	}
+	if got := read(t, p); !strings.Contains(got, "Our rule.\nLine 2.\n") {
+		t.Fatalf("MarkMerged changed content:\n%s", got)
+	}
+	if a := install(t, v2, dir, false); a != Kept {
+		t.Fatalf("install after merge = %s", a)
+	}
+	// The next upstream change is detected again.
+	v3 := demoFS(strings.Replace(demoMD, "Line two.", "Line 2.", 1)+"More.\n", "")
+	if st := state(t, v3, dir); st.String() != "modified, outdated" {
+		t.Fatalf("after next upstream change: %s", st)
+	}
+	if err := MarkMerged(v3, t.TempDir(), "demo", "v3"); err == nil {
+		t.Fatal("MarkMerged on a missing install succeeded")
+	}
+}
+
+func TestStampFilesStayInsideSkillDir(t *testing.T) {
+	dir := t.TempDir()
+	secret := filepath.Join(dir, "secret.txt")
+	if err := os.WriteFile(secret, []byte("TOP-SECRET\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	v1 := demoFS(demoMD, "")
+	install(t, v1, dir, false)
+	p := filepath.Join(dir, "demo", "SKILL.md")
+	b := strings.Replace(read(t, p), "---\n\n# Demo", "  qt_skill_files: ../secret.txt\n---\n\n# Demo", 1)
+	if err := os.WriteFile(p, []byte(b), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if st := state(t, v1, dir); !st.Modified {
+		t.Fatalf("traversal entry not flagged: %+v", st)
+	}
+	d, err := Diff(v1, dir, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(d, "SECRET") || strings.Contains(d, "..") {
+		t.Fatalf("diff read outside the skill dir:\n%s", d)
+	}
+}
+
 func TestDiffShowsLocalEditsAndRemovedFiles(t *testing.T) {
 	dir := t.TempDir()
 	install(t, demoFS(demoMD, "helper v1\n"), dir, false)

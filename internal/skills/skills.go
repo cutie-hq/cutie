@@ -207,7 +207,16 @@ func status(dir, name, upHash string) (State, error) {
 	}
 	st.Managed = true
 	st.Version = stamp[keyVersion]
-	st.files = append([]string{skillFile}, strings.Fields(stamp[keyFiles])...)
+	st.files = []string{skillFile}
+	for _, f := range strings.Fields(stamp[keyFiles]) {
+		// The stamp is user-editable (and committed); never let it point
+		// outside the skill directory.
+		if !fs.ValidPath(f) || f == skillFile {
+			st.Modified = true
+			continue
+		}
+		st.files = append(st.files, f)
+	}
 	installed := map[string][]byte{skillFile: body}
 	for _, f := range st.files[1:] {
 		b, err := os.ReadFile(filepath.Join(dir, name, filepath.FromSlash(f)))
@@ -234,12 +243,15 @@ const (
 	Installed   Action = "installed"   // fresh install
 	Updated     Action = "updated"     // unmodified install brought up to date
 	Unchanged   Action = "unchanged"   // already current
+	Kept        Action = "kept"        // has local edits, nothing new upstream
 	Overwritten Action = "overwritten" // local edits replaced (force)
 	Skipped     Action = "skipped"     // local edits kept (no force)
 )
 
 // Install writes the embedded skill to dir/<name>, stamping SKILL.md with
-// version. A modified or unmanaged install is skipped unless force is set.
+// version. Local edits are kept: an edited skill with nothing new upstream is
+// Kept, and one with upstream changes (or an unmanaged SKILL.md) is Skipped,
+// unless force is set.
 func Install(src fs.FS, dir, name, version string, force bool) (Action, error) {
 	s, up, err := upstream(src, name)
 	if err != nil {
@@ -252,13 +264,16 @@ func Install(src fs.FS, dir, name, version string, force bool) (Action, error) {
 	}
 	act := Installed
 	switch {
-	case st.Installed && st.Modified && !force:
+	case !st.Installed:
+	case st.Modified && !force && st.Managed && !st.Outdated:
+		return Kept, nil
+	case st.Modified && !force:
 		return Skipped, nil
-	case st.Installed && st.Modified:
+	case st.Modified:
 		act = Overwritten
-	case st.Installed && !st.Outdated:
+	case !st.Outdated:
 		return Unchanged, nil
-	case st.Installed:
+	default:
 		act = Updated
 	}
 	stamp := map[string]string{keyVersion: version, keyHash: hash}
@@ -283,6 +298,35 @@ func Install(src fs.FS, dir, name, version string, force bool) (Action, error) {
 		}
 	}
 	return act, nil
+}
+
+// MarkMerged records that a customised skill has been merged with the current
+// upstream by hand: it moves the stamp to the embedded version and hash and
+// leaves the content alone. Afterwards the skill reads as modified (it still
+// differs from upstream) but not outdated, until upstream changes again.
+func MarkMerged(src fs.FS, dir, name, version string) error {
+	s, up, err := upstream(src, name)
+	if err != nil {
+		return err
+	}
+	p := filepath.Join(dir, name, skillFile)
+	md, err := os.ReadFile(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%s is not installed in %s", name, dir)
+	}
+	if err != nil {
+		return err
+	}
+	body, _ := unstamp(md)
+	stamp := map[string]string{keyVersion: version, keyHash: contentHash(up)}
+	if len(s.Files) > 1 {
+		stamp[keyFiles] = strings.Join(s.Files[1:], " ")
+	}
+	out, err := addStamp(body, stamp)
+	if err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	return os.WriteFile(p, out, 0o644)
 }
 
 // Diff returns a unified diff from the installed copy (stamp removed) to the

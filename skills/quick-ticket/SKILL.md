@@ -18,7 +18,7 @@ configured (`qt --help`).
    call `heartbeat` before it runs out, or claim with a longer `ttl_seconds`.
 3. **Finish with one call.** `complete` marks it done and lists the tickets it
    unblocked. To hand off to the next stage (e.g. review), use `advance`. If
-   you can't finish, `release` it with a comment saying where you got to.
+   you can't finish, `add_comment` saying where you got to, then `release`.
 
 ## Planning work
 

@@ -174,16 +174,28 @@ func skillShowCmd() *cobra.Command {
 
 func skillInstallCmd() *cobra.Command {
 	var t skillTarget
-	var force bool
+	var force, merged bool
 	cmd := &cobra.Command{Use: "install [name...]", Short: "Install or update skills (all by default); edited skills are skipped without --force",
 		RunE: func(_ *cobra.Command, a []string) error {
 			dir, err := t.path()
 			if err != nil {
 				return err
 			}
+			if merged && len(a) == 0 {
+				return errors.New("--merged needs the skill names you merged by hand")
+			}
 			names, err := skillNames(a)
 			if err != nil {
 				return err
+			}
+			if merged {
+				for _, n := range names {
+					if err := skills.MarkMerged(embedded.FS, dir, n, version); err != nil {
+						return err
+					}
+					fmt.Printf("%-14s marked merged with %s\n", n, version)
+				}
+				return nil
 			}
 			skipped := 0
 			for _, n := range names {
@@ -192,9 +204,13 @@ func skillInstallCmd() *cobra.Command {
 					return err
 				}
 				line := string(act)
-				if act == skills.Skipped {
+				switch act {
+				case skills.Kept:
+					line += " (local edits; nothing new upstream)"
+				case skills.Skipped:
 					skipped++
-					line += ": has local edits (qt skill diff " + n + ", then edit or install --force)"
+					line += ": local edits and upstream changes (qt skill diff " + n +
+						", merge by hand then install --merged " + n + ", or install --force)"
 				}
 				fmt.Printf("%-14s %s\n", n, line)
 			}
@@ -206,6 +222,8 @@ func skillInstallCmd() *cobra.Command {
 		}}
 	t.flags(cmd)
 	cmd.Flags().BoolVar(&force, "force", false, "overwrite skills that have local edits")
+	cmd.Flags().BoolVar(&merged, "merged", false, "after merging upstream changes into an edited skill by hand: mark it current, keeping your edits")
+	cmd.MarkFlagsMutuallyExclusive("force", "merged")
 	return cmd
 }
 

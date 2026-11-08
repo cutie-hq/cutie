@@ -617,7 +617,11 @@ draft above. Where they conflict, this section wins.
   stamp removed) and, when there are helpers, `qt_skill_files`. Recomputing
   the hash detects local edits, and comparing it with the embedded skill's
   hash detects upstream changes. Edited skills are never overwritten without
-  `--force`, and files dropped upstream are left in place. `qt skill diff`
+  `--force`, and files dropped upstream are left in place. After a hand
+  merge, `install --merged` moves the stamp to the current upstream hash
+  without touching content, so the skill stays "modified" but is no longer
+  "outdated" until upstream changes again. `qt_skill_files` entries must stay
+  inside the skill directory (`fs.ValidPath`). `qt skill diff`
   shows installed → built-in, i.e. exactly what `--force` would change
   (`internal/skills`; small LCS diff, no new dependency).
 

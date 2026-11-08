@@ -12,13 +12,21 @@ configured (`qt --help`).
 ## Doing a ticket
 
 1. **Claim, don't read-then-claim.** `claim_next` leases the most urgent ready
-   ticket and returns its full spec in one call. To take a specific one, pass
-   `ids: ["T-12"]`; if it can't be claimed, the response says why.
+   ticket, moves it into the first active status (e.g. `in_progress`) and
+   returns its full spec in one call. To take a specific one, pass
+   `ids: ["T-12"]`; if it can't be claimed, the response says why. A later
+   stage claims from its own queue the same way: `status: "in_review"`.
 2. **Keep the lease alive.** Leases expire (default 5 minutes). On long work
    call `heartbeat` before it runs out, or claim with a longer `ttl_seconds`.
-3. **Finish with one call.** `complete` marks it done and lists the tickets it
-   unblocked. To hand off to the next stage (e.g. review), use `advance`. If
-   you can't finish, `add_comment` saying where you got to, then `release`.
+3. **Finish with one call.** `complete` moves the ticket to done. `advance`
+   moves it to the next status (e.g. review or QA) and releases your lease so
+   that stage's agent can claim it. Both return `unblocked`: tickets that just
+   became claimable. Dependents unblock when a ticket reaches done, or earlier
+   at any status the team marked `satisfies_deps` (e.g. review, for stacked
+   PRs). Solo or small teams can just `complete`; teams with review or QA
+   columns `advance` through them (`describe_workspace` lists the statuses in
+   order). If you can't finish, `add_comment` saying where you got to, then
+   `release`.
 
 ## Planning work
 

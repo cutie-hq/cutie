@@ -45,10 +45,22 @@ claude mcp add --transport http quick-ticket http://localhost:8080/mcp \
 
 ### Agent skills
 
-`qt` carries agent skills (Agent Skills format: a `SKILL.md` plus helper
-files) that teach agents how your team uses quick-ticket. They install as
-plain files you own, not a plugin, so edit them to match your conventions.
-These commands need no server or token:
+quick-ticket ships agent skills (Agent Skills format: a `SKILL.md` plus
+helper files) that teach agents how your team uses quick-ticket. They install
+as plain files you own, not a plugin, so edit them to match your conventions.
+
+**Over MCP (no `qt` needed).** In Claude Code, run
+`/mcp__quick-ticket__install-skills` (other MCP clients list `install-skills`
+in their prompt menu), or just ask the agent to install the quick-ticket
+skills. It asks whether to install into this repo (`.claude/skills`, committed
+for the team) or globally. A repo install also drafts the skills' *customise
+here* sections (commander's team rules, label conventions) from your board and
+the repo's CLAUDE.md, and confirms them with you. Run it again to upgrade: the
+agent merges your team's edits into the new versions and shows you the result.
+Non-MCP clients can fetch the same files from `GET /v1/skills`.
+
+**With the `qt` binary.** These commands need no server or token, and write
+the same files, without the tailoring or merge help:
 
 ```sh
 qt skill list                    # built-in skills and their state (installed, outdated, modified, …)
@@ -57,12 +69,28 @@ qt skill install quick-ticket    # or just some
 qt skill show quick-ticket       # print to stdout, for agents that don't read .claude/skills
 ```
 
+| Skill | What it does |
+|---|---|
+| `quick-ticket` | Day-to-day use: claim, work, hand off, plan work as tickets. |
+| `qt-commander` | Drives hand-picked tickets through the board's stages with worker agents (one worktree per ticket, plan gates, explicit hand-offs, merge requests). Workers run through a pluggable backend: [Herdr](https://herdr.dev) today, more to come. |
+| `qt-review` | One read-only review pass over a diff, findings ranked 🔴🟠🟡🔵. |
+| `qt-review-loop` | Review → fix → re-review until clean, then files pre-existing defects as linked tickets and hands the ticket on. |
+| `qt-qa` | Adversarial QA: probes the running app, fixes what the change broke, hands the ticket on. |
+
+The stage skills work on their own or under `qt-commander`. Commander reads
+its pipeline from the board (`describe_workspace`), so a board with other
+columns needs no edits; team choices (which status runs which skill, when QA
+runs) are a short table at the top of the installed `qt-commander` skill. The
+backend is each person's own: commander detects it per session (Herdr when
+`HERDR_ENV=1`), so teammates can use different ones.
+
 **Customising.** Edit the installed files and commit them with your project.
 Each `SKILL.md` carries a `metadata` stamp (`qt_skill_version`,
 `qt_skill_hash`) that lets `qt` tell your edits from upstream changes. Leave
 the stamp in place.
 
-**Updating.** After upgrading `qt`, run `qt skill install`. Unedited skills
+**Updating.** Over MCP, run the install prompt again. With the binary, after
+upgrading `qt`, run `qt skill install`. Unedited skills
 update in place, and edited skills with nothing new upstream are kept. An
 edited skill that also changed upstream is skipped with a note. For a
 skipped skill, `qt skill diff <name>` shows exactly what `install --force`

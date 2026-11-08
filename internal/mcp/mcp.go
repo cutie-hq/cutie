@@ -67,7 +67,8 @@ Workflow for doing work:
 Planning: use batch to create an epic, its children and their depends_on edges atomically with $refs.
 Dependencies drive scheduling: a ticket is only claimable once everything it depends_on is done.
 "Blocked" is derived, never a status. Tickets with open children are containers and are not claimable.
-Responses are terse; absent fields are empty or false. Ask for more with fields (e.g. "+body" or "all").`
+Responses are terse; absent fields are empty or false. Ask for more with fields (e.g. "+body" or "all").
+Agent skills for working this board: run the install-skills prompt, or ask to install the quick-ticket skills (get_skills).`
 
 type srv struct {
 	svc   *api.Service
@@ -102,6 +103,7 @@ func newServer(ctx context.Context, svc *api.Service, a model.Actor) *sdk.Server
 	add(server, &sdk.Tool{Name: "ticket_history", Description: "Everything that happened to one ticket (edits, status changes, leases, comments), oldest first.", Annotations: ro}, s.history)
 	add(server, &sdk.Tool{Name: "workspace_stats", Description: "Counts by status and category, plus ready, blocked and leased totals.", Annotations: ro}, s.stats)
 	add(server, &sdk.Tool{Name: "describe_workspace", Description: "Statuses (with categories), known labels with counts, and settings.", Annotations: ro}, s.describe)
+	addSkills(server)
 	return server
 }
 

@@ -1,0 +1,134 @@
+# qt-commander backend: Herdr
+
+Implements qt-commander's backend operations with [Herdr](https://herdr.dev), a
+terminal workspace manager for coding agents.
+
+**Preconditions:** this session runs inside Herdr (`HERDR_ENV` is `1`), and
+`herdr` is on the `PATH`. This is how qt-commander detects Herdr. **The installed binary is the authority on syntax**: run
+`herdr --skill` once per session and read it. This file covers what that doesn't:
+the traps met when one agent session drives others.
+
+## The operations
+
+| Operation | Herdr |
+|---|---|
+| workspace | `herdr worktree create` → a linked workspace for the ticket |
+| start | a new tab in that workspace, then `herdr agent start` |
+| send | `herdr agent prompt` (no `--wait`) |
+| watch | `herdr-phase-done.sh` beside this file, as a harness background job |
+| gate | `herdr agent read --source visible`, then `herdr agent send-keys` |
+| stop | create the next tab first, then `/exit` the agent and `herdr tab close` |
+| list | `herdr agent list` (name, status, cwd) |
+| teardown | `herdr worktree remove`, while one tab is still open |
+
+## workspace
+
+```bash
+git fetch origin --prune
+herdr worktree create --cwd "$(git rev-parse --show-toplevel)" --branch t-12-slug \
+  --base origin/<default branch> --label T-12 --no-focus
+# .result.workspace.workspace_id → the ticket's workspace
+# .result.root_pane.pane_id      → the first worker's pane
+# .result.worktree.path          → the worktree path; use it, never guess one
+```
+
+- **An existing branch** is checked out where it is, and `--base` is ignored. Read
+  `git -C <path> log --oneline -1` before dispatching.
+- One tab per stage, labelled with the stage. Agent names are `<stage>-t<n>`
+  (`impl-t12`, `qa-t12`, `rev-t12`): unique among live agents, matching
+  `[a-z][a-z0-9_-]{0,31}`.
+
+## start
+
+```bash
+herdr agent start impl-t12 --kind claude --pane <pane> -- \
+  --name impl-t12 --permission-mode plan --model <model> --effort <effort>
+```
+
+- **The agent's own flags go after `--`.** Without them the start succeeds and the
+  agent comes up in its default mode, and you find out much later when it stalls on
+  approvals. Check `argv` in the response.
+- **Pass both `--model` and `--effort`, every time.** A spawned agent gets the
+  user's saved default, not yours.
+- **`--name` = the agent name**, so the session title matches the address.
+- Impl starts with `--permission-mode plan`; QA and review with `auto`.
+- `agent_pane_busy` straight after creating a tab means the shell isn't ready:
+  wait a few seconds and retry on the same pane.
+- Confirm the agent is in `herdr agent list` **with the cwd you meant**. A worker
+  started in the wrong checkout works on the wrong branch, and its output looks
+  plausible.
+
+## send
+
+1. Write the brief through a **quoted** heredoc to a temp file (`mktemp`), never an
+   inline double-quoted string. Briefs are full of backticks, and an unquoted
+   heredoc runs them in your shell.
+2. `herdr agent prompt <name> "$(cat "$brief")"`, **without** `--wait`.
+3. Then, in a **separate** call, start **watch**.
+
+Never put a blocking call last in a compound command, and never escape one with
+`&`: the agent then works with nothing watching it. `agent prompt --wait` is not a
+watcher either; sent to an agent mid-turn, it can hang without returning.
+
+Phrase briefs plainly. Wording like "you have standing approval to proceed without
+anyone" reads as creating an unsupervised agent and gets refused.
+
+## watch
+
+```bash
+bash <this file's dir>/herdr-phase-done.sh <agent> --worktree <path> --base <START>
+```
+
+Run it as a background job of your harness. It samples every 30 s and counts a
+worker at rest when it is `done`/`idle` with no running shell and an unchanged pane
+for 3 samples in a row.
+
+| Outcome | Meaning | Do |
+|---|---|---|
+| FINISHED | at rest; prints the commits since base and the report's tail | check the board, read the report |
+| BLOCKED | blocked on 2 samples | **gate** |
+| IDLE-WITH-SHELL | idle for a long time but a shell is still listed | read the pane: a kept server (finished) or a long job (re-arm) |
+| TIMEOUT | still working after `--max` seconds | re-arm |
+| GONE | the agent is not listed | find out why |
+
+A single `done` sample proves nothing: agents pass through `done` between turns
+while a background shell runs.
+
+## gate
+
+`blocked` covers the plan dialog, a question form and ordinary permission prompts.
+Never send keys on the status alone:
+
+- Read it with `herdr agent read <name> --source visible` (other sources fail while
+  blocked).
+- **Check and act in one call**, so nobody else answers the gate between your read and
+  your key:
+  `herdr agent read <name> --source visible | grep -q '<expected text>' && herdr agent send-keys <name> enter`.
+  A gate belongs to the human or to you, never both at once.
+- **Plan dialog:** option 1 approves and continues in auto mode. To approve with
+  changes, send `esc`, then send the feedback with `agent prompt`; the agent
+  revises and shows the dialog again.
+- **Question form:** a tab bar of questions plus a Submit tab. `left`/`right` switch
+  tabs, `up`/`down` move, `enter` selects. It offers Submit while questions are
+  still unanswered, so read the pane after each key. Report every question and its
+  options to the human.
+- **Ghost text** (predicted input shown in the box) looks like typing but isn't.
+  Ignore it.
+
+## stop
+
+A worker that has reported is still live: a message wakes it, and it can keep
+committing on a branch that has moved on.
+
+1. Create the next stage's tab **first**: closing a workspace's last tab closes the
+   workspace.
+2. Ask any follow-up questions, then `herdr agent prompt <name> "/exit"`, confirm
+   the pane is back at a shell, and `herdr tab close <tab>`.
+
+## teardown
+
+Exit the workers and check `git status --short`. Then run `herdr worktree remove`
+while one tab is still open: if the last tab closes first, the workspace goes and
+the worktree stays on disk (finish with `git worktree remove <path>`). Never
+`--force` past files you didn't create. Removing a worktree whose commits exist
+nowhere else discards work; ask first.

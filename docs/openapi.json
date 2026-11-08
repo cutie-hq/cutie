@@ -494,6 +494,69 @@
         "x-required-scope": "admin"
       }
     },
+    "/v1/skills": {
+      "get": {
+        "operationId": "listSkills",
+        "summary": "Agent skills, as files to install",
+        "description": "Every built-in agent skill with its files, SKILL.md stamped exactly as `qt skill install` writes it. Write the files verbatim into a skills directory, one subdirectory per skill. MCP clients can use the get_skills tool, which also handles upgrades.\n\nRequires `read` scope.",
+        "tags": [
+          "skills"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "read"
+      }
+    },
+    "/v1/skills/{name}": {
+      "get": {
+        "operationId": "getSkill",
+        "summary": "One agent skill, as files to install",
+        "description": "Requires `read` scope.",
+        "tags": [
+          "skills"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "Ticket id, e.g. T-12 (the T- prefix is optional)",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillFiles"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "read"
+      }
+    },
     "/v1/snapshot": {
       "get": {
         "operationId": "getSnapshot",
@@ -2604,6 +2667,45 @@
         "required": [
           "strict_labels",
           "ready_status"
+        ],
+        "additionalProperties": false
+      },
+      "SkillFiles": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "files": {
+            "type": "object",
+            "description": "path within the skill's directory -\u003e content",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "files"
+        ],
+        "additionalProperties": false
+      },
+      "SkillsResponse": {
+        "type": "object",
+        "properties": {
+          "skills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillFiles"
+            }
+          }
+        },
+        "required": [
+          "skills"
         ],
         "additionalProperties": false
       },

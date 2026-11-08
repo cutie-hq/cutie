@@ -1,6 +1,6 @@
 ---
 name: qt-commander
-description: Drive quick-ticket tickets through the team's board with worker agents - one worktree per ticket, a fresh agent per stage (implement, QA, review), plan gates surfaced to the human, explicit hand-offs, then push and open the merge request. Use for "/qt-commander T-4 T-7", "/qt-commander auto", "run these tickets", "work the queue", or orchestrating several agents on the board. Runs workers through a pluggable backend (Herdr today).
+description: Drive quick-ticket tickets through the team's board with worker agents - one worktree per ticket, a fresh agent per stage (implement, review, QA), plan gates surfaced to the human, explicit hand-offs, then push and open the merge request. Use for "/qt-commander T-4 T-7", "/qt-commander auto", "run these tickets", "work the queue", or orchestrating several agents on the board. Runs workers through a pluggable backend (Herdr today).
 ---
 
 # qt-commander
@@ -34,7 +34,7 @@ the board and the repo, and an upgrade merge keeps them.
 | Rule | Default |
 |---|---|
 | Stage skills (status name → skill) | `*review*` → `/qt-review-loop` · `*qa*` → `/qt-qa` |
-| QA runs for | label `qa:required`, "with QA" on the command, or label `area:web` (UI-visible) |
+| QA runs for | label `qa:required`, "with QA" on the command, or the label for UI-visible changes (e.g. `area:web`) |
 | Active column | the first active status with no stage skill (e.g. `in_progress`); `none` keeps tickets in the ready status while worked |
 | Implement | Opus, medium |
 | QA | Opus, high |
@@ -62,13 +62,15 @@ From `describe_workspace`:
   ready, advance into it and claim it again there, so the board shows the ticket
   in progress. With `none` (or no such status), the ticket stays in ready and
   your lease shows the work.
-- **Stages**: active statuses, in board order, that match a stage skill (e.g.
-  `in_qa`, `in_review`). Any other active status is skipped by hand-offs.
+- **Stages**: active statuses that match a stage skill (e.g. `in_review`,
+  `in_qa`). Any other active status is skipped by hand-offs.
 - **End**: the first done status. You `complete` at close-out.
-- No QA status on the board but QA requested? Say so. A team adds one in the board
-  settings as an active status before review (e.g. `in_qa`).
 
-A ticket's route is impl → [QA if routed] → each review-type stage → close-out.
+A ticket's route is impl → each review-type stage → QA (if routed) → close-out.
+QA goes after review so it probes the code that ships, review's fixes included.
+**No QA status on the board** (the default board has none)? QA still runs: the
+ticket stays in the review status, under your lease, while the QA worker works.
+A team that wants QA visible adds an active status after review (e.g. `in_qa`).
 **Every move is your explicit `advance`/`complete`**; nothing moves on claim.
 
 ## Leases
@@ -83,7 +85,8 @@ A ticket's route is impl → [QA if routed] → each review-type stage → close
   lapses if you're gone. Then the ticket stays, unleased, in the column it was
   in (the ready status, the Active column or a stage), and recovery picks it up
   (*Waiting*).
-- **Hand off between stages** in two calls: `advance(T-n, to: "<next stage>")`
+- **Hand off between stages** in two calls (none when the next stage runs in the
+  same status, as QA does on a board without a QA status: keep the lease): `advance(T-n, to: "<next stage>")`
   (it releases the lease), then claim it again from that stage. If that claim is
   refused, someone else took the ticket in between: report it, don't fight over it.
 - **Send work back** (changes requested, QA found what it couldn't fix, a red
@@ -152,7 +155,7 @@ their own user-level CLAUDE.md, never in the repo.
      headed `Plan (approved by <who>)`. A re-dispatched worker builds from it.
    - With changes: dismiss, send the feedback, re-arm, review the revision.
 
-## 3. QA (only when routed), then review
+## 3. Review, then QA (only when routed)
 
 When a worker reports, read its outcome (its report and its comment on the
 ticket) and check its commits are on the branch. Then you decide:
@@ -164,12 +167,12 @@ ticket) and check its commits are on the branch. Then you decide:
 - **Stage failed** (review hit its cap with 🔴 open, QA found breakage it couldn't
   fix): send it back (*Leases*), **stop** the worker, tear down, and report.
 
-- QA brief: `/qt-qa T-n`, BASE = `START`. Provenance only; never your hunches
-  about where bugs are.
 - Review brief: `/qt-review-loop T-n <START>`, plus "run each reviewer pass on
   <Review model and effort>". Start the review worker itself at the Implement
-  setting: the effort goes into finding defects, not into typing fixes. Review
-  goes last because it re-reviews its own fixes.
+  setting: the effort goes into finding defects, not into typing fixes.
+- QA brief: `/qt-qa T-n`, BASE = `START`. Provenance only; never your hunches
+  about where bugs are. QA's own fixes are small and come with a test; your
+  terminal gate checks them.
 
 ## Briefs
 
@@ -223,7 +226,8 @@ timer of your harness running (about 14 minutes for a 30-minute lease, never
 plus the backend's **list** (live workers and their worktrees). Heartbeat what you
 still hold. An unleased ticket there with a worktree of yours is one whose lease
 lapsed: claim it again from the column it's in. A live worker carries on; with
-none, re-dispatch that stage.
+none, re-dispatch that stage. In a status that review and QA share, the outcome
+comments say which stage the ticket reached.
 
 ## 4. Close-out (run it, don't ask)
 

@@ -553,7 +553,9 @@ draft above. Where they conflict, this section wins.
   implementation queue, active statuses with a stage skill (`qt-qa`,
   `qt-review-loop`) are stages, and the first active status without one
   (e.g. `in_progress`) is the *active column*, where a ticket sits while it is
-  implemented (team rule; `none` keeps it in the ready status). Every
+  implemented (team rule; `none` keeps it in the ready status). QA, when
+  routed, runs after review, so it probes the code that ships; a board with
+  no QA status runs it in the review status. Every
   ticket goes through the commander, which **holds the lease** from before the
   worker is spawned until close-out: it heartbeats on every wake, makes every
   move (`advance` then re-claim at each stage, `complete` after pushing and

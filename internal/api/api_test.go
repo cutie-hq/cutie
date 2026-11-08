@@ -356,7 +356,9 @@ func TestSkillsServedAsInstalled(t *testing.T) {
 	if r := e.do(e.read, "GET", "/v1/skills/qt-commander", nil); r.code != 200 || !strings.Contains(r.raw, `"backends/herdr.md"`) {
 		t.Fatalf("one skill: %d %s", r.code, r.raw[:min(len(r.raw), 200)])
 	}
-	if r := e.do(e.read, "GET", "/v1/skills/nope", nil); r.code != 404 {
-		t.Fatalf("unknown skill: %d", r.code)
+	for _, bad := range []string{"/v1/skills/nope", "/v1/skills/a%2Fb", "/v1/skills/.."} {
+		if r := e.do(e.read, "GET", bad, nil); r.code != 404 {
+			t.Fatalf("%s: %d %s", bad, r.code, r.raw)
+		}
 	}
 }

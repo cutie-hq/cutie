@@ -14,12 +14,16 @@ the team's or qt-commander's call.
 - **Started by a commander?** It holds the lease and moves the ticket: skip the
   claim, heartbeat and hand-off steps here. Comment on the ticket yourself as
   below, and report passed or failed with why.
-- **Claim first:** `claim_next(status: <QA stage>, ids: ["T-12"], ttl_seconds: 1800)`.
+- **Claim first:** `claim_next(status: <QA stage>, ids: ["T-12"], ttl_seconds: 1800)`,
+  where the QA stage is the status the ticket sits in (on a board without a QA
+  status, QA runs in the review status, after review).
   If someone else holds the lease, stop and say so.
-- **Heartbeat** while probing; QA runs long.
+- **Heartbeat** while probing, with the same `ttl_seconds: 1800` (without it the
+  lease drops to 300 s); QA runs long.
 - **Comment** a breakage the next stage must know about as you find it, and
   **one outcome comment** at the end. Then hand off: plain `advance` (the next
-  status in board order).
+  status in board order). QA in the review status (no QA status)? Leave the
+  ticket there for whoever opens the merge request, and `release` it.
 - **Broken and you can't fix it:** comment what breaks, then
   `advance(id, to: <the ready status>)`.
 

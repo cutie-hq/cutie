@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -1004,12 +1003,11 @@ func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) getSkill(w http.ResponseWriter, r *http.Request) error {
+	// Any lookup failure (unknown or malformed name, e.g. "a/b") is a 404:
+	// the embedded FS can't fail otherwise.
 	sk, err := skills.Get(embedded.FS, r.PathValue("name"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return model.NotFound("no skill named %q", r.PathValue("name")).WithHint("GET /v1/skills lists them")
-	}
 	if err != nil {
-		return err
+		return model.NotFound("no skill named %q", r.PathValue("name")).WithHint("GET /v1/skills lists them")
 	}
 	f, err := s.skillFiles(sk)
 	if err != nil {

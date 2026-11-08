@@ -297,8 +297,11 @@ func (g *gen) operation(rt *route) *operation {
 
 	for _, m := range pathParam.FindAllStringSubmatch(rt.Path, -1) {
 		desc := "Ticket id, e.g. T-12 (the T- prefix is optional)"
-		if strings.HasPrefix(rt.Path, "/v1/tokens") {
+		switch {
+		case strings.HasPrefix(rt.Path, "/v1/tokens"):
 			desc = "Token id from GET /v1/tokens"
+		case strings.HasPrefix(rt.Path, "/v1/skills"):
+			desc = "Skill name from GET /v1/skills, e.g. quick-ticket"
 		}
 		op.Parameters = append(op.Parameters, parameter{Name: m[1], In: "path", Required: true, Description: desc, Schema: &schema{Type: "string"}})
 	}

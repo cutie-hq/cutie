@@ -23,7 +23,8 @@ hard-code a status name another team might not have.
    **Claiming never moves the ticket.** It stays in its column, and your lease
    is what shows you're working on it.
 2. **Keep the lease alive.** Leases expire (default 5 minutes). Claim with a
-   `ttl_seconds` that fits the work, and `heartbeat` at about half the ttl. A
+   `ttl_seconds` that fits the work, and `heartbeat` at about half the ttl, passing
+   the same `ttl_seconds` (without it the lease drops to the 300 s default). A
    lease says you are working on it *now*: hold several when you really are
    (tickets done as one change), and `release` any you've stopped touching,
    because a lease blocks everyone else from claiming it.

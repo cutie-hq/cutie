@@ -1,15 +1,16 @@
 ---
 name: qt-commander
-description: Drive quick-ticket tickets through the team's board with worker agents - one worktree per ticket, a fresh agent per stage (implement, QA, review), plan gates surfaced to the human, explicit hand-offs, then push and open the merge request. Use for "/qt-commander T-4 T-7", "/qt-commander auto", "run these tickets", "work the queue", or orchestrating several agents on the board. Runs workers through a pluggable backend (Herdr today).
+description: Drive quick-ticket tickets through the team's board with worker agents - one worktree per ticket, a fresh agent per stage (implement, review, QA), plan gates surfaced to the human, explicit hand-offs, then push and open the merge request. Use for "/qt-commander T-4 T-7", "/qt-commander auto", "run these tickets", "work the queue", or orchestrating several agents on the board. Runs workers through a pluggable backend (Herdr today).
 ---
 
 # qt-commander
 
-`/qt-commander T-4 T-7 [with QA] [fully auto] [backend: <name>]` takes hand-picked tickets from the
+`/qt-commander T-4 T-7 [with QA] [fully auto] [backend: <name>] [impl: <model> <effort>]` takes hand-picked tickets from the
 board to open merge requests, in **the repo this session runs in**.
 `/qt-commander auto [max N] [labels a:b,...]` keeps up to N tickets moving from
 the ready queue instead (*Auto mode*). You spawn, brief, watch and gate.
-**Workers do the work; you never do.**
+**Workers do the work; you never do.** You judge plans against the code and run
+the terminal gate, so run this session on a strong model (e.g. Opus, high).
 
 - **The board is the config.** The pipeline comes from `describe_workspace`; the
   team's choices are the *Team rules* below. This installed copy is the team's:
@@ -33,10 +34,23 @@ the board and the repo, and an upgrade merge keeps them.
 | Rule | Default |
 |---|---|
 | Stage skills (status name → skill) | `*review*` → `/qt-review-loop` · `*qa*` → `/qt-qa` |
-| QA runs for | label `qa:required`, "with QA" on the command, or label `area:web` (UI-visible) |
+| QA runs for | label `qa:required`, "with QA" on the command, or the label for UI-visible changes (e.g. `area:web`) |
 | Active column | the first active status with no stage skill (e.g. `in_progress`); `none` keeps tickets in the ready status while worked |
-| Models | implement: strongest model, high effort (higher for hard designs); QA, review: strongest, high |
+| Implement | Opus, medium |
+| QA | Opus, high |
+| Review | reviewer passes on Opus, xhigh; the worker applying fixes at the Implement setting |
+| Conflict resolution | Opus, high |
 | Merge request | as the repo's CLAUDE.md / README says |
+
+**Models are always explicit.** Start every worker with both the model and the
+effort from these rows. Never rely on the session default: an agent started
+without them gets whatever its user last picked in `/model`.
+- **Per run:** `impl: <model> <effort>` on the command overrides Implement.
+- **Hard ticket** (a wide refactor, a tricky design): you may raise Implement's
+  effort for it. Say so in the plan-gate summary, so the human sees it before
+  work starts.
+- **Per person:** someone who can't or won't use these (say, no Opus on their
+  plan) states their own in their user-level CLAUDE.md, which wins over the rows.
 
 ## The pipeline
 
@@ -48,13 +62,15 @@ From `describe_workspace`:
   ready, advance into it and claim it again there, so the board shows the ticket
   in progress. With `none` (or no such status), the ticket stays in ready and
   your lease shows the work.
-- **Stages**: active statuses, in board order, that match a stage skill (e.g.
-  `in_qa`, `in_review`). Any other active status is skipped by hand-offs.
+- **Stages**: active statuses that match a stage skill (e.g. `in_review`,
+  `in_qa`). Any other active status is skipped by hand-offs.
 - **End**: the first done status. You `complete` at close-out.
-- No QA status on the board but QA requested? Say so. A team adds one in the board
-  settings as an active status before review (e.g. `in_qa`).
 
-A ticket's route is impl → [QA if routed] → each review-type stage → close-out.
+A ticket's route is impl → each review-type stage → QA (if routed) → close-out.
+QA goes after review so it probes the code that ships, review's fixes included.
+**No QA status on the board** (the default board has none)? QA still runs: the
+ticket stays in the review status, under your lease, while the QA worker works.
+A team that wants QA visible adds an active status after review (e.g. `in_qa`).
 **Every move is your explicit `advance`/`complete`**; nothing moves on claim.
 
 ## Leases
@@ -62,10 +78,15 @@ A ticket's route is impl → [QA if routed] → each review-type stage → close
 - **Claim before you spawn**: `claim_next(status: <the ticket's status>, ids: ["T-n"], ttl_seconds: 1800)`.
   A refusal says why (leased by someone else, blocked, a container): report it and
   don't start that ticket.
-- **Keep them alive**: `heartbeat` every lease you hold **each time you wake**.
+- **Keep them alive**: `heartbeat(T-n, ttl_seconds: 1800)` every lease you hold
+  **each time you wake**. Always pass the ttl: without it a heartbeat resets the
+  lease to the 300 s default.
   The backend's **watch** wakes you at least every half lease, so a lease only
-  lapses if you're gone, and then the tickets go back to their stage queues.
-- **Hand off between stages** in two calls: `advance(T-n, to: "<next stage>")`
+  lapses if you're gone. Then the ticket stays, unleased, in the column it was
+  in (the ready status, the Active column or a stage), and recovery picks it up
+  (*Waiting*).
+- **Hand off between stages** in two calls (none when the next stage runs in the
+  same status, as QA does on a board without a QA status: keep the lease): `advance(T-n, to: "<next stage>")`
   (it releases the lease), then claim it again from that stage. If that claim is
   refused, someone else took the ticket in between: report it, don't fight over it.
 - **Send work back** (changes requested, QA found what it couldn't fix, a red
@@ -105,8 +126,9 @@ their own user-level CLAUDE.md, never in the repo.
 - `get_ticket` each, `fields: "+body,+comments"`. A ticket with no clear "Done
   when", or one already leased: ask before starting.
 - Claim the picked tickets that can start now (*Leases*). One that waits on another
-  picked ticket is claimed when your `complete` of that one lists it in
-  `unblocked`.
+  picked ticket is claimed when any `advance` or `complete` of yours lists it in
+  `unblocked` (on a board that marks review `satisfies_deps`, that's the advance
+  into review).
 - Note `git status` of this checkout. You never touch it beyond `git fetch`.
 
 ## 2. Per ticket: worktree and implement
@@ -115,6 +137,11 @@ their own user-level CLAUDE.md, never in the repo.
    `t-<n>-<slug>` from `origin/<default branch>`. Check that its HEAD equals the
    base you just fetched (an existing branch keeps its own HEAD; bring it up to
    date first). Record **`START`**, the literal SHA.
+   - **A dependency not merged yet** (done at close-out before the human merges,
+     or only past a `satisfies_deps` stage): its code isn't on the default branch. Base this ticket on
+     the dependency's branch instead and stack its merge request on that branch,
+     saying so in the merge request and at the plan gate. Never build a
+     dependent without the code it depends on.
 2. Bootstrap the worktree as the repo's CLAUDE.md / README says (installs,
    generated files), or tell the worker to.
 3. **start** the impl worker (`impl-t<n>`) **in plan mode**, **send** its brief
@@ -128,7 +155,7 @@ their own user-level CLAUDE.md, never in the repo.
      headed `Plan (approved by <who>)`. A re-dispatched worker builds from it.
    - With changes: dismiss, send the feedback, re-arm, review the revision.
 
-## 3. QA (only when routed), then review
+## 3. Review, then QA (only when routed)
 
 When a worker reports, read its outcome (its report and its comment on the
 ticket) and check its commits are on the branch. Then you decide:
@@ -140,10 +167,12 @@ ticket) and check its commits are on the branch. Then you decide:
 - **Stage failed** (review hit its cap with 🔴 open, QA found breakage it couldn't
   fix): send it back (*Leases*), **stop** the worker, tear down, and report.
 
+- Review brief: `/qt-review-loop T-n <START>`, plus "run each reviewer pass on
+  <Review model and effort>". Start the review worker itself at the Implement
+  setting: the effort goes into finding defects, not into typing fixes.
 - QA brief: `/qt-qa T-n`, BASE = `START`. Provenance only; never your hunches
-  about where bugs are.
-- Review brief: `/qt-review-loop T-n <START>`. Review goes last because it re-reviews
-  its own fixes.
+  about where bugs are. QA's own fixes are small and come with a test; your
+  terminal gate checks them.
 
 ## Briefs
 
@@ -187,11 +216,18 @@ first.** **Re-watch after every interaction** with a worker. Don't loop on
 `wait_for_changes` from your own turns: each call costs a turn, and it can't see a
 plan gate.
 
+**While a gate waits for the human**, nothing else wakes you, so keep a background
+timer of your harness running (about 14 minutes for a 30-minute lease, never
+`&`). On each wake, heartbeat and re-arm it, until the gate is answered.
+
 **After a restart or compaction**, rebuild state before anything else:
-`query_tickets` for your tickets (`fields: "+lease"`) plus the backend's **list**,
-and heartbeat what you still hold. A lease that lapsed: claim the ticket again
-from the stage it's in. A live worker carries on; with none, re-dispatch the
-stage.
+`query_tickets` on the ready status, the Active column and the stage statuses
+(`fields: "+lease"`),
+plus the backend's **list** (live workers and their worktrees). Heartbeat what you
+still hold. An unleased ticket there with a worktree of yours is one whose lease
+lapsed: claim it again from the column it's in. A live worker carries on; with
+none, re-dispatch that stage. In a status that review and QA share, the outcome
+comments say which stage the ticket reached.
 
 ## 4. Close-out (run it, don't ask)
 
@@ -220,12 +256,15 @@ gates, close-out) is the same per ticket.
 
 - **Slots:** up to N tickets in flight (default 5). Propose fewer if the repo's
   dev server or e2e lane can't run twice at once.
-- **Filling a slot:** `claim_next(labels, ttl_seconds: 1800)` leases the most
-  urgent ready ticket for you in one call, so nothing else can take it. Then intake
-  and *Per ticket* as usual. A ticket that turns out not to be startable (unclear
-  "Done when"): comment why, `release` it, and claim the next.
+- **Filling a slot:** `query_tickets(ready: true, order: "priority", labels)`,
+  skip ids in flight and ids you've passed over this run, and claim the top one
+  (`claim_next(ids: [...], ttl_seconds: 1800)`). Then intake and *Per ticket* as
+  usual. A ticket that turns out not to be startable (unclear "Done when"):
+  comment why, `release` it, add it to your passed-over list, and fill the slot
+  again. Without that list you'd claim the same ticket straight back.
 - **A slot frees** when its ticket finishes close-out or goes back to the ready
-  status. Each worker's **watch** is what wakes you to refill; stay in this one
+  status. A ticket you sent back goes on the passed-over list too: it needs a
+  human's look before another attempt, not an immediate retry. Each worker's **watch** is what wakes you to refill; stay in this one
   session rather than re-invoking the skill.
 - **Gates queue.** When several workers wait at gates, surface them to the human
   one at a time, most urgent ticket first. While any gate waits, start no new

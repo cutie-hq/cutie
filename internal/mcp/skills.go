@@ -1,12 +1,15 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"runtime/debug"
 	"slices"
+	"strings"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -32,7 +35,7 @@ After this JSON, each file follows as its own text block whose first line is "==
 - outdated: call get_skills again for that skill, with files = every file in its directory (path -> content).
 - merge: the team edited this skill. Show the user how their copy differs from the new files, merge their edits into the new files (team edits usually sit under the "customise here" sections), keep the new SKILL.md's metadata stamp lines exactly, confirm with the user, then write.
 - newer: leave it alone; a newer quick-ticket installed it.
-Repo install with any skill new: tailor the "customise here" sections for this team. Read describe_workspace (statuses, labels) and the repo's CLAUDE.md/README, then draft qt-commander's Team rules (which statuses run which stage skill, when QA runs, the merge request convention) and quick-ticket's Labels section. Active column defaults to the board's first active status with no stage skill (e.g. in_progress), where tickets sit while being implemented; keep that default unless the team says otherwise. Ask only what you can't read, confirm, write, and suggest committing the skills.
+Repo install with any skill new: tailor the "customise here" sections for this team. Read describe_workspace (statuses, labels) and the repo's CLAUDE.md/README, then draft qt-commander's Team rules (which statuses run which stage skill, when QA runs (which label marks UI-visible changes; QA runs after review, and on a board without a QA status it runs in the review status, so don't ask the team to add one), the merge request convention, and the models and efforts for each worker: propose the defaults and ask which the team wants) and quick-ticket's Labels section. Active column defaults to the board's first active status with no stage skill (e.g. in_progress), where tickets sit while being implemented; keep that default unless the team says otherwise. Ask only what you can't read, confirm, write, and suggest committing the skills.
 Finish by reporting what was installed, updated, merged and left alone.`
 
 type skillsIn struct {
@@ -70,9 +73,20 @@ func skillsResult(in skillsIn, version string) ([]skillState, map[string]map[str
 	for _, s := range all {
 		known = append(known, s.Name)
 	}
-	names := in.Names
-	if len(names) == 0 {
-		names = known
+	// Each name once, and only known names: repeats would render the same
+	// skill again (an unbounded response for a tiny request). Rejecting an
+	// unknown name as soon as it's seen keeps names no longer than known.
+	names := known
+	if len(in.Names) > 0 {
+		names = nil
+		for _, n := range in.Names {
+			if !slices.Contains(known, n) {
+				return nil, nil, model.Invalid("no skill named %q", n).WithHint(fmt.Sprintf("skills: %v", known))
+			}
+			if !slices.Contains(names, n) {
+				names = append(names, n)
+			}
+		}
 	}
 	installed := map[string]installedSkill{}
 	for _, s := range in.Installed {
@@ -81,9 +95,6 @@ func skillsResult(in skillsIn, version string) ([]skillState, map[string]map[str
 	var states []skillState
 	files := map[string]map[string][]byte{}
 	for _, name := range names {
-		if !slices.Contains(known, name) {
-			return nil, nil, model.Invalid("no skill named %q", name).WithHint(fmt.Sprintf("skills: %v", known))
-		}
 		state, err := skillStateOf(name, installed[name], version)
 		if err != nil {
 			return nil, nil, err
@@ -129,6 +140,12 @@ func skillStateOf(name string, inst installedSkill, version string) (string, err
 	local := make(map[string][]byte, len(inst.Files))
 	size := 0
 	for p, c := range inst.Files {
+		// Keys are paths inside the skill's own directory ("SKILL.md",
+		// "backends/herdr.md"). Anything else would never match and read as
+		// "not installed", telling the agent to overwrite the team's files.
+		if !fs.ValidPath(p) || p == "." {
+			return "", model.Invalid("%s: file path %q must be relative to the skill's directory, e.g. SKILL.md", name, p)
+		}
 		size += len(p) + len(c)
 		local[p] = []byte(c)
 	}
@@ -139,12 +156,17 @@ func skillStateOf(name string, inst installedSkill, version string) (string, err
 	if err != nil {
 		return "", err
 	}
+	// Same precedence as skills.Install: newer, then conflicts, then the rest.
 	switch {
-	case !st.Installed:
-		return "new", nil
 	case st.Newer:
 		return "newer", nil
-	case !st.Managed || len(st.Conflicts) > 0:
+	case len(st.Conflicts) > 0:
+		return "merge", nil // local files where upstream would write: never overwrite them
+	case !st.Installed && len(local) > 0:
+		return "merge", nil // files but no SKILL.md: never write over them blind
+	case !st.Installed:
+		return "new", nil
+	case !st.Managed:
 		return "merge", nil
 	case !st.Outdated:
 		return "", nil // current, or edited with nothing new upstream
@@ -173,15 +195,18 @@ func addSkills(server *sdk.Server) {
 				b, _ := json.Marshal(map[string]any{"error": api.AsModelError(err)})
 				return &sdk.CallToolResult{IsError: true, Content: []sdk.Content{&sdk.TextContent{Text: string(b)}}}, nil, nil
 			}
-			head := map[string]any{"skills": states}
+			head := map[string]any{} // nothing to do: {} (never a null)
 			if len(states) > 0 {
+				head["skills"] = states
 				head["how"] = skillsHow
 			}
-			b, err := json.Marshal(head)
-			if err != nil {
+			var buf bytes.Buffer
+			enc := json.NewEncoder(&buf)
+			enc.SetEscapeHTML(false) // the how text quotes "<skill>/<path>" literally
+			if err := enc.Encode(head); err != nil {
 				return nil, nil, err
 			}
-			content := []sdk.Content{&sdk.TextContent{Text: string(b)}}
+			content := []sdk.Content{&sdk.TextContent{Text: strings.TrimSuffix(buf.String(), "\n")}}
 			for _, st := range states {
 				for _, f := range st.Files {
 					content = append(content, &sdk.TextContent{Text: "==> " + st.Name + "/" + f + " <==\n" + string(files[st.Name][f])})

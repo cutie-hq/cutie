@@ -3,12 +3,14 @@ package mcp_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -97,6 +99,7 @@ func TestGetSkills(t *testing.T) {
 	// Nothing installed: every skill is new, and the files are exactly what
 	// `qt skill install` writes, as raw text blocks.
 	head, files := getSkills(t, sess, map[string]any{})
+	fresh := head
 	if len(head.Skills) != len(list) || head.How == "" {
 		t.Fatalf("fresh: %d skills (want %d), how %q", len(head.Skills), len(list), head.How)
 	}
@@ -124,6 +127,11 @@ func TestGetSkills(t *testing.T) {
 		"installed": []map[string]any{{"name": "quick-ticket", "hash": h}}})
 	if len(head.Skills) != 0 || head.How != "" || len(files) != 0 {
 		t.Fatalf("current: %+v", head)
+	}
+	raw, err := sess.CallTool(context.Background(), &sdk.CallToolParams{Name: "get_skills", Arguments: map[string]any{
+		"names": []string{"quick-ticket"}, "installed": []map[string]any{{"name": "quick-ticket", "hash": h}}}})
+	if err != nil || raw.Content[0].(*sdk.TextContent).Text != "{}" {
+		t.Fatalf("nothing to do must be {}, got %v %v", raw, err)
 	}
 
 	// Old hash and no files: outdated, asking for the files.
@@ -168,14 +176,87 @@ func TestGetSkills(t *testing.T) {
 		t.Fatalf("merged install should need nothing: %+v", head)
 	}
 
+	// The procedure quotes its block header literally, not HTML-escaped.
+	if !strings.Contains(fresh.How, `"==> <skill>/<path> <=="`) {
+		t.Fatalf("how is escaped: %q", fresh.How)
+	}
+
+	// No SKILL.md but a differing local file where upstream writes one: never
+	// "new" (write over it), always "merge", as the CLI refuses too.
+	headC, _ := getSkills(t, sess, map[string]any{"names": []string{"qt-commander"},
+		"installed": []map[string]any{{"name": "qt-commander", "files": map[string]string{"backends/herdr.md": "ours\n"}}}})
+	if len(headC.Skills) != 1 || headC.Skills[0].State != "merge" {
+		t.Fatalf("conflicting local file: %+v", headC)
+	}
+
+	// File keys must be relative to the skill's directory. A prefixed key is
+	// refused rather than misread as "not installed" (which says overwrite).
+	res, err := sess.CallTool(context.Background(), &sdk.CallToolParams{Name: "get_skills", Arguments: map[string]any{
+		"names": []string{"quick-ticket"}, "installed": []map[string]any{{"name": "quick-ticket",
+			"files": map[string]string{"./SKILL.md": "x"}}}}})
+	if err != nil || !res.IsError || !strings.Contains(res.Content[0].(*sdk.TextContent).Text, "relative to the skill") {
+		t.Fatalf("./SKILL.md key: %+v %v", res, err)
+	}
+	// Files sent but no SKILL.md among them (e.g. a wrong prefix that still
+	// passes as a path): merge, never new.
+	if head := sendFilesForQuickTicket(t, sess, map[string]string{".claude/skills/quick-ticket/SKILL.md": "x"}); len(head.Skills) != 1 || head.Skills[0].State != "merge" {
+		t.Fatalf("files without SKILL.md: %+v", head)
+	}
+
+	// An unstamped (hand-written) SKILL.md is merged, not overwritten.
+	if head := send("---\nname: quick-ticket\ndescription: ours\n---\n# Ours\n"); len(head.Skills) != 1 || head.Skills[0].State != "merge" {
+		t.Fatalf("unmanaged install: %+v", head)
+	}
+
+	// Newer wins over a conflict, as in the CLI: never merge older files over it.
+	nc, _ := skills.Render(embedded.FS, "qt-commander", "v9.0.0")
+	headN, _ := getSkills(t, sess, map[string]any{"names": []string{"qt-commander"},
+		"installed": []map[string]any{{"name": "qt-commander", "files": map[string]string{
+			"SKILL.md": string(nc["SKILL.md"]), "backends/herdr.md": "ours\n"}}}})
+	if len(headN.Skills) != 1 || headN.Skills[0].State != "newer" {
+		t.Fatalf("newer with a conflicting file: %+v", headN)
+	}
+
 	// Installed by a newer quick-ticket: left alone.
 	newer, _ := skills.Render(older, "quick-ticket", "v9.0.0")
 	if head := send(string(newer["SKILL.md"])); len(head.Skills) != 1 || head.Skills[0].State != "newer" {
 		t.Fatalf("newer: %+v", head)
 	}
 
+	// Repeated names return the skill once, so output can't be amplified.
+	headD, filesD := getSkills(t, sess, map[string]any{"names": []string{"qt-qa", "qt-qa", "qt-qa"}})
+	if len(headD.Skills) != 1 || len(filesD) != 1 {
+		t.Fatalf("duplicate names: %d skills, %d files", len(headD.Skills), len(filesD))
+	}
+
+	// Input limits: many names stay cheap (unknown ones fail at once), and
+	// too many files or too many bytes are refused.
+	many := make([]string, 100000)
+	for i := range many {
+		many[i] = fmt.Sprintf("skill-%d", i)
+	}
+	start := time.Now()
+	resL, err := sess.CallTool(context.Background(), &sdk.CallToolParams{Name: "get_skills", Arguments: map[string]any{"names": many}})
+	if err != nil || !resL.IsError || time.Since(start) > 2*time.Second {
+		t.Fatalf("100k names: err %v, isError %v, took %s", err, resL != nil && resL.IsError, time.Since(start))
+	}
+	tooMany := map[string]string{}
+	for i := 0; i < 65; i++ {
+		tooMany[fmt.Sprintf("f%d.md", i)] = "x"
+	}
+	for label, files := range map[string]map[string]string{
+		"65 files":   tooMany,
+		"over 1 MiB": {"SKILL.md": strings.Repeat("x", 1<<20+1)},
+	} {
+		resL, err := sess.CallTool(context.Background(), &sdk.CallToolParams{Name: "get_skills", Arguments: map[string]any{
+			"names": []string{"quick-ticket"}, "installed": []map[string]any{{"name": "quick-ticket", "files": files}}}})
+		if err != nil || !resL.IsError {
+			t.Fatalf("%s accepted: %v", label, err)
+		}
+	}
+
 	// Unknown skill names are an error that lists the real ones.
-	res, err := sess.CallTool(context.Background(), &sdk.CallToolParams{Name: "get_skills", Arguments: map[string]any{"names": []string{"nope"}}})
+	res, err = sess.CallTool(context.Background(), &sdk.CallToolParams{Name: "get_skills", Arguments: map[string]any{"names": []string{"nope"}}})
 	if err != nil || !res.IsError || !strings.Contains(res.Content[0].(*sdk.TextContent).Text, "quick-ticket") {
 		t.Fatalf("unknown name: %+v %v", res, err)
 	}
@@ -205,4 +286,11 @@ func TestInstallSkillsPrompt(t *testing.T) {
 	if _, err := sess.GetPrompt(ctx, &sdk.GetPromptParams{Name: "install-skills", Arguments: map[string]string{"scope": "team"}}); err == nil {
 		t.Fatal("bad scope accepted")
 	}
+}
+
+func sendFilesForQuickTicket(t *testing.T, sess *sdk.ClientSession, files map[string]string) skillsHead {
+	t.Helper()
+	head, _ := getSkills(t, sess, map[string]any{"names": []string{"quick-ticket"},
+		"installed": []map[string]any{{"name": "quick-ticket", "files": files}}})
+	return head
 }

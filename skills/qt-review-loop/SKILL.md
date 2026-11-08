@@ -17,7 +17,8 @@ runs the same loop with no board steps.
 - **Claim first:** `claim_next(status: <review stage>, ids: ["T-12"], ttl_seconds: 1800)`
   (the review stage is the status the ticket sits in, e.g. `in_review`). If it is
   leased by someone else, stop and say so.
-- **Heartbeat** between passes so the lease never lapses mid-review.
+- **Heartbeat** between passes, with the same `ttl_seconds: 1800` (without it the
+  lease drops to 300 s), so it never lapses mid-review.
 - **One outcome comment** at the end (below), plus a comment as it happens for
   anything that changes the spec (e.g. a finding you won't fix, and why). Then
   hand off: plain `advance`
@@ -38,7 +39,9 @@ runs the same loop with no board steps.
 
 1. **Review in a fresh subagent** that has never seen your fixes (that is the
    point). Prompt it only: "Use the qt-review skill. Repo: <path>. BASE: <sha>.
-   Pass <n>." Use your strongest model at high effort.
+   Pass <n>." Run it on the model and effort your brief names; with none, on
+   your strongest model at its highest effort (e.g. Opus, xhigh). Effort is the
+   setting that most changes how much a review finds.
 2. **Parse the tally** (`🔴 a` `🟠 b` `🟡 c` `🔵 d`). If it's missing, ask once more,
    then stop.
 3. **Exit clean** when a + b + c = 0.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"runtime/debug"
 	"slices"
@@ -131,6 +132,12 @@ func skillStateOf(name string, inst installedSkill, version string) (string, err
 	local := make(map[string][]byte, len(inst.Files))
 	size := 0
 	for p, c := range inst.Files {
+		// Keys are paths inside the skill's own directory ("SKILL.md",
+		// "backends/herdr.md"). Anything else would never match and read as
+		// "not installed", telling the agent to overwrite the team's files.
+		if !fs.ValidPath(p) || p == "." {
+			return "", model.Invalid("%s: file path %q must be relative to the skill's directory, e.g. SKILL.md", name, p)
+		}
 		size += len(p) + len(c)
 		local[p] = []byte(c)
 	}
@@ -147,6 +154,8 @@ func skillStateOf(name string, inst installedSkill, version string) (string, err
 		return "newer", nil
 	case len(st.Conflicts) > 0:
 		return "merge", nil // local files where upstream would write: never overwrite them
+	case !st.Installed && len(local) > 0:
+		return "merge", nil // files but no SKILL.md: never write over them blind
 	case !st.Installed:
 		return "new", nil
 	case !st.Managed:

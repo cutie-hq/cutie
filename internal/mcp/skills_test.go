@@ -187,6 +187,20 @@ func TestGetSkills(t *testing.T) {
 		t.Fatalf("conflicting local file: %+v", headC)
 	}
 
+	// File keys must be relative to the skill's directory. A prefixed key is
+	// refused rather than misread as "not installed" (which says overwrite).
+	res, err := sess.CallTool(context.Background(), &sdk.CallToolParams{Name: "get_skills", Arguments: map[string]any{
+		"names": []string{"quick-ticket"}, "installed": []map[string]any{{"name": "quick-ticket",
+			"files": map[string]string{"./SKILL.md": "x"}}}}})
+	if err != nil || !res.IsError || !strings.Contains(res.Content[0].(*sdk.TextContent).Text, "relative to the skill") {
+		t.Fatalf("./SKILL.md key: %+v %v", res, err)
+	}
+	// Files sent but no SKILL.md among them (e.g. a wrong prefix that still
+	// passes as a path): merge, never new.
+	if head := send2(t, sess, map[string]string{".claude/skills/quick-ticket/SKILL.md": "x"}); len(head.Skills) != 1 || head.Skills[0].State != "merge" {
+		t.Fatalf("files without SKILL.md: %+v", head)
+	}
+
 	// An unstamped (hand-written) SKILL.md is merged, not overwritten.
 	if head := send("---\nname: quick-ticket\ndescription: ours\n---\n# Ours\n"); len(head.Skills) != 1 || head.Skills[0].State != "merge" {
 		t.Fatalf("unmanaged install: %+v", head)
@@ -208,7 +222,7 @@ func TestGetSkills(t *testing.T) {
 	}
 
 	// Unknown skill names are an error that lists the real ones.
-	res, err := sess.CallTool(context.Background(), &sdk.CallToolParams{Name: "get_skills", Arguments: map[string]any{"names": []string{"nope"}}})
+	res, err = sess.CallTool(context.Background(), &sdk.CallToolParams{Name: "get_skills", Arguments: map[string]any{"names": []string{"nope"}}})
 	if err != nil || !res.IsError || !strings.Contains(res.Content[0].(*sdk.TextContent).Text, "quick-ticket") {
 		t.Fatalf("unknown name: %+v %v", res, err)
 	}
@@ -238,4 +252,11 @@ func TestInstallSkillsPrompt(t *testing.T) {
 	if _, err := sess.GetPrompt(ctx, &sdk.GetPromptParams{Name: "install-skills", Arguments: map[string]string{"scope": "team"}}); err == nil {
 		t.Fatal("bad scope accepted")
 	}
+}
+
+func send2(t *testing.T, sess *sdk.ClientSession, files map[string]string) skillsHead {
+	t.Helper()
+	head, _ := getSkills(t, sess, map[string]any{"names": []string{"quick-ticket"},
+		"installed": []map[string]any{{"name": "quick-ticket", "files": files}}})
+	return head
 }

@@ -4,7 +4,7 @@ Implements qt-commander's backend operations with [Herdr](https://herdr.dev), a
 terminal workspace manager for coding agents.
 
 **Preconditions:** this session runs inside Herdr (`HERDR_ENV` is `1`), and
-`herdr` is on the `PATH`. This is how qt-commander detects Herdr. **The installed binary is the authority on syntax**: run
+`herdr` and `python3` are on the `PATH`. This is how qt-commander detects Herdr. **The installed binary is the authority on syntax**: run
 `herdr --skill` once per session and read it. This file covers what that doesn't:
 the traps met when one agent session drives others.
 
@@ -91,6 +91,7 @@ for 3 samples in a row.
 | IDLE-WITH-SHELL | idle and unchanged for 10 minutes but a shell is still listed | read the pane: a kept server (finished) or a long job (re-arm) |
 | TIMEOUT | still working after `--max` seconds | re-arm |
 | GONE | the agent is not listed | find out why |
+| ERROR | herdr's agent list couldn't be read for 5 samples | check herdr is running; fix, then re-arm |
 
 A single `done` sample proves nothing: agents pass through `done` between turns
 while a background shell runs.

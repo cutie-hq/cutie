@@ -20,7 +20,8 @@
 #   IDLE-WITH-SHELL  idle, pane unchanged for --shell-dwell samples, a shell
 #                    still listed: a kept server (finished) or a long job
 #   TIMEOUT          --max seconds passed; still working (re-arm)
-#   GONE             the agent is no longer listed
+#   GONE             the agent is no longer listed (2 samples)
+#   ERROR            herdr's agent list couldn't be read for 5 samples
 #
 # usage: herdr-phase-done.sh <agent> [--worktree PATH --base SHA] [--interval 30]
 #                      [--dwell 3] [--shell-dwell 20] [--max 840] [--report 60]
@@ -76,10 +77,15 @@ details() {
   recent "$report" | grep -v -E '^[[:space:]│]*$'
 }
 
-start=$(date +%s); run=0; still=0; blocked=0; gone=0; prev=""
+start=$(date +%s); run=0; still=0; blocked=0; gone=0; unknown=0; prev=""
 while :; do
   st=$(status)
   [ "$st" = gone ] && gone=$((gone + 1)) || gone=0
+  [ "$st" = unknown ] && unknown=$((unknown + 1)) || unknown=0
+  if [ "$unknown" -ge 5 ]; then
+    echo "ERROR: can't read $agent's status from herdr (5 samples): check herdr is running and python3 is installed"
+    exit 0
+  fi
   case "$st" in
     gone)
       run=0; still=0; blocked=0

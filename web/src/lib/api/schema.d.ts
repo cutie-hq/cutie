@@ -1371,7 +1371,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Ticket id, e.g. T-12 (the T- prefix is optional) */
+                /** @description Skill name from GET /v1/skills, e.g. quick-ticket */
                 name: string;
             };
             cookie?: never;

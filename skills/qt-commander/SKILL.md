@@ -80,7 +80,8 @@ A ticket's route is impl → [QA if routed] → each review-type stage → close
   **each time you wake**. Always pass the ttl: without it a heartbeat resets the
   lease to the 300 s default.
   The backend's **watch** wakes you at least every half lease, so a lease only
-  lapses if you're gone, and then the tickets go back to their stage queues.
+  lapses if you're gone. Then the ticket stays, unleased, in the column it was
+  in (the Active column or a stage), and recovery picks it up (*Waiting*).
 - **Hand off between stages** in two calls: `advance(T-n, to: "<next stage>")`
   (it releases the lease), then claim it again from that stage. If that claim is
   refused, someone else took the ticket in between: report it, don't fight over it.
@@ -131,6 +132,11 @@ their own user-level CLAUDE.md, never in the repo.
    `t-<n>-<slug>` from `origin/<default branch>`. Check that its HEAD equals the
    base you just fetched (an existing branch keeps its own HEAD; bring it up to
    date first). Record **`START`**, the literal SHA.
+   - **A dependency done but not merged yet** (you complete at close-out, before
+     the human merges): its code isn't on the default branch. Base this ticket on
+     the dependency's branch instead and stack its merge request on that branch,
+     saying so in the merge request and at the plan gate. Never build a
+     dependent without the code it depends on.
 2. Bootstrap the worktree as the repo's CLAUDE.md / README says (installs,
    generated files), or tell the worker to.
 3. **start** the impl worker (`impl-t<n>`) **in plan mode**, **send** its brief
@@ -210,10 +216,11 @@ timer of your harness running (about 14 minutes for a 30-minute lease, never
 `&`). On each wake, heartbeat and re-arm it, until the gate is answered.
 
 **After a restart or compaction**, rebuild state before anything else:
-`query_tickets` for your tickets (`fields: "+lease"`) plus the backend's **list**,
-and heartbeat what you still hold. A lease that lapsed: claim the ticket again
-from the stage it's in. A live worker carries on; with none, re-dispatch the
-stage.
+`query_tickets` on the Active column and the stage statuses (`fields: "+lease"`),
+plus the backend's **list** (live workers and their worktrees). Heartbeat what you
+still hold. An unleased ticket there with a worktree of yours is one whose lease
+lapsed: claim it again from the column it's in. A live worker carries on; with
+none, re-dispatch that stage.
 
 ## 4. Close-out (run it, don't ask)
 
@@ -242,10 +249,12 @@ gates, close-out) is the same per ticket.
 
 - **Slots:** up to N tickets in flight (default 5). Propose fewer if the repo's
   dev server or e2e lane can't run twice at once.
-- **Filling a slot:** `claim_next(labels, ttl_seconds: 1800)` leases the most
-  urgent ready ticket for you in one call, so nothing else can take it. Then intake
-  and *Per ticket* as usual. A ticket that turns out not to be startable (unclear
-  "Done when"): comment why, `release` it, and claim the next.
+- **Filling a slot:** `query_tickets(ready: true, order: "priority", labels)`,
+  skip ids in flight and ids you've passed over this run, and claim the top one
+  (`claim_next(ids: [...], ttl_seconds: 1800)`). Then intake and *Per ticket* as
+  usual. A ticket that turns out not to be startable (unclear "Done when"):
+  comment why, `release` it, add it to your passed-over list, and fill the slot
+  again. Without that list you'd claim the same ticket straight back.
 - **A slot frees** when its ticket finishes close-out or goes back to the ready
   status. Each worker's **watch** is what wakes you to refill; stay in this one
   session rather than re-invoking the skill.

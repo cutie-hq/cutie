@@ -8,6 +8,7 @@
  * steel, cards are white, ink is a blue-black. `--signal` is the single
  * accent (focus, selection, the live lease), and `--expiring` only appears
  * when a lease is about to lapse. Category hues are used only as thin rules.
+ * Priority hues (`--prio-0..3`) colour only the priority glyph.
  */
 :root {
 	--radius: 0.625rem;
@@ -25,6 +26,11 @@
 	--cat-active: #2f5bea;
 	--cat-done: #2e9e6b;
 	--cat-cancelled: #b4b9c2;
+
+	--prio-0: #c2412d;
+	--prio-1: #e06a1b;
+	--prio-2: #c9a20a;
+	--prio-3: var(--muted-ink);
 
 	/* shadcn tokens, mapped onto the palette above */
 	--background: var(--surface);
@@ -62,6 +68,11 @@
 	--cat-done: #3fb27f;
 	--cat-cancelled: #4b525d;
 
+	--prio-0: #e0644f;
+	--prio-1: #f08a3c;
+	--prio-2: #e3c23a;
+	--prio-3: var(--muted-ink);
+
 	--primary: var(--ink);
 	--primary-foreground: #12161c;
 	--secondary: #232a35;
@@ -81,6 +92,10 @@
 	--color-signal-wash: var(--signal-wash);
 	--color-expiring: var(--expiring);
 	--color-hairline: var(--hairline);
+	--color-prio-0: var(--prio-0);
+	--color-prio-1: var(--prio-1);
+	--color-prio-2: var(--prio-2);
+	--color-prio-3: var(--prio-3);
 
 	--color-background: var(--background);
 	--color-foreground: var(--foreground);

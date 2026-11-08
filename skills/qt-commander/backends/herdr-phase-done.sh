@@ -23,11 +23,14 @@
 #   GONE             the agent is no longer listed
 #
 # usage: herdr-phase-done.sh <agent> [--worktree PATH --base SHA] [--interval 30]
-#                      [--dwell 3] [--shell-dwell 40] [--max 7000] [--report 60]
+#                      [--dwell 3] [--shell-dwell 40] [--max 840] [--report 60]
+#
+# --max defaults to 840 s, under half of qt-commander's 1800 s lease, so the
+# commander wakes in time to heartbeat even while a worker is still busy.
 set -u
 agent="${1:?usage: herdr-phase-done.sh <agent> [--worktree PATH --base SHA] [--interval S] [--dwell N] [--shell-dwell N] [--max S] [--report N]}"
 shift
-wt=""; base=""; every=30; need=3; shell_need=40; max=7000; report=60
+wt=""; base=""; every=30; need=3; shell_need=40; max=840; report=60
 while [ $# -gt 0 ]; do
   case "$1" in
     --worktree) wt="$2"; shift 2 ;;
@@ -41,12 +44,17 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+# status prints the agent's state, "gone" if it isn't listed, or "unknown" if
+# the list call itself failed (one failed call must not read as GONE).
 status() {
-  herdr agent list 2>/dev/null | python3 -c "
+  local out
+  out=$(herdr agent list 2>/dev/null) || { echo unknown; return; }
+  printf '%s' "$out" | python3 -c "
 import sys, json
-try: a = [x for x in json.load(sys.stdin)['result']['agents'] if x.get('name') == sys.argv[1]]
-except Exception: a = []
-print(a[0]['agent_status'] if a else 'gone')" "$agent" 2>/dev/null
+try: agents = json.load(sys.stdin)['result']['agents']
+except Exception: print('unknown'); sys.exit()
+a = [x for x in agents if x.get('name') == sys.argv[1]]
+print(a[0]['agent_status'] if a else 'gone')" "$agent" 2>/dev/null || echo unknown
 }
 recent() { herdr agent read "$agent" --source recent --lines "$1" 2>/dev/null; }
 mid_turn() { recent 4 | grep -q 'esc to interrupt'; }
@@ -66,11 +74,14 @@ details() {
   recent "$report" | grep -v -E '^[[:space:]│]*$'
 }
 
-start=$(date +%s); run=0; still=0; blocked=0; prev=""
+start=$(date +%s); run=0; still=0; blocked=0; gone=0; prev=""
 while :; do
   st=$(status)
+  [ "$st" = gone ] && gone=$((gone + 1)) || gone=0
   case "$st" in
-    gone) echo "GONE: $agent is no longer listed"; exit 0 ;;
+    gone)
+      run=0; still=0; blocked=0
+      if [ "$gone" -ge 2 ]; then echo "GONE: $agent is no longer listed"; exit 0; fi ;;
     blocked)
       run=0; still=0; blocked=$((blocked + 1))
       if [ "$blocked" -ge 2 ]; then

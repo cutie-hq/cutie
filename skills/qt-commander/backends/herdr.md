@@ -77,6 +77,7 @@ anyone" reads as creating an unsupervised agent and gets refused.
 
 ```bash
 bash <this file's dir>/herdr-phase-done.sh <agent> --worktree <path> --base <START>
+# --max defaults to 840 s: it wakes you (TIMEOUT) under half the lease, to heartbeat
 ```
 
 Run it as a background job of your harness. It samples every 30 s and counts a

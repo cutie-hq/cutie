@@ -97,6 +97,7 @@ func TestGetSkills(t *testing.T) {
 	// Nothing installed: every skill is new, and the files are exactly what
 	// `qt skill install` writes, as raw text blocks.
 	head, files := getSkills(t, sess, map[string]any{})
+	fresh := head
 	if len(head.Skills) != len(list) || head.How == "" {
 		t.Fatalf("fresh: %d skills (want %d), how %q", len(head.Skills), len(list), head.How)
 	}
@@ -166,6 +167,24 @@ func TestGetSkills(t *testing.T) {
 	}
 	if head := send(merged); len(head.Skills) != 0 {
 		t.Fatalf("merged install should need nothing: %+v", head)
+	}
+
+	// The procedure quotes its block header literally, not HTML-escaped.
+	if !strings.Contains(fresh.How, `"==> <skill>/<path> <=="`) {
+		t.Fatalf("how is escaped: %q", fresh.How)
+	}
+
+	// No SKILL.md but a differing local file where upstream writes one: never
+	// "new" (write over it), always "merge", as the CLI refuses too.
+	headC, _ := getSkills(t, sess, map[string]any{"names": []string{"qt-commander"},
+		"installed": []map[string]any{{"name": "qt-commander", "files": map[string]string{"backends/herdr.md": "ours\n"}}}})
+	if len(headC.Skills) != 1 || headC.Skills[0].State != "merge" {
+		t.Fatalf("conflicting local file: %+v", headC)
+	}
+
+	// An unstamped (hand-written) SKILL.md is merged, not overwritten.
+	if head := send("---\nname: quick-ticket\ndescription: ours\n---\n# Ours\n"); len(head.Skills) != 1 || head.Skills[0].State != "merge" {
+		t.Fatalf("unmanaged install: %+v", head)
 	}
 
 	// Installed by a newer quick-ticket: left alone.

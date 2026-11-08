@@ -1,12 +1,14 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"runtime/debug"
 	"slices"
+	"strings"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -140,11 +142,13 @@ func skillStateOf(name string, inst installedSkill, version string) (string, err
 		return "", err
 	}
 	switch {
+	case len(st.Conflicts) > 0:
+		return "merge", nil // local files where upstream would write: never overwrite them
 	case !st.Installed:
 		return "new", nil
 	case st.Newer:
 		return "newer", nil
-	case !st.Managed || len(st.Conflicts) > 0:
+	case !st.Managed:
 		return "merge", nil
 	case !st.Outdated:
 		return "", nil // current, or edited with nothing new upstream
@@ -177,11 +181,13 @@ func addSkills(server *sdk.Server) {
 			if len(states) > 0 {
 				head["how"] = skillsHow
 			}
-			b, err := json.Marshal(head)
-			if err != nil {
+			var buf bytes.Buffer
+			enc := json.NewEncoder(&buf)
+			enc.SetEscapeHTML(false) // the how text quotes "<skill>/<path>" literally
+			if err := enc.Encode(head); err != nil {
 				return nil, nil, err
 			}
-			content := []sdk.Content{&sdk.TextContent{Text: string(b)}}
+			content := []sdk.Content{&sdk.TextContent{Text: strings.TrimSuffix(buf.String(), "\n")}}
 			for _, st := range states {
 				for _, f := range st.Files {
 					content = append(content, &sdk.TextContent{Text: "==> " + st.Name + "/" + f + " <==\n" + string(files[st.Name][f])})

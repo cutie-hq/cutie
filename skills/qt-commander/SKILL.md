@@ -187,6 +187,10 @@ first.** **Re-watch after every interaction** with a worker. Don't loop on
 `wait_for_changes` from your own turns: each call costs a turn, and it can't see a
 plan gate.
 
+**While a gate waits for the human**, nothing else wakes you, so keep a background
+timer of your harness running (about 14 minutes for a 30-minute lease, never
+`&`). On each wake, heartbeat and re-arm it, until the gate is answered.
+
 **After a restart or compaction**, rebuild state before anything else:
 `query_tickets` for your tickets (`fields: "+lease"`) plus the backend's **list**,
 and heartbeat what you still hold. A lease that lapsed: claim the ticket again

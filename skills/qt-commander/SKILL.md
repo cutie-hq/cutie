@@ -34,7 +34,7 @@ the board and the repo, and an upgrade merge keeps them.
 |---|---|
 | Stage skills (status name → skill) | `*review*` → `/qt-review-loop` · `*qa*` → `/qt-qa` |
 | QA runs for | label `qa:required`, "with QA" on the command, or label `area:web` (UI-visible) |
-| Doing column | none |
+| Active column | the first active status with no stage skill (e.g. `in_progress`); `none` keeps tickets in the ready status while worked |
 | Models | implement: strongest model, high effort (higher for hard designs); QA, review: strongest, high |
 | Merge request | as the repo's CLAUDE.md / README says |
 
@@ -43,12 +43,14 @@ the board and the repo, and an upgrade merge keeps them.
 From `describe_workspace`:
 
 - **Ready status** (e.g. `todo`): the implementation queue.
+- **Active column** (team rule; default: the first active status with no stage
+  skill, e.g. `in_progress`): where implementation happens. After claiming from
+  ready, advance into it and claim it again there, so the board shows the ticket
+  in progress. With `none` (or no such status), the ticket stays in ready and
+  your lease shows the work.
 - **Stages**: active statuses, in board order, that match a stage skill (e.g.
-  `in_qa`, `in_review`). Active statuses with no skill (e.g. `in_progress`) are
-  skipped; the lease shows the work.
+  `in_qa`, `in_review`). Any other active status is skipped by hand-offs.
 - **End**: the first done status. You `complete` at close-out.
-- **Doing column**, if the team set one: after claiming from ready, advance into
-  it and claim it again there.
 - No QA status on the board but QA requested? Say so. A team adds one in the board
   settings as an active status before review (e.g. `in_qa`).
 

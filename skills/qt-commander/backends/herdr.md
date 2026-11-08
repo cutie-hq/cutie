@@ -4,7 +4,7 @@ Implements qt-commander's backend operations with [Herdr](https://herdr.dev), a
 terminal workspace manager for coding agents.
 
 **Preconditions:** this session runs inside Herdr (`HERDR_ENV` is `1`), and
-`herdr` is on the `PATH`. **The installed binary is the authority on syntax**: run
+`herdr` is on the `PATH`. This is how qt-commander detects Herdr. **The installed binary is the authority on syntax**: run
 `herdr --skill` once per session and read it. This file covers what that doesn't:
 the traps met when one agent session drives others.
 

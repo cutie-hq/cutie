@@ -80,7 +80,10 @@ hard-code a status name another team might not have.
 - `parent` is decomposition (epic → task); `depends_on` is ordering. Don't use
   one for the other. `links` (e.g. `relates`) carry no scheduling meaning.
 
-## Labels
+## Labels (customise here)
+
+This is where a team records its own conventions: the install prompt drafts this
+section from the board, and an upgrade merge keeps it.
 
 Reuse the labels `describe_workspace` lists rather than inventing
 near-duplicates. They are `key:value`:

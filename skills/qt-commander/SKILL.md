@@ -5,7 +5,7 @@ description: Drive quick-ticket tickets through the team's board with worker age
 
 # qt-commander
 
-`/qt-commander T-4 T-7 [with QA] [fully auto]` takes hand-picked tickets from the
+`/qt-commander T-4 T-7 [with QA] [fully auto] [backend: <name>]` takes hand-picked tickets from the
 board to open merge requests, in **the repo this session runs in**.
 `/qt-commander auto [max N] [labels a:b,...]` keeps up to N tickets moving from
 the ready queue instead (*Auto mode*). You spawn, brief, watch and gate.
@@ -25,11 +25,13 @@ the ready queue instead (*Auto mode*). You spawn, brief, watch and gate.
   the workflow and is the same for every backend; `backends/<name>.md` beside it
   says how to do each step with that tool. Read it before the first dispatch.
 
-## Team rules (edit these)
+## Team rules (customise here)
+
+This is where a team tailors the skill: the install prompt drafts these rows from
+the board and the repo, and an upgrade merge keeps them.
 
 | Rule | Default |
 |---|---|
-| Backend | `herdr` (`backends/herdr.md`) |
 | Stage skills (status name → skill) | `*review*` → `/qt-review-loop` · `*qa*` → `/qt-qa` |
 | QA runs for | label `qa:required`, "with QA" on the command, or label `area:web` (UI-visible) |
 | Doing column | none |
@@ -86,9 +88,12 @@ implements them, with no change to this file:
 | **list** | Live workers and their directories, for recovery. |
 | **teardown** | Remove a ticket's worktree and keep its branch. |
 
-**Choosing:** use the *Backend* team rule. If its file isn't beside this one, or
-its preconditions fail (each backend file starts with them), stop and say which
-backends exist. Don't fall back to a different one silently.
+**Choosing** is per person, not per team, so it isn't a team rule. Each
+`backends/<name>.md` opens with its preconditions (Herdr: `HERDR_ENV` is `1`). Use
+the backend whose preconditions hold in this session. If several hold, ask which.
+If none hold, stop and list the backends that exist. `backend: <name>` on the
+command overrides detection. Someone who always wants a particular one says so in
+their own user-level CLAUDE.md, never in the repo.
 
 ## 1. Intake
 

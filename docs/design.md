@@ -562,7 +562,9 @@ draft above. Where they conflict, this section wins.
   paths (a test checks this). **Backends are pluggable:** the workflow uses
   only a small set of operations (workspace, start, send, watch, gate, stop,
   list, teardown), and each backend is a `backends/<name>.md` implementing
-  them. Herdr is the first; others (T-11) add a file without touching the
+  them. The backend is a personal choice, so it is **detected per session**
+  from each backend's preconditions (Herdr: `HERDR_ENV=1`), never set in the
+  team's repo; team rules are edited in place in the repo-scoped skill copy. Herdr is the first; others (T-11) add a file without touching the
   workflow.
 - **Hand-picked claims (`ids`).** `claim_next` takes an `ids` filter (at
   most 100) rather than a separate `claim(id)` op, so one call covers a

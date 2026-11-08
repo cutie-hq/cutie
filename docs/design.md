@@ -286,7 +286,7 @@ each.
 | `claim_next(filter, lease_ttl)` | Atomically pick the highest-priority claimable ticket matching the filter and lease it. One call replaces find → read → claim → confirm. |
 | `heartbeat(id)` | Extend a lease. |
 | `release(id)` | Give up a lease without changing status. |
-| `advance(id)` | Move to the next status by `position`; releases the lease. |
+| `advance(id, to?)` | Move to the next status by `position`, or to the status named in `to`; releases the lease. |
 | `complete(id)` | Move to `done`. **Returns `unblocked: [...]`** — the tickets that just became claimable — so an orchestrator can fan out immediately. |
 | `get(id, fields?)` | Read one ticket. Terse by default. |
 | `query(filter, fields?, cursor?)` | Filter by status/category/labels/assignee/parent/ready. |
@@ -538,6 +538,16 @@ draft above. Where they conflict, this section wins.
 - **`ready` is defined by a workspace `ready_status`** (default `todo`), not
   "any todo-category status", so `backlog` tickets aren't ready. The ready
   status must be in the todo category.
+- **Claiming never moves a ticket; stages hand off explicitly.** The lease
+  is the "being worked on" signal and the status is the stage, so a claimed
+  ticket stays in its queue (a leased `todo` ticket *is* in progress).
+  `advance` takes an optional `to` naming the target status (any status, as
+  transitions are open; the same status is a no-op), so a stage can hand off
+  in one call, e.g. `advance(T, to="in_review")` straight from `todo`.
+  Auto-moving on claim (T-21) was rejected: it couples lease to status and
+  needs derived workflow rules (which column is "start", resuming dropped
+  work, triage claims). Orchestration (commander, T-9) drives stage moves
+  from the board's own statuses.
 - **Hand-picked claims (`ids`).** `claim_next` takes an `ids` filter (at
   most 100) rather than a separate `claim(id)` op, so one call covers a
   single pick and a set, ordered like any claim (priority, then age). The

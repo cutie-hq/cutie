@@ -27,9 +27,10 @@ bin/qt serve --addr :8080                               # metrics on 127.0.0.1:9
 export QT_URL=http://localhost:8080 QT_TOKEN=qt_...
 qt new "Token store" -l area:auth
 qt new "Session API" -l area:auth -d T-1
-qt claim                 # leases T-1 (T-2 is blocked)
+qt claim                 # leases T-1; it stays in todo (the lease shows it's taken)
 qt claim T-2             # hand-pick: claims it, or says why not ("blocked by T-1")
 qt done T-1              # → "unblocked": ["T-2"]
+qt claim T-2 && qt advance T-2 --to in_review   # hand off to a named stage (default: next)
 qt plan T-1 ; qt ls --ready ; qt watch
 qt sync &                # local replica: get/ls/plan skip the network
 ```

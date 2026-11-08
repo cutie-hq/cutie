@@ -315,8 +315,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Move to the next status
-         * @description Hands the ticket to the next status queue in position order (e.g. impl → review) and releases the lease.
+         * Move to the next (or a named) status
+         * @description Hands the ticket to the next status queue in position order (e.g. impl → review), or to the status named in `to`, and releases the lease. Claiming never moves a ticket; advance is how a stage hands off.
          *
          *     Requires `write` scope.
          */
@@ -551,6 +551,23 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AdvanceRequest: {
+            /** @description target status (default: the next status in order); transitions are open, so any status works */
+            to?: string;
+            /** @description compare-and-set: fail with version_conflict unless the ticket is at this version */
+            if_version?: number;
+        };
+        BatchAdvanceOp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            op: "advance";
+            /** @description ticket id or a $ref from an earlier create */
+            id: string;
+            /** @description target status (default: the next status in order) */
+            to?: string;
+        };
         BatchCommentOp: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -589,13 +606,13 @@ export interface components {
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            op: "advance" | "complete" | "release";
+            op: "complete" | "release";
             /** @description ticket id or a $ref from an earlier create */
             id: string;
         };
         BatchRequest: {
             /** @description 1-500 operations applied in order */
-            ops: (components["schemas"]["BatchCreateOp"] | components["schemas"]["BatchUpdateOp"] | components["schemas"]["BatchCommentOp"] | components["schemas"]["BatchIDOp"])[];
+            ops: (components["schemas"]["BatchCreateOp"] | components["schemas"]["BatchUpdateOp"] | components["schemas"]["BatchCommentOp"] | components["schemas"]["BatchIDOp"] | components["schemas"]["BatchAdvanceOp"])[];
         };
         BatchResult: {
             refs?: {
@@ -1524,7 +1541,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["TransitionRequest"];
+                "application/json": components["schemas"]["AdvanceRequest"];
             };
         };
         responses: {

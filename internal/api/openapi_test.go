@@ -144,7 +144,9 @@ func TestOpenAPIConformance(t *testing.T) {
 	call("GET /v1/tickets/{id}/comments", e.agent, "/v1/tickets/T-1/comments", "", 200)
 	call("GET /v1/tickets/{id}", e.agent, "/v1/tickets/T-1?fields=all,comments", "", 200)
 	call("POST /v1/tickets/{id}/advance", e.agent, "/v1/tickets/T-1/advance", "", 200)
-	call("POST /v1/tickets/{id}/complete", e.agent, "/v1/tickets/T-1/complete", `{"if_version":3}`, 200)
+	call("POST /v1/tickets/{id}/advance", e.agent, "/v1/tickets/T-1/advance", `{"to":"in_review","if_version":3}`, 200)
+	call("POST /v1/tickets/{id}/advance", e.agent, "/v1/tickets/T-1/advance", `{"to":"shipping"}`, 400)
+	call("POST /v1/tickets/{id}/complete", e.agent, "/v1/tickets/T-1/complete", `{"if_version":4}`, 200)
 	call("GET /v1/tickets/{id}/history", e.agent, "/v1/tickets/T-1/history?limit=2", "", 200)
 
 	call("POST /v1/batch", e.agent, "/v1/batch", `{"ops":[
@@ -152,6 +154,7 @@ func TestOpenAPIConformance(t *testing.T) {
 		{"op":"create","ref":"$a","parent":"$e","title":"A"},
 		{"op":"update","id":"$a","add_labels":["area:auth"],"priority":0},
 		{"op":"comment","id":"$a","body":"hi"},
+		{"op":"advance","id":"$a","to":"in_review"},
 		{"op":"complete","id":"T-2"}]}`, 200)
 	call("GET /v1/plan/{id}", e.agent, "/v1/plan/T-3", "", 200)
 	call("GET /v1/stats", e.agent, "/v1/stats", "", 200)

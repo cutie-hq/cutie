@@ -6,8 +6,13 @@ description: Work from the team's quick-ticket board - pick up, carry out and ha
 # Working with quick-ticket
 
 quick-ticket (`qt`) is the team's ticket board, built for agents. Talk to it
-through the `quick-ticket` MCP tools, or the `qt` CLI when no MCP server is
-configured (`qt --help`).
+through the `quick-ticket` MCP tools. With no MCP server configured, the `qt` CLI
+does the same with `QT_URL` and `QT_TOKEN` set (`qt --help`; `qt claim`, `qt get`,
+`qt advance --to`, `qt done`, `qt comment`, `qt batch -f`).
+
+**Read the board, don't assume it.** Statuses, their order and categories, the
+ready status and the labels in use all come from `describe_workspace`. Never
+hard-code a status name another team might not have.
 
 ## Doing a ticket
 
@@ -17,38 +22,68 @@ configured (`qt --help`).
    stage claims from its own queue the same way: `status: "in_review"`.
    **Claiming never moves the ticket.** It stays in its column, and your lease
    is what shows you're working on it.
-2. **Keep the lease alive.** Leases expire (default 5 minutes). On long work
-   call `heartbeat` before it runs out, or claim with a longer `ttl_seconds`.
-3. **Move it yourself when the stage is done, in one call.** Nothing advances
+2. **Keep the lease alive.** Leases expire (default 5 minutes). Claim with a
+   `ttl_seconds` that fits the work, and `heartbeat` at about half the ttl. Hold
+   one lease at a time unless you were asked to take several.
+3. **Read the comments before you start** (`fields: "+comments"`). A comment headed
+   `Plan (approved by …)` is the agreed plan: build from the latest one rather than
+   re-planning. Earlier outcome comments say what a previous stage did.
+4. **Move it yourself when the stage is done, in one call.** Nothing advances
    automatically.
    - `complete` moves the ticket to done.
    - `advance` hands it to the next stage and releases your lease so that
      stage's agent can claim it. With no `to` it goes to the next status in
      board order; name the stage to be explicit, e.g.
-     `advance(id, to: "in_review")`. Check the columns with
-     `describe_workspace`, since the next status after `todo` may be
+     `advance(id, to: "in_review")`, since the next status after `todo` may be
      `in_progress`, not review.
+   - **If your brief names the hand-off, do exactly that**: whoever started you
+     owns the pipeline.
    - Both return `unblocked`: tickets that just became claimable. Dependents
      unblock when a ticket reaches done, or earlier at any status the team
      marked `satisfies_deps` (e.g. review, for stacked PRs).
    - Solo or small teams can just `complete`. Teams with review or QA columns
      `advance` through them.
-   - If you can't finish, `add_comment` saying where you got to, then
-     `release`.
+5. **Can't finish?** `add_comment` saying where you got to and what's left, then
+   `release`. Work that needs to go back a stage: comment why, then
+   `advance(id, to: "<that status>")`; transitions are open.
+
+## Writing tickets
+
+- **The body is what the next agent executes**, so it must work without
+  questions. Open with one or two plain sentences: what is wrong or wanted, and
+  why it matters. Then the spec, then a **Done when** list that someone else could
+  check.
+- **Comment, don't rewrite.** Progress, decisions and outcomes are comments. Edit
+  the body only when the spec itself changes, and say so in a comment.
+- **Not doing it:** move it to the team's cancelled status with a comment saying
+  why. Tickets are never deleted; the history stays.
+- **Edits race.** Pass `if_version` when you change something another agent may be
+  editing. A `version_conflict` returns the current ticket: re-apply your change
+  to that, don't re-read.
 
 ## Planning work
 
-- Put the whole task in the ticket body: goal, spec, and a "Done when" list.
-  The body is what the next agent executes.
 - Create an epic and its children in one `batch`, wiring `depends_on` with
   `$refs`. Dependencies drive scheduling: a ticket can't be claimed until
   everything it depends on is done, and `get_plan` shows the parallel waves.
+- Prefer several small claimable tickets to one big one: they parallelise, and a
+  ticket with open children is a container that can't be claimed itself.
 - `parent` is decomposition (epic → task); `depends_on` is ordering. Don't use
-  one for the other.
-- Reuse existing `key:value` labels (`describe_workspace` lists them) rather
-  than inventing near-duplicates.
+  one for the other. `links` (e.g. `relates`) carry no scheduling meaning.
+
+## Labels
+
+Reuse the labels `describe_workspace` lists rather than inventing
+near-duplicates. They are `key:value`:
+
+- `kind:` what it is (`kind:feature`, `kind:bug`, `kind:epic`).
+- `area:` the part of the system (`area:api`, `area:web`).
+- `found-in:review` / `found-in:qa`: filed by a review or QA pass about a defect
+  the change didn't cause. Such tickets link `relates` to the ticket being worked.
+- `qa:required`: this ticket must go through QA before review.
 
 ## Keep responses cheap
 
 Reads are terse by default. Ask for more only when needed, e.g.
-`fields: "+body"` or `"+comments"`.
+`fields: "+body"` or `"+comments"`. To wait for something on the board, use
+`wait_for_changes` with a cursor rather than re-querying in a loop.

@@ -117,7 +117,7 @@ func skillListCmd() *cobra.Command {
 			}
 			rows := make([]row, len(list))
 			for i, s := range list {
-				st, err := skills.Status(embedded.FS, dir, s.Name)
+				st, err := skills.Status(embedded.FS, dir, s.Name, version)
 				if err != nil {
 					return err
 				}
@@ -190,10 +190,14 @@ func skillInstallCmd() *cobra.Command {
 			}
 			if merged {
 				for _, n := range names {
-					if err := skills.MarkMerged(embedded.FS, dir, n, version); err != nil {
+					added, err := skills.MarkMerged(embedded.FS, dir, n, version)
+					if err != nil {
 						return err
 					}
 					fmt.Printf("%-14s marked merged with %s\n", n, version)
+					for _, f := range added {
+						fmt.Printf("%-14s   added new upstream file %s\n", "", f)
+					}
 				}
 				return nil
 			}
@@ -207,9 +211,11 @@ func skillInstallCmd() *cobra.Command {
 				switch act {
 				case skills.Kept:
 					line += " (local edits; nothing new upstream)"
+				case skills.Newer:
+					line += ": installed by a newer qt; left alone (install --force to replace)"
 				case skills.Skipped:
 					skipped++
-					line += ": local edits and upstream changes (qt skill diff " + n +
+					line += ": would overwrite local changes (qt skill diff " + n +
 						", merge by hand then install --merged " + n + ", or install --force)"
 				}
 				fmt.Printf("%-14s %s\n", n, line)

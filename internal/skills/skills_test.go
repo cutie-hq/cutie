@@ -53,7 +53,7 @@ func install(t *testing.T, src fstest.MapFS, dir string, force bool) Action {
 
 func state(t *testing.T, src fstest.MapFS, dir string) State {
 	t.Helper()
-	st, err := Status(src, dir, "demo")
+	st, err := Status(src, dir, "demo", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestCustomisedSkillLifecycle(t *testing.T) {
 		t.Fatalf("install over edit with upstream change = %s", a)
 	}
 	edit("Line two.", "Line 2.")
-	if err := MarkMerged(v2, dir, "demo", "v2"); err != nil {
+	if _, err := MarkMerged(v2, dir, "demo", "v2"); err != nil {
 		t.Fatal(err)
 	}
 	st := state(t, v2, dir)
@@ -225,7 +225,7 @@ func TestCustomisedSkillLifecycle(t *testing.T) {
 	if st := state(t, v3, dir); st.String() != "modified, outdated" {
 		t.Fatalf("after next upstream change: %s", st)
 	}
-	if err := MarkMerged(v3, t.TempDir(), "demo", "v3"); err == nil {
+	if _, err := MarkMerged(v3, t.TempDir(), "demo", "v3"); err == nil {
 		t.Fatal("MarkMerged on a missing install succeeded")
 	}
 }
@@ -252,6 +252,155 @@ func TestStampFilesStayInsideSkillDir(t *testing.T) {
 	}
 	if strings.Contains(d, "SECRET") || strings.Contains(d, "..") {
 		t.Fatalf("diff read outside the skill dir:\n%s", d)
+	}
+}
+
+// Upstream adds a helper at a path where the user already keeps a file.
+func TestNewUpstreamFileNeverClobbersLocalFile(t *testing.T) {
+	dir := t.TempDir()
+	install(t, demoFS(demoMD, ""), dir, false)
+	notes := filepath.Join(dir, "demo", "ref", "helper.md")
+	if err := os.MkdirAll(filepath.Dir(notes), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(notes, []byte("OUR NOTES\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	v2 := demoFS(demoMD, "upstream helper\n")
+	st := state(t, v2, dir)
+	if !st.Modified || strings.Join(st.Conflicts, ",") != "ref/helper.md" {
+		t.Fatalf("conflict not reported: %+v", st)
+	}
+	if a := install(t, v2, dir, false); a != Skipped {
+		t.Fatalf("install = %s", a)
+	}
+	if got := read(t, notes); got != "OUR NOTES\n" {
+		t.Fatalf("user file overwritten: %q", got)
+	}
+	// Same path into an empty dir with no SKILL.md: still refused.
+	fresh := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(fresh, "demo", "ref"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fresh, "demo", "ref", "helper.md"), []byte("mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if st := state(t, v2, fresh); st.String() != "conflict" {
+		t.Fatalf("fresh conflict: %s", st)
+	}
+	if a := install(t, v2, fresh, false); a != Skipped {
+		t.Fatalf("fresh install over user file = %s", a)
+	}
+}
+
+func TestMergedDeliversNewUpstreamFiles(t *testing.T) {
+	dir := t.TempDir()
+	install(t, demoFS(demoMD, ""), dir, false)
+	p := filepath.Join(dir, "demo", "SKILL.md")
+	if err := os.WriteFile(p, []byte(strings.Replace(read(t, p), "Line one.", "Our rule.", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	v2 := demoFS(demoMD, "new helper\n")
+	if a := install(t, v2, dir, false); a != Skipped {
+		t.Fatalf("install = %s", a)
+	}
+	added, err := MarkMerged(v2, dir, "demo", "v2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(added, ",") != "ref/helper.md" {
+		t.Fatalf("added = %v", added)
+	}
+	if got := read(t, filepath.Join(dir, "demo", "ref", "helper.md")); got != "new helper\n" {
+		t.Fatalf("helper = %q", got)
+	}
+	if st := state(t, v2, dir); st.String() != "modified" {
+		t.Fatalf("after merge: %+v", st)
+	}
+	// A helper the user deleted after it was stamped is not re-added.
+	if err := os.Remove(filepath.Join(dir, "demo", "ref", "helper.md")); err != nil {
+		t.Fatal(err)
+	}
+	if added, _ := MarkMerged(v2, dir, "demo", "v2"); len(added) != 0 {
+		t.Fatalf("re-added deleted helper: %v", added)
+	}
+}
+
+func TestCRLFCheckoutIsNotAnEdit(t *testing.T) {
+	dir := t.TempDir()
+	v1 := demoFS(demoMD, "helper\n")
+	install(t, v1, dir, false)
+	for _, f := range []string{"SKILL.md", "ref/helper.md"} {
+		p := filepath.Join(dir, "demo", filepath.FromSlash(f))
+		if err := os.WriteFile(p, []byte(strings.ReplaceAll(read(t, p), "\n", "\r\n")), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st := state(t, v1, dir); st.String() != "installed" {
+		t.Fatalf("CRLF checkout: %+v", st)
+	}
+	if d, _ := Diff(v1, dir, "demo"); d != "" {
+		t.Fatalf("CRLF diff:\n%s", d)
+	}
+}
+
+func TestSymlinkCannotEscapeSkillDir(t *testing.T) {
+	dir := t.TempDir()
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "helper.md"), []byte("TOP-SECRET\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	v1 := demoFS(demoMD, "helper\n")
+	install(t, v1, dir, false)
+	ref := filepath.Join(dir, "demo", "ref")
+	if err := os.RemoveAll(ref); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, ref); err != nil {
+		t.Fatal(err)
+	}
+	if st := state(t, v1, dir); !st.Modified {
+		t.Fatalf("symlinked helper not flagged: %+v", st)
+	}
+	d, err := Diff(v1, dir, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(d, "SECRET") {
+		t.Fatalf("diff followed the symlink:\n%s", d)
+	}
+	if _, err := Install(v1, dir, "demo", "v1", true); err == nil {
+		if got := read(t, filepath.Join(outside, "helper.md")); got != "TOP-SECRET\n" {
+			t.Fatal("force install wrote through the symlink")
+		}
+	}
+}
+
+func TestNewerInstallIsLeftAlone(t *testing.T) {
+	dir := t.TempDir()
+	v2 := demoFS(demoMD+"From v0.3.0.\n", "")
+	if _, err := Install(v2, dir, "demo", "v0.3.0", false); err != nil {
+		t.Fatal(err)
+	}
+	v1 := demoFS(demoMD, "")
+	st, err := Status(v1, dir, "demo", "v0.2.0")
+	if err != nil || st.String() != "newer" {
+		t.Fatalf("older qt sees: %+v %v", st, err)
+	}
+	if a, _ := Install(v1, dir, "demo", "v0.2.0", false); a != Newer {
+		t.Fatalf("older install = %s", a)
+	}
+	if !strings.Contains(read(t, filepath.Join(dir, "demo", "SKILL.md")), "From v0.3.0.") {
+		t.Fatal("older qt reverted the skill")
+	}
+	// dev builds and git-describe versions: only parseable semver counts.
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{{"v0.3.0", "v0.2.9", true}, {"v0.3.0-4-gabc", "v0.3.0", false}, {"v1.0.0", "dev", false}, {"dev", "v0.1.0", false}} {
+		if got := newerVersion(tc.a, tc.b); got != tc.want {
+			t.Errorf("newerVersion(%q, %q) = %v", tc.a, tc.b, got)
+		}
 	}
 }
 

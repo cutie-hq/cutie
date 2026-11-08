@@ -49,7 +49,7 @@ plain files you own, not a plugin, so edit them to match your conventions.
 These commands need no server or token:
 
 ```sh
-qt skill list                    # built-in skills: - / installed / outdated / modified / unmanaged
+qt skill list                    # built-in skills and their state (installed, outdated, modified, …)
 qt skill install                 # all of them into <git root>/.claude/skills (--user: ~/.claude/skills, --dir PATH)
 qt skill install quick-ticket    # or just some
 qt skill show quick-ticket       # print to stdout, for agents that don't read .claude/skills
@@ -67,7 +67,9 @@ skipped skill, `qt skill diff <name>` shows exactly what `install --force`
 would change (installed → built-in). Either merge the parts you want by hand
 and run `qt skill install <name> --merged` to mark it current while keeping
 your edits, or take the new version with `qt skill install <name> --force`.
-Files removed upstream are never deleted.
+Files removed upstream are never deleted, and a plain `install` never
+overwrites a file you added at a path a newer skill uses. If a teammate's
+newer `qt` installed a skill, an older `qt` leaves it alone ("newer").
 
 The HTTP API is described by an OpenAPI 3.1 document generated from the
 code: `GET /v1/openapi.json`, also committed as

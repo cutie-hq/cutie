@@ -621,7 +621,11 @@ draft above. Where they conflict, this section wins.
   merge, `install --merged` moves the stamp to the current upstream hash
   without touching content, so the skill stays "modified" but is no longer
   "outdated" until upstream changes again. `qt_skill_files` entries must stay
-  inside the skill directory (`fs.ValidPath`). `qt skill diff`
+  inside the skill directory: they must pass `fs.ValidPath`, and all reads
+  and writes go through `os.Root`, so a symlink can't escape it. Hashes
+  normalise CRLF so `core.autocrlf` checkouts don't read as edits. A stamp
+  from a newer semver `qt` is left alone by an older one, so teammates on
+  mixed versions don't revert each other's committed skills. `qt skill diff`
   shows installed → built-in, i.e. exactly what `--force` would change
   (`internal/skills`; small LCS diff, no new dependency).
 

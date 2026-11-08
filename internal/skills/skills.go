@@ -14,6 +14,7 @@
 package skills
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -24,6 +25,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -137,7 +139,8 @@ func upstream(src fs.FS, name string) (Skill, map[string][]byte, error) {
 	return s, files, nil
 }
 
-// contentHash hashes a set of files, independent of map order.
+// contentHash hashes a set of files, independent of map order. Line endings
+// are normalised so a CRLF checkout (core.autocrlf) doesn't read as an edit.
 func contentHash(files map[string][]byte) string {
 	paths := make([]string, 0, len(files))
 	for p := range files {
@@ -147,31 +150,40 @@ func contentHash(files map[string][]byte) string {
 	h := sha256.New()
 	var n [8]byte
 	for _, p := range paths {
+		b := lf(files[p])
 		h.Write([]byte(p))
 		h.Write([]byte{0})
-		binary.BigEndian.PutUint64(n[:], uint64(len(files[p])))
+		binary.BigEndian.PutUint64(n[:], uint64(len(b)))
 		h.Write(n[:])
-		h.Write(files[p])
+		h.Write(b)
 	}
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
 }
 
+func lf(b []byte) []byte { return bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")) }
+
 // State is an installed skill's condition relative to the embedded copy.
 type State struct {
-	Installed bool   `json:"installed"`
-	Managed   bool   `json:"managed,omitempty"`  // carries a qt stamp
-	Modified  bool   `json:"modified,omitempty"` // edited since install (or unmanaged)
-	Outdated  bool   `json:"outdated,omitempty"` // upstream differs from what was installed
-	Version   string `json:"version,omitempty"`  // qt version that installed it
-	files     []string
+	Installed bool     `json:"installed"`
+	Managed   bool     `json:"managed,omitempty"`   // carries a qt stamp
+	Modified  bool     `json:"modified,omitempty"`  // edited since install (or unmanaged)
+	Outdated  bool     `json:"outdated,omitempty"`  // upstream differs from what was installed
+	Newer     bool     `json:"newer,omitempty"`     // installed by a newer qt than this one
+	Conflicts []string `json:"conflicts,omitempty"` // upstream files that would replace untracked local ones
+	Version   string   `json:"version,omitempty"`   // qt version that installed it
+	files     []string // SKILL.md + helpers recorded in the stamp
 }
 
 func (s State) String() string {
 	switch {
+	case !s.Installed && len(s.Conflicts) > 0:
+		return "conflict"
 	case !s.Installed:
 		return "-"
 	case !s.Managed:
 		return "unmanaged"
+	case s.Newer:
+		return "newer"
 	case s.Modified && s.Outdated:
 		return "modified, outdated"
 	case s.Modified:
@@ -182,50 +194,111 @@ func (s State) String() string {
 	return "installed"
 }
 
-// Status inspects dir/<name> against the embedded skill.
-func Status(src fs.FS, dir, name string) (State, error) {
+// Status inspects dir/<name> against the embedded skill. version is the
+// running qt's, used to spot installs made by a newer qt.
+func Status(src fs.FS, dir, name, version string) (State, error) {
 	_, up, err := upstream(src, name)
 	if err != nil {
 		return State{}, err
 	}
-	return status(dir, name, contentHash(up))
-}
-
-func status(dir, name, upHash string) (State, error) {
-	md, err := os.ReadFile(filepath.Join(dir, name, skillFile))
-	if errors.Is(err, fs.ErrNotExist) {
-		return State{}, nil
-	}
-	if err != nil {
+	root, err := openSkill(dir, name, false)
+	if err != nil || root == nil {
 		return State{}, err
 	}
-	st := State{Installed: true}
+	defer root.Close()
+	return status(root, up, version)
+}
+
+// openSkill opens dir/<name> as an os.Root, so no read or write (even via a
+// symlink or a doctored stamp) can leave the skill directory. With create
+// false, a missing directory returns (nil, nil).
+func openSkill(dir, name string, create bool) (*os.Root, error) {
+	p := filepath.Join(dir, name)
+	if create {
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			return nil, err
+		}
+	}
+	root, err := os.OpenRoot(p)
+	if !create && errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return root, err
+}
+
+// readLocal reads a skill file through root; a missing file is (nil, nil).
+func readLocal(root *os.Root, f string) ([]byte, error) {
+	b, err := root.ReadFile(f)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return b, err
+}
+
+func status(root *os.Root, up map[string][]byte, version string) (State, error) {
+	var st State
+	md, err := readLocal(root, skillFile)
+	if err != nil {
+		return st, err
+	}
+	tracked := map[string]bool{}
+	if md != nil {
+		st.Installed = true
+		if err := st.check(root, md, version, contentHash(up), tracked); err != nil {
+			return st, err
+		}
+	}
+	// Upstream files the stamp doesn't cover would be written over whatever
+	// is there; flag any that exist and differ (e.g. a user-added file at a
+	// path a newer qt now ships).
+	for f, want := range up {
+		if f == skillFile || tracked[f] {
+			continue
+		}
+		have, err := readLocal(root, f)
+		if err != nil {
+			return st, err
+		}
+		if have != nil && !bytes.Equal(lf(have), lf(want)) {
+			st.Conflicts = append(st.Conflicts, f)
+		}
+	}
+	sortFiles(st.Conflicts)
+	if st.Installed && len(st.Conflicts) > 0 {
+		st.Modified = true
+	}
+	return st, nil
+}
+
+// check fills in the stamp-derived fields for an installed SKILL.md.
+func (st *State) check(root *os.Root, md []byte, version, upHash string, tracked map[string]bool) error {
 	body, stamp := unstamp(md)
 	if stamp[keyHash] == "" {
 		st.Modified = true
-		return st, nil
+		return nil
 	}
 	st.Managed = true
 	st.Version = stamp[keyVersion]
+	st.Newer = newerVersion(st.Version, version)
 	st.files = []string{skillFile}
 	for _, f := range strings.Fields(stamp[keyFiles]) {
-		// The stamp is user-editable (and committed); never let it point
-		// outside the skill directory.
+		// The stamp is user-editable (and committed); only plain relative
+		// paths count. os.Root also blocks symlink escapes.
 		if !fs.ValidPath(f) || f == skillFile {
 			st.Modified = true
 			continue
 		}
 		st.files = append(st.files, f)
+		tracked[f] = true
 	}
 	installed := map[string][]byte{skillFile: body}
 	for _, f := range st.files[1:] {
-		b, err := os.ReadFile(filepath.Join(dir, name, filepath.FromSlash(f)))
-		if errors.Is(err, fs.ErrNotExist) {
-			st.Modified = true // a deleted helper is an edit
+		b, err := readLocal(root, f)
+		if err != nil || b == nil {
+			// Deleted, unreadable, or a symlink out of the skill dir
+			// (refused by os.Root): any of those is a local edit.
+			st.Modified = true
 			continue
-		}
-		if err != nil {
-			return st, err
 		}
 		installed[f] = b
 	}
@@ -233,7 +306,35 @@ func status(dir, name, upHash string) (State, error) {
 		st.Modified = contentHash(installed) != stamp[keyHash]
 	}
 	st.Outdated = stamp[keyHash] != upHash
-	return st, nil
+	return nil
+}
+
+// newerVersion reports whether installed is a strictly newer semver than
+// running. Unparseable versions (e.g. "dev") never count as newer.
+func newerVersion(installed, running string) bool {
+	a, okA := semver(installed)
+	b, okB := semver(running)
+	return okA && okB && slices.Compare(a[:], b[:]) > 0
+}
+
+func semver(v string) ([3]int, bool) {
+	var out [3]int
+	v = strings.TrimPrefix(v, "v")
+	if i := strings.IndexAny(v, "-+"); i >= 0 {
+		v = v[:i]
+	}
+	parts := strings.Split(v, ".")
+	if len(parts) != 3 {
+		return out, false
+	}
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 {
+			return out, false
+		}
+		out[i] = n
+	}
+	return out, true
 }
 
 // Action is what Install did.
@@ -244,39 +345,51 @@ const (
 	Updated     Action = "updated"     // unmodified install brought up to date
 	Unchanged   Action = "unchanged"   // already current
 	Kept        Action = "kept"        // has local edits, nothing new upstream
+	Newer       Action = "newer"       // installed by a newer qt; left alone
 	Overwritten Action = "overwritten" // local edits replaced (force)
-	Skipped     Action = "skipped"     // local edits kept (no force)
+	Skipped     Action = "skipped"     // local edits would be lost (no force)
 )
 
 // Install writes the embedded skill to dir/<name>, stamping SKILL.md with
-// version. Local edits are kept: an edited skill with nothing new upstream is
-// Kept, and one with upstream changes (or an unmanaged SKILL.md) is Skipped,
-// unless force is set.
+// version. Without force it never loses local work: an edited skill with
+// nothing new upstream is Kept, one installed by a newer qt is left as Newer,
+// and anything that would overwrite edits (an edited skill with upstream
+// changes, an unmanaged SKILL.md, an untracked file at an upstream path) is
+// Skipped.
 func Install(src fs.FS, dir, name, version string, force bool) (Action, error) {
 	s, up, err := upstream(src, name)
 	if err != nil {
 		return "", err
 	}
-	hash := contentHash(up)
-	st, err := status(dir, name, hash)
+	root, err := openSkill(dir, name, true)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	st, err := status(root, up, version)
 	if err != nil {
 		return "", err
 	}
 	act := Installed
 	switch {
-	case !st.Installed:
-	case st.Modified && !force && st.Managed && !st.Outdated:
-		return Kept, nil
-	case st.Modified && !force:
-		return Skipped, nil
-	case st.Modified:
+	case force && st.Installed:
 		act = Overwritten
+	case force:
+	case st.Newer:
+		return Newer, nil
+	case len(st.Conflicts) > 0:
+		return Skipped, nil
+	case !st.Installed:
+	case st.Modified && st.Managed && !st.Outdated:
+		return Kept, nil
+	case st.Modified:
+		return Skipped, nil
 	case !st.Outdated:
 		return Unchanged, nil
 	default:
 		act = Updated
 	}
-	stamp := map[string]string{keyVersion: version, keyHash: hash}
+	stamp := map[string]string{keyVersion: version, keyHash: contentHash(up)}
 	if len(s.Files) > 1 {
 		stamp[keyFiles] = strings.Join(s.Files[1:], " ")
 	}
@@ -284,60 +397,101 @@ func Install(src fs.FS, dir, name, version string, force bool) (Action, error) {
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", name, err)
 	}
-	for _, f := range s.Files {
-		b := up[f]
-		if f == skillFile {
-			b = md
-		}
-		p := filepath.Join(dir, name, filepath.FromSlash(f))
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+	// Helpers first, SKILL.md (and its new stamp) last: a failed write leaves
+	// the old stamp, so the skill reads as modified rather than current.
+	for _, f := range s.Files[1:] {
+		if err := writeLocal(root, f, up[f]); err != nil {
 			return "", err
 		}
-		if err := os.WriteFile(p, b, 0o644); err != nil {
-			return "", err
-		}
+	}
+	if err := writeLocal(root, skillFile, md); err != nil {
+		return "", err
 	}
 	return act, nil
 }
 
+func writeLocal(root *os.Root, f string, b []byte) error {
+	if d := path.Dir(f); d != "." {
+		if err := root.MkdirAll(d, 0o755); err != nil {
+			return err
+		}
+	}
+	return root.WriteFile(f, b, 0o644)
+}
+
 // MarkMerged records that a customised skill has been merged with the current
 // upstream by hand: it moves the stamp to the embedded version and hash and
-// leaves the content alone. Afterwards the skill reads as modified (it still
-// differs from upstream) but not outdated, until upstream changes again.
-func MarkMerged(src fs.FS, dir, name, version string) error {
+// leaves the content alone. Helpers upstream added since the last stamp, and
+// missing locally, are written (they can't hold edits); their paths are
+// returned. Afterwards the skill reads as modified (it still differs from
+// upstream) but not outdated, until upstream changes again.
+func MarkMerged(src fs.FS, dir, name, version string) ([]string, error) {
 	s, up, err := upstream(src, name)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	p := filepath.Join(dir, name, skillFile)
-	md, err := os.ReadFile(p)
-	if errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("%s is not installed in %s", name, dir)
-	}
+	root, err := openSkill(dir, name, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	body, _ := unstamp(md)
+	var md []byte
+	if root != nil {
+		defer root.Close()
+		md, err = readLocal(root, skillFile)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if md == nil {
+		return nil, fmt.Errorf("%s is not installed in %s", name, dir)
+	}
+	body, old := unstamp(md)
+	known := map[string]bool{}
+	for _, f := range strings.Fields(old[keyFiles]) {
+		known[f] = true
+	}
+	var added []string
+	for _, f := range s.Files[1:] {
+		if known[f] {
+			continue // deleted on purpose if it's missing: leave it
+		}
+		have, err := readLocal(root, f)
+		if err != nil {
+			return nil, err
+		}
+		if have == nil {
+			if err := writeLocal(root, f, up[f]); err != nil {
+				return nil, err
+			}
+			added = append(added, f)
+		}
+	}
 	stamp := map[string]string{keyVersion: version, keyHash: contentHash(up)}
 	if len(s.Files) > 1 {
 		stamp[keyFiles] = strings.Join(s.Files[1:], " ")
 	}
 	out, err := addStamp(body, stamp)
 	if err != nil {
-		return fmt.Errorf("%s: %w", name, err)
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
-	return os.WriteFile(p, out, 0o644)
+	return added, root.WriteFile(skillFile, out, 0o644)
 }
 
 // Diff returns a unified diff from the installed copy (stamp removed) to the
-// embedded one: exactly what `Install(force)` would change. Empty when they
-// match or the skill isn't installed.
+// embedded one: what `Install(force)` would change, plus files upstream
+// dropped (shown against /dev/null; Install leaves them in place). Empty when
+// they match or the skill isn't installed.
 func Diff(src fs.FS, dir, name string) (string, error) {
 	s, up, err := upstream(src, name)
 	if err != nil {
 		return "", err
 	}
-	st, err := status(dir, name, contentHash(up))
+	root, err := openSkill(dir, name, false)
+	if err != nil || root == nil {
+		return "", err
+	}
+	defer root.Close()
+	st, err := status(root, up, "")
 	if err != nil || !st.Installed {
 		return "", err
 	}
@@ -349,9 +503,9 @@ func Diff(src fs.FS, dir, name string) (string, error) {
 	}
 	var out strings.Builder
 	for _, f := range paths {
-		local, err := os.ReadFile(filepath.Join(dir, name, filepath.FromSlash(f)))
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return "", err
+		local, err := readLocal(root, f)
+		if err != nil {
+			continue // unreadable or outside the skill dir: not shown
 		}
 		if f == skillFile {
 			local, _ = unstamp(local)
@@ -362,10 +516,9 @@ func Diff(src fs.FS, dir, name string) (string, error) {
 		}
 		a, b := "installed/"+name+"/"+f, "upstream/"+name+"/"+f
 		if !inUpstream {
-			// Removed upstream; Install leaves it in place.
 			b = "/dev/null"
 		}
-		out.WriteString(unified(a, b, string(local), string(remote)))
+		out.WriteString(unified(a, b, string(lf(local)), string(lf(remote))))
 	}
 	return out.String(), nil
 }

@@ -197,7 +197,7 @@ func TestGetSkills(t *testing.T) {
 	}
 	// Files sent but no SKILL.md among them (e.g. a wrong prefix that still
 	// passes as a path): merge, never new.
-	if head := send2(t, sess, map[string]string{".claude/skills/quick-ticket/SKILL.md": "x"}); len(head.Skills) != 1 || head.Skills[0].State != "merge" {
+	if head := sendFilesForQuickTicket(t, sess, map[string]string{".claude/skills/quick-ticket/SKILL.md": "x"}); len(head.Skills) != 1 || head.Skills[0].State != "merge" {
 		t.Fatalf("files without SKILL.md: %+v", head)
 	}
 
@@ -219,6 +219,12 @@ func TestGetSkills(t *testing.T) {
 	newer, _ := skills.Render(older, "quick-ticket", "v9.0.0")
 	if head := send(string(newer["SKILL.md"])); len(head.Skills) != 1 || head.Skills[0].State != "newer" {
 		t.Fatalf("newer: %+v", head)
+	}
+
+	// Repeated names return the skill once, so output can't be amplified.
+	headD, filesD := getSkills(t, sess, map[string]any{"names": []string{"qt-qa", "qt-qa", "qt-qa"}})
+	if len(headD.Skills) != 1 || len(filesD) != 1 {
+		t.Fatalf("duplicate names: %d skills, %d files", len(headD.Skills), len(filesD))
 	}
 
 	// Unknown skill names are an error that lists the real ones.
@@ -254,7 +260,7 @@ func TestInstallSkillsPrompt(t *testing.T) {
 	}
 }
 
-func send2(t *testing.T, sess *sdk.ClientSession, files map[string]string) skillsHead {
+func sendFilesForQuickTicket(t *testing.T, sess *sdk.ClientSession, files map[string]string) skillsHead {
 	t.Helper()
 	head, _ := getSkills(t, sess, map[string]any{"names": []string{"quick-ticket"},
 		"installed": []map[string]any{{"name": "quick-ticket", "files": files}}})

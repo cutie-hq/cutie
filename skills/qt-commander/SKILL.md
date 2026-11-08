@@ -256,7 +256,8 @@ gates, close-out) is the same per ticket.
   comment why, `release` it, add it to your passed-over list, and fill the slot
   again. Without that list you'd claim the same ticket straight back.
 - **A slot frees** when its ticket finishes close-out or goes back to the ready
-  status. Each worker's **watch** is what wakes you to refill; stay in this one
+  status. A ticket you sent back goes on the passed-over list too: it needs a
+  human's look before another attempt, not an immediate retry. Each worker's **watch** is what wakes you to refill; stay in this one
   session rather than re-invoking the skill.
 - **Gates queue.** When several workers wait at gates, surface them to the human
   one at a time, most urgent ticket first. While any gate waits, start no new

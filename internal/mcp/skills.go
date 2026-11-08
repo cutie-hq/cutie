@@ -73,9 +73,16 @@ func skillsResult(in skillsIn, version string) ([]skillState, map[string]map[str
 	for _, s := range all {
 		known = append(known, s.Name)
 	}
-	names := in.Names
-	if len(names) == 0 {
-		names = known
+	// Each name once: repeats would render and return the same skill again
+	// (an unbounded response for a tiny request), and the set is small.
+	names := known
+	if len(in.Names) > 0 {
+		names = nil
+		for _, n := range in.Names {
+			if !slices.Contains(names, n) {
+				names = append(names, n)
+			}
+		}
 	}
 	installed := map[string]installedSkill{}
 	for _, s := range in.Installed {

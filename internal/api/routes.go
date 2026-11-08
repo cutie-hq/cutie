@@ -74,7 +74,8 @@ func (s *Server) routes() []route {
 		{
 			Method: "POST", Path: "/v1/claim", Handler: s.claim, Scope: model.ScopeWrite, Idempotent: true,
 			Tag: "tickets", ID: "claim", Summary: "Atomically claim the next ready ticket",
-			Desc: "Leases the most urgent ready, unblocked, unleased ticket in a status queue (default: the workspace's ready status) and returns it with body, lease, parent and dependencies. `ticket` is null when there is no work.",
+			Desc: "Leases the most urgent ready, unblocked, unleased ticket in a status queue (default: the workspace's ready status) and returns it with body, lease, parent and dependencies. `ticket` is null when there is no work. " +
+				"`ids` hand-picks: only those tickets are candidates (most urgent first), and when none is claimable `why` gives the reason for each.",
 			Body: claimReq{}, Resp: engine.ClaimResult{},
 		},
 		{

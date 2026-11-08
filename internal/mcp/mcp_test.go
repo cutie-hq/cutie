@@ -97,6 +97,10 @@ func TestMCPAgentLoop(t *testing.T) {
 	if len(res.Unblocked) != 1 || res.Unblocked[0] != "T-2" {
 		t.Fatalf("complete: %s", out)
 	}
+	out, _ = call("claim_next", map[string]any{"ids": []string{"T-1"}})
+	if !strings.Contains(out, `"why":{"T-1":"status done, not todo"}`) {
+		t.Fatalf("hand-picked claim of a done ticket: %s", out)
+	}
 	out, isErr = call("update_ticket", map[string]any{"id": "T-1", "add_depends_on": []string{"T-2"}})
 	if !isErr || !strings.Contains(out, `"code":"cycle"`) {
 		t.Fatalf("cycle via MCP: %s", out)

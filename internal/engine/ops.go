@@ -9,6 +9,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/RoaringBitmap/roaring/v2"
+
 	"github.com/brendanstennett/quick-ticket/internal/model"
 )
 
@@ -66,8 +68,12 @@ type ClaimInput struct {
 	Labels   []string      `json:"labels,omitempty" jsonschema:"all must match; key:* matches any value"`
 	Assignee string        `json:"assignee,omitempty" jsonschema:"me, - (unassigned) or a principal name"` // "me", "-" (unassigned) or a name
 	Parent   string        `json:"parent,omitempty"`
+	IDs      []string      `json:"ids,omitempty" jsonschema:"hand-pick: only these tickets (the most urgent claimable one wins); if none is claimable the result says why"`
 	TTL      time.Duration `json:"-"`
 }
+
+// MaxClaimIDs bounds a hand-picked claim.
+const MaxClaimIDs = 100
 
 // --- results --------------------------------------------------------------
 
@@ -80,6 +86,8 @@ type WriteResult struct {
 
 type ClaimResult struct {
 	Ticket *View `json:"ticket"`
+	// Why is set only when ids were given and none was claimable.
+	Why map[string]string `json:"why,omitempty" jsonschema:"when ids were given and none was claimable: the reason for each id"`
 }
 
 type LeaseResult struct {
@@ -572,6 +580,19 @@ func (tx *Tx) Claim(in *ClaimInput) (*ClaimResult, error) {
 		}
 		statusID = st.ID
 	}
+	if len(in.IDs) > MaxClaimIDs {
+		return nil, model.Invalid("at most %d ids per claim", MaxClaimIDs)
+	}
+	var picked []uint32
+	for _, raw := range in.IDs {
+		n, err := model.ParseID(raw)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(picked, n) {
+			picked = append(picked, n)
+		}
+	}
 	q := &Query{Statuses: []string{s.statusName(statusID)}, Labels: in.Labels, Parent: in.Parent}
 	switch in.Assignee {
 	case "":
@@ -580,10 +601,19 @@ func (tx *Tx) Claim(in *ClaimInput) (*ClaimResult, error) {
 	default:
 		q.Assignee = in.Assignee
 	}
+	if len(in.IDs) > 0 {
+		q.Within = roaring.New()
+		for _, n := range picked {
+			if s.ticket(n) != nil {
+				q.Within.Add(n)
+			}
+		}
+	}
 	cand, err := s.compile(q)
 	if err != nil {
 		return nil, err
 	}
+	matched := cand.Clone() // passes the filters; may still be leased/blocked/a container
 	cand.AndNot(s.leased)
 	cand.AndNot(s.depsOpen)
 	cand.AndNot(s.kidsOpen) // containers: the work is in their children
@@ -603,7 +633,38 @@ func (tx *Tx) Claim(in *ClaimInput) (*ClaimResult, error) {
 		v := s.view(s.tickets[n], DefaultFields|FBody|FLease|FParent|FDependsOn)
 		return &ClaimResult{Ticket: &v}, nil
 	}
-	return &ClaimResult{}, nil
+	if len(picked) == 0 {
+		return &ClaimResult{}, nil
+	}
+	why := make(map[string]string, len(picked))
+	for _, n := range picked {
+		why[model.FormatID(n)] = s.whyNotClaimable(n, statusID, matched)
+	}
+	return &ClaimResult{Why: why}, nil
+}
+
+// whyNotClaimable explains, in a few words, why hand-picked ticket n was not
+// claimed from status queue statusID. matched holds the tickets that passed
+// the claim's status/label/parent/assignee filters.
+func (s *State) whyNotClaimable(n uint32, statusID uint16, matched *roaring.Bitmap) string {
+	t := s.ticket(n)
+	switch {
+	case t == nil:
+		return "not found"
+	case t.StatusID != statusID:
+		return fmt.Sprintf("status %s, not %s", s.statusName(t.StatusID), s.statusName(statusID))
+	case !matched.Contains(n):
+		return "doesn't match the labels/parent/assignee filter"
+	case s.leases[n] != nil:
+		l := s.leases[n]
+		return fmt.Sprintf("leased by %s until %s", l.Holder, l.ExpiresAt.UTC().Format(time.RFC3339))
+	case s.depsOpen.Contains(n):
+		return "blocked by " + strings.Join(ids(s.openDepIDs(n)), ", ")
+	case s.kidsOpen.Contains(n):
+		return "has open children"
+	default:
+		return "not claimable" // unreachable: every exclusion above is covered
+	}
 }
 
 func (tx *Tx) leaseFor(n uint32) (*model.Lease, error) {

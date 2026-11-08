@@ -179,7 +179,7 @@
       "post": {
         "operationId": "claim",
         "summary": "Atomically claim the next ready ticket",
-        "description": "Leases the most urgent ready, unblocked, unleased ticket in a status queue (default: the workspace's ready status) and returns it with body, lease, parent and dependencies. `ticket` is null when there is no work.\n\nRequires `write` scope.",
+        "description": "Leases the most urgent ready, unblocked, unleased ticket in a status queue (default: the workspace's ready status) and returns it with body, lease, parent and dependencies. `ticket` is null when there is no work. `ids` hand-picks: only those tickets are candidates (most urgent first), and when none is claimable `why` gives the reason for each.\n\nRequires `write` scope.",
         "tags": [
           "tickets"
         ],
@@ -1981,6 +1981,13 @@
           "parent": {
             "type": "string"
           },
+          "ids": {
+            "type": "array",
+            "description": "hand-pick: only these tickets (the most urgent claimable one wins); if none is claimable the result says why",
+            "items": {
+              "type": "string"
+            }
+          },
           "ttl": {
             "description": "lease length: seconds or a duration string (default 5m, max 1h)",
             "oneOf": [
@@ -2009,6 +2016,13 @@
                 "type": "null"
               }
             ]
+          },
+          "why": {
+            "type": "object",
+            "description": "when ids were given and none was claimable: the reason for each id",
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         },
         "required": [

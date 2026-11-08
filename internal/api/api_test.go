@@ -149,6 +149,13 @@ func TestHTTPFlow(t *testing.T) {
 	if r.code != 200 || r.body["ticket"] != nil {
 		t.Fatalf("second claim should find nothing: %s", r.raw)
 	}
+	// Hand-picked ids that can't be claimed explain why.
+	r = e.do(e.admin, "POST", "/v1/claim", `{"ids":["T-1","T-2"]}`)
+	why, _ := r.body["why"].(map[string]any)
+	if r.code != 200 || r.body["ticket"] != nil || why["T-1"] != "has open children" ||
+		!strings.HasPrefix(why["T-2"].(string), "leased by ") {
+		t.Fatalf("hand-picked claim: %d %s", r.code, r.raw)
+	}
 
 	// CAS via If-Match.
 	r = e.do(e.agent, "PATCH", "/v1/tickets/T-2", `{"title":"A!"}`, "If-Match", "7")

@@ -288,6 +288,9 @@ func TestNewUpstreamFileNeverClobbersLocalFile(t *testing.T) {
 	if st := state(t, v2, fresh); st.String() != "conflict" {
 		t.Fatalf("fresh conflict: %s", st)
 	}
+	if d, err := Diff(v2, fresh, "demo"); err != nil || !strings.Contains(d, "-mine\n+upstream helper\n") {
+		t.Fatalf("conflict diff = %q, %v", d, err)
+	}
 	if a := install(t, v2, fresh, false); a != Skipped {
 		t.Fatalf("fresh install over user file = %s", a)
 	}
@@ -369,10 +372,11 @@ func TestSymlinkCannotEscapeSkillDir(t *testing.T) {
 	if strings.Contains(d, "SECRET") {
 		t.Fatalf("diff followed the symlink:\n%s", d)
 	}
-	if _, err := Install(v1, dir, "demo", "v1", true); err == nil {
-		if got := read(t, filepath.Join(outside, "helper.md")); got != "TOP-SECRET\n" {
-			t.Fatal("force install wrote through the symlink")
-		}
+	// Forcing may fail (os.Root refuses the symlink) but must never write
+	// through it.
+	_, _ = Install(v1, dir, "demo", "v1", true)
+	if got := read(t, filepath.Join(outside, "helper.md")); got != "TOP-SECRET\n" {
+		t.Fatalf("force install wrote through the symlink: %q", got)
 	}
 }
 

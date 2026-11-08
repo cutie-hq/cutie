@@ -492,10 +492,19 @@ func Diff(src fs.FS, dir, name string) (string, error) {
 	}
 	defer root.Close()
 	st, err := status(root, up, "")
-	if err != nil || !st.Installed {
+	if err != nil {
 		return "", err
 	}
-	paths := slices.Clone(s.Files)
+	var paths []string
+	switch {
+	case st.Installed:
+		paths = slices.Clone(s.Files)
+	case len(st.Conflicts) > 0:
+		// No SKILL.md yet, but install --force would replace these files.
+		paths = slices.Clone(st.Conflicts)
+	default:
+		return "", nil
+	}
 	for _, f := range st.files {
 		if _, ok := up[f]; !ok {
 			paths = append(paths, f)

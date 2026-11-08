@@ -215,8 +215,13 @@ func skillInstallCmd() *cobra.Command {
 					line += ": installed by a newer qt; left alone (install --force to replace)"
 				case skills.Skipped:
 					skipped++
-					line += ": would overwrite local changes (qt skill diff " + n +
-						", merge by hand then install --merged " + n + ", or install --force)"
+					if st, err := skills.Status(embedded.FS, dir, n, version); err == nil && !st.Installed {
+						line += ": would overwrite files already in its directory (qt skill diff " + n +
+							", then move them or install --force)"
+					} else {
+						line += ": would overwrite local changes (qt skill diff " + n +
+							", merge by hand then install --merged " + n + ", or install --force)"
+					}
 				}
 				fmt.Printf("%-14s %s\n", n, line)
 			}

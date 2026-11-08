@@ -613,7 +613,10 @@ func (tx *Tx) Claim(in *ClaimInput) (*ClaimResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	matched := cand.Clone() // passes the filters; may still be leased/blocked/a container
+	var matched *roaring.Bitmap // hand-picks only: passed the filters, may still be leased/blocked/a container
+	if len(picked) > 0 {
+		matched = cand.Clone()
+	}
 	cand.AndNot(s.leased)
 	cand.AndNot(s.depsOpen)
 	cand.AndNot(s.kidsOpen) // containers: the work is in their children

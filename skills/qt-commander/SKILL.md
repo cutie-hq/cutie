@@ -5,11 +5,12 @@ description: Drive quick-ticket tickets through the team's board with worker age
 
 # qt-commander
 
-`/qt-commander T-4 T-7 [with QA] [fully auto] [backend: <name>]` takes hand-picked tickets from the
+`/qt-commander T-4 T-7 [with QA] [fully auto] [backend: <name>] [impl: <model> <effort>]` takes hand-picked tickets from the
 board to open merge requests, in **the repo this session runs in**.
 `/qt-commander auto [max N] [labels a:b,...]` keeps up to N tickets moving from
 the ready queue instead (*Auto mode*). You spawn, brief, watch and gate.
-**Workers do the work; you never do.**
+**Workers do the work; you never do.** You judge plans against the code and run
+the terminal gate, so run this session on a strong model (e.g. Opus, high).
 
 - **The board is the config.** The pipeline comes from `describe_workspace`; the
   team's choices are the *Team rules* below. This installed copy is the team's:
@@ -35,8 +36,21 @@ the board and the repo, and an upgrade merge keeps them.
 | Stage skills (status name → skill) | `*review*` → `/qt-review-loop` · `*qa*` → `/qt-qa` |
 | QA runs for | label `qa:required`, "with QA" on the command, or label `area:web` (UI-visible) |
 | Active column | the first active status with no stage skill (e.g. `in_progress`); `none` keeps tickets in the ready status while worked |
-| Models | implement: strongest model, high effort (higher for hard designs); QA, review: strongest, high |
+| Implement | Opus, medium |
+| QA | Opus, high |
+| Review | reviewer passes on Opus, xhigh; the worker applying fixes at the Implement setting |
+| Conflict resolution | Opus, high |
 | Merge request | as the repo's CLAUDE.md / README says |
+
+**Models are always explicit.** Start every worker with both the model and the
+effort from these rows. Never rely on the session default: an agent started
+without them gets whatever its user last picked in `/model`.
+- **Per run:** `impl: <model> <effort>` on the command overrides Implement.
+- **Hard ticket** (a wide refactor, a tricky design): you may raise Implement's
+  effort for it. Say so in the plan-gate summary, so the human sees it before
+  work starts.
+- **Per person:** someone who can't or won't use these (say, no Opus on their
+  plan) states their own in their user-level CLAUDE.md, which wins over the rows.
 
 ## The pipeline
 
@@ -144,8 +158,10 @@ ticket) and check its commits are on the branch. Then you decide:
 
 - QA brief: `/qt-qa T-n`, BASE = `START`. Provenance only; never your hunches
   about where bugs are.
-- Review brief: `/qt-review-loop T-n <START>`. Review goes last because it re-reviews
-  its own fixes.
+- Review brief: `/qt-review-loop T-n <START>`, plus "run each reviewer pass on
+  <Review model and effort>". Start the review worker itself at the Implement
+  setting: the effort goes into finding defects, not into typing fixes. Review
+  goes last because it re-reviews its own fixes.
 
 ## Briefs
 

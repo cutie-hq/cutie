@@ -39,7 +39,9 @@ runs the same loop with no board steps.
 
 1. **Review in a fresh subagent** that has never seen your fixes (that is the
    point). Prompt it only: "Use the qt-review skill. Repo: <path>. BASE: <sha>.
-   Pass <n>." Use your strongest model at high effort.
+   Pass <n>." Run it on the model and effort your brief names; with none, on
+   your strongest model at its highest effort (e.g. Opus, xhigh). Effort is the
+   setting that most changes how much a review finds.
 2. **Parse the tally** (`🔴 a` `🟠 b` `🟡 c` `🔵 d`). If it's missing, ask once more,
    then stop.
 3. **Exit clean** when a + b + c = 0.

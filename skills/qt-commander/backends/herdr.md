@@ -48,8 +48,8 @@ herdr agent start impl-t12 --kind claude --pane <pane> -- \
 - **The agent's own flags go after `--`.** Without them the start succeeds and the
   agent comes up in its default mode, and you find out much later when it stalls on
   approvals. Check `argv` in the response.
-- **Pass both `--model` and `--effort`, every time.** A spawned agent gets the
-  user's saved default, not yours.
+- **Pass both `--model` and `--effort`, every time**, from the team's Models rows.
+  A spawned agent gets the user's last `/model` choice, not yours.
 - **`--name` = the agent name**, so the session title matches the address.
 - Impl starts with `--permission-mode plan`; QA and review with `auto`.
 - `agent_pane_busy` straight after creating a tab means the shell isn't ready:

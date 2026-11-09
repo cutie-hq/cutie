@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -279,6 +280,48 @@ func TestCASConflict(t *testing.T) {
 	if code(err) != model.CodeConflict || err.(*model.Error).Extra["current_version"] != uint64(2) {
 		t.Fatalf("got %v", err)
 	}
+}
+
+// TestChangedNoEcho: a write names title/body in changed instead of echoing
+// the text the client sent; derived values are still returned, and the
+// event keeps the full value for replay.
+func TestChangedNoEcho(t *testing.T) {
+	tn, p, _ := newTenant(t)
+	a := create(t, tn, CreateInput{Title: "A"})
+	body := strings.Repeat("spec ", 400) // 2 KB
+	title := "A, renamed"
+	r := must(do(t, tn, alice, func(tx *Tx) (*WriteResult, error) {
+		return tx.Update(n(a), &UpdateInput{Body: &body})
+	}))
+	if !reflect.DeepEqual(r.Changed, map[string]any{"body": true}) {
+		t.Fatalf("body update changed = %v", r.Changed)
+	}
+	if b, _ := json.Marshal(r); len(b) > 64 {
+		t.Fatalf("body update response is %d bytes: %s", len(b), b)
+	}
+	status, labels := "in_progress", []string{"Area:API"}
+	r = must(do(t, tn, alice, func(tx *Tx) (*WriteResult, error) {
+		return tx.Update(n(a), &UpdateInput{Title: &title, Status: &status, Labels: &labels})
+	}))
+	want := map[string]any{"title": true, "status": "in_progress", "labels": []string{"area:api"}}
+	if !reflect.DeepEqual(r.Changed, want) {
+		t.Fatalf("title+status update changed = %v, want %v", r.Changed, want)
+	}
+	res := must(do(t, tn, alice, func(tx *Tx) (*BatchResult, error) {
+		return tx.Batch([]BatchOp{{Op: "update", ID: a, Update: &UpdateInput{Body: new(string)}}})
+	}))
+	if c := res.Results[0].(*WriteResult).Changed; !reflect.DeepEqual(c, map[string]any{"body": true}) {
+		t.Fatalf("batch update changed = %v", c)
+	}
+	for _, b := range p.batches {
+		for _, e := range b.Events {
+			var ev map[string]any
+			if e.Type == model.EvTicketUpdated && json.Unmarshal(e.Payload, &ev) == nil && ev["body"] == body {
+				return
+			}
+		}
+	}
+	t.Fatalf("no ticket.updated event carries the full body")
 }
 
 func TestLeaseRulesAndExpiry(t *testing.T) {

@@ -168,6 +168,13 @@ func TestHTTPFlow(t *testing.T) {
 	if r.code != 200 || r.body["version"].(float64) != 2 {
 		t.Fatalf("patch: %d %s", r.code, r.raw)
 	}
+	// A body update is named, not echoed: a few dozen bytes whatever its size.
+	big := strings.Repeat("spec ", 400)
+	r = e.do(e.agent, "PATCH", "/v1/tickets/T-1", map[string]any{"body": big})
+	if r.code != 200 || len(r.raw) > 64 || strings.Contains(r.raw, "spec") ||
+		!strings.Contains(r.raw, `"changed":{"body":true}`) {
+		t.Fatalf("body patch echoed: %d %d bytes %s", r.code, len(r.raw), r.raw)
+	}
 
 	// Long-poll: get cursor, then complete in the background.
 	r = e.do(e.agent, "GET", "/v1/changes", nil)

@@ -303,7 +303,7 @@ each.
   compact diff so the agent can retry without a separate read.
 - **Idempotency keys** on every write. Agents retry a lot.
 - **Responses are patches.** Writes return the changed fields + new version,
-  not the whole object.
+  not the whole object, and never echo text the client sent (§12).
 
 ### 6.3 Batch / plan creation
 
@@ -533,6 +533,16 @@ draft above. Where they conflict, this section wins.
 
 ### Additional semantics
 
+- **`changed` never echoes request data.** A write's `changed` reports what
+  the client couldn't already know: values the server derived or normalised
+  (`status` by name, `priority`, trimmed `assignee`, normalised `labels`,
+  resolved `parent`/`depends_on`, `links`, compacted `meta`). Title and body
+  are stored exactly as sent, so they appear by name only, e.g.
+  `{"id":"T-3","version":4,"changed":{"body":true}}` — a few dozen bytes
+  however large the body (T-3). Applies to update, batch update ops and
+  advance/complete; create returns only id and version. The
+  `ticket.updated` event still carries full values, since stream consumers
+  didn't send them.
 - **Containers aren't claimable.** A ticket with any open (unsatisfied)
   child is neither `ready` nor returned by `claim_next` — the work is in its
   children. Tracked incrementally like dependencies (`openKids` counter).

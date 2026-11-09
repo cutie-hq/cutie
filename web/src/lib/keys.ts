@@ -75,7 +75,7 @@ export function onKey(e: KeyboardEvent) {
 			goto('/list');
 			break;
 		case 'Escape':
-			if (board.open !== null) board.open = null;
+			if (board.open !== null) board.closeTicket();
 			else board.selected = null;
 			break;
 		case 'Enter':

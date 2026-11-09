@@ -174,6 +174,8 @@ class BoardStore {
 	// UI
 	selected = $state<number | null>(null);
 	open = $state<number | null>(null);
+	/** How the open ticket shows: the side panel, or the full view over the board. */
+	view = $state<'panel' | 'full'>('panel');
 	creating = $state(false);
 	palette = $state(false);
 	listSort = $state<ListSort>('priority');
@@ -321,7 +323,8 @@ class BoardStore {
 		this.tickets.clear();
 		for (const t of snap.tickets) this.tickets.set(t.n, t);
 		this.seq = snap.seq;
-		if (this.open !== null && !this.tickets.has(this.open)) this.open = null;
+		// The full view shows "not found" for a missing ticket; the panel closes.
+		if (this.open !== null && !this.tickets.has(this.open) && this.view === 'panel') this.open = null;
 		this.rev++;
 	}
 
@@ -542,9 +545,20 @@ class BoardStore {
 
 	// ── board actions ──────────────────────────────────────────────────────
 
-	openTicket(n: number) {
+	/**
+	 * Open a ticket. Without a view it keeps the current one when a ticket is
+	 * already open (a ref followed inside the full view stays full) and uses
+	 * the side panel otherwise.
+	 */
+	openTicket(n: number, view?: 'panel' | 'full') {
+		if (view) this.view = view;
+		else if (this.open === null) this.view = 'panel';
 		this.selected = n;
 		this.open = n;
+	}
+
+	closeTicket() {
+		this.open = null;
 	}
 
 	/** Move a ticket to another status (drag, keyboard, status menu). */

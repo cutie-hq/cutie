@@ -577,12 +577,16 @@ class BoardStore {
 
 	// ── simulator (mock only) ──────────────────────────────────────────────
 
+	// No-ops against a real server: there are no simulated agents to pace or
+	// pause, and a local "paused" flag would misstate what real agents do.
 	setSpeed(x: number) {
-		this.mock?.setSpeed(x);
+		if (!this.mock) return;
+		this.mock.setSpeed(x);
 		this.sim.speed = x;
 	}
 	setPaused(p: boolean) {
-		this.mock?.setPaused(p);
+		if (!this.mock) return;
+		this.mock.setPaused(p);
 		this.sim.paused = p;
 	}
 }

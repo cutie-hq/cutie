@@ -14,7 +14,8 @@
 		{ label: 'Go to list', key: 'L', run: () => goto('/list') },
 		{ label: 'Workspace settings', key: '', run: () => goto('/settings') },
 		{ label: 'Toggle dark theme', key: '', run: toggleMode },
-		{ label: board.sim.paused ? 'Resume agents' : 'Pause agents', key: '', run: () => board.setPaused(!board.sim.paused) },
+		// The simulator's agents only exist in dev:mock; a real server's agents can't be paused.
+		...(board.mock ? [{ label: board.sim.paused ? 'Resume agents' : 'Pause agents', key: '', run: () => board.setPaused(!board.sim.paused) }] : []),
 		{ label: 'Clear filters', key: '', run: () => board.clearFilters() }
 	]);
 	const shownActions = $derived(actions.filter((a) => a.label.toLowerCase().includes(q.trim().toLowerCase())));

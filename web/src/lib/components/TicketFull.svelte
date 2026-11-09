@@ -6,7 +6,7 @@
 	import TicketDetail from './TicketDetail.svelte';
 
 	/**
-	 * The full view: the ticket over a dimmed board, linkable as ?t=T-n.
+	 * The full view: the ticket over a dimmed board, linkable as /tickets/T-n.
 	 * Esc, the backdrop and the close button all close it.
 	 */
 	let { n }: { n: number } = $props();

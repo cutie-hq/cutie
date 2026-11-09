@@ -394,8 +394,10 @@ export class MockBackend implements Backend {
 	}
 
 	private put(t: Ticket, type: Change['type'], actor: string, summary?: string) {
+		const prev = this.tickets.get(t.n);
+		const text = !prev || type === 'ticket.created' || t.title !== prev.title || t.body !== prev.body;
 		this.tickets.set(t.n, t);
-		this.emit({ actor, type, ticket: t, summary });
+		this.emit({ actor, type, ticket: t, summary, text });
 		return t;
 	}
 

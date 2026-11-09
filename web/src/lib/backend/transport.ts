@@ -21,7 +21,8 @@ export interface Backend {
 	body(n: number): Promise<string>;
 	/**
 	 * Full-text search over title and body: every ticket with a word starting
-	 * with each of the query's words (ANDed), so half-typed words match.
+	 * with each of the query's words (ANDed). The server's index is stemmed,
+	 * so a half-typed word that runs past its stem ("searchi") matches nothing.
 	 */
 	search(text: string, signal?: AbortSignal): Promise<number[]>;
 	create(fields: TicketPatch & { title: string }): Promise<Ticket>;

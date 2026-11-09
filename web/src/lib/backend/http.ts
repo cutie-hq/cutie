@@ -235,14 +235,14 @@ export class HttpBackend implements Backend {
 			case 'ticket.created': {
 				const t = this.patchTicket({ n: n!, title: '', status_id: 0, priority: 2, version: 0, created_at: e.ts, updated_at: e.ts }, d, e.ts);
 				this.tickets.set(t.n, t);
-				return { ...base, ticket: t, summary: 'created' };
+				return { ...base, ticket: t, summary: 'created', text: true };
 			}
 			case 'ticket.updated': {
 				if (!cur) return null;
 				const summary = this.describe(cur, d);
 				const t = this.patchTicket(cur, d, e.ts);
 				this.tickets.set(t.n, t);
-				return { ...base, ticket: t, summary };
+				return { ...base, ticket: t, summary, text: 'title' in d || 'body' in d };
 			}
 			case 'lease.acquired': {
 				if (!cur) return null;

@@ -424,7 +424,8 @@ class BoardStore {
 		if (c.ticket) {
 			const t = c.ticket;
 			const cur = this.tickets.get(t.n);
-			text = !cur || t.title !== cur.title || (t.body ?? '') !== (cur.body ?? '');
+			// The backend flags text changes: bodies the board never loaded can't be compared here.
+			text = !cur || !!c.text;
 			if (!cur || t.version > cur.version) this.tickets.set(t.n, t);
 			else if (t.version === cur.version) {
 				// Lease traffic does not bump the version; keep any optimistic

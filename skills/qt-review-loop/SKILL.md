@@ -17,8 +17,7 @@ runs the same loop with no board steps.
 - **Claim first:** `claim_next(status: <review stage>, ids: ["T-12"], ttl_seconds: 1800)`
   (the review stage is the status the ticket sits in, e.g. `in_review`). If it is
   leased by someone else, stop and say so.
-- **Heartbeat** between passes, with the same `ttl_seconds: 1800` (without it the
-  lease drops to 300 s), so it never lapses mid-review.
+- **Heartbeat** between passes, so it never lapses mid-review.
 - **One outcome comment** at the end (below), plus a comment as it happens for
   anything that changes the spec (e.g. a finding you won't fix, and why). Then
   hand off: plain `advance`

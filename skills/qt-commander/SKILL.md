@@ -78,9 +78,8 @@ A team that wants QA visible adds an active status after review (e.g. `in_qa`).
 - **Claim before you spawn**: `claim_next(status: <the ticket's status>, ids: ["T-n"], ttl_seconds: 1800)`.
   A refusal says why (leased by someone else, blocked, a container): report it and
   don't start that ticket.
-- **Keep them alive**: `heartbeat(T-n, ttl_seconds: 1800)` every lease you hold
-  **each time you wake**. Always pass the ttl: without it a heartbeat resets the
-  lease to the 300 s default.
+- **Keep them alive**: `heartbeat(T-n)` every lease you hold **each time you
+  wake**; it renews the lease by the 1800 s it was claimed with.
   The backend's **watch** wakes you at least every half lease, so a lease only
   lapses if you're gone. Then the ticket stays, unleased, in the column it was
   in (the ready status, the Active column or a stage), and recovery picks it up

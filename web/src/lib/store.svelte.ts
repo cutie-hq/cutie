@@ -220,6 +220,8 @@ class BoardStore {
 	private searchAbort: AbortController | null = null;
 	/** Text changed while a search was in flight: run it again when it lands. */
 	private searchDirty = false;
+	/** The current query's search has failed and said so; refreshes retry quietly. */
+	private searchFailed = false;
 
 	canWrite = $derived(this.scope !== 'read');
 	isAdmin = $derived(this.scope === 'admin');
@@ -455,7 +457,8 @@ class BoardStore {
 	 */
 	private search(refresh: boolean) {
 		const q = this.#q.trim().toLowerCase();
-		const server = q.length >= 2 && !idQuery(q);
+		// Id-shaped queries, including `T-` on the way to one, match by id only.
+		const server = q.length >= 2 && !/^t?-?\d*$/i.test(q);
 		if (refresh) {
 			if (!server || this.searchTimer !== undefined) return;
 			if (this.searchAbort) {
@@ -468,6 +471,7 @@ class BoardStore {
 			this.searchAbort?.abort();
 			this.searchAbort = null;
 			this.searchDirty = false;
+			this.searchFailed = false;
 			if (!server) {
 				this.searchHits = null;
 				return;
@@ -484,9 +488,16 @@ class BoardStore {
 		this.searchAbort = ac;
 		try {
 			const ids = await this.backend.search(q, ac.signal);
-			if (!ac.signal.aborted) this.searchHits = { q, ids: new Set(ids) };
+			if (!ac.signal.aborted) {
+				this.searchHits = { q, ids: new Set(ids) };
+				this.searchFailed = false;
+			}
 		} catch (e) {
-			if (!ac.signal.aborted) this.fail(e);
+			// Toast once per query: live refreshes would repeat a lasting failure every second.
+			if (!ac.signal.aborted && !this.searchFailed) {
+				this.searchFailed = true;
+				this.fail(e);
+			}
 		} finally {
 			if (this.searchAbort === ac) {
 				this.searchAbort = null;

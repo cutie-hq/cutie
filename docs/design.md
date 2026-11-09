@@ -380,8 +380,9 @@ The one exception is the search box, since bodies are not in the snapshot.
   half-typed word that runs past its stem ("searchi") does not until it
   is finished. Typing aborts the request in flight; a change to a
   ticket's text (live, or the user's own edit) re-runs the search, at
-  most once a second per page of hits. Id-shaped and one-character queries stay
-  local. The ticket picker and the command palette stay title/id only.
+  most once a second per page of hits; a failing search is reported once
+  per query. Id-shaped queries (including a bare `T-`) and one-character
+  queries stay local. The ticket picker and the command palette stay title/id only.
 
 The built UI is embedded in `qt` (`internal/ui`, `go:embed`); every non-API
 `GET` serves it, with hashed assets cached as immutable.

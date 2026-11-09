@@ -74,7 +74,9 @@ export function fly(moves: Map<number, DOMRect>) {
 			width: `${to.width}px`,
 			height: `${to.height}px`,
 			margin: '0',
-			zIndex: '60',
+			// Above the board (its sticky headers are z-20) but under the ticket
+			// panel (z-40), the full view (z-50) and the palette (z-60).
+			zIndex: '30',
 			pointerEvents: 'none',
 			boxShadow: '0 8px 24px rgb(15 23 42 / 0.16)'
 		});

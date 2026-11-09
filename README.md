@@ -149,7 +149,13 @@ bin/qtchaos -scenario restore              # server restored from an older backu
 ### Docker
 
 `make docker` builds `quick-ticket:<git version>`: a distroless, non-root
-image with the web UI embedded. All state is SQLite under `/data`
+image with the web UI embedded. The build stamps the short git commit
+(`VERSION`, from `git describe --always --dirty`; pass `--build-arg
+VERSION=...` when building without make, since `.git` is not in the build
+context) into both `qt` and the UI. `make build` and `make web` stamp it
+too. The web UI shows the server's version at the bottom of the left rail
+and under Settings → About, and flags a tab whose UI build differs from the
+server's. Builds without git info report `dev`. All state is SQLite under `/data`
 (`system.db` plus one database per workspace under `tenants/`); mount a host
 directory there. It must be a local filesystem (SQLite WAL does not work
 over NFS/SMB). The container runs as uid/gid 1000, the first user on most

@@ -139,6 +139,7 @@ export class MockBackend implements Backend {
 			me: this.me,
 			scope: 'admin',
 			workspace: this.workspace,
+			version: 'dev',
 			leaseTtl: 45_000,
 			statuses: this.statuses.map((s) => ({ ...s })),
 			labels: [...this.labels],

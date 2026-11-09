@@ -153,6 +153,9 @@ class BoardStore {
 	workspace = $state('');
 	me = $state('');
 	scope = $state<Scope>('read');
+	/** The server's build (the version shown), and this UI bundle's. */
+	serverVersion = $state('dev');
+	readonly uiVersion = __QT_VERSION__;
 	leaseTtl = 300_000;
 	statuses = $state.raw<Status[]>([]);
 	labels = $state.raw<Label[]>([]);
@@ -190,6 +193,10 @@ class BoardStore {
 
 	canWrite = $derived(this.scope !== 'read');
 	isAdmin = $derived(this.scope === 'admin');
+	/** A stale tab: the UI bundle and the server are different known builds. */
+	versionMismatch = $derived(
+		this.serverVersion !== 'dev' && this.uiVersion !== 'dev' && this.serverVersion !== this.uiVersion
+	);
 	statusById = $derived(new Map(this.statuses.map((s) => [s.id, s])));
 	labelById = $derived(new Map(this.labels.map((l) => [l.id, l])));
 	labelByName = $derived(new Map(this.labels.map((l) => [l.name, l])));
@@ -310,6 +317,7 @@ class BoardStore {
 		this.workspace = snap.workspace;
 		this.me = snap.me;
 		this.scope = snap.scope;
+		this.serverVersion = snap.version || 'dev';
 		this.leaseTtl = snap.leaseTtl;
 		this.statuses = snap.statuses;
 		this.labels = snap.labels;

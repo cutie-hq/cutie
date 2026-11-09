@@ -50,5 +50,15 @@
 		>
 			{board.me.charAt(0).toUpperCase()}
 		</span>
+		<a
+			href="/settings#about"
+			class="mt-1 max-w-12 truncate font-mono text-[10px] text-muted-ink hover:text-ink"
+			class:!text-expiring={board.versionMismatch}
+			title={board.versionMismatch
+				? `UI build ${board.uiVersion} ≠ server ${board.serverVersion}: reload to update`
+				: `quick-ticket ${board.serverVersion}`}
+		>
+			{board.serverVersion}
+		</a>
 	</div>
 </nav>

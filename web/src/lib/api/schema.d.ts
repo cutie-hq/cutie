@@ -900,6 +900,8 @@ export interface components {
             workspace_name: string;
             /** @description seconds; the default claim lease */
             lease_ttl: number;
+            /** @description the server's build (short git commit), or dev */
+            version: string;
         };
         Stats: {
             total: number;

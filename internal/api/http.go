@@ -51,7 +51,8 @@ type Server struct {
 	MCP http.Handler
 	// UI, when set, serves the web admin for every non-API GET.
 	UI http.Handler
-	// Version stamps served agent skills (qt_skill_version).
+	// Version is the build (short git commit, or "dev"): it stamps served
+	// agent skills (qt_skill_version) and is reported by /v1/snapshot.
 	Version string
 }
 

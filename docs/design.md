@@ -593,6 +593,12 @@ draft above. Where they conflict, this section wins.
   when, blocked by which open deps, has open children). `why` only appears
   in that case, so plain claims stay terse. A malformed id is `invalid`; a
   well-formed id that doesn't exist is reported in `why` as `not found`.
+- **The build is visible in the UI.** `qt` and the web bundle are both
+  stamped with the short git commit at build time (`-ldflags -X
+  main.version`, Vite `define __QT_VERSION__`; `dev` without git info).
+  `/v1/snapshot` carries the server's `version`, which the UI shows; a UI
+  bundle from a different known build than the server is flagged so a
+  stale tab gets reloaded.
 - **Strict input.** Unknown JSON fields are rejected (HTTP and batch ops),
   so agent typos like `depends` for `depends_on` fail loudly.
 - **Reads may run up to one group commit ahead of durability.** Readers see

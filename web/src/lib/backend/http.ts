@@ -123,6 +123,7 @@ export class HttpBackend implements Backend {
 			me: s.me.principal,
 			scope: s.me.scope,
 			workspace: s.workspace_name,
+			version: s.version,
 			leaseTtl: s.lease_ttl * 1000,
 			statuses: s.statuses,
 			labels,

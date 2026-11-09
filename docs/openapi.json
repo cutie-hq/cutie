@@ -2746,6 +2746,10 @@
           "lease_ttl": {
             "type": "number",
             "description": "seconds; the default claim lease"
+          },
+          "version": {
+            "type": "string",
+            "description": "the server's build (short git commit), or dev"
           }
         },
         "required": [
@@ -2756,7 +2760,8 @@
           "tickets",
           "me",
           "workspace_name",
-          "lease_ttl"
+          "lease_ttl",
+          "version"
         ],
         "additionalProperties": false
       },

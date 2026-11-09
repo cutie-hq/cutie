@@ -38,6 +38,7 @@ func TestSnapshot(t *testing.T) {
 		Statuses      []model.Status
 		LeaseTTL      float64 `json:"lease_ttl"`
 		WorkspaceName string  `json:"workspace_name"`
+		Version       string  `json:"version"`
 		Me            api.Me
 		Tickets       []struct {
 			N         uint32
@@ -57,6 +58,9 @@ func TestSnapshot(t *testing.T) {
 	}
 	if snap.Seq == 0 || len(snap.Tickets) != 2 || len(snap.Statuses) == 0 || snap.LeaseTTL <= 0 {
 		t.Fatalf("snapshot shape: %+v", snap)
+	}
+	if snap.Version == "" {
+		t.Fatalf("snapshot has no version")
 	}
 	if snap.Me.Scope != "read" || snap.Me.Principal != "viewer" || snap.WorkspaceName != "acme" {
 		t.Fatalf("me: %+v", snap.Me)

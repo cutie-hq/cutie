@@ -303,6 +303,7 @@ type snapshotResp struct {
 	Me            Me      `json:"me"`
 	WorkspaceName string  `json:"workspace_name"`
 	LeaseTTL      float64 `json:"lease_ttl" jsonschema:"seconds; the default claim lease"`
+	Version       string  `json:"version" jsonschema:"the server's build (short git commit), or dev"`
 }
 
 type statusesReq struct {

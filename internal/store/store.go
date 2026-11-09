@@ -37,7 +37,7 @@ type DB struct {
 	r    *sql.DB
 
 	insEvent, upTicket, delTicket, upLease, delLease,
-	insLabel, insComment, upIdem, upKV *sql.Stmt
+	insLabel, insComment, delComment, delTicketComments, upIdem, upKV *sql.Stmt
 
 	commitsN atomic.Int64
 
@@ -172,7 +172,7 @@ func (db *DB) close() error {
 		<-db.ckDone
 		db.ck.Close()
 	}
-	for _, s := range []*sql.Stmt{db.insEvent, db.upTicket, db.delTicket, db.upLease, db.delLease, db.insLabel, db.insComment, db.upIdem, db.upKV} {
+	for _, s := range []*sql.Stmt{db.insEvent, db.upTicket, db.delTicket, db.upLease, db.delLease, db.insLabel, db.insComment, db.delComment, db.delTicketComments, db.upIdem, db.upKV} {
 		if s != nil {
 			s.Close()
 		}
@@ -271,6 +271,8 @@ func (db *DB) prepare() error {
 	db.delLease = p(`DELETE FROM leases WHERE n = ?`)
 	db.insLabel = p(`INSERT INTO labels(id, name) VALUES (?, ?)`)
 	db.insComment = p(`INSERT INTO comments(id, n, author, body, seq, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+	db.delComment = p(`DELETE FROM comments WHERE id = ?`)
+	db.delTicketComments = p(`DELETE FROM comments WHERE n = ?`)
 	db.upIdem = p(`INSERT OR REPLACE INTO idempotency(key, body, at) VALUES (?, ?, ?)`)
 	db.upKV = p(`INSERT INTO kv(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`)
 	return err
@@ -366,6 +368,24 @@ func (db *DB) Commit(ctx context.Context, b *engine.Batch) error {
 			}
 		}
 	}
+	// Deletes run after the inserts: a comment added and deleted (or added to
+	// a ticket deleted) in the same group commit must leave no row.
+	if len(b.Deleted) > 0 {
+		s := st(db.delTicketComments)
+		for _, n := range b.Deleted {
+			if _, err := s.Exec(n); err != nil {
+				return fmt.Errorf("comments of ticket %d: %w", n, err)
+			}
+		}
+	}
+	if len(b.DeletedComments) > 0 {
+		s := st(db.delComment)
+		for _, id := range b.DeletedComments {
+			if _, err := s.Exec(id); err != nil {
+				return fmt.Errorf("comment %d: %w", id, err)
+			}
+		}
+	}
 	if len(b.Idem) > 0 {
 		s := st(db.upIdem)
 		for _, r := range b.Idem {
@@ -442,6 +462,31 @@ func (db *DB) Load() (*engine.Snapshot, []engine.IdemRecord, error) {
 	if uint64(maxSeq.Int64) != snap.LastSeq {
 		return nil, nil, fmt.Errorf("store inconsistent: last_seq=%d but max(events.seq)=%d", snap.LastSeq, maxSeq.Int64)
 	}
+
+	// Ids are never reused: every ticket ever created has an event, so the
+	// log (not the surviving rows) says which number comes next.
+	var maxTicket sql.NullInt64
+	if err := db.w.QueryRow(`SELECT max(ticket) FROM events`).Scan(&maxTicket); err != nil {
+		return nil, nil, err
+	}
+	snap.NextTicket = uint32(maxTicket.Int64) + 1
+
+	if rows, err = db.w.Query(`SELECT id, n FROM comments`); err != nil {
+		return nil, nil, err
+	}
+	for rows.Next() {
+		var id uint64
+		var n uint32
+		if err := rows.Scan(&id, &n); err != nil {
+			rows.Close()
+			return nil, nil, err
+		}
+		for uint64(len(snap.CommentOwners)) <= id {
+			snap.CommentOwners = append(snap.CommentOwners, 0)
+		}
+		snap.CommentOwners[id] = n
+	}
+	rows.Close()
 
 	if rows, err = db.w.Query(`SELECT id, name, category, position, satisfies_deps FROM statuses`); err != nil {
 		return nil, nil, err

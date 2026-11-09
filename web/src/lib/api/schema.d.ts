@@ -828,7 +828,7 @@ export interface components {
             ts: string;
             actor: string;
             /** @enum {string} */
-            type: "ticket.created" | "ticket.updated" | "lease.acquired" | "lease.renewed" | "lease.released" | "lease.expired" | "comment.added" | "statuses.set" | "labels.created" | "settings.updated";
+            type: "ticket.created" | "ticket.updated" | "ticket.deleted" | "lease.acquired" | "lease.renewed" | "lease.released" | "lease.expired" | "comment.added" | "comment.deleted" | "statuses.set" | "labels.created" | "settings.updated";
             id?: string;
             /** @description event payload; ticket.updated carries only the changed fields plus version */
             data?: {

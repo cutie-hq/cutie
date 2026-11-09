@@ -109,6 +109,13 @@ type CommentResult struct {
 	Comment uint64 `json:"comment"`
 }
 
+// DeleteResult confirms a ticket (or, with Comment set, a comment) is gone.
+type DeleteResult struct {
+	ID      string `json:"id"`
+	Comment uint64 `json:"comment,omitempty"`
+	Deleted bool   `json:"deleted"`
+}
+
 // --- id resolution --------------------------------------------------------
 
 // refs maps batch temp refs ($name) to ticket numbers; nil outside batches.
@@ -359,6 +366,9 @@ func (tx *Tx) create(r refs, in *CreateInput) (*model.Ticket, error) {
 	t.CreatedSeq = tx.seq() + 1
 	t.UpdatedSeq = t.CreatedSeq
 	tx.put(nil, t)
+	prevNext := s.nextTicket
+	s.nextTicket = n + 1
+	tx.undo = append(tx.undo, func() { s.nextTicket = prevNext })
 	tx.emit(model.EvTicketCreated, n, s.fieldMap(t))
 	return t, nil
 }
@@ -796,11 +806,116 @@ func (tx *Tx) Comment(n uint32, body string) (*CommentResult, error) {
 	id := s.nextComment
 	s.nextComment++
 	tx.undo = append(tx.undo, func() { s.nextComment-- })
+	tx.setCommentOwner(id, n)
 	tx.emit(model.EvCommentAdded, n, map[string]any{"comment": id, "body": body})
 	tx.comments = append(tx.comments, model.Comment{
 		ID: id, N: n, Author: tx.actor.Name, Body: body, Seq: tx.seq(), CreatedAt: tx.now,
 	})
 	return &CommentResult{ID: model.FormatID(n), Comment: id}, nil
+}
+
+// --- deletes (admin) -------------------------------------------------------
+
+// CancelInsteadHint steers a caller away from deleting: cancelling keeps the
+// ticket and its history.
+const CancelInsteadHint = "cancel it instead (status: cancelled) to keep its history"
+
+// CorrectInsteadHint steers a caller away from deleting a comment.
+const CorrectInsteadHint = "add a comment that corrects it instead"
+
+// Delete permanently removes ticket n. It requires admin scope and the
+// version the caller read, and refuses while another principal holds the
+// lease, while the ticket has children, or while an open ticket depends on
+// it. Edges into n from the remaining tickets (satisfied dependents, links)
+// are stripped first as ordinary updates, so the log states every change.
+// The ticket's earlier events stay in the log; its id is never reused.
+func (tx *Tx) Delete(n uint32, ifVersion *uint64) (*DeleteResult, error) {
+	s := tx.s
+	if !tx.actor.Can(model.ScopeAdmin) {
+		return nil, model.Forbidden("deleting a ticket needs admin scope").WithHint(CancelInsteadHint)
+	}
+	old, err := tx.mustTicket(n)
+	if err != nil {
+		return nil, err
+	}
+	id := model.FormatID(n)
+	if ifVersion == nil {
+		return nil, model.Invalid("if_version is required to delete %s", id).
+			WithHint("pass the version you read, so a ticket that changed since is not deleted")
+	}
+	if *ifVersion != old.Version {
+		return nil, model.Conflict("%s is at version %d, not %d", id, old.Version, *ifVersion).
+			With("current_version", old.Version).With("current", s.view(old, DefaultFields)).
+			WithHint("re-read it and confirm it should still be deleted")
+	}
+	l := s.leases[n]
+	if l != nil && l.Holder != tx.actor.Name {
+		return nil, model.Errf(model.CodeLeaseHeld, "%s is leased by %s", id, l.Holder).
+			With("holder", l.Holder).With("expires_at", l.ExpiresAt).
+			WithHint("wait until the lease is released or expires")
+	}
+	if kids := s.children[n]; len(kids) > 0 {
+		return nil, model.Errf(model.CodeInUse, "%s has children: %s", id, strings.Join(ids(kids), ", ")).
+			With("children", ids(kids)).
+			WithHint("re-parent or delete them first, or " + CancelInsteadHint)
+	}
+	var open []uint32
+	for _, x := range s.unblocks[n] {
+		if !s.satisfied(x) {
+			open = append(open, x)
+		}
+	}
+	if len(open) > 0 {
+		return nil, model.Errf(model.CodeInUse, "open tickets depend on %s: %s", id, strings.Join(ids(open), ", ")).
+			With("dependents", ids(open)).
+			WithHint("remove the dependency or finish them first, or " + CancelInsteadHint)
+	}
+	// Every remaining dependent is done or cancelled; drop those edges and
+	// any links into n (links carry no scheduling meaning, so they never
+	// block a delete).
+	for i := 1; i < len(s.tickets); i++ {
+		t := s.tickets[i]
+		if t == nil || t.N == n {
+			continue
+		}
+		dep := slices.Contains(t.DependsOn, n)
+		link := slices.ContainsFunc(t.Links, func(l model.Link) bool { return l.Target == n })
+		if !dep && !link {
+			continue
+		}
+		nt := t.Clone()
+		nt.DependsOn = slices.DeleteFunc(nt.DependsOn, func(d uint32) bool { return d == n })
+		nt.Links = slices.DeleteFunc(nt.Links, func(l model.Link) bool { return l.Target == n })
+		if _, err := tx.commitTicket(t, nt); err != nil {
+			return nil, err
+		}
+	}
+	if l != nil {
+		tx.setLease(n, nil)
+		tx.emit(model.EvLeaseReleased, n, map[string]any{"holder": l.Holder, "reason": "deleted"})
+	}
+	tx.remove(old)
+	tx.emit(model.EvTicketDeleted, n, map[string]any{"version": old.Version})
+	return &DeleteResult{ID: id, Deleted: true}, nil
+}
+
+// DeleteComment permanently removes comment id from ticket n (admin only).
+// The comment.added event stays in the log; the id is never reused.
+func (tx *Tx) DeleteComment(n uint32, id uint64) (*DeleteResult, error) {
+	s := tx.s
+	if !tx.actor.Can(model.ScopeAdmin) {
+		return nil, model.Forbidden("deleting a comment needs admin scope").WithHint(CorrectInsteadHint)
+	}
+	if _, err := tx.mustTicket(n); err != nil {
+		return nil, err
+	}
+	if !s.commentOn(n, id) {
+		return nil, model.NotFound("comment %d not found on %s", id, model.FormatID(n))
+	}
+	tx.setCommentOwner(id, 0)
+	tx.delComs = append(tx.delComs, id)
+	tx.emit(model.EvCommentDeleted, n, map[string]any{"comment": id})
+	return &DeleteResult{ID: model.FormatID(n), Comment: id, Deleted: true}, nil
 }
 
 // --- workspace configuration (admin) --------------------------------------

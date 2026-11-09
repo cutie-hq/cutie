@@ -2397,11 +2397,13 @@
             "enum": [
               "ticket.created",
               "ticket.updated",
+              "ticket.deleted",
               "lease.acquired",
               "lease.renewed",
               "lease.released",
               "lease.expired",
               "comment.added",
+              "comment.deleted",
               "statuses.set",
               "labels.created",
               "settings.updated"

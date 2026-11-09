@@ -19,6 +19,7 @@ type Tx struct {
 	undo     []func()
 	events   []model.Event
 	comments []model.Comment
+	delComs  []uint64 // comment ids deleted
 	dirtyT   map[uint32]struct{}
 	dirtyL   map[uint32]struct{}
 	labels   []uint32 // newly interned label ids
@@ -43,6 +44,25 @@ func (tx *Tx) put(old, nt *model.Ticket) {
 	s.replace(old, nt)
 	tx.undo = append(tx.undo, func() { s.replace(nt, old) })
 	tx.markT(nt.N)
+}
+
+// remove deletes ticket old from state; the commit drops its row and comments.
+func (tx *Tx) remove(old *model.Ticket) {
+	s := tx.s
+	s.replace(old, nil)
+	tx.undo = append(tx.undo, func() { s.replace(nil, old) })
+	tx.markT(old.N)
+}
+
+// setCommentOwner records (or, with n = 0, clears) comment id's ticket.
+func (tx *Tx) setCommentOwner(id uint64, n uint32) {
+	s := tx.s
+	var prev uint32
+	if id < uint64(len(s.commentOwr)) {
+		prev = s.commentOwr[id]
+	}
+	s.setCommentOwner(id, n)
+	tx.undo = append(tx.undo, func() { s.commentOwr[id] = prev })
 }
 
 func (tx *Tx) markT(n uint32) {
@@ -116,6 +136,7 @@ func (tx *Tx) seq() uint64 { return tx.s.seq }
 func (tx *Tx) mergeInto(b *Batch) {
 	b.Events = append(b.Events, tx.events...)
 	b.Comments = append(b.Comments, tx.comments...)
+	b.DeletedComments = append(b.DeletedComments, tx.delComs...)
 	for n := range tx.dirtyT {
 		b.dirtyT[n] = struct{}{}
 	}

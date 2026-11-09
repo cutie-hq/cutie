@@ -550,7 +550,7 @@ func TestInvariantsRandomized(t *testing.T) {
 			now = now.Add(time.Duration(rng.Intn(90)) * time.Second)
 			tx := newTx(st, agents[rng.Intn(len(agents))], now)
 			var err error
-			switch op := rng.Intn(10); {
+			switch op := rng.Intn(12); {
 			case op < 3:
 				in := CreateInput{Title: "t", Labels: []string{labels[rng.Intn(len(labels))]}}
 				for k := rng.Intn(3); k > 0 && st.nextN() > 1; k-- {
@@ -575,6 +575,19 @@ func TestInvariantsRandomized(t *testing.T) {
 					{"op":"update","id":"%s","add_depends_on":["$a"]},
 					{"op":"update","id":"$a","add_depends_on":["%s"]}]`, pick(), pick())), &ops)
 				_, err = tx.Batch(ops)
+			case op < 10:
+				id := n(pick())
+				var v *uint64
+				if tk := st.ticket(id); tk != nil {
+					x := tk.Version
+					v = &x
+				}
+				_, err = tx.Delete(id, v)
+			case op < 11:
+				var r *CommentResult
+				if r, err = tx.Comment(n(pick()), "c"); err == nil && rng.Intn(2) == 0 {
+					_, err = tx.DeleteComment(n(r.ID), r.Comment)
+				}
 			default:
 				tx.ExpireLeases()
 			}
@@ -592,6 +605,9 @@ func checkInvariants(t *testing.T, st *State, seed int64, step int) {
 	t.Helper()
 	fresh := NewState(st.Snapshot())
 	fail := func(what string) { t.Fatalf("seed %d step %d: %s diverged from rebuild", seed, step, what) }
+	if st.nextTicket != fresh.nextTicket {
+		fail("nextTicket")
+	}
 	if !st.depsOpen.Equals(fresh.depsOpen) {
 		fail("depsOpen")
 	}

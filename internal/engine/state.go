@@ -27,6 +27,12 @@ type Snapshot struct {
 	Settings      Settings
 	LastSeq       uint64
 	NextCommentID uint64
+	// NextTicket is the next ticket number to issue. Ids are never reused,
+	// so it can exceed the highest live ticket after a delete.
+	NextTicket uint32
+	// CommentOwners maps comment id (the index) to its ticket; 0 = deleted.
+	// Verify compares comment rows directly, so it stays out of the JSON.
+	CommentOwners []uint32 `json:"-"`
 }
 
 // State is a tenant's materialised view plus indexes. All access goes
@@ -48,6 +54,8 @@ type State struct {
 	settings    Settings
 	seq         uint64
 	nextComment uint64
+	nextTicket  uint32   // next ticket number; never reused (see Snapshot.NextTicket)
+	commentOwr  []uint32 // index = comment id: its ticket, 0 = deleted
 
 	all        *roaring.Bitmap
 	byStatus   map[uint16]*roaring.Bitmap
@@ -120,6 +128,8 @@ func NewState(snap *Snapshot) *State {
 	for _, t := range snap.Tickets {
 		s.tickets[t.N] = t
 	}
+	s.nextTicket = max(snap.NextTicket, maxN+1)
+	s.commentOwr = append([]uint32(nil), snap.CommentOwners...)
 	for n, l := range snap.Leases {
 		s.leases[n] = l
 		heap.Push(&s.leaseExp, leaseEntry{n: n, exp: l.ExpiresAt.UnixNano()})
@@ -361,11 +371,19 @@ func (s *State) ticket(n uint32) *model.Ticket {
 	return s.tickets[n]
 }
 
-func (s *State) nextN() uint32 {
-	if len(s.tickets) == 0 {
-		return 1
+func (s *State) nextN() uint32 { return s.nextTicket }
+
+// commentOn reports whether comment id exists on ticket n.
+func (s *State) commentOn(n uint32, id uint64) bool {
+	return id < uint64(len(s.commentOwr)) && s.commentOwr[id] == n && s.ticket(n) != nil
+}
+
+// setCommentOwner records comment id's ticket (0 = deleted).
+func (s *State) setCommentOwner(id uint64, n uint32) {
+	for uint64(len(s.commentOwr)) <= id {
+		s.commentOwr = append(s.commentOwr, 0)
 	}
-	return uint32(len(s.tickets))
+	s.commentOwr[id] = n
 }
 
 func (s *State) isReady(n uint32) bool {

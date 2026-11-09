@@ -147,11 +147,13 @@ type Event struct {
 const (
 	EvTicketCreated   = "ticket.created"
 	EvTicketUpdated   = "ticket.updated"
+	EvTicketDeleted   = "ticket.deleted"
 	EvLeaseAcquired   = "lease.acquired"
 	EvLeaseRenewed    = "lease.renewed"
 	EvLeaseReleased   = "lease.released"
 	EvLeaseExpired    = "lease.expired"
 	EvCommentAdded    = "comment.added"
+	EvCommentDeleted  = "comment.deleted"
 	EvStatusesSet     = "statuses.set"
 	EvLabelsCreated   = "labels.created"
 	EvSettingsUpdated = "settings.updated"
@@ -159,9 +161,9 @@ const (
 
 // EventTypes lists every event type (documented as the Event.type enum).
 var EventTypes = []string{
-	EvTicketCreated, EvTicketUpdated,
+	EvTicketCreated, EvTicketUpdated, EvTicketDeleted,
 	EvLeaseAcquired, EvLeaseRenewed, EvLeaseReleased, EvLeaseExpired,
-	EvCommentAdded, EvStatusesSet, EvLabelsCreated, EvSettingsUpdated,
+	EvCommentAdded, EvCommentDeleted, EvStatusesSet, EvLabelsCreated, EvSettingsUpdated,
 }
 
 // Scope is a token's permission level within its workspace.
@@ -260,6 +262,8 @@ const (
 	CodeForbidden    = "forbidden"
 	CodeUnauthorized = "unauthorized"
 	CodeLeaseHeld    = "lease_held"
+	// CodeInUse: a delete would orphan children or unblock open dependents.
+	CodeInUse        = "in_use"
 	CodeNoWork       = "no_work"
 	CodeUnknownLabel = "unknown_label"
 	CodeUnavailable  = "unavailable"

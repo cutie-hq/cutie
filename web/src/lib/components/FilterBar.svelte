@@ -18,12 +18,6 @@
 				? board.labelById.get(board.labelFilter[0])?.name
 				: `${board.labelFilter.length} labels`
 	);
-
-	function toggleLabel(id: number) {
-		board.labelFilter = board.labelFilter.includes(id)
-			? board.labelFilter.filter((x) => x !== id)
-			: [...board.labelFilter, id];
-	}
 </script>
 
 <div class="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -50,7 +44,7 @@
 				<Command.List>
 					<Command.Empty>No label by that name.</Command.Empty>
 					{#each board.labels as l (l.id)}
-						<Command.Item value={l.name} onSelect={() => toggleLabel(l.id)}>
+						<Command.Item value={l.name} onSelect={() => board.toggleLabel(l.id)}>
 							<Check class="size-3.5 {board.labelFilter.includes(l.id) ? '' : 'invisible'}" />
 							{l.name}
 						</Command.Item>

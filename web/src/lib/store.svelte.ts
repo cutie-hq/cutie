@@ -569,6 +569,13 @@ class BoardStore {
 		this.moveTo(n, next.id, cards.get(n)?.getBoundingClientRect());
 	}
 
+	/** Add or remove a label from the board filter (Labels menu and label chips). */
+	toggleLabel(id: number) {
+		this.labelFilter = this.labelFilter.includes(id)
+			? this.labelFilter.filter((x) => x !== id)
+			: [...this.labelFilter, id];
+	}
+
 	clearFilters() {
 		this.q = '';
 		this.labelFilter = [];

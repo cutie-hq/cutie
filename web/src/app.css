@@ -144,6 +144,24 @@
 	.tnum {
 		font-variant-numeric: tabular-nums;
 	}
+	/* Tailwind v4's preflight leaves buttons at cursor: default. Anything
+	   clickable gets the pointer; disabled controls keep the default. */
+	button:not(:disabled),
+	[role='button']:not([aria-disabled='true']),
+	[role='menuitem']:not([data-disabled]),
+	[role='menuitemradio']:not([data-disabled]),
+	[role='menuitemcheckbox']:not([data-disabled]),
+	[role='option']:not([data-disabled]),
+	[role='tab'],
+	[role='checkbox']:not(:disabled),
+	[role='radio']:not(:disabled),
+	summary,
+	label[for],
+	select:not(:disabled),
+	input[type='checkbox']:not(:disabled),
+	a[href] {
+		cursor: pointer;
+	}
 }
 
 /* ── live lease ─────────────────────────────────────────────────────────

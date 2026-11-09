@@ -18,7 +18,13 @@
 
 	const t = $derived(board.tickets.get(n));
 	const status = $derived(t ? board.statusById.get(t.status_id) : undefined);
-	const labelNames = $derived((t?.labels ?? []).map((id) => board.labelById.get(id)?.name ?? '').filter(Boolean));
+	const labelList = $derived(
+		(t?.labels ?? []).flatMap((id) => {
+			const name = board.labelById.get(id)?.name;
+			return name ? [{ id, name }] : [];
+		})
+	);
+	const labelNames = $derived(labelList.map((l) => l.name));
 	const blocked = $derived(t ? board.blockedBy(t) : []);
 	const dependents = $derived(board.dependents(n));
 
@@ -200,14 +206,20 @@
 				<div class={field}>
 					<span class={key}>Labels</span>
 					<div class="flex flex-wrap items-center gap-1">
-						{#each labelNames as l (l)}
-							<span class="inline-flex h-6 items-center gap-1 rounded-full bg-muted pr-1 pl-2 text-[12px]">
-								{l}
+						{#each labelList as l (l.id)}
+							{@const on = board.labelFilter.includes(l.id)}
+							<span class="inline-flex h-6 items-center gap-1 rounded-full bg-muted pr-1 pl-2 text-[12px]" class:ring-1={on} class:ring-ink={on}>
+								<button
+									class="hover:underline"
+									onclick={() => board.toggleLabel(l.id)}
+									title={on ? `Stop filtering by ${l.name}` : `Filter by ${l.name}`}
+									aria-pressed={on}>{l.name}</button
+								>
 								{#if board.canWrite}
 									<button
 										class="rounded-full p-0.5 text-muted-ink hover:bg-accent hover:text-ink"
-										onclick={() => board.patch(n, { labels: labelNames.filter((x) => x !== l) })}
-										aria-label="Remove {l}"><X class="size-3" /></button
+										onclick={() => board.patch(n, { labels: labelNames.filter((x) => x !== l.name) })}
+										aria-label="Remove {l.name}"><X class="size-3" /></button
 									>
 								{/if}
 							</span>

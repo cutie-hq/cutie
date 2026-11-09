@@ -336,8 +336,10 @@ export class HttpBackend implements Backend {
 
 	/** Every page of GET /v1/tickets?q=, ids only (the board already has the rows). */
 	async search(text: string, signal?: AbortSignal): Promise<number[]> {
-		// word* on every term: the server's porter index stems prefixes too,
-		// so a whole word and a half-typed one both match.
+		// word* on every term. The server's index is porter-stemmed, so a
+		// whole word ("searching") and a prefix of its stem ("sear") match,
+		// but a half-typed word past the stem ("searchi") matches nothing
+		// until it is complete.
 		const words = text.trim().split(/\s+/).filter(Boolean);
 		if (!words.length) return [];
 		const fts = words.map((w) => (w.endsWith('*') ? w : `${w}*`)).join(' ');

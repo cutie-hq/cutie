@@ -163,7 +163,7 @@ export class MockBackend implements Backend {
 		return this.must(n).body ?? '';
 	}
 
-	/** The server's search, minus stemming: every query word prefixes a word of title or body. */
+	/** The server's search, minus stemming: every query word prefixes a word of title or body (the server misses a half-typed word past its stem). */
 	async search(text: string): Promise<number[]> {
 		await sleep(40);
 		const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];

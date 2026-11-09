@@ -424,7 +424,7 @@ class BoardStore {
 		if (c.ticket) {
 			const t = c.ticket;
 			const cur = this.tickets.get(t.n);
-			text = !cur || t.title !== cur.title || t.body !== cur.body;
+			text = !cur || t.title !== cur.title || (t.body ?? '') !== (cur.body ?? '');
 			if (!cur || t.version > cur.version) this.tickets.set(t.n, t);
 			else if (t.version === cur.version) {
 				// Lease traffic does not bump the version; keep any optimistic
@@ -449,7 +449,7 @@ class BoardStore {
 
 	/**
 	 * Schedule a server search for `q`: 150 ms after typing stops, or (refresh)
-	 * within a second of a live change to some ticket's text. Typing aborts
+	 * within a second (a second per page of hits) of a change to some ticket's text. Typing aborts
 	 * the search in flight, so an old query's answer is never applied.
 	 */
 	private search(refresh: boolean) {
@@ -472,7 +472,9 @@ class BoardStore {
 				return;
 			}
 		}
-		this.searchTimer = setTimeout(() => this.runSearch(q), refresh ? 1000 : 150);
+		// A refresh re-reads every page (500 ids each), so wait a second per page.
+		const pages = Math.ceil((this.searchHits?.ids.size ?? 0) / 500);
+		this.searchTimer = setTimeout(() => this.runSearch(q), refresh ? 1000 * Math.max(1, pages) : 150);
 	}
 
 	private async runSearch(q: string) {
@@ -582,6 +584,8 @@ class BoardStore {
 			const t = await this.backend.update(n, prev.version, patch);
 			const cur = this.tickets.get(n);
 			if (!cur || t.version >= cur.version) this.tickets.set(n, t);
+			// Our own text edit lands before its live change, which then looks unchanged.
+			if (patch.title !== undefined || patch.body !== undefined) this.search(true);
 			if (prev.lease && opt.status_id !== prev.status_id) {
 				toast(`Released ${prev.lease.holder}’s lease on ${fmtId(n)}.`, {
 					description: 'A status change ends the lease; the agent will pick up other work.'
@@ -603,6 +607,7 @@ class BoardStore {
 			const t = await this.backend.create(fields);
 			this.tickets.set(t.n, t);
 			this.rev++;
+			this.search(true);
 			toast.success(`Created ${fmtId(t.n)}`, {
 				description: t.title,
 				action: { label: 'Open', onClick: () => this.openTicket(t.n) }

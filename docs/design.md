@@ -375,9 +375,12 @@ The one exception is the search box, since bodies are not in the snapshot.
   optimistically, rolled back if rejected.
 - The search box matches ids and titles locally as you type, and unions in
   `GET /v1/tickets?q=` (full text over title and body, every word as a
-  prefix, `fields=id`, all pages) 150 ms after typing stops. Typing aborts
-  the request in flight; a live change to a ticket's text re-runs the
-  search (at most once a second). Id-shaped and one-character queries stay
+  prefix, `fields=id`, all pages) 150 ms after typing stops. The index is
+  porter-stemmed, so whole words and prefixes of their stem match, but a
+  half-typed word that runs past its stem ("searchi") does not until it
+  is finished. Typing aborts the request in flight; a change to a
+  ticket's text (live, or the user's own edit) re-runs the search, at
+  most once a second per page of hits. Id-shaped and one-character queries stay
   local. The ticket picker and the command palette stay title/id only.
 
 The built UI is embedded in `qt` (`internal/ui`, `go:embed`); every non-API

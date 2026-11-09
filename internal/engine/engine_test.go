@@ -285,7 +285,7 @@ func TestLeaseRulesAndExpiry(t *testing.T) {
 	tn, _, clk := newTenant(t)
 	a := create(t, tn, CreateInput{Title: "A"})
 	claim(t, tn, alice, ClaimInput{TTL: time.Minute})
-	_, err := do(t, tn, bob, func(tx *Tx) (*LeaseResult, error) { return tx.Heartbeat(n(a), 0) })
+	_, err := do(t, tn, bob, func(tx *Tx) (*LeaseResult, error) { return tx.Heartbeat(n(a)) })
 	if code(err) != model.CodeLeaseHeld {
 		t.Fatalf("bob heartbeat: %v", err)
 	}
@@ -311,7 +311,7 @@ func TestLeaseRenewedAt(t *testing.T) {
 	t0 := clk.now()
 	claim(t, tn, alice, ClaimInput{TTL: time.Hour})
 	clk.add(10 * time.Minute)
-	must(do(t, tn, alice, func(tx *Tx) (*LeaseResult, error) { return tx.Heartbeat(n(a), time.Hour) }))
+	must(do(t, tn, alice, func(tx *Tx) (*LeaseResult, error) { return tx.Heartbeat(n(a)) }))
 	t1 := clk.now()
 
 	var live string
@@ -347,6 +347,60 @@ func TestLeaseRenewedAt(t *testing.T) {
 	if b, _ := json.Marshal(rp.State().Snapshot()); string(b) != live {
 		t.Fatalf("replay mismatch:\n%s\n%s", live, b)
 	}
+}
+
+// A heartbeat renews by the lease's own length (the ttl it was claimed with),
+// not the 5-minute default, and keeps doing so after the tenant is rebuilt
+// from the log.
+func TestHeartbeatKeepsLeaseLength(t *testing.T) {
+	tn, p, clk := newTenant(t)
+	a := create(t, tn, CreateInput{Title: "A"})
+	b := create(t, tn, CreateInput{Title: "B"})
+	beat := func(tn *Tenant, id string) {
+		t.Helper()
+		r := must(do(t, tn, alice, func(tx *Tx) (*LeaseResult, error) { return tx.Heartbeat(n(id)) }))
+		if r.ID != id {
+			t.Fatalf("heartbeat %s returned %s", id, r.ID)
+		}
+	}
+	want := func(tn *Tenant, id string, d time.Duration) {
+		t.Helper()
+		var got time.Time
+		_ = tn.Read(func(s *State) error { got = s.leases[n(id)].ExpiresAt; return nil })
+		if w := clk.now().Add(d); !got.Equal(w) {
+			t.Fatalf("%s expires %v, want now+%v (%v)", id, got, d, w)
+		}
+	}
+
+	claim(t, tn, alice, ClaimInput{IDs: []string{a}, TTL: 30 * time.Minute})
+	claim(t, tn, alice, ClaimInput{IDs: []string{b}}) // default length
+	clk.add(2 * time.Minute)
+	beat(tn, b)
+	want(tn, b, DefaultLeaseTTL)
+	clk.add(10 * time.Minute)
+	beat(tn, a)
+	want(tn, a, 30*time.Minute)
+	clk.add(10 * time.Minute)
+	beat(tn, a) // a renewal keeps the length
+	want(tn, a, 30*time.Minute)
+
+	// Rebuild the tenant from its log: the length survives replay.
+	rp := NewReplayer()
+	p.mu.Lock()
+	for _, bt := range p.batches {
+		for _, e := range bt.Events {
+			if err := rp.Apply(e); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	p.mu.Unlock()
+	tn.Close()
+	tn2 := Open("w", rp.State(), p, Options{Now: clk.now})
+	t.Cleanup(tn2.Close)
+	clk.add(time.Minute)
+	beat(tn2, a)
+	want(tn2, a, 30*time.Minute)
 }
 
 func TestClaimOrderAndConcurrency(t *testing.T) {

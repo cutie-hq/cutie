@@ -58,7 +58,7 @@ func TestRoundTripAndReplay(t *testing.T) {
 	}
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Batch(ops) })
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Claim(&engine.ClaimInput{TTL: time.Hour}) })
-	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Heartbeat(2, 30*time.Minute) })
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Heartbeat(2) })
 	do(t, tn, "k", func(tx *engine.Tx) (any, error) { return tx.Complete(2, nil) })
 	on := true
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.UpdateSettings(&engine.SettingsInput{StrictLabels: &on}) })
@@ -76,7 +76,7 @@ func TestRoundTripAndReplay(t *testing.T) {
 	last := do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Claim(&engine.ClaimInput{}) })
 	held, _ := model.ParseID(last.Value.(*engine.ClaimResult).Ticket.ID)
 	// A renewed lease that is still held: renewed_at must round-trip and replay.
-	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Heartbeat(held, time.Hour) })
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Heartbeat(held) })
 
 	var before string
 	_ = tn.Read(func(s *engine.State) error { before = snapJSON(t, s); return nil })
@@ -134,6 +134,29 @@ func TestRoundTripAndReplay(t *testing.T) {
 	}
 }
 
+// A heartbeat after a restart (state loaded from the leases
+// table, not the log) still renews by the lease's own length.
+func TestHeartbeatKeepsLeaseLengthAcrossRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "w.db")
+	db, tn := open(t, path)
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Create(&engine.CreateInput{Title: "A"}) })
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Claim(&engine.ClaimInput{TTL: 40 * time.Minute}) })
+	tn.Close()
+	db.Close()
+
+	db, tn = open(t, path)
+	defer db.Close()
+	defer tn.Close()
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Heartbeat(1) })
+	_ = tn.Read(func(s *engine.State) error {
+		l := s.Snapshot().Leases[1]
+		if got := l.ExpiresAt.Sub(l.RenewedAt); got != 40*time.Minute {
+			t.Fatalf("lease length after restart = %v, want 40m (%+v)", got, l)
+		}
+		return nil
+	})
+}
+
 // A database from before renewed_at existed (schema 2) with a live renewed
 // lease: migration 0003 backfills renewed_at from the log, so the loaded
 // projection matches event replay (what `qt admin verify` checks).
@@ -143,7 +166,7 @@ func TestLeaseRenewedAtMigration(t *testing.T) {
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Create(&engine.CreateInput{Title: "A"}) })
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Claim(&engine.ClaimInput{TTL: time.Hour}) })
 	time.Sleep(2 * time.Millisecond)
-	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Heartbeat(1, time.Hour) })
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Heartbeat(1) })
 	tn.Close()
 	// Roll the schema back to 2, as an older qt left it.
 	if _, err := db.w.Exec(`ALTER TABLE leases DROP COLUMN renewed_at; PRAGMA user_version = 2`); err != nil {

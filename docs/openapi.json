@@ -1227,7 +1227,7 @@
       "post": {
         "operationId": "heartbeat",
         "summary": "Extend your lease",
-        "description": "Requires `write` scope.",
+        "description": "Renews the lease by its own length (the TTL it was claimed with) from now. Takes no body.\n\nRequires `write` scope.",
         "tags": [
           "tickets"
         ],
@@ -1245,16 +1245,6 @@
             "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/HeartbeatRequest"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "OK",
@@ -2098,7 +2088,7 @@
             }
           },
           "ttl": {
-            "description": "lease length: seconds or a duration string (default 5m, max 1h)",
+            "description": "lease length: seconds or a duration string (default 5m, max 1h); heartbeats renew by it",
             "oneOf": [
               {
                 "type": "number",
@@ -2345,25 +2335,6 @@
           "actor",
           "type"
         ],
-        "additionalProperties": false
-      },
-      "HeartbeatRequest": {
-        "type": "object",
-        "properties": {
-          "ttl": {
-            "description": "lease length: seconds or a duration string (default 5m, max 1h)",
-            "oneOf": [
-              {
-                "type": "number",
-                "description": "seconds"
-              },
-              {
-                "type": "string",
-                "description": "Go duration, e.g. \"10m\""
-              }
-            ]
-          }
-        },
         "additionalProperties": false
       },
       "History": {

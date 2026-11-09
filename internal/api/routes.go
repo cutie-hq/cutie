@@ -118,7 +118,8 @@ func (s *Server) routes() []route {
 		{
 			Method: "POST", Path: "/v1/tickets/{id}/heartbeat", Handler: s.heartbeat, Scope: model.ScopeWrite, Idempotent: true,
 			Tag: "tickets", ID: "heartbeat", Summary: "Extend your lease",
-			Body: heartbeatReq{}, Resp: engine.LeaseResult{},
+			Desc: "Renews the lease by its own length (the TTL it was claimed with) from now. Takes no body.",
+			Resp: engine.LeaseResult{},
 		},
 		{
 			Method: "POST", Path: "/v1/tickets/{id}/release", Handler: s.release, Scope: model.ScopeWrite, Idempotent: true,
@@ -270,10 +271,6 @@ type sessionReq struct {
 
 type claimReq struct {
 	engine.ClaimInput
-	TTL json.RawMessage `json:"ttl,omitempty"`
-}
-
-type heartbeatReq struct {
 	TTL json.RawMessage `json:"ttl,omitempty"`
 }
 

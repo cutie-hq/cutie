@@ -695,16 +695,22 @@ func (tx *Tx) leaseFor(n uint32) (*model.Lease, error) {
 	return l, nil
 }
 
-// Heartbeat extends the caller's lease.
-func (tx *Tx) Heartbeat(n uint32, d time.Duration) (*LeaseResult, error) {
+// leaseLength is a lease's own length: the TTL it was claimed with. The claim
+// set ExpiresAt = RenewedAt + ttl from one instant and every heartbeat keeps
+// that difference, so it needs no field of its own and survives replay and a
+// reload from the leases table. Clamped only in case a row predates renewed_at.
+func leaseLength(l *model.Lease) time.Duration {
+	return min(max(l.ExpiresAt.Sub(l.RenewedAt), MinLeaseTTL), MaxLeaseTTL)
+}
+
+// Heartbeat renews the caller's lease by its own length from now. It takes no
+// TTL: only the claim sets a lease's length.
+func (tx *Tx) Heartbeat(n uint32) (*LeaseResult, error) {
 	l, err := tx.leaseFor(n)
 	if err != nil {
 		return nil, err
 	}
-	ttl, err := leaseTTL(d)
-	if err != nil {
-		return nil, err
-	}
+	ttl := leaseLength(l)
 	nl := *l
 	nl.RenewedAt = tx.now
 	nl.ExpiresAt = tx.now.Add(ttl)

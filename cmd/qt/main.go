@@ -144,7 +144,7 @@ func claimCmd() *cobra.Command {
 	cmd.Flags().StringSliceVarP(&r.Labels, "label", "l", nil, "required labels (key:* allowed)")
 	cmd.Flags().StringVar(&r.Assignee, "assignee", "", "me, - (unassigned) or a name")
 	cmd.Flags().StringVar(&r.Parent, "parent", "", "only children of this ticket")
-	cmd.Flags().StringVar(&r.TTL, "ttl", "", "lease length, e.g. 10m")
+	cmd.Flags().StringVar(&r.TTL, "ttl", "", "lease length, e.g. 10m (heartbeats renew by it)")
 	return cmd
 }
 
@@ -369,16 +369,9 @@ func releaseCmd() *cobra.Command {
 }
 
 func heartbeatCmd() *cobra.Command {
-	var ttl string
-	cmd := &cobra.Command{Use: "heartbeat <id>", Short: "Extend your lease", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
-		in := map[string]any{}
-		if ttl != "" {
-			in["ttl"] = ttl
-		}
-		return call(server(), "POST", "/v1/tickets/"+a[0]+"/heartbeat", in)
+	return &cobra.Command{Use: "heartbeat <id>", Short: "Extend your lease by its own length (the ttl it was claimed with)", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+		return call(server(), "POST", "/v1/tickets/"+a[0]+"/heartbeat", nil)
 	}}
-	cmd.Flags().StringVar(&ttl, "ttl", "", "e.g. 10m")
-	return cmd
 }
 
 func commentCmd() *cobra.Command {

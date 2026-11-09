@@ -534,7 +534,7 @@ func (w *writer) loop(ctx context.Context) {
 				case 2:
 					w.do(ctx, w.c, "POST", "/v1/tickets/"+t.ID+"/release", nil, nil)
 				default:
-					w.do(ctx, w.c, "POST", "/v1/tickets/"+t.ID+"/heartbeat", map[string]any{"ttl": "6s"}, nil)
+					w.do(ctx, w.c, "POST", "/v1/tickets/"+t.ID+"/heartbeat", nil, nil) // renews by the claim's 5s
 					// ...and abandon it: the lease must expire on its own.
 				}
 			}

@@ -10,7 +10,9 @@
 	/**
 	 * Where to go after signing in: `?next=` when it is a path on this
 	 * origin, else the board. Parsing as a URL also catches `/\host` and
-	 * other forms that browsers read as protocol-relative.
+	 * other forms that browsers read as protocol-relative. Return the
+	 * absolute href: the parsed pathname can itself start with `//`
+	 * (`/.//evil.com`), which would be protocol-relative again.
 	 */
 	function returnTo(): string {
 		const next = new URLSearchParams(location.search).get('next');
@@ -18,7 +20,7 @@
 		try {
 			const u = new URL(next, location.origin);
 			if (u.origin !== location.origin || u.pathname === '/signin') return '/board';
-			return u.pathname + u.search + u.hash;
+			return u.href;
 		} catch {
 			return '/board';
 		}

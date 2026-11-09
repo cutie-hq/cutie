@@ -11,6 +11,8 @@
 		{ href: '/list', label: 'List', key: 'l' }
 	];
 	const onTickets = $derived(page.url.pathname !== '/settings');
+	// A fresh /tickets/T-n draws the last view behind the full view.
+	const current = $derived(page.url.pathname.startsWith('/tickets/') ? `/${board.lastView}` : page.url.pathname);
 </script>
 
 <header class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-3 pb-2">
@@ -21,10 +23,10 @@
 				<a
 					href={v.href}
 					class="inline-flex h-full items-center rounded px-3 text-[12.5px] text-muted-ink hover:text-ink"
-					class:!bg-surface={page.url.pathname === v.href}
-					class:!text-ink={page.url.pathname === v.href}
-					class:font-medium={page.url.pathname === v.href}
-					aria-current={page.url.pathname === v.href ? 'page' : undefined}
+					class:!bg-surface={current === v.href}
+					class:!text-ink={current === v.href}
+					class:font-medium={current === v.href}
+					aria-current={current === v.href ? 'page' : undefined}
 					title="{v.label} ({v.key})">{v.label}</a
 				>
 			{/each}

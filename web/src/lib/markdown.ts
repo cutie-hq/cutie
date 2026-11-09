@@ -14,7 +14,7 @@ const ticketRef: TokenizerAndRendererExtension = {
 		const m = /^T-(\d+)(?![\w-])/.exec(src);
 		if (m && Number(m[1]) > 0) return { type: 'ticketRef', raw: m[0], n: Number(m[1]) };
 	},
-	renderer: (tok) => `<a href="?t=T-${tok.n}" data-ticket="${tok.n}">T-${tok.n}</a>`
+	renderer: (tok) => `<a href="/tickets/T-${tok.n}" data-ticket="${tok.n}">T-${tok.n}</a>`
 };
 
 const md = new Marked({ gfm: true, breaks: false, extensions: [ticketRef] });

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { goto, pushState, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { fmtId, parseId } from '$lib/types';
 	import { board } from '$lib/store.svelte';
@@ -37,65 +37,55 @@
 	});
 
 	/*
-	 * The open ticket lives in the query string so it can be shared:
-	 * ?t=T-4 is the full view (what a shared link opens), ?t=T-4&view=panel
-	 * the side panel. board.open/board.view stay the source of truth; these
-	 * two effects keep the URL in step both ways.
+	 * The full view has its own URL, /tickets/T-n. Opened from the board or
+	 * list it is a shallow route (pushState): the view behind stays mounted
+	 * and Back closes it. Loaded fresh, /tickets/[id] is a real route that
+	 * draws the last board/list view behind it, and closing goes to that
+	 * view. board.open/board.view stay the source of truth; the side panel
+	 * has no URL.
 	 */
-	function syncUrl() {
-		const n = board.open;
-		const cur = page.url;
-		const want = new URL(cur);
-		want.searchParams.delete('t');
-		want.searchParams.delete('view');
-		if (n !== null) {
-			want.searchParams.set('t', fmtId(n));
-			if (board.view === 'panel') want.searchParams.set('view', 'panel');
-		}
-		if (want.search === cur.search) return;
-		const opened = !!page.state.qtOpened;
-		// Closing a ticket we opened pops its history entry, so Back after a
-		// close doesn't reopen it.
-		if (n === null && opened) return history.back();
-		const opening = n !== null && !cur.searchParams.has('t');
-		goto(want, {
-			replaceState: !opening,
-			keepFocus: true,
-			noScroll: true,
-			state: { qtOpened: opening || (n !== null && opened) }
-		});
-	}
+	const onTicketRoute = $derived(page.route.id === '/(app)/tickets/[id]');
+	const nav = { keepFocus: true, noScroll: true } as const;
 
-	// URL → store: a cold load of a shared link, Back and Forward.
-	let lastPath = '';
+	// URL → store: a fresh load of /tickets/T-n, Back and Forward.
 	let urlRead = $state(false);
 	$effect(() => {
 		if (!board.ready) return;
-		const url = page.url;
+		const routeId = onTicketRoute ? parseId(page.params.id) : undefined;
+		const shallow = page.state.ticket;
 		untrack(() => {
 			urlRead = true;
-			const n = parseId(url.searchParams.get('t'));
-			const samePath = url.pathname === lastPath;
-			lastPath = url.pathname;
-			if (n === undefined) {
-				// Back/Forward within a view closes; switching views (board ↔
-				// list, settings) keeps the ticket open and re-adds it.
-				if (board.open === null) return;
-				if (samePath) board.closeTicket();
-				else syncUrl();
-				return;
+			if (onTicketRoute) {
+				if (routeId === undefined) goto(`/${board.lastView}`, { ...nav, replaceState: true });
+				else if (board.open !== routeId || board.view !== 'full') board.openTicket(routeId, 'full');
+			} else if (shallow !== undefined) {
+				if (board.open !== shallow || board.view !== 'full') board.openTicket(shallow, 'full');
+			} else if (board.view === 'full' && board.open !== null) {
+				board.closeTicket(); // Back popped the full view
 			}
-			const view = url.searchParams.get('view') === 'panel' ? 'panel' : 'full';
-			if (board.open !== n || board.view !== view) board.openTicket(n, view);
 		});
 	});
 
-	// Store → URL, once the URL has been read (a cold load's ?t= wins).
+	// Store → URL, once the URL has been read (a fresh load's ticket wins).
 	$effect(() => {
 		if (!board.ready || !urlRead) return;
-		void board.open;
-		void board.view;
-		untrack(syncUrl);
+		const want = board.open !== null && board.view === 'full' ? board.open : null;
+		untrack(() => {
+			if (onTicketRoute) {
+				// Closing (or moving to the side panel) leaves for the view behind.
+				if (want === null) goto(`/${board.lastView}`, { ...nav, replaceState: true });
+				else if (want !== parseId(page.params.id)) goto(`/tickets/${fmtId(want)}`, { ...nav, replaceState: true });
+				return;
+			}
+			const shallow = page.state.ticket;
+			if (want === null) {
+				if (shallow !== undefined) history.back();
+			} else if (shallow === undefined) {
+				pushState(`/tickets/${fmtId(want)}`, { ticket: want });
+			} else if (shallow !== want) {
+				replaceState(`/tickets/${fmtId(want)}`, { ticket: want });
+			}
+		});
 	});
 </script>
 

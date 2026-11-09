@@ -602,13 +602,15 @@ draft above. Where they conflict, this section wins.
   5-minute default); the agent-facing lease view stays `{holder, status,
   expires_at}`. The snapshot's old `lease_ttl` (the default TTL the UI
   guessed with) is gone.
-- **An open ticket is in the URL.** The web UI's side panel and full view
-  (a large overlay over the board) share one component and one selection
-  (`board.open` plus `board.view`), mirrored in the query string so any open
-  ticket can be shared: `?t=T-4` opens the full view (what a shared link
-  shows), `?t=T-4&view=panel` the side panel. Opening pushes a history
-  entry and closing pops it, so Back closes. The panel's width is a
-  viewport fraction kept in `localStorage` (`qt.panelWidth`).
+- **A ticket's full view is `/tickets/T-n`.** The web UI's side panel and
+  full view (a large overlay over the board) share one component and one
+  selection (`board.open` plus `board.view`). Opened in the app, the full
+  view is a SvelteKit shallow route (`pushState`): the board or list stays
+  mounted behind it and Back closes it. Loaded fresh, `/tickets/[id]` is a
+  real route that draws the last board/list view (`qt.lastView` in
+  `localStorage`) behind it, and closing goes to that view. The side panel
+  has no URL; its width is a viewport fraction in `localStorage`
+  (`qt.panelWidth`).
 - **The build is visible in the UI.** `qt` and the web bundle are both
   stamped with the short git commit at build time (`-ldflags -X
   main.version`, Vite `define __QT_VERSION__`; `dev` without git info).

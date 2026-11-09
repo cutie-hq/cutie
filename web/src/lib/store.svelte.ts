@@ -143,6 +143,15 @@ export class Keyed<V> {
 }
 
 
+const LAST_VIEW = 'qt.lastView';
+function storedView(): 'board' | 'list' {
+	try {
+		return localStorage.getItem(LAST_VIEW) === 'list' ? 'list' : 'board';
+	} catch {
+		return 'board';
+	}
+}
+
 class BoardStore {
 	backend!: Backend;
 	mock: MockBackend | null = null;
@@ -176,6 +185,8 @@ class BoardStore {
 	open = $state<number | null>(null);
 	/** How the open ticket shows: the side panel, or the full view over the board. */
 	view = $state<'panel' | 'full'>('panel');
+	/** Board or list, whichever was shown last: drawn behind a fresh /tickets/T-n. */
+	lastView = $state<'board' | 'list'>(storedView());
 	creating = $state(false);
 	palette = $state(false);
 	listSort = $state<ListSort>('priority');
@@ -559,6 +570,15 @@ class BoardStore {
 
 	closeTicket() {
 		this.open = null;
+	}
+
+	rememberView(v: 'board' | 'list') {
+		this.lastView = v;
+		try {
+			localStorage.setItem(LAST_VIEW, v);
+		} catch {
+			// storage unavailable: board is the default
+		}
 	}
 
 	/** Move a ticket to another status (drag, keyboard, status menu). */

@@ -1,8 +1,8 @@
 declare global {
 	namespace App {
 		interface PageState {
-			/** This history entry was pushed by opening a ticket (closing pops it). */
-			qtOpened?: boolean;
+			/** The ticket shown in the full view, on a shallow /tickets/T-n entry. */
+			ticket?: number;
 		}
 	}
 	/** The UI build's version: short git commit, or "dev" (vite.config.ts). */

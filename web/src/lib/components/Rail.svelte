@@ -15,6 +15,8 @@
 		{ href: '/list', label: 'List', icon: Rows },
 		{ href: '/settings', label: 'Settings', icon: Settings }
 	];
+	// A fresh /tickets/T-n draws the last view behind the full view.
+	const current = $derived(page.url.pathname.startsWith('/tickets/') ? `/${board.lastView}` : page.url.pathname);
 	const btn = 'flex size-9 items-center justify-center rounded-md text-muted-ink hover:bg-surface hover:text-ink';
 </script>
 
@@ -24,8 +26,8 @@
 		<a
 			href={it.href}
 			class={btn}
-			class:!bg-surface={page.url.pathname === it.href}
-			class:!text-ink={page.url.pathname === it.href}
+			class:!bg-surface={current === it.href}
+			class:!text-ink={current === it.href}
 			title={it.label}
 			aria-label={it.label}
 		>

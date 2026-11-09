@@ -172,8 +172,13 @@ type ClaimRequest struct {
 	Labels   []string `json:"labels,omitempty"`
 	Assignee string   `json:"assignee,omitempty"`
 	Parent   string   `json:"parent,omitempty"`
-	IDs      []string `json:"ids,omitempty"`
 	TTL      string   `json:"ttl,omitempty"`
+}
+
+// ClaimIDsRequest leases exactly the named tickets (POST /v1/tickets/claim).
+type ClaimIDsRequest struct {
+	IDs []string `json:"ids"`
+	TTL string   `json:"ttl,omitempty"`
 }
 
 // Claim returns nil when nothing is claimable.

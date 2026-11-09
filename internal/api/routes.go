@@ -88,9 +88,15 @@ func (s *Server) routes() []route {
 		{
 			Method: "POST", Path: "/v1/claim", Handler: s.claim, Scope: model.ScopeWrite, Idempotent: true,
 			Tag: "tickets", ID: "claim", Summary: "Atomically claim the next ready ticket",
-			Desc: "Leases the most urgent ready, unblocked, unleased ticket in a status queue (default: the workspace's ready status) and returns it with body, lease, parent and dependencies. `ticket` is null when there is no work. " +
-				"`ids` hand-picks: only those tickets are candidates (most urgent first), and when none is claimable `why` gives the reason for each.",
+			Desc: "Leases the most urgent ready, unblocked, unleased ticket in a status queue (default: the workspace's ready status) and returns it with body, lease, parent and dependencies. `ticket` is null when there is no work. To lease specific tickets, use POST /v1/tickets/claim.",
 			Body: claimReq{}, Resp: engine.ClaimResult{},
+		},
+		{
+			Method: "POST", Path: "/v1/tickets/claim", Handler: s.claimIDs, Scope: model.ScopeWrite, Idempotent: true,
+			Tag: "tickets", ID: "claimTickets", Summary: "Claim the named tickets, all or none",
+			Desc: "Leases every named ticket in one transaction, in whatever status it is in, and returns them (with body, lease, parent and dependencies) in the order named. " +
+				"If any can't be claimed (not found, finished, leased, blocked, has open children), nothing is leased and `why` gives the reason for each that can't. At most 100 ids.",
+			Body: claimIDsReq{}, Resp: engine.ClaimIDsResult{},
 		},
 		{
 			Method: "POST", Path: "/v1/tickets", Handler: s.create, Scope: model.ScopeWrite, Idempotent: true,
@@ -271,6 +277,11 @@ type sessionReq struct {
 
 type claimReq struct {
 	engine.ClaimInput
+	TTL json.RawMessage `json:"ttl,omitempty"`
+}
+
+type claimIDsReq struct {
+	engine.ClaimIDsInput
 	TTL json.RawMessage `json:"ttl,omitempty"`
 }
 

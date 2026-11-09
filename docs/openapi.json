@@ -179,7 +179,7 @@
       "post": {
         "operationId": "claim",
         "summary": "Atomically claim the next ready ticket",
-        "description": "Leases the most urgent ready, unblocked, unleased ticket in a status queue (default: the workspace's ready status) and returns it with body, lease, parent and dependencies. `ticket` is null when there is no work. `ids` hand-picks: only those tickets are candidates (most urgent first), and when none is claimable `why` gives the reason for each.\n\nRequires `write` scope.",
+        "description": "Leases the most urgent ready, unblocked, unleased ticket in a status queue (default: the workspace's ready status) and returns it with body, lease, parent and dependencies. `ticket` is null when there is no work. To lease specific tickets, use POST /v1/tickets/claim.\n\nRequires `write` scope.",
         "tags": [
           "tickets"
         ],
@@ -873,6 +873,58 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WriteResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "write"
+      }
+    },
+    "/v1/tickets/claim": {
+      "post": {
+        "operationId": "claimTickets",
+        "summary": "Claim the named tickets, all or none",
+        "description": "Leases every named ticket in one transaction, in whatever status it is in, and returns them (with body, lease, parent and dependencies) in the order named. If any can't be claimed (not found, finished, leased, blocked, has open children), nothing is leased and `why` gives the reason for each that can't. At most 100 ids.\n\nRequires `write` scope.",
+        "tags": [
+          "tickets"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimIDsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replay": {
+                "description": "true when this is the stored response to a repeated Idempotency-Key",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimIDsResult"
                 }
               }
             }
@@ -2059,6 +2111,55 @@
         ],
         "additionalProperties": false
       },
+      "ClaimIDsRequest": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "description": "the tickets to lease, all or none (at most 100)",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ttl": {
+            "description": "lease length: seconds or a duration string (default 5m, max 1h); heartbeats renew by it",
+            "oneOf": [
+              {
+                "type": "number",
+                "description": "seconds"
+              },
+              {
+                "type": "string",
+                "description": "Go duration, e.g. \"10m\""
+              }
+            ]
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "additionalProperties": false
+      },
+      "ClaimIDsResult": {
+        "type": "object",
+        "properties": {
+          "tickets": {
+            "type": "array",
+            "description": "every named ticket, now leased, in the order named",
+            "items": {
+              "$ref": "#/components/schemas/Ticket"
+            }
+          },
+          "why": {
+            "type": "object",
+            "description": "set when any named ticket can't be claimed: the reason for each that can't; nothing was leased",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "ClaimRequest": {
         "type": "object",
         "properties": {
@@ -2079,13 +2180,6 @@
           },
           "parent": {
             "type": "string"
-          },
-          "ids": {
-            "type": "array",
-            "description": "hand-pick: only these tickets (the most urgent claimable one wins); if none is claimable the result says why",
-            "items": {
-              "type": "string"
-            }
           },
           "ttl": {
             "description": "lease length: seconds or a duration string (default 5m, max 1h); heartbeats renew by it",
@@ -2115,13 +2209,6 @@
                 "type": "null"
               }
             ]
-          },
-          "why": {
-            "type": "object",
-            "description": "when ids were given and none was claimable: the reason for each id",
-            "additionalProperties": {
-              "type": "string"
-            }
           }
         },
         "required": [

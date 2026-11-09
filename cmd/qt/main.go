@@ -136,9 +136,16 @@ func simpleGet(use, path, short string) *cobra.Command {
 
 func claimCmd() *cobra.Command {
 	var r client.ClaimRequest
-	cmd := &cobra.Command{Use: "claim [id...]", Short: "Atomically lease the next claimable ticket (or the most urgent of the given ids)", RunE: func(_ *cobra.Command, a []string) error {
-		r.IDs = a
-		return call(server(), "POST", "/v1/claim", r)
+	cmd := &cobra.Command{Use: "claim [id...]", Short: "Atomically lease the next claimable ticket, or every given id (all or none)", RunE: func(cmd *cobra.Command, a []string) error {
+		if len(a) == 0 {
+			return call(server(), "POST", "/v1/claim", r)
+		}
+		for _, f := range []string{"status", "label", "assignee", "parent"} {
+			if cmd.Flags().Changed(f) {
+				return fmt.Errorf("--%s applies only to qt claim without ids", f)
+			}
+		}
+		return call(server(), "POST", "/v1/tickets/claim", client.ClaimIDsRequest{IDs: a, TTL: r.TTL})
 	}}
 	cmd.Flags().StringVar(&r.Status, "status", "", "stage queue (default: ready status)")
 	cmd.Flags().StringSliceVarP(&r.Labels, "label", "l", nil, "required labels (key:* allowed)")

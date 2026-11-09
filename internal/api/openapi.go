@@ -418,7 +418,8 @@ func newGen() *gen {
 	}
 	// Fields whose Go type is looser than their JSON contract.
 	g.fields = map[fieldKey]func() *schema{
-		{reflect.TypeFor[claimReq](), "TTL"}: ttl,
+		{reflect.TypeFor[claimReq](), "TTL"}:    ttl,
+		{reflect.TypeFor[claimIDsReq](), "TTL"}: ttl,
 		{reflect.TypeFor[engine.BatchResult](), "Results"}: func() *schema {
 			return &schema{Type: "array", Description: "one result per op, in order", Items: &schema{OneOf: []*schema{
 				g.of(reflect.TypeFor[engine.WriteResult]()),

@@ -59,7 +59,7 @@ export interface paths {
         put?: never;
         /**
          * Atomically claim the next ready ticket
-         * @description Leases the most urgent ready, unblocked, unleased ticket in a status queue (default: the workspace's ready status) and returns it with body, lease, parent and dependencies. `ticket` is null when there is no work. `ids` hand-picks: only those tickets are candidates (most urgent first), and when none is claimable `why` gives the reason for each.
+         * @description Leases the most urgent ready, unblocked, unleased ticket in a status queue (default: the workspace's ready status) and returns it with body, lease, parent and dependencies. `ticket` is null when there is no work. To lease specific tickets, use POST /v1/tickets/claim.
          *
          *     Requires `write` scope.
          */
@@ -313,6 +313,28 @@ export interface paths {
          *     Requires `write` scope.
          */
         post: operations["createTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tickets/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Claim the named tickets, all or none
+         * @description Leases every named ticket in one transaction, in whatever status it is in, and returns them (with body, lease, parent and dependencies) in the order named. If any can't be claimed (not found, finished, leased, blocked, has open children), nothing is leased and `why` gives the reason for each that can't. At most 100 ids.
+         *
+         *     Requires `write` scope.
+         */
+        post: operations["claimTickets"];
         delete?: never;
         options?: never;
         head?: never;
@@ -726,6 +748,20 @@ export interface components {
             cursor_ts?: string;
             more?: boolean;
         };
+        ClaimIDsRequest: {
+            /** @description the tickets to lease, all or none (at most 100) */
+            ids: string[];
+            /** @description lease length: seconds or a duration string (default 5m, max 1h); heartbeats renew by it */
+            ttl?: number | string;
+        };
+        ClaimIDsResult: {
+            /** @description every named ticket, now leased, in the order named */
+            tickets?: components["schemas"]["Ticket"][];
+            /** @description set when any named ticket can't be claimed: the reason for each that can't; nothing was leased */
+            why?: {
+                [key: string]: string;
+            };
+        };
         ClaimRequest: {
             /** @description status queue to claim from (default: the ready status) */
             status?: string;
@@ -734,17 +770,11 @@ export interface components {
             /** @description me, - (unassigned) or a principal name */
             assignee?: string;
             parent?: string;
-            /** @description hand-pick: only these tickets (the most urgent claimable one wins); if none is claimable the result says why */
-            ids?: string[];
             /** @description lease length: seconds or a duration string (default 5m, max 1h); heartbeats renew by it */
             ttl?: number | string;
         };
         ClaimResult: {
             ticket: components["schemas"]["Ticket"] | null;
-            /** @description when ids were given and none was claimable: the reason for each id */
-            why?: {
-                [key: string]: string;
-            };
         };
         Comment: {
             id: number;
@@ -1554,6 +1584,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WriteResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    claimTickets: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Retrying with the same key (same method and path) replays the stored response instead of applying the write twice */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClaimIDsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description true when this is the stored response to a repeated Idempotency-Key */
+                    "Idempotent-Replay"?: "true";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimIDsResult"];
                 };
             };
             default: components["responses"]["Error"];

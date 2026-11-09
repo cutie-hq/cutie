@@ -75,7 +75,7 @@ A team that wants QA visible adds an active status after review (e.g. `in_qa`).
 
 ## Leases
 
-- **Claim before you spawn**: `claim_next(status: <the ticket's status>, ids: ["T-n"], ttl_seconds: 1800)`.
+- **Claim before you spawn**: `claim(ids: ["T-n"], ttl_seconds: 1800)` (it claims the ticket in whatever status it sits).
   A refusal says why (leased by someone else, blocked, a container): report it and
   don't start that ticket.
 - **Keep them alive**: `heartbeat(T-n)` every lease you hold **each time you
@@ -257,7 +257,7 @@ gates, close-out) is the same per ticket.
   dev server or e2e lane can't run twice at once.
 - **Filling a slot:** `query_tickets(ready: true, order: "priority", labels)`,
   skip ids in flight and ids you've passed over this run, and claim the top one
-  (`claim_next(ids: [...], ttl_seconds: 1800)`). Then intake and *Per ticket* as
+  (`claim(ids: ["T-n"], ttl_seconds: 1800)`; if it's refused, take the next). Then intake and *Per ticket* as
   usual. A ticket that turns out not to be startable (unclear "Done when"):
   comment why, `release` it, add it to your passed-over list, and fill the slot
   again. Without that list you'd claim the same ticket straight back.

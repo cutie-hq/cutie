@@ -28,7 +28,7 @@ export QT_URL=http://localhost:8080 QT_TOKEN=qt_...
 qt new "Token store" -l area:auth
 qt new "Session API" -l area:auth -d T-1
 qt claim                 # leases T-1; it stays in todo (the lease shows it's taken)
-qt claim T-2             # hand-pick: claims it, or says why not ("blocked by T-1")
+qt claim T-2             # hand-pick: leases every id named, or none and says why ("blocked by T-1")
 qt done T-1              # → "unblocked": ["T-2"]
 qt claim T-2             # ...work it, then:
 qt advance T-2 --to in_review   # hand off to a named stage (default: the next one)

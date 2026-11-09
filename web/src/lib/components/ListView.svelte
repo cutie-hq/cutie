@@ -6,6 +6,7 @@
 	import { ago } from '$lib/utils';
 	import VirtualList from './VirtualList.svelte';
 	import PriorityGlyph from './PriorityGlyph.svelte';
+	import LabelChip from './LabelChip.svelte';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import Link2 from '@lucide/svelte/icons/link-2';
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
@@ -109,7 +110,7 @@
 									role="button"
 									tabindex="-1"
 									onclick={() => board.openTicket(t.n)}
-									class="grid h-full cursor-grab items-center gap-3 border-b border-hairline/70 bg-surface px-3 text-[13px] select-none hover:bg-accent/60"
+									class="grid h-full cursor-pointer items-center gap-3 border-b border-hairline/70 bg-surface px-3 text-[13px] select-none hover:bg-accent/60"
 									class:!bg-signal-wash={board.selected === t.n}
 									class:opacity-35={dnd.n === t.n}
 									style:grid-template-columns={COLS}
@@ -133,7 +134,8 @@
 									</span>
 									<span class="flex gap-1 overflow-hidden text-[11.5px] text-muted-ink">
 										{#each t.labels ?? [] as id (id)}
-											<span class="shrink-0 rounded-full bg-muted px-1.5 py-px">{board.labelById.get(id)?.name}</span>
+											{@const name = board.labelById.get(id)?.name}
+											{#if name}<LabelChip {id} {name} class="shrink-0" />{/if}
 										{/each}
 									</span>
 									<span class="tnum inline-flex items-center gap-0.5 text-[12px] text-muted-ink">

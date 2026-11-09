@@ -1,6 +1,6 @@
 ---
 name: qt-review-loop
-description: Review a ticket's branch until it is clean - each pass a fresh reviewer runs qt-review, then fix 🔴🟠🟡, verify, commit, repeat (max 5) - then file pre-existing defects as linked tickets and hand the ticket on. Use for "review T-12", a review stage on the board, or a qt-commander review worker.
+description: Review a ticket's branch until it is clean - each pass a fresh reviewer runs qt-review, then fix 🔴🟠🟡, verify, commit, repeat while it finds 🔴/🟠 (max 5) - then file pre-existing defects as linked tickets and hand the ticket on. Use for "review T-12", a review stage on the board, or a qt-commander review worker.
 ---
 
 # Review loop
@@ -56,6 +56,10 @@ runs the same loop with no board steps.
    `file:line — headline`, plus the repo's commit trailers. Then apply each 🔧 exactly
    as its Fix line says, **each as its own commit**. A 🔧 that grows beyond its line
    is reverted and becomes a 📋.
+8. **Another pass only for 🔴/🟠.** If this pass reported a + b = 0, the loop ends
+   clean once its 🟡 fixes are committed. A 🟡-only pass doesn't buy another
+   review, because the 🟡/🔵 line shifts from one reviewer to the next and a
+   fresh pass always finds a few more borderline calls.
 
 Rules: only add commits. Never stash, reset, rebase, amend or push. **If a commit
 hook blocks you, stop and report it**; never `--no-verify` or any other bypass.

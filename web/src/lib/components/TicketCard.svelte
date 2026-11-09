@@ -4,6 +4,7 @@
 	import { fmtId } from '$lib/types';
 	import LeaseBar from './LeaseBar.svelte';
 	import PriorityGlyph from './PriorityGlyph.svelte';
+	import LabelChip from './LabelChip.svelte';
 	import Link2 from '@lucide/svelte/icons/link-2';
 
 	let { n }: { n: number } = $props();
@@ -12,7 +13,12 @@
 	const status = $derived(t ? board.statusById.get(t.status_id) : undefined);
 	const blocked = $derived(t ? board.blockedBy(t).length : 0);
 	const touch = $derived(board.touched.get(n));
-	const chips = $derived((t?.labels ?? []).map((id) => board.labelById.get(id)?.name).filter(Boolean) as string[]);
+	const chips = $derived(
+		(t?.labels ?? []).flatMap((id) => {
+			const name = board.labelById.get(id)?.name;
+			return name ? [{ id, name }] : [];
+		})
+	);
 </script>
 
 {#if t}
@@ -24,7 +30,7 @@
 		tabindex="-1"
 		aria-label="{fmtId(n)} {t.title}"
 		onclick={() => board.openTicket(n)}
-		class="group relative flex h-[108px] cursor-grab flex-col overflow-hidden rounded-md border border-hairline bg-surface pl-3.5 pr-3 pt-2 pb-2.5 transition-[border-color,opacity] select-none hover:border-muted-ink/40 active:cursor-grabbing"
+		class="group relative flex h-[108px] cursor-pointer flex-col overflow-hidden rounded-md border border-hairline bg-surface pl-3.5 pr-3 pt-2 pb-2.5 transition-[border-color,opacity] select-none hover:border-muted-ink/40 active:cursor-grabbing"
 		class:!border-signal={board.selected === n}
 		class:ring-1={board.selected === n}
 		class:ring-signal={board.selected === n}
@@ -63,8 +69,8 @@
 				<LeaseBar {n} lease={t.lease} />
 			{:else}
 				<div class="flex items-center gap-1 overflow-hidden text-[11.5px] text-muted-ink">
-					{#each chips.slice(0, 2) as c (c)}
-						<span class="truncate rounded-full bg-muted px-1.5 py-px">{c}</span>
+					{#each chips.slice(0, 2) as c (c.id)}
+						<LabelChip id={c.id} name={c.name} class="truncate" />
 					{/each}
 					{#if chips.length > 2}<span class="tnum">+{chips.length - 2}</span>{/if}
 					{#if t.assignee}

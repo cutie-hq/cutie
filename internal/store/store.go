@@ -265,9 +265,9 @@ func (db *DB) prepare() error {
 		  depends_on=excluded.depends_on, links=excluded.links, meta=excluded.meta, version=excluded.version,
 		  updated_seq=excluded.updated_seq, updated_at=excluded.updated_at`)
 	db.delTicket = p(`DELETE FROM tickets WHERE n = ?`)
-	db.upLease = p(`INSERT INTO leases(n, holder, status_id, acquired_at, expires_at) VALUES (?, ?, ?, ?, ?)
+	db.upLease = p(`INSERT INTO leases(n, holder, status_id, acquired_at, renewed_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT(n) DO UPDATE SET holder=excluded.holder, status_id=excluded.status_id,
-		  acquired_at=excluded.acquired_at, expires_at=excluded.expires_at`)
+		  acquired_at=excluded.acquired_at, renewed_at=excluded.renewed_at, expires_at=excluded.expires_at`)
 	db.delLease = p(`DELETE FROM leases WHERE n = ?`)
 	db.insLabel = p(`INSERT INTO labels(id, name) VALUES (?, ?)`)
 	db.insComment = p(`INSERT INTO comments(id, n, author, body, seq, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
@@ -351,7 +351,7 @@ func (db *DB) Commit(ctx context.Context, b *engine.Batch) error {
 			if l == nil {
 				_, err = del.Exec(n)
 			} else {
-				_, err = up.Exec(n, l.Holder, l.StatusID, l.AcquiredAt.UnixNano(), l.ExpiresAt.UnixNano())
+				_, err = up.Exec(n, l.Holder, l.StatusID, l.AcquiredAt.UnixNano(), l.RenewedAt.UnixNano(), l.ExpiresAt.UnixNano())
 			}
 			if err != nil {
 				return fmt.Errorf("lease %d: %w", n, err)
@@ -501,18 +501,18 @@ func (db *DB) Load() (*engine.Snapshot, []engine.IdemRecord, error) {
 	}
 	rows.Close()
 
-	if rows, err = db.w.Query(`SELECT n, holder, status_id, acquired_at, expires_at FROM leases`); err != nil {
+	if rows, err = db.w.Query(`SELECT n, holder, status_id, acquired_at, renewed_at, expires_at FROM leases`); err != nil {
 		return nil, nil, err
 	}
 	for rows.Next() {
 		var n uint32
 		l := &model.Lease{}
-		var a, e int64
-		if err := rows.Scan(&n, &l.Holder, &l.StatusID, &a, &e); err != nil {
+		var a, r, e int64
+		if err := rows.Scan(&n, &l.Holder, &l.StatusID, &a, &r, &e); err != nil {
 			rows.Close()
 			return nil, nil, err
 		}
-		l.AcquiredAt, l.ExpiresAt = time.Unix(0, a).UTC(), time.Unix(0, e).UTC()
+		l.AcquiredAt, l.RenewedAt, l.ExpiresAt = time.Unix(0, a).UTC(), time.Unix(0, r).UTC(), time.Unix(0, e).UTC()
 		snap.Leases[n] = l
 	}
 	rows.Close()

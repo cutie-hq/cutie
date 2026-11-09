@@ -115,7 +115,10 @@ type Lease struct {
 	Holder     string    `json:"holder"`
 	StatusID   uint16    `json:"status_id"`
 	AcquiredAt time.Time `json:"acquired_at"`
-	ExpiresAt  time.Time `json:"expires_at"`
+	// RenewedAt is the last claim or heartbeat: the lease window is
+	// RenewedAt..ExpiresAt. Replay takes it from that event's ts.
+	RenewedAt time.Time `json:"renewed_at"`
+	ExpiresAt time.Time `json:"expires_at"`
 }
 
 // Comment is an append-only note on a ticket.

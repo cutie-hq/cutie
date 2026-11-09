@@ -303,6 +303,52 @@ func TestLeaseRulesAndExpiry(t *testing.T) {
 	}
 }
 
+// The lease window is renewed_at..expires_at: a heartbeat moves renewed_at
+// (not acquired_at), the board carries it, and replay reproduces it.
+func TestLeaseRenewedAt(t *testing.T) {
+	tn, p, clk := newTenant(t)
+	a := create(t, tn, CreateInput{Title: "A"})
+	t0 := clk.now()
+	claim(t, tn, alice, ClaimInput{TTL: time.Hour})
+	clk.add(10 * time.Minute)
+	must(do(t, tn, alice, func(tx *Tx) (*LeaseResult, error) { return tx.Heartbeat(n(a), time.Hour) }))
+	t1 := clk.now()
+
+	var live string
+	var bl *BoardLease
+	_ = tn.Read(func(s *State) error {
+		l := s.leases[n(a)]
+		if !l.AcquiredAt.Equal(t0) || !l.RenewedAt.Equal(t1) || !l.ExpiresAt.Equal(t1.Add(time.Hour)) {
+			t.Fatalf("lease = %+v, want acquired %v renewed %v", l, t0, t1)
+		}
+		for _, r := range s.Board().Tickets {
+			if r.N == n(a) {
+				bl = r.Lease
+			}
+		}
+		b, _ := json.Marshal(s.Snapshot())
+		live = string(b)
+		return nil
+	})
+	if bl == nil || !bl.RenewedAt.Equal(t1) || !bl.AcquiredAt.Equal(t0) {
+		t.Fatalf("board lease = %+v", bl)
+	}
+
+	rp := NewReplayer()
+	p.mu.Lock()
+	for _, b := range p.batches {
+		for _, e := range b.Events {
+			if err := rp.Apply(e); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	p.mu.Unlock()
+	if b, _ := json.Marshal(rp.State().Snapshot()); string(b) != live {
+		t.Fatalf("replay mismatch:\n%s\n%s", live, b)
+	}
+}
+
 func TestClaimOrderAndConcurrency(t *testing.T) {
 	tn, _, _ := newTenant(t)
 	p0, p3 := 0, 3

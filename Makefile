@@ -7,12 +7,16 @@ BIN := bin
 
 all: build
 
+# VERSION is the build stamp the server reports and the UI shows: the short
+# git commit (plus -dirty), or "dev" without git.
+VERSION ?= $(shell git describe --always --dirty 2>/dev/null || echo dev)
+
 build:
-	go build -o $(BIN)/ ./cmd/...
+	go build -ldflags "-X main.version=$(VERSION)" -o $(BIN)/ ./cmd/...
 
 # web builds the admin UI into internal/ui/dist, which `qt` embeds.
 web:
-	cd web && npm ci && npm run build
+	cd web && npm ci && QT_VERSION=$(VERSION) npm run build
 	find internal/ui/dist -mindepth 1 ! -name .keep -delete
 	cp -R web/build/. internal/ui/dist/
 
@@ -33,7 +37,6 @@ openapi-check:
 release: web build
 
 # docker builds the deployable image (UI embedded), tagged with the git version.
-VERSION ?= $(shell git describe --always --dirty 2>/dev/null || echo dev)
 docker:
 	docker build --build-arg VERSION=$(VERSION) -t quick-ticket:$(VERSION) -t quick-ticket:latest .
 

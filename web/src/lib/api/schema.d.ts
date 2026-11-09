@@ -696,6 +696,8 @@ export interface components {
             /** Format: date-time */
             acquired_at: string;
             /** Format: date-time */
+            renewed_at: string;
+            /** Format: date-time */
             expires_at: string;
         };
         BoardRow: {
@@ -898,8 +900,8 @@ export interface components {
             tickets: components["schemas"]["BoardRow"][];
             me: components["schemas"]["Me"];
             workspace_name: string;
-            /** @description seconds; the default claim lease */
-            lease_ttl: number;
+            /** @description the server's build (short git commit), or dev */
+            version: string;
         };
         Stats: {
             total: number;

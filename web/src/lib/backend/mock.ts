@@ -139,7 +139,7 @@ export class MockBackend implements Backend {
 			me: this.me,
 			scope: 'admin',
 			workspace: this.workspace,
-			leaseTtl: 45_000,
+			version: 'dev',
 			statuses: this.statuses.map((s) => ({ ...s })),
 			labels: [...this.labels],
 			tickets: [...this.tickets.values()]
@@ -257,6 +257,7 @@ export class MockBackend implements Backend {
 			const lease = {
 				...t.lease,
 				acquired_at: iso(Date.parse(t.lease.acquired_at) + gap),
+				renewed_at: iso(Date.parse(t.lease.renewed_at) + gap),
 				expires_at: iso(Date.parse(t.lease.expires_at) + gap)
 			};
 			this.put({ ...t, lease }, 'lease.renewed', t.lease.holder);
@@ -471,7 +472,7 @@ export class MockBackend implements Backend {
 		}
 		if (!best) return;
 		const now = Date.now();
-		const lease = { holder, status_id: st.id, acquired_at: iso(now), expires_at: iso(now + ttl) };
+		const lease = { holder, status_id: st.id, acquired_at: iso(now), renewed_at: iso(now), expires_at: iso(now + ttl) };
 		return this.put({ ...best, lease }, 'lease.acquired', holder, `claimed by ${holder}`);
 	}
 
@@ -537,7 +538,7 @@ export class MockBackend implements Backend {
 			}
 
 			if (now < a.workUntil) {
-				const lease = { ...t!.lease!, expires_at: iso(now + this.ttl()) };
+				const lease = { ...t!.lease!, renewed_at: iso(now), expires_at: iso(now + this.ttl()) };
 				this.put({ ...t!, lease }, 'lease.renewed', a.name, `heartbeat from ${a.name}`);
 				a.nextAt = now + this.ttl() / 3;
 				continue;

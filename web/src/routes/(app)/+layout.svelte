@@ -1,12 +1,15 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { onMount, untrack } from 'svelte';
+	import { goto, pushState, replaceState } from '$app/navigation';
+	import { page } from '$app/state';
+	import { fmtId, parseId } from '$lib/types';
 	import { board } from '$lib/store.svelte';
 	import { HttpBackend } from '$lib/backend/http';
 	import { onKey } from '$lib/keys';
 	import Rail from '$lib/components/Rail.svelte';
 	import TopBar from '$lib/components/TopBar.svelte';
 	import TicketPanel from '$lib/components/TicketPanel.svelte';
+	import TicketFull from '$lib/components/TicketFull.svelte';
 	import CreateDialog from '$lib/components/CreateDialog.svelte';
 	import CommandPalette from '$lib/components/CommandPalette.svelte';
 
@@ -31,6 +34,58 @@
 
 	$effect(() => {
 		document.body.classList.toggle('sim-paused', board.sim.paused);
+	});
+
+	/*
+	 * The full view has its own URL, /tickets/T-n. Opened from the board or
+	 * list it is a shallow route (pushState): the view behind stays mounted
+	 * and Back closes it. Loaded fresh, /tickets/[id] is a real route that
+	 * draws the last board/list view behind it, and closing goes to that
+	 * view. board.open/board.view stay the source of truth; the side panel
+	 * has no URL.
+	 */
+	const onTicketRoute = $derived(page.route.id === '/(app)/tickets/[id]');
+	const nav = { keepFocus: true, noScroll: true } as const;
+
+	// URL → store: a fresh load of /tickets/T-n, Back and Forward.
+	let urlRead = $state(false);
+	$effect(() => {
+		if (!board.ready) return;
+		const routeId = onTicketRoute ? parseId(page.params.id) : undefined;
+		const shallow = page.state.ticket;
+		untrack(() => {
+			urlRead = true;
+			if (onTicketRoute) {
+				if (routeId === undefined) goto(`/${board.lastView}`, { ...nav, replaceState: true });
+				else if (board.open !== routeId || board.view !== 'full') board.openTicket(routeId, 'full');
+			} else if (shallow !== undefined) {
+				if (board.open !== shallow || board.view !== 'full') board.openTicket(shallow, 'full');
+			} else if (board.view === 'full' && board.open !== null) {
+				board.closeTicket(); // Back popped the full view
+			}
+		});
+	});
+
+	// Store → URL, once the URL has been read (a fresh load's ticket wins).
+	$effect(() => {
+		if (!board.ready || !urlRead) return;
+		const want = board.open !== null && board.view === 'full' ? board.open : null;
+		untrack(() => {
+			if (onTicketRoute) {
+				// Closing (or moving to the side panel) leaves for the view behind.
+				if (want === null) goto(`/${board.lastView}`, { ...nav, replaceState: true });
+				else if (want !== parseId(page.params.id)) goto(`/tickets/${fmtId(want)}`, { ...nav, replaceState: true });
+				return;
+			}
+			const shallow = page.state.ticket;
+			if (want === null) {
+				if (shallow !== undefined) history.back();
+			} else if (shallow === undefined) {
+				pushState(`/tickets/${fmtId(want)}`, { ticket: want });
+			} else if (shallow !== want) {
+				replaceState(`/tickets/${fmtId(want)}`, { ticket: want });
+			}
+		});
 	});
 </script>
 
@@ -57,7 +112,11 @@
 </div>
 
 {#if board.ready && board.open !== null}
-	<TicketPanel n={board.open} />
+	{#if board.view === 'full'}
+		<TicketFull n={board.open} />
+	{:else}
+		<TicketPanel n={board.open} />
+	{/if}
 {/if}
 {#if board.ready}
 	<CreateDialog />

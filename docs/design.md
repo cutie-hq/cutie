@@ -236,7 +236,7 @@ Each ticket keeps an in-memory counter of **unsatisfied dependencies**.
 | `lease`    | "Agent X is working on this stage right now" | Set by `claim_next`; expires automatically. |
 
 ```
-lease = { holder, status, acquired_at, expires_at }
+lease = { holder, status, acquired_at, renewed_at, expires_at }
 ```
 
 - `claim_next` grants a lease with a TTL; `heartbeat` extends it.
@@ -593,6 +593,30 @@ draft above. Where they conflict, this section wins.
   when, blocked by which open deps, has open children). `why` only appears
   in that case, so plain claims stay terse. A malformed id is `invalid`; a
   well-formed id that doesn't exist is reported in `why` as `not found`.
+- **A lease's window is `renewed_at`..`expires_at`.** `renewed_at` is the
+  last claim or heartbeat (`acquired_at` keeps the original claim). It is
+  not in the `lease.*` payloads: the op stamps it with the instant it emits,
+  which is the event's `ts`, so replay and the `/v1/ws` client take it from
+  there. It is in the snapshot/stream lease (`BoardLease`) so the board's
+  lease bar drains over the real TTL (skills use 30–60 min leases, not the
+  5-minute default); the agent-facing lease view stays `{holder, status,
+  expires_at}`. The snapshot's old `lease_ttl` (the default TTL the UI
+  guessed with) is gone.
+- **A ticket's full view is `/tickets/T-n`.** The web UI's side panel and
+  full view (a large overlay over the board) share one component and one
+  selection (`board.open` plus `board.view`). Opened in the app, the full
+  view is a SvelteKit shallow route (`pushState`): the board or list stays
+  mounted behind it and Back closes it. Loaded fresh, `/tickets/[id]` is a
+  real route that draws the last board/list view (`qt.lastView` in
+  `localStorage`) behind it, and closing goes to that view. The side panel
+  has no URL; its width is a viewport fraction in `localStorage`
+  (`qt.panelWidth`).
+- **The build is visible in the UI.** `qt` and the web bundle are both
+  stamped with the short git commit at build time (`-ldflags -X
+  main.version`, Vite `define __QT_VERSION__`; `dev` without git info).
+  `/v1/snapshot` carries the server's `version`, which the UI shows; a UI
+  bundle from a different known build than the server is flagged so a
+  stale tab gets reloaded.
 - **Strict input.** Unknown JSON fields are rejected (HTTP and batch ops),
   so agent typos like `depends` for `depends_on` fail loudly.
 - **Reads may run up to one group commit ahead of durability.** Readers see

@@ -8,7 +8,9 @@ WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
 COPY web/ ./
-RUN npm run build
+# .git is not in the build context: the version comes in as a build arg.
+ARG VERSION=dev
+RUN QT_VERSION=${VERSION} npm run build
 
 # Build: CGO is required by mattn/go-sqlite3; FTS5 is enabled via build tag.
 FROM golang:1.25.11-bookworm AS build

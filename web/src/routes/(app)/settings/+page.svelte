@@ -144,5 +144,22 @@
 				{/each}
 			</ul>
 		</section>
+
+		<section id="about" class="mt-4 rounded-lg border border-hairline bg-surface">
+			<header class="border-b border-hairline px-5 py-4">
+				<h2 class="text-[15px] font-semibold">About</h2>
+			</header>
+			<dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 px-5 py-3">
+				<dt class="text-muted-ink">Server</dt>
+				<dd class="font-mono">{board.serverVersion}</dd>
+				<dt class="text-muted-ink">Web UI</dt>
+				<dd class="font-mono">{board.uiVersion}</dd>
+			</dl>
+			{#if board.versionMismatch}
+				<p class="border-t border-hairline px-5 py-3 text-expiring">
+					This page is from a different build than the server. Reload to update it.
+				</p>
+			{/if}
+		</section>
 	</div>
 </div>

@@ -1953,6 +1953,10 @@
             "type": "string",
             "format": "date-time"
           },
+          "renewed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
           "expires_at": {
             "type": "string",
             "format": "date-time"
@@ -1962,6 +1966,7 @@
           "holder",
           "status_id",
           "acquired_at",
+          "renewed_at",
           "expires_at"
         ],
         "additionalProperties": false
@@ -2743,9 +2748,9 @@
           "workspace_name": {
             "type": "string"
           },
-          "lease_ttl": {
-            "type": "number",
-            "description": "seconds; the default claim lease"
+          "version": {
+            "type": "string",
+            "description": "the server's build (short git commit), or dev"
           }
         },
         "required": [
@@ -2756,7 +2761,7 @@
           "tickets",
           "me",
           "workspace_name",
-          "lease_ttl"
+          "version"
         ],
         "additionalProperties": false
       },

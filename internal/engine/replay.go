@@ -77,7 +77,9 @@ func (r *Replayer) Apply(e model.Event) error {
 		}
 		s.replace(old, t)
 	case model.EvLeaseAcquired:
-		l := &model.Lease{Holder: p.Holder, AcquiredAt: e.TS, ExpiresAt: p.ExpiresAt}
+		// The op stamps acquired/renewed with the instant it emits as the
+		// event's ts, so the payload need not carry them.
+		l := &model.Lease{Holder: p.Holder, AcquiredAt: e.TS, RenewedAt: e.TS, ExpiresAt: p.ExpiresAt}
 		if p.StatusID != nil {
 			l.StatusID = *p.StatusID
 		}
@@ -86,6 +88,7 @@ func (r *Replayer) Apply(e model.Event) error {
 	case model.EvLeaseRenewed:
 		if l := s.leases[n]; l != nil {
 			nl := *l
+			nl.RenewedAt = e.TS
 			nl.ExpiresAt = p.ExpiresAt
 			s.leases[n] = &nl
 		}

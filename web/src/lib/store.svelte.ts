@@ -74,7 +74,9 @@ export function fly(moves: Map<number, DOMRect>) {
 			width: `${to.width}px`,
 			height: `${to.height}px`,
 			margin: '0',
-			zIndex: '60',
+			// Above the board (its sticky headers are z-20) but under the ticket
+			// panel (z-40), the full view (z-50) and the palette (z-60).
+			zIndex: '30',
 			pointerEvents: 'none',
 			boxShadow: '0 8px 24px rgb(15 23 42 / 0.16)'
 		});
@@ -143,6 +145,15 @@ export class Keyed<V> {
 }
 
 
+const LAST_VIEW = 'qt.lastView';
+function storedView(): 'board' | 'list' {
+	try {
+		return localStorage.getItem(LAST_VIEW) === 'list' ? 'list' : 'board';
+	} catch {
+		return 'board';
+	}
+}
+
 class BoardStore {
 	backend!: Backend;
 	mock: MockBackend | null = null;
@@ -153,7 +164,9 @@ class BoardStore {
 	workspace = $state('');
 	me = $state('');
 	scope = $state<Scope>('read');
-	leaseTtl = 300_000;
+	/** The server's build (the version shown), and this UI bundle's. */
+	serverVersion = $state('dev');
+	readonly uiVersion = __QT_VERSION__;
 	statuses = $state.raw<Status[]>([]);
 	labels = $state.raw<Label[]>([]);
 	tickets = new SvelteMap<number, Ticket>();
@@ -172,6 +185,10 @@ class BoardStore {
 	// UI
 	selected = $state<number | null>(null);
 	open = $state<number | null>(null);
+	/** How the open ticket shows: the side panel, or the full view over the board. */
+	view = $state<'panel' | 'full'>('panel');
+	/** Board or list, whichever was shown last: drawn behind a fresh /tickets/T-n. */
+	lastView = $state<'board' | 'list'>(storedView());
 	creating = $state(false);
 	palette = $state(false);
 	listSort = $state<ListSort>('priority');
@@ -186,10 +203,13 @@ class BoardStore {
 
 	private queue: Change[] = [];
 	private raf = 0;
-	private leaseSeen = new Map<number, { exp: string; at: number }>();
 
 	canWrite = $derived(this.scope !== 'read');
 	isAdmin = $derived(this.scope === 'admin');
+	/** A stale tab: the UI bundle and the server are different known builds. */
+	versionMismatch = $derived(
+		this.serverVersion !== 'dev' && this.uiVersion !== 'dev' && this.serverVersion !== this.uiVersion
+	);
 	statusById = $derived(new Map(this.statuses.map((s) => [s.id, s])));
 	labelById = $derived(new Map(this.labels.map((l) => [l.id, l])));
 	labelByName = $derived(new Map(this.labels.map((l) => [l.name, l])));
@@ -310,14 +330,14 @@ class BoardStore {
 		this.workspace = snap.workspace;
 		this.me = snap.me;
 		this.scope = snap.scope;
-		this.leaseTtl = snap.leaseTtl;
+		this.serverVersion = snap.version || 'dev';
 		this.statuses = snap.statuses;
 		this.labels = snap.labels;
-		this.leaseSeen.clear();
 		this.tickets.clear();
 		for (const t of snap.tickets) this.tickets.set(t.n, t);
 		this.seq = snap.seq;
-		if (this.open !== null && !this.tickets.has(this.open)) this.open = null;
+		// The full view shows "not found" for a missing ticket; the panel closes.
+		if (this.open !== null && !this.tickets.has(this.open) && this.view === 'panel') this.open = null;
 		this.rev++;
 	}
 
@@ -428,15 +448,12 @@ class BoardStore {
 	}
 
 	/**
-	 * When the browser first saw the current lease expiry. A remounted card
-	 * (virtual scroll) seeks its bar to the same point instead of refilling.
+	 * Start of the lease's current window: its last claim or heartbeat. The
+	 * bar drains from there to expires_at, so a remounted card (virtual
+	 * scroll) or a fresh page load lands at the same point.
 	 */
-	leaseWindow(n: number, lease: { expires_at: string; acquired_at: string }) {
-		const seen = this.leaseSeen.get(n);
-		if (seen && seen.exp === lease.expires_at) return seen.at;
-		const at = seen ? Date.now() : Math.max(Date.parse(lease.acquired_at), Date.parse(lease.expires_at) - this.leaseTtl);
-		this.leaseSeen.set(n, { exp: lease.expires_at, at });
-		return at;
+	leaseStart(lease: { renewed_at: string }) {
+		return Date.parse(lease.renewed_at);
 	}
 
 	isAgent(name?: string) {
@@ -541,9 +558,35 @@ class BoardStore {
 
 	// ── board actions ──────────────────────────────────────────────────────
 
-	openTicket(n: number) {
+	/**
+	 * Open a ticket. Without a view it keeps the current one when a ticket is
+	 * already open (a ref followed inside the full view stays full) and uses
+	 * the side panel otherwise.
+	 */
+	openTicket(n: number, view?: 'panel' | 'full') {
+		if (view) this.view = view;
+		else if (this.open === null) this.view = 'panel';
 		this.selected = n;
 		this.open = n;
+	}
+
+	closeTicket() {
+		this.open = null;
+	}
+
+	/** Expand the open ticket to the full view, or collapse it to the side panel. */
+	toggleView() {
+		if (this.open === null) return;
+		this.view = this.view === 'full' ? 'panel' : 'full';
+	}
+
+	rememberView(v: 'board' | 'list') {
+		this.lastView = v;
+		try {
+			localStorage.setItem(LAST_VIEW, v);
+		} catch {
+			// storage unavailable: board is the default
+		}
 	}
 
 	/** Move a ticket to another status (drag, keyboard, status menu). */
@@ -568,6 +611,13 @@ class BoardStore {
 		this.moveTo(n, next.id, cards.get(n)?.getBoundingClientRect());
 	}
 
+	/** Add or remove a label from the board filter (Labels menu and label chips). */
+	toggleLabel(id: number) {
+		this.labelFilter = this.labelFilter.includes(id)
+			? this.labelFilter.filter((x) => x !== id)
+			: [...this.labelFilter, id];
+	}
+
 	clearFilters() {
 		this.q = '';
 		this.labelFilter = [];
@@ -577,12 +627,16 @@ class BoardStore {
 
 	// ── simulator (mock only) ──────────────────────────────────────────────
 
+	// No-ops against a real server: there are no simulated agents to pace or
+	// pause, and a local "paused" flag would misstate what real agents do.
 	setSpeed(x: number) {
-		this.mock?.setSpeed(x);
+		if (!this.mock) return;
+		this.mock.setSpeed(x);
 		this.sim.speed = x;
 	}
 	setPaused(p: boolean) {
-		this.mock?.setPaused(p);
+		if (!this.mock) return;
+		this.mock.setPaused(p);
 		this.sim.paused = p;
 	}
 }

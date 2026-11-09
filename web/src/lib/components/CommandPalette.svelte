@@ -8,13 +8,26 @@
 
 	let q = $state('');
 
+	const open = $derived(board.open);
 	const actions = $derived([
+		// The open ticket comes first: it is what the palette was likely opened over.
+		...(open !== null
+			? [
+					{
+						label: board.view === 'full' ? `Show ${fmtId(open)} in the side panel` : `Open ${fmtId(open)} in full view`,
+						key: 'F',
+						run: () => board.toggleView()
+					},
+					{ label: `Close ${fmtId(open)}`, key: 'Esc', run: () => board.closeTicket() }
+				]
+			: []),
 		...(board.canWrite ? [{ label: 'New ticket', key: 'C', run: () => (board.creating = true) }] : []),
 		{ label: 'Go to board', key: 'B', run: () => goto('/board') },
 		{ label: 'Go to list', key: 'L', run: () => goto('/list') },
 		{ label: 'Workspace settings', key: '', run: () => goto('/settings') },
 		{ label: 'Toggle dark theme', key: '', run: toggleMode },
-		{ label: board.sim.paused ? 'Resume agents' : 'Pause agents', key: '', run: () => board.setPaused(!board.sim.paused) },
+		// The simulator's agents only exist in dev:mock; a real server's agents can't be paused.
+		...(board.mock ? [{ label: board.sim.paused ? 'Resume agents' : 'Pause agents', key: '', run: () => board.setPaused(!board.sim.paused) }] : []),
 		{ label: 'Clear filters', key: '', run: () => board.clearFilters() }
 	]);
 	const shownActions = $derived(actions.filter((a) => a.label.toLowerCase().includes(q.trim().toLowerCase())));
@@ -38,7 +51,8 @@
 	}
 </script>
 
-<Command.Dialog bind:open={board.palette} shouldFilter={false} title="Command palette" description="Jump to a ticket or run a command">
+<!-- z-[60]: the palette opens over the ticket full view (also a z-50 dialog). -->
+<Command.Dialog bind:open={board.palette} shouldFilter={false} class="z-[60]" title="Command palette" description="Jump to a ticket or run a command">
 	<Command.Input placeholder="Jump to a ticket, or type a command" bind:value={q} />
 	<Command.List class="max-h-[420px]">
 		<Command.Empty>Nothing matches “{q}”.</Command.Empty>

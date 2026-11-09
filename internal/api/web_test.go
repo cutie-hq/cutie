@@ -36,8 +36,8 @@ func TestSnapshot(t *testing.T) {
 		Seq           uint64 `json:"seq"`
 		Labels        []string
 		Statuses      []model.Status
-		LeaseTTL      float64 `json:"lease_ttl"`
-		WorkspaceName string  `json:"workspace_name"`
+		WorkspaceName string `json:"workspace_name"`
+		Version       string `json:"version"`
 		Me            api.Me
 		Tickets       []struct {
 			N         uint32
@@ -49,20 +49,24 @@ func TestSnapshot(t *testing.T) {
 			Lease     *struct {
 				Holder     string    `json:"holder"`
 				AcquiredAt time.Time `json:"acquired_at"`
+				RenewedAt  time.Time `json:"renewed_at"`
 			}
 		}
 	}
 	if err := json.Unmarshal([]byte(r.raw), &snap); err != nil {
 		t.Fatal(err)
 	}
-	if snap.Seq == 0 || len(snap.Tickets) != 2 || len(snap.Statuses) == 0 || snap.LeaseTTL <= 0 {
+	if snap.Seq == 0 || len(snap.Tickets) != 2 || len(snap.Statuses) == 0 {
 		t.Fatalf("snapshot shape: %+v", snap)
+	}
+	if snap.Version == "" {
+		t.Fatalf("snapshot has no version")
 	}
 	if snap.Me.Scope != "read" || snap.Me.Principal != "viewer" || snap.WorkspaceName != "acme" {
 		t.Fatalf("me: %+v", snap.Me)
 	}
 	a, b := snap.Tickets[0], snap.Tickets[1]
-	if a.Lease == nil || a.Lease.Holder != "agent-1" || a.Lease.AcquiredAt.IsZero() {
+	if a.Lease == nil || a.Lease.Holder != "agent-1" || a.Lease.AcquiredAt.IsZero() || !a.Lease.RenewedAt.Equal(a.Lease.AcquiredAt) {
 		t.Fatalf("lease missing: %+v", a.Lease)
 	}
 	if len(a.Labels) != 1 || a.Labels[0] != "area:web" || len(b.DependsOn) != 1 || b.DependsOn[0] != 1 {

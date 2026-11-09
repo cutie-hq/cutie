@@ -1,4 +1,11 @@
 declare global {
-	namespace App {}
+	namespace App {
+		interface PageState {
+			/** The ticket shown in the full view, on a shallow /tickets/T-n entry. */
+			ticket?: number;
+		}
+	}
+	/** The UI build's version: short git commit, or "dev" (vite.config.ts). */
+	const __QT_VERSION__: string;
 }
 export {};

@@ -40,6 +40,9 @@ function inject(out: ClientRequest, req: IncomingMessage) {
 }
 
 export default defineConfig({
+  // The UI build's version (`make web` / the Dockerfile set QT_VERSION to
+  // the short git commit); compared with the server's in the UI.
+  define: { __QT_VERSION__: JSON.stringify(process.env.QT_VERSION || "dev") },
   plugins: [tailwindcss(), sveltekit()],
   server: {
     host: true,

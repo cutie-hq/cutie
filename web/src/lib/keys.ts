@@ -10,7 +10,9 @@ import type { Priority } from '$lib/types';
  *   enter    open ticket         esc  close / clear
  *   c        new ticket          /    filter
  *   b / l    board / list        [ ]  move to previous / next status
- *   1–4      set priority P0–P3
+ *   1–4      set priority P0–P3   f    full view / side panel
+ *
+ * Inside the full view (a dialog) only f works, so it toggles back.
  */
 
 function boardMove(dx: number, dy: number) {
@@ -52,8 +54,16 @@ export function onKey(e: KeyboardEvent) {
 		return;
 	}
 	const el = e.target instanceof Element ? e.target : document.body;
-	if (el.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"], [role="listbox"]')) return;
+	if (el.closest('input, textarea, select, [contenteditable="true"], [role="menu"], [role="listbox"]')) return;
 	if (board.palette || board.creating || mod || e.altKey) return;
+	const dialog = el.closest('[role="dialog"]');
+	if (dialog) {
+		if (e.key === 'f' && dialog.hasAttribute('data-ticket-full')) {
+			e.preventDefault();
+			board.toggleView();
+		}
+		return;
+	}
 
 	const onBoard = location.pathname === '/board';
 	const onList = location.pathname === '/list';
@@ -75,11 +85,17 @@ export function onKey(e: KeyboardEvent) {
 			goto('/list');
 			break;
 		case 'Escape':
-			if (board.open !== null) board.open = null;
+			if (board.open !== null) board.closeTicket();
 			else board.selected = null;
 			break;
+		case 'f':
+			if (board.open !== null) board.toggleView();
+			else handled = false;
+			break;
 		case 'Enter':
-			if (sel !== null) board.openTicket(sel);
+			// A focused button or link activates itself; Enter opens the selection only elsewhere.
+			if (el.closest('button, a[href]')) handled = false;
+			else if (sel !== null) board.openTicket(sel);
 			break;
 		case 'j':
 		case 'ArrowDown':

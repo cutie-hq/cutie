@@ -42,8 +42,8 @@ export interface Snapshot {
 	me: string;
 	scope: Scope;
 	workspace: string;
-	/** Default claim lease, ms; seeds the lease bar for leases already running. */
-	leaseTtl: number;
+	/** The server's build: short git commit, or "dev". */
+	version: string;
 	statuses: Status[];
 	labels: Label[];
 	tickets: Ticket[];

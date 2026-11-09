@@ -37,9 +37,12 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
 		else node.setAttribute('disabled', '');
 		return;
 	}
-	// External links open in a new tab without handing it this window.
 	if (node.tagName !== 'A') return;
 	const href = node.getAttribute('href') ?? '';
+	// data-* is stripped above; a ticket link gets its data-ticket back from its own href.
+	const ref = /^\/tickets\/T-([1-9]\d*)$/.exec(href);
+	if (ref) node.setAttribute('data-ticket', ref[1]);
+	// External links open in a new tab without handing it this window.
 	if (/^https?:\/\//i.test(href)) {
 		let external = true;
 		try {
@@ -57,5 +60,5 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
 /** Render markdown to HTML that is safe to insert: no scripts, handlers or javascript: URLs. */
 export function render(src: string): string {
 	const html = md.parse(src, { async: false });
-	return DOMPurify.sanitize(html, { ALLOWED_TAGS, ALLOWED_ATTR });
+	return DOMPurify.sanitize(html, { ALLOWED_TAGS, ALLOWED_ATTR, ALLOW_DATA_ATTR: false });
 }

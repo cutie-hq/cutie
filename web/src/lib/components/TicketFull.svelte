@@ -12,6 +12,16 @@
 	let { n }: { n: number } = $props();
 
 	const found = $derived(board.tickets.has(n));
+
+	// Esc in a field leaves the field (its blur commits), like the side panel; it doesn't close the view.
+	function onEscapeKeydown(e: KeyboardEvent) {
+		// bits-ui hands over a cloned event with no target: look at focus instead.
+		const t = document.activeElement;
+		if (t instanceof HTMLElement && t.closest('input, textarea, select, [contenteditable="true"]')) {
+			e.preventDefault();
+			t.blur();
+		}
+	}
 </script>
 
 <Dialog.Root
@@ -23,6 +33,7 @@
 	<Dialog.Content
 		data-ticket-full
 		showCloseButton={false}
+		{onEscapeKeydown}
 		class="flex h-[90vh] w-[90vw] max-w-none flex-col gap-0 overflow-hidden bg-surface p-0 sm:max-w-none"
 	>
 		<Dialog.Title class="sr-only">{fmtId(n)}</Dialog.Title>

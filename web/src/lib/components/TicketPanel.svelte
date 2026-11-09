@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { fly } from 'svelte/transition';
 	import * as Select from '$lib/components/ui/select';
 	import { Button } from '$lib/components/ui/button';
@@ -10,6 +11,7 @@
 	import TicketPicker from './TicketPicker.svelte';
 	import LeaseBar from './LeaseBar.svelte';
 	import PriorityGlyph from './PriorityGlyph.svelte';
+	import Markdown from './Markdown.svelte';
 	import X from '@lucide/svelte/icons/x';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Link2 from '@lucide/svelte/icons/link-2';
@@ -47,6 +49,16 @@
 		board.loadBody(n);
 	});
 	const bodyLoaded = $derived(t?.body !== undefined);
+
+	// The description shows rendered markdown; writers switch to the raw text
+	// to edit it, and leaving the field saves and renders again.
+	let bodyEl = $state<HTMLTextAreaElement | null>(null);
+	async function editBody() {
+		if (!board.canWrite || !bodyLoaded) return;
+		editing = 'body';
+		await tick();
+		bodyEl?.focus();
+	}
 
 	let tab = $state<'comments' | 'history'>('comments');
 	let comments = $state.raw<Comment[]>([]);
@@ -286,16 +298,33 @@
 				</div>
 			</div>
 
-			<h3 class="mt-5 mb-1.5 text-[13px] font-semibold">Description</h3>
-			<textarea
-				bind:value={body}
-				readonly={!board.canWrite || !bodyLoaded}
-				onfocus={() => (editing = 'body')}
-				onblur={() => commit('body')}
-				placeholder={bodyLoaded ? 'Add the spec an agent needs to do this work.' : 'Loading...'}
-				rows="6"
-				class="w-full resize-y rounded-md border border-hairline bg-transparent px-3 py-2 text-[13.5px] leading-relaxed focus:border-signal focus:outline-none"
-			></textarea>
+			<div class="mt-5 mb-1.5 flex items-center">
+				<h3 class="text-[13px] font-semibold">Description</h3>
+				{#if board.canWrite && bodyLoaded && editing !== 'body' && t.body}
+					<button class="ml-auto text-[12.5px] text-muted-ink hover:text-ink" onclick={editBody}>Edit</button>
+				{/if}
+			</div>
+			{#if editing === 'body'}
+				<textarea
+					bind:this={bodyEl}
+					bind:value={body}
+					onblur={() => commit('body')}
+					placeholder="Add the spec an agent needs to do this work. Markdown works."
+					rows="10"
+					class="w-full resize-y rounded-md border border-hairline bg-transparent px-3 py-2 font-mono text-[12.5px] leading-relaxed focus:border-signal focus:outline-none"
+				></textarea>
+			{:else if !bodyLoaded}
+				<p class="text-[13.5px] text-muted-ink">Loading...</p>
+			{:else if t.body}
+				<Markdown text={t.body} class="text-[13.5px] leading-relaxed" />
+			{:else if board.canWrite}
+				<button
+					class="w-full rounded-md border border-dashed border-hairline px-3 py-3 text-left text-[13.5px] text-muted-ink hover:border-muted-ink/40 hover:text-ink"
+					onclick={editBody}>Add the spec an agent needs to do this work.</button
+				>
+			{:else}
+				<p class="text-[13.5px] text-muted-ink">No description.</p>
+			{/if}
 
 			<div class="mt-5 flex items-center gap-4 border-b border-hairline text-[13px]">
 				{#each [['comments', `Comments ${comments.length || ''}`], ['history', 'History']] as [k, label] (k)}
@@ -317,7 +346,7 @@
 								<span class="font-medium" class:text-signal={board.isAgent(c.author)}>{c.author}</span>
 								<span class="text-muted-ink">{ago(c.created_at, board.now)}</span>
 							</div>
-							<p class="mt-0.5 whitespace-pre-wrap text-[13.5px] leading-relaxed">{c.body}</p>
+							<Markdown text={c.body} class="mt-0.5 text-[13.5px] leading-relaxed" />
 						</li>
 					{:else}
 						<li class="text-[12.5px] text-muted-ink">No comments yet.</li>

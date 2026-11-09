@@ -164,6 +164,102 @@
 	}
 }
 
+/* ── rendered markdown (ticket bodies and comments) ──────────────────── */
+@layer components {
+	.md {
+		overflow-wrap: anywhere;
+	}
+	.md > :first-child {
+		margin-top: 0;
+	}
+	.md > :last-child {
+		margin-bottom: 0;
+	}
+	.md :where(p, ul, ol, pre, blockquote, table) {
+		margin-block: 0.6em;
+	}
+	.md :where(h1, h2, h3, h4, h5, h6) {
+		margin: 1em 0 0.4em;
+		font-weight: 600;
+		line-height: 1.3;
+	}
+	.md h1 {
+		font-size: 1.3em;
+	}
+	.md h2 {
+		font-size: 1.15em;
+	}
+	.md h3 {
+		font-size: 1.05em;
+	}
+	.md :where(ul, ol) {
+		padding-left: 1.4em;
+	}
+	.md ul {
+		list-style: disc;
+	}
+	.md ol {
+		list-style: decimal;
+	}
+	.md li + li {
+		margin-top: 0.2em;
+	}
+	.md li:has(> input[type='checkbox'], > p:first-child > input[type='checkbox']:first-child) {
+		list-style: none;
+		margin-left: -1.3em;
+	}
+	.md input[type='checkbox'] {
+		margin-right: 0.4em;
+		vertical-align: -0.1em;
+		accent-color: var(--signal);
+	}
+	.md a {
+		color: var(--signal);
+		text-decoration: underline;
+		text-underline-offset: 2px;
+	}
+	.md :where(code, pre) {
+		font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+		font-size: 0.9em;
+	}
+	.md :not(pre) > code {
+		border-radius: 4px;
+		background: var(--muted);
+		padding: 0.1em 0.35em;
+	}
+	.md pre {
+		overflow-x: auto;
+		border: 1px solid var(--hairline);
+		border-radius: 6px;
+		background: var(--ground);
+		padding: 0.6em 0.8em;
+		line-height: 1.5;
+	}
+	.md blockquote {
+		border-left: 3px solid var(--hairline);
+		padding-left: 0.8em;
+		color: var(--muted-ink);
+	}
+	.md table {
+		display: block;
+		overflow-x: auto;
+		border-collapse: collapse;
+	}
+	.md :where(th, td) {
+		border: 1px solid var(--hairline);
+		padding: 0.25em 0.6em;
+		text-align: left;
+	}
+	.md th {
+		background: var(--muted);
+		font-weight: 600;
+	}
+	.md hr {
+		margin: 1em 0;
+		border-color: var(--hairline);
+	}
+}
+
 /* ── live lease ─────────────────────────────────────────────────────────
  * Driven entirely by CSS, and only by transform and opacity so the
  * compositor runs it without repainting. `--d` is the lease window and the

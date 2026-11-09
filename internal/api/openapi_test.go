@@ -137,8 +137,8 @@ func TestOpenAPIConformance(t *testing.T) {
 	call("GET /v1/tickets/{id}", e.agent, "/v1/tickets/T-99", "", 404)
 
 	call("POST /v1/claim", e.agent, "/v1/claim", `{"ttl":"10m","labels":["area:auth"]}`, 200)
-	call("POST /v1/claim", e.agent, "/v1/claim", `{"ids":["T-1","T-2"]}`, 200) // hand-picked, none claimable: why
-	call("POST /v1/claim", e.agent, "/v1/claim", "", 200)                      // nothing ready: ticket is null
+	call("POST /v1/tickets/claim", e.agent, "/v1/tickets/claim", `{"ids":["T-1","T-2"]}`, 200) // T-1 is leased: why, nothing leased
+	call("POST /v1/claim", e.agent, "/v1/claim", "", 200)                                      // nothing ready: ticket is null
 	call("POST /v1/tickets/{id}/heartbeat", e.agent, "/v1/tickets/T-1/heartbeat", "", 200)
 	// A heartbeat takes no length: an old client's ttl is an unknown field.
 	if r := e.do(e.agent, "POST", "/v1/tickets/T-1/heartbeat", `{"ttl":600}`); r.code != 400 || !strings.Contains(r.raw, `unknown field \"ttl\"`) {
@@ -154,6 +154,7 @@ func TestOpenAPIConformance(t *testing.T) {
 	call("POST /v1/tickets/{id}/advance", e.agent, "/v1/tickets/T-1/advance", `{"to":"in_review","if_version":3}`, 200)
 	call("POST /v1/tickets/{id}/advance", e.agent, "/v1/tickets/T-1/advance", `{"to":"shipping"}`, 400)
 	call("POST /v1/tickets/{id}/complete", e.agent, "/v1/tickets/T-1/complete", `{"if_version":4}`, 200)
+	call("POST /v1/tickets/claim", e.agent, "/v1/tickets/claim", `{"ids":["T-2"],"ttl":"10m"}`, 200) // T-2 unblocked: leased
 	call("GET /v1/tickets/{id}/history", e.agent, "/v1/tickets/T-1/history?limit=2", "", 200)
 
 	call("POST /v1/batch", e.agent, "/v1/batch", `{"ops":[

@@ -60,7 +60,7 @@ func sessionUser(a model.Actor) string {
 const instructions = `quick-ticket: an agent-native ticketing system.
 
 Workflow for doing work:
-1. claim_next — atomically leases the most urgent ready ticket (deps done, not leased). Returns the full spec (body).
+1. claim_next — atomically leases the most urgent ready ticket (deps done, not leased). Returns the full spec (body). To take specific tickets, claim(ids) leases all of them or none.
 2. Work. For long tasks, claim with a ttl_seconds that fits and call heartbeat before the lease expires; it renews by that length.
 3. complete, or advance to hand off to the next stage (to: "in_review" names it). Claiming never moves a ticket; your lease shows you're on it, and you advance explicitly when the stage is done. The response lists tickets you just unblocked.
 
@@ -87,7 +87,10 @@ func newServer(ctx context.Context, svc *api.Service, a model.Actor) *sdk.Server
 	ro := &sdk.ToolAnnotations{ReadOnlyHint: true}
 	add(server, &sdk.Tool{Name: "claim_next", Description: "Atomically claim (lease) the most urgent, oldest claimable ticket. " +
 		"Default status is the workspace ready status. Returns {ticket:null} when nothing is claimable. " +
-		"Pass ids to hand-pick specific tickets; if none of them is claimable, why gives the reason for each." + vocab}, s.claim)
+		"To take specific tickets, use claim." + vocab}, s.claim)
+	add(server, &sdk.Tool{Name: "claim", Description: "Lease every named ticket, all or none, in whatever status it is in (claiming never moves a ticket). " +
+		"Returns {tickets:[...]} with full specs in the order named. If any can't be claimed (not found, finished, leased, blocked, has open children), " +
+		"nothing is leased and why gives the reason for each that can't."}, s.claimIDs)
 	add(server, &sdk.Tool{Name: "heartbeat", Description: "Extend your lease on a ticket by its own length (the ttl it was claimed with)."}, s.heartbeat)
 	add(server, &sdk.Tool{Name: "release", Description: "Give up your lease without changing status."}, s.release)
 	add(server, &sdk.Tool{Name: "complete", Description: "Mark a ticket done. Returns tickets that just became unblocked."}, s.complete)
@@ -184,14 +187,23 @@ type claimIn struct {
 	Labels     []string `json:"labels,omitempty" jsonschema:"all must match; key:* matches any value"`
 	Assignee   string   `json:"assignee,omitempty" jsonschema:"me, - (unassigned) or a principal name"`
 	Parent     string   `json:"parent,omitempty" jsonschema:"only children of this ticket"`
-	IDs        []string `json:"ids,omitempty" jsonschema:"hand-pick: only these tickets (most urgent claimable wins); if none is claimable the result says why per id"`
 	TTLSeconds int      `json:"ttl_seconds,omitempty" jsonschema:"lease length, 5-3600 (default 300); heartbeats renew by it"`
 }
 
 func (s *srv) claim(ctx context.Context, in claimIn) (any, error) {
 	ci := engine.ClaimInput{Status: in.Status, Labels: in.Labels, Assignee: in.Assignee, Parent: in.Parent,
-		IDs: in.IDs, TTL: time.Duration(in.TTLSeconds) * time.Second}
+		TTL: time.Duration(in.TTLSeconds) * time.Second}
 	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.Claim(&ci) })
+}
+
+type claimIDsIn struct {
+	IDs        []string `json:"ids" jsonschema:"the tickets to lease, e.g. T-12; all or none (at most 100)"`
+	TTLSeconds int      `json:"ttl_seconds,omitempty" jsonschema:"lease length, 5-3600 (default 300); heartbeats renew by it"`
+}
+
+func (s *srv) claimIDs(ctx context.Context, in claimIDsIn) (any, error) {
+	ci := engine.ClaimIDsInput{IDs: in.IDs, TTL: time.Duration(in.TTLSeconds) * time.Second}
+	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.ClaimIDs(&ci) })
 }
 
 type idIn struct {

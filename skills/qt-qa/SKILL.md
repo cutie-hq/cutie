@@ -14,9 +14,9 @@ the team's or qt-commander's call.
 - **Started by a commander?** It holds the lease and moves the ticket: skip the
   claim, heartbeat and hand-off steps here. Comment on the ticket yourself as
   below, and report passed or failed with why.
-- **Claim first:** `claim_next(status: <QA stage>, ids: ["T-12"], ttl_seconds: 1800)`,
-  where the QA stage is the status the ticket sits in (on a board without a QA
-  status, QA runs in the review status, after review).
+- **Claim first:** `claim(ids: ["T-12"], ttl_seconds: 1800)`. It claims the
+  ticket in the status it sits in, which is the QA stage (on a board without a
+  QA status, QA runs in the review status, after review).
   If someone else holds the lease, stop and say so.
 - **Heartbeat** while probing; QA runs long.
 - **Comment** a breakage the next stage must know about as you find it, and

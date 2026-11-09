@@ -14,8 +14,8 @@ runs the same loop with no board steps.
 - **Started by a commander?** It holds the lease and moves the ticket: skip the
   claim, heartbeat and hand-off steps here. Comment on the ticket yourself as
   below, and report passed or failed with why.
-- **Claim first:** `claim_next(status: <review stage>, ids: ["T-12"], ttl_seconds: 1800)`
-  (the review stage is the status the ticket sits in, e.g. `in_review`). If it is
+- **Claim first:** `claim(ids: ["T-12"], ttl_seconds: 1800)`. It claims the
+  ticket in the status it sits in, the review stage (e.g. `in_review`). If it is
   leased by someone else, stop and say so.
 - **Heartbeat** between passes, so it never lapses mid-review.
 - **One outcome comment** at the end (below), plus a comment as it happens for

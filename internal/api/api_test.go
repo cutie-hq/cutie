@@ -151,12 +151,19 @@ func TestHTTPFlow(t *testing.T) {
 	if r.code != 200 || r.body["ticket"] != nil {
 		t.Fatalf("second claim should find nothing: %s", r.raw)
 	}
-	// Hand-picked ids that can't be claimed explain why.
-	r = e.do(e.admin, "POST", "/v1/claim", `{"ids":["T-1","T-2"]}`)
+	// Hand-picked ids that can't be claimed explain why, and nothing is leased.
+	r = e.do(e.admin, "POST", "/v1/tickets/claim", `{"ids":["T-1","T-2"],"ttl":"10m"}`)
 	why, _ := r.body["why"].(map[string]any)
-	if r.code != 200 || r.body["ticket"] != nil || why["T-1"] != "has open children" ||
+	if r.code != 200 || r.body["tickets"] != nil || why["T-1"] != "has open children" ||
 		!strings.HasPrefix(why["T-2"].(string), "leased by ") {
 		t.Fatalf("hand-picked claim: %d %s", r.code, r.raw)
+	}
+	// ids are no longer a claim_next filter.
+	if r = e.do(e.admin, "POST", "/v1/claim", `{"ids":["T-2"]}`); r.code != 400 || r.errCode() != model.CodeInvalid {
+		t.Fatalf("claim_next with ids: %d %s", r.code, r.raw)
+	}
+	if r = e.do(e.admin, "POST", "/v1/tickets/claim", `{"ids":[]}`); r.code != 400 || r.errCode() != model.CodeInvalid {
+		t.Fatalf("claim with no ids: %d %s", r.code, r.raw)
 	}
 
 	// CAS via If-Match.

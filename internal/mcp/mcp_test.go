@@ -65,7 +65,7 @@ func TestMCPAgentLoop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools.Tools) != 17 {
+	if len(tools.Tools) != 18 {
 		t.Fatalf("got %d tools", len(tools.Tools))
 	}
 
@@ -105,8 +105,8 @@ func TestMCPAgentLoop(t *testing.T) {
 	if len(res.Unblocked) != 1 || res.Unblocked[0] != "T-2" {
 		t.Fatalf("complete: %s", out)
 	}
-	out, _ = call("claim_next", map[string]any{"ids": []string{"T-1"}})
-	if !strings.Contains(out, `"why":{"T-1":"status done, not todo"}`) {
+	out, _ = call("claim", map[string]any{"ids": []string{"T-1"}})
+	if !strings.Contains(out, `"why":{"T-1":"status done (finished)"}`) {
 		t.Fatalf("hand-picked claim of a done ticket: %s", out)
 	}
 	out, _ = call("update_ticket", map[string]any{"id": "T-1", "body": strings.Repeat("spec ", 400)})

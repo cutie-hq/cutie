@@ -444,6 +444,26 @@ func (s *Server) claim(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+func (s *Server) claimIDs(w http.ResponseWriter, r *http.Request) error {
+	var in claimIDsReq
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	ttl, err := engine.ParseTTL(in.TTL)
+	if err != nil {
+		return err
+	}
+	in.ClaimIDsInput.TTL = ttl
+	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeWrite, idem(r), func(tx *engine.Tx) (any, error) {
+		return tx.ClaimIDs(&in.ClaimIDsInput)
+	})
+	if err != nil {
+		return err
+	}
+	writeResult(w, 200, res)
+	return nil
+}
+
 func (s *Server) create(w http.ResponseWriter, r *http.Request) error {
 	var in engine.CreateInput
 	if err := decode(r, &in); err != nil {

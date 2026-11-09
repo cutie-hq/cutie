@@ -17,9 +17,10 @@ hard-code a status name another team might not have.
 ## Doing a ticket
 
 1. **Claim, don't read-then-claim.** `claim_next` leases the most urgent ready
-   ticket and returns its full spec in one call. To take a specific one, pass
-   `ids: ["T-12"]`; if it can't be claimed, the response says why. A later
-   stage claims from its own queue the same way: `status: "in_review"`.
+   ticket and returns its full spec in one call. To take specific tickets, use
+   `claim(ids: ["T-12"])`: it leases all of them or none, in whatever status
+   they sit, and says why for each one it can't. A later stage claims from its
+   own queue the same way: `claim_next(status: "in_review")`.
    **Claiming never moves the ticket.** It stays in its column, and your lease
    is what shows you're working on it.
 2. **Keep the lease alive.** Leases expire (default 5 minutes). Claim with a

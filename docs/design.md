@@ -268,10 +268,10 @@ claim_next(status="in_qa")                             # QA agent
 
 That generalises a pipeline like impl → qa → review into one primitive.
 
-An `ids` filter hand-picks: only those tickets are candidates, under the
-same three rules, and the most urgent claimable one wins
-(`claim_next(ids=["T-4","T-7"])`, `qt claim T-4 T-7`). It narrows the
-candidate set; it doesn't change which queue is claimed from.
+To take specific tickets, `claim(ids)` leases every named ticket in one
+transaction, in whatever status it sits, or none of them
+(`claim(ids=["T-4","T-7"])`, `qt claim T-4 T-7`). It refuses a ticket that is
+leased, blocked, a container or finished, and then says why for each.
 
 ---
 
@@ -285,6 +285,7 @@ each.
 | Operation | Purpose |
 |-----------|---------|
 | `claim_next(filter, lease_ttl)` | Atomically pick the highest-priority claimable ticket matching the filter and lease it. One call replaces find → read → claim → confirm. |
+| `claim(ids, lease_ttl)` | Lease every named ticket, all or none; if any can't be claimed, say why for each. |
 | `heartbeat(id)` | Extend a lease. |
 | `release(id)` | Give up a lease without changing status. |
 | `advance(id, to?)` | Move to the next status by `position`, or to the status named in `to`; releases the lease. |
@@ -593,17 +594,27 @@ draft above. Where they conflict, this section wins.
   returned files, keeping their stamp, so the result reads modified but
   current, the same as `qt skill install --merged`. Files travel as raw text
   blocks, not JSON strings, so the agent copies them verbatim.
-- **Hand-picked claims (`ids`).** `claim_next` takes an `ids` filter (at
-  most 100) rather than a separate `claim(id)` op, so one call covers a
-  single pick and a set, ordered like any claim (priority, then age). The
-  status queue is unchanged: the ready status by default, `status=` for
-  another stage, so a picked ticket in `backlog` is not claimed. When ids
-  were given and none is claimable, the result is
-  `{"ticket":null,"why":{"T-9":"blocked by T-5","T-4":"has open children"}}`
-  (reasons: not found, wrong status, filter mismatch, leased by whom until
-  when, blocked by which open deps, has open children). `why` only appears
-  in that case, so plain claims stay terse. A malformed id is `invalid`; a
-  well-formed id that doesn't exist is reported in `why` as `not found`.
+- **Hand-picked claims are `claim(ids)`, all or none** (T-28, replacing T-5's
+  `ids` filter on `claim_next`). The filter leased only the most urgent
+  claimable id, which surprised people: `claim_next(ids=[T-9,T-14])` reads as
+  "claim these". Hand-picking is mostly done by orchestrators that want
+  exactly the tickets they named, so `claim` (`POST /v1/tickets/claim`
+  `{ids, ttl}`, MCP `claim`, `qt claim T-9 T-14`) leases every named ticket
+  in one transaction, or none. All or none means a refusal leaves no partial
+  leases to clean up. The result is `{"tickets":[...]}` in the order named,
+  each with the same view as `claim_next`, or
+  `{"why":{"T-9":"blocked by T-5"}}` listing only the ids that can't be
+  claimed (not found, `status X (finished)` for done/cancelled, leased by
+  whom until when, blocked by which open deps, has open children). A ticket
+  is claimed in place, whatever its status, because claims never move tickets
+  (T-21, T-25). A stage hand-off is therefore `advance` then `claim([T])`,
+  with no status filter to get wrong. A ticket you already lease is refused
+  too, the same as `claim_next` skips leased tickets: `heartbeat` renews it.
+  Empty `ids` is `invalid`, at most 100 are allowed, and repeated ids count
+  once. `claim_next` takes no `ids` and is again only "the next ticket from a
+  queue". `batch` has no `claim` op: a claim is already one all-or-nothing
+  transaction, and nothing needs claims mixed with other writes (`claim_next`
+  isn't in batch either).
 - **A lease's window is `renewed_at`..`expires_at`.** `renewed_at` is the
   last claim or heartbeat (`acquired_at` keeps the original claim). It is
   not in the `lease.*` payloads: the op stamps it with the instant it emits,

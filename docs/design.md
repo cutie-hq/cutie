@@ -536,8 +536,8 @@ draft above. Where they conflict, this section wins.
 - **`changed` never echoes request data.** A write's `changed` reports what
   the client couldn't already know: values the server derived or normalised
   (`status` by name, `priority`, trimmed `assignee`, normalised `labels`,
-  resolved `parent`/`depends_on`, `links`, compacted `meta`). Title and body
-  are stored exactly as sent, so they appear by name only, e.g.
+  resolved `parent`/`depends_on`, `links`). Title, body and `meta` are
+  stored as sent (`meta` only compacted), so they appear by name only, e.g.
   `{"id":"T-3","version":4,"changed":{"body":true}}` — a few dozen bytes
   however large the body (T-3). Applies to update, batch update ops and
   advance/complete; create returns only id and version. The

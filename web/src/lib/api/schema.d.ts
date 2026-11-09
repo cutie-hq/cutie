@@ -340,7 +340,7 @@ export interface paths {
         head?: never;
         /**
          * Update a ticket
-         * @description Only the fields sent change. A status change releases the lease. Returns the changed fields (title and body by name only, never echoed) and any tickets this unblocked.
+         * @description Only the fields sent change. A status change releases the lease. Returns the changed fields (title, body and meta by name only, never echoed) and any tickets this unblocked.
          *
          *     Requires `write` scope.
          */
@@ -1025,7 +1025,7 @@ export interface components {
         WriteResult: {
             id: string;
             version: number;
-            /** @description fields this write changed, with the values the server derived or normalised; title and body are stored as sent and appear as true */
+            /** @description fields this write changed, with the values the server derived or normalised; title, body and meta are stored as sent and appear as true */
             changed?: {
                 [key: string]: unknown;
             };

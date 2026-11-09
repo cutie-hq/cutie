@@ -112,7 +112,7 @@ func (s *Server) routes() []route {
 		{
 			Method: "PATCH", Path: "/v1/tickets/{id}", Handler: s.update, Scope: model.ScopeWrite, Idempotent: true, IfMatch: true,
 			Tag: "tickets", ID: "updateTicket", Summary: "Update a ticket",
-			Desc: "Only the fields sent change. A status change releases the lease. Returns the changed fields (title and body by name only, never echoed) and any tickets this unblocked.",
+			Desc: "Only the fields sent change. A status change releases the lease. Returns the changed fields (title, body and meta by name only, never echoed) and any tickets this unblocked.",
 			Body: engine.UpdateInput{}, Resp: engine.WriteResult{},
 		},
 		{

@@ -80,7 +80,7 @@ const MaxClaimIDs = 100
 type WriteResult struct {
 	ID        string         `json:"id"`
 	Version   uint64         `json:"version"`
-	Changed   map[string]any `json:"changed,omitempty" jsonschema:"fields this write changed, with the values the server derived or normalised; title and body are stored as sent and appear as true"`
+	Changed   map[string]any `json:"changed,omitempty" jsonschema:"fields this write changed, with the values the server derived or normalised; title, body and meta are stored as sent and appear as true"`
 	Unblocked []string       `json:"unblocked,omitempty"`
 }
 
@@ -488,12 +488,12 @@ func (tx *Tx) commitTicket(old, t *model.Ticket) (*WriteResult, error) {
 	tx.emit(model.EvTicketUpdated, n, diff)
 
 	// The event above is already marshalled; from here diff is the response.
-	// Title and body are stored exactly as sent, so they are named, not
-	// echoed: the client already has the text (design §12).
+	// Title, body and meta are stored as sent (meta only compacted), so they
+	// are named, not echoed: the client already has the value (design §12).
 	res := &WriteResult{ID: model.FormatID(n), Version: t.Version, Changed: diff}
 	delete(diff, "status_id")
 	delete(diff, "version")
-	for _, k := range [...]string{"title", "body"} {
+	for _, k := range [...]string{"title", "body", "meta"} {
 		if _, ok := diff[k]; ok {
 			diff[k] = true
 		}

@@ -282,7 +282,7 @@ func TestCASConflict(t *testing.T) {
 	}
 }
 
-// TestChangedNoEcho: a write names title/body in changed instead of echoing
+// TestChangedNoEcho: a write names title/body/meta in changed instead of echoing
 // the text the client sent; derived values are still returned, and the
 // event keeps the full value for replay.
 func TestChangedNoEcho(t *testing.T) {
@@ -312,6 +312,13 @@ func TestChangedNoEcho(t *testing.T) {
 	}))
 	if c := res.Results[0].(*WriteResult).Changed; !reflect.DeepEqual(c, map[string]any{"body": true}) {
 		t.Fatalf("batch update changed = %v", c)
+	}
+	meta := json.RawMessage(`{ "spec": "` + body + `" }`)
+	r = must(do(t, tn, alice, func(tx *Tx) (*WriteResult, error) {
+		return tx.Update(n(a), &UpdateInput{Meta: meta})
+	}))
+	if !reflect.DeepEqual(r.Changed, map[string]any{"meta": true}) {
+		t.Fatalf("meta update changed = %v", r.Changed)
 	}
 	for _, b := range p.batches {
 		for _, e := range b.Events {

@@ -29,8 +29,10 @@
 	});
 
 	$effect(() => {
-		// Sign-in returns here (a shared /tickets/T-n link, say).
-		if (board.link === 'signed-out') goto('/signin?next=' + encodeURIComponent(page.url.pathname + page.url.search));
+		// Sign-in returns here (a shared /tickets/T-n link, say). `location`,
+		// not `page.url`: the full view is a shallow route (pushState), which
+		// page.url does not follow.
+		if (board.link === 'signed-out') goto('/signin?next=' + encodeURIComponent(location.pathname + location.search));
 	});
 
 	$effect(() => {

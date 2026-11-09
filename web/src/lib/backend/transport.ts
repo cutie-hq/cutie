@@ -23,8 +23,12 @@ export interface Backend {
 	/** Compare-and-set update; rejects with ApiError('version_conflict') on a stale version. */
 	update(n: number, ifVersion: number, patch: TicketPatch): Promise<Ticket>;
 	release(n: number): Promise<Ticket>;
+	/** Permanent (admin only); rejects with ApiError on a stale version or a refusal. */
+	deleteTicket(n: number, ifVersion: number): Promise<void>;
 	comments(n: number): Promise<Comment[]>;
 	addComment(n: number, body: string): Promise<Comment>;
+	/** Permanent (admin only). */
+	deleteComment(n: number, id: number): Promise<void>;
 	history(n: number): Promise<Change[]>;
 	putStatuses(statuses: Status[]): Promise<Status[]>;
 	signOut(): Promise<void>;

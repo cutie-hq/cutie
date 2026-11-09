@@ -426,7 +426,9 @@ export interface paths {
         put?: never;
         /**
          * Extend your lease
-         * @description Requires `write` scope.
+         * @description Renews the lease by its own length (the TTL it was claimed with) from now. Takes no body.
+         *
+         *     Requires `write` scope.
          */
         post: operations["heartbeat"];
         delete?: never;
@@ -734,7 +736,7 @@ export interface components {
             parent?: string;
             /** @description hand-pick: only these tickets (the most urgent claimable one wins); if none is claimable the result says why */
             ids?: string[];
-            /** @description lease length: seconds or a duration string (default 5m, max 1h) */
+            /** @description lease length: seconds or a duration string (default 5m, max 1h); heartbeats renew by it */
             ttl?: number | string;
         };
         ClaimResult: {
@@ -802,10 +804,6 @@ export interface components {
             data?: {
                 [key: string]: unknown;
             };
-        };
-        HeartbeatRequest: {
-            /** @description lease length: seconds or a duration string (default 5m, max 1h) */
-            ttl?: number | string;
         };
         History: {
             events: components["schemas"]["Event"][];
@@ -1764,11 +1762,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["HeartbeatRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description OK */
             200: {

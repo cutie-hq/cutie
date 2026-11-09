@@ -529,16 +529,13 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var in heartbeatReq
-	if err := decode(r, &in); err != nil {
-		return err
-	}
-	ttl, err := engine.ParseTTL(in.TTL)
-	if err != nil {
+	// A heartbeat takes no body: it renews by the lease's own length. Decoding
+	// into an empty struct still rejects a field such as an old client's ttl.
+	if err := decode(r, &struct{}{}); err != nil {
 		return err
 	}
 	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeWrite, idem(r), func(tx *engine.Tx) (any, error) {
-		return tx.Heartbeat(n, ttl)
+		return tx.Heartbeat(n)
 	})
 	if err != nil {
 		return err

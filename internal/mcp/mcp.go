@@ -61,7 +61,7 @@ const instructions = `quick-ticket: an agent-native ticketing system.
 
 Workflow for doing work:
 1. claim_next — atomically leases the most urgent ready ticket (deps done, not leased). Returns the full spec (body).
-2. Work. Call heartbeat before the lease expires for long tasks.
+2. Work. For long tasks, claim with a ttl_seconds that fits and call heartbeat before the lease expires; it renews by that length.
 3. complete, or advance to hand off to the next stage (to: "in_review" names it). Claiming never moves a ticket; your lease shows you're on it, and you advance explicitly when the stage is done. The response lists tickets you just unblocked.
 
 Planning: use batch to create an epic, its children and their depends_on edges atomically with $refs.
@@ -88,7 +88,7 @@ func newServer(ctx context.Context, svc *api.Service, a model.Actor) *sdk.Server
 	add(server, &sdk.Tool{Name: "claim_next", Description: "Atomically claim (lease) the most urgent, oldest claimable ticket. " +
 		"Default status is the workspace ready status. Returns {ticket:null} when nothing is claimable. " +
 		"Pass ids to hand-pick specific tickets; if none of them is claimable, why gives the reason for each." + vocab}, s.claim)
-	add(server, &sdk.Tool{Name: "heartbeat", Description: "Extend your lease on a ticket."}, s.heartbeat)
+	add(server, &sdk.Tool{Name: "heartbeat", Description: "Extend your lease on a ticket by its own length (the ttl it was claimed with)."}, s.heartbeat)
 	add(server, &sdk.Tool{Name: "release", Description: "Give up your lease without changing status."}, s.release)
 	add(server, &sdk.Tool{Name: "complete", Description: "Mark a ticket done. Returns tickets that just became unblocked."}, s.complete)
 	add(server, &sdk.Tool{Name: "advance", Description: "Hand a ticket to the next stage: the next status in order, or the one named in to (e.g. to: \"in_review\"). Releases your lease so that stage can claim it. Returns tickets that just became unblocked."}, s.advance)
@@ -185,7 +185,7 @@ type claimIn struct {
 	Assignee   string   `json:"assignee,omitempty" jsonschema:"me, - (unassigned) or a principal name"`
 	Parent     string   `json:"parent,omitempty" jsonschema:"only children of this ticket"`
 	IDs        []string `json:"ids,omitempty" jsonschema:"hand-pick: only these tickets (most urgent claimable wins); if none is claimable the result says why per id"`
-	TTLSeconds int      `json:"ttl_seconds,omitempty" jsonschema:"lease length, 5-3600 (default 300)"`
+	TTLSeconds int      `json:"ttl_seconds,omitempty" jsonschema:"lease length, 5-3600 (default 300); heartbeats renew by it"`
 }
 
 func (s *srv) claim(ctx context.Context, in claimIn) (any, error) {
@@ -199,8 +199,7 @@ type idIn struct {
 }
 
 type heartbeatIn struct {
-	ID         string `json:"id" jsonschema:"ticket id"`
-	TTLSeconds int    `json:"ttl_seconds,omitempty" jsonschema:"new lease length from now (default 300)"`
+	ID string `json:"id" jsonschema:"ticket id"`
 }
 
 func (s *srv) heartbeat(ctx context.Context, in heartbeatIn) (any, error) {
@@ -209,7 +208,7 @@ func (s *srv) heartbeat(ctx context.Context, in heartbeatIn) (any, error) {
 		return nil, err
 	}
 	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) {
-		return tx.Heartbeat(n, time.Duration(in.TTLSeconds)*time.Second)
+		return tx.Heartbeat(n)
 	})
 }
 

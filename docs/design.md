@@ -239,7 +239,8 @@ Each ticket keeps an in-memory counter of **unsatisfied dependencies**.
 lease = { holder, status, acquired_at, renewed_at, expires_at }
 ```
 
-- `claim_next` grants a lease with a TTL; `heartbeat` extends it.
+- `claim_next` grants a lease with a TTL; `heartbeat` renews it by that same
+  length (it takes no TTL of its own).
 - **A status change releases the lease.** The ticket re-enters the claimable
   pool for its new status.
 - A crashed agent's lease expires; the ticket becomes claimable again without
@@ -525,7 +526,7 @@ draft above. Where they conflict, this section wins.
 | 4 | `claim_next` ordering | Priority ascending, then creation order (oldest first). No critical-path boost yet. |
 | 5 | Comments | First-class append-only records (`comments` table), also emitted as `comment.added` events. Read with `fields=+comments`. |
 | 6 | Body edits | Full replace. |
-| 7 | Leases | Default TTL 5 min, min 5 s, max 1 h. Only the holder (or an admin) may heartbeat/release. Any writer may complete/advance; a status change releases the lease. |
+| 7 | Leases | Claim TTL default 5 min, min 5 s, max 1 h; a heartbeat takes no TTL and renews by the lease's own length. Only the holder (or an admin) may heartbeat/release. Any writer may complete/advance; a status change releases the lease. |
 | 8 | Auth | Per-principal workspace API tokens (`qt_...`), sha256-hashed at rest, scopes read/write/admin. 30 s auth cache, so revocation takes up to 30 s. IdP later. |
 | 9 | Search | SQLite FTS5 (porter stemming), terms quoted so user input can't inject FTS syntax; `word*` for prefix. No semantic search. |
 | 10 | UI | None in v1; a web admin (board + list, live over WebSocket) was added afterwards — see §6.6. |
@@ -602,6 +603,15 @@ draft above. Where they conflict, this section wins.
   5-minute default); the agent-facing lease view stays `{holder, status,
   expires_at}`. The snapshot's old `lease_ttl` (the default TTL the UI
   guessed with) is gone.
+- **A heartbeat renews by the lease's own length and takes no TTL.** Only the
+  claim (`ttl_seconds` / `ttl`) sets how long a lease is; `heartbeat` sets
+  `expires_at = now + length` (T-34). The length is derived, not stored: the
+  claim sets `expires_at − renewed_at` to its TTL and every heartbeat keeps
+  that difference, so it survives replay and a reload from the `leases` table
+  with no schema or event change. It used to reset to the 5-minute default
+  unless every heartbeat repeated the claim's TTL, which silently cut long
+  leases short; heartbeat's TTL parameter is gone from the engine op, HTTP
+  (no body; a `ttl` is the usual unknown-field error), MCP and `qt heartbeat`.
 - **A ticket's full view is `/tickets/T-n`.** The web UI's side panel and
   full view (a large overlay over the board) share one component and one
   selection (`board.open` plus `board.view`). Opened in the app, the full

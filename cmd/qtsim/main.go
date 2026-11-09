@@ -294,7 +294,7 @@ func (a *agent) run(ctx context.Context) {
 				return
 			}
 			if time.Now().Before(until) {
-				_ = a.c.Do(ctx, "POST", "/v1/tickets/"+t.ID+"/heartbeat", map[string]any{"ttl": a.ttl().Seconds()}, nil)
+				_ = a.c.Do(ctx, "POST", "/v1/tickets/"+t.ID+"/heartbeat", nil, nil)
 			}
 		}
 		a.finish(ctx, t)

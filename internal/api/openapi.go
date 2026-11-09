@@ -400,7 +400,7 @@ func newGen() *gen {
 	}
 	ttl := func() *schema {
 		return &schema{
-			Description: "lease length: seconds or a duration string (default 5m, max 1h)",
+			Description: "lease length: seconds or a duration string (default 5m, max 1h); heartbeats renew by it",
 			OneOf: []*schema{
 				{Type: "number", Description: "seconds"},
 				{Type: "string", Description: `Go duration, e.g. "10m"`},
@@ -418,8 +418,7 @@ func newGen() *gen {
 	}
 	// Fields whose Go type is looser than their JSON contract.
 	g.fields = map[fieldKey]func() *schema{
-		{reflect.TypeFor[claimReq](), "TTL"}:     ttl,
-		{reflect.TypeFor[heartbeatReq](), "TTL"}: ttl,
+		{reflect.TypeFor[claimReq](), "TTL"}: ttl,
 		{reflect.TypeFor[engine.BatchResult](), "Results"}: func() *schema {
 			return &schema{Type: "array", Description: "one result per op, in order", Items: &schema{OneOf: []*schema{
 				g.of(reflect.TypeFor[engine.WriteResult]()),

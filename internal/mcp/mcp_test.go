@@ -89,6 +89,14 @@ func TestMCPAgentLoop(t *testing.T) {
 	if !strings.Contains(out, `"id":"T-1"`) || !strings.Contains(out, `"body":"spec A"`) || !strings.Contains(out, `"holder":"agent-7"`) {
 		t.Fatalf("claim: %s", out)
 	}
+	if out, isErr = call("heartbeat", map[string]any{"id": "T-1"}); isErr || !strings.Contains(out, `"expires_at"`) {
+		t.Fatalf("heartbeat: %s", out)
+	}
+	// A heartbeat takes no length: ttl_seconds is rejected, not ignored.
+	if r, err := sess.CallTool(ctx, &sdk.CallToolParams{Name: "heartbeat",
+		Arguments: map[string]any{"id": "T-1", "ttl_seconds": 600}}); err == nil && !r.IsError {
+		t.Fatalf("heartbeat accepted ttl_seconds: %v", r.Content[0].(*sdk.TextContent).Text)
+	}
 	out, _ = call("complete", map[string]any{"id": "T-1"})
 	var res struct {
 		Unblocked []string `json:"unblocked"`

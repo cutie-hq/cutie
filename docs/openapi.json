@@ -3,7 +3,7 @@
   "info": {
     "title": "quick-ticket",
     "version": "1",
-    "description": "Headless ticketing for teams of agents.\n\nAuthenticate with `Authorization: Bearer qt_...`. The web UI uses the `qt_session` cookie from POST /v1/session; cookie-authenticated writes must be same-origin. MCP (streamable HTTP, bearer only) is served at /mcp and is not described here.\n\nResponses are terse: empty values are omitted, never sent as null, and ticket reads return a small default field set unless `fields=` asks for more. Request bodies are strict: unknown fields are rejected.\n\nErrors are `{\"error\":{\"code\",\"message\",\"hint\"}}`; codes include invalid, not_found, version_conflict, cycle, lease_held, unknown_label, forbidden, unauthorized, unavailable and cursor_reset."
+    "description": "Headless ticketing for teams of agents.\n\nAuthenticate with `Authorization: Bearer qt_...`. The web UI uses the `qt_session` cookie from POST /v1/session; cookie-authenticated writes must be same-origin. MCP (streamable HTTP, bearer only) is served at /mcp and is not described here.\n\nResponses are terse: empty values are omitted, never sent as null, and ticket reads return a small default field set unless `fields=` asks for more. Request bodies are strict: unknown fields are rejected.\n\nErrors are `{\"error\":{\"code\",\"message\",\"hint\"}}`; codes include invalid, not_found, version_conflict, cycle, lease_held, in_use, unknown_label, forbidden, unauthorized, unavailable and cursor_reset."
   },
   "servers": [
     {
@@ -937,6 +937,67 @@
       }
     },
     "/v1/tickets/{id}": {
+      "delete": {
+        "operationId": "deleteTicket",
+        "summary": "Delete a ticket permanently",
+        "description": "**Permanent: cannot be undone.** Prefer cancelling unless the ticket was created by mistake. `if_version` (or If-Match) is required. Refused with `lease_held` while another principal holds the lease, and with `in_use` while the ticket has children or an open ticket depends on it. Dependencies from done/cancelled tickets and links from any ticket are removed first (as `ticket.updated` events). The event log keeps the ticket's history; its id is never reused.\n\nRequires `admin` scope.",
+        "tags": [
+          "tickets"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Ticket id, e.g. T-12 (the T- prefix is optional)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "if_version",
+            "in": "query",
+            "description": "required (here or as If-Match): the version you read",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replay": {
+                "description": "true when this is the stored response to a repeated Idempotency-Key",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "admin"
+      },
       "get": {
         "operationId": "getTicket",
         "summary": "Read a ticket",
@@ -1209,6 +1270,66 @@
           }
         },
         "x-required-scope": "write"
+      }
+    },
+    "/v1/tickets/{id}/comments/{comment}": {
+      "delete": {
+        "operationId": "deleteComment",
+        "summary": "Delete a comment permanently",
+        "description": "**Permanent: cannot be undone.** The event log keeps the original comment.added event.\n\nRequires `admin` scope.",
+        "tags": [
+          "tickets"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Ticket id, e.g. T-12 (the T- prefix is optional)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "comment",
+            "in": "path",
+            "required": true,
+            "description": "Comment id, from the ticket's comments",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replay": {
+                "description": "true when this is the stored response to a repeated Idempotency-Key",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "admin"
       }
     },
     "/v1/tickets/{id}/complete": {
@@ -2343,6 +2464,26 @@
         ],
         "additionalProperties": false
       },
+      "DeleteResult": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "comment": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deleted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "deleted"
+        ],
+        "additionalProperties": false
+      },
       "ErrorBody": {
         "type": "object",
         "properties": {
@@ -2397,11 +2538,13 @@
             "enum": [
               "ticket.created",
               "ticket.updated",
+              "ticket.deleted",
               "lease.acquired",
               "lease.renewed",
               "lease.released",
               "lease.expired",
               "comment.added",
+              "comment.deleted",
               "statuses.set",
               "labels.created",
               "settings.updated"

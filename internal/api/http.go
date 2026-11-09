@@ -62,7 +62,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	mux.Handle("GET /v1/openapi.json", s.instrument("GET /v1/openapi.json", http.HandlerFunc(s.serveOpenAPI)))
 	for _, rt := range s.routes() {
-		h := s.auth(rt.scope(), rt.Handler)
+		h := s.auth(rt.scope(), rt.ScopeHint, rt.Handler)
 		if rt.Public {
 			h = unauthenticated(rt.Handler)
 		}
@@ -195,7 +195,7 @@ var errCrossSite = model.Forbidden("cross-site request refused").WithHint("cooki
 
 // auth authenticates the request and checks the route's scope before the
 // handler runs.
-func (s *Server) auth(need model.Scope, h func(w http.ResponseWriter, r *http.Request) error) http.Handler {
+func (s *Server) auth(need model.Scope, hint string, h func(w http.ResponseWriter, r *http.Request) error) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a, viaCookie, err := s.authenticate(r, true)
 		if err != nil {
@@ -203,7 +203,11 @@ func (s *Server) auth(need model.Scope, h func(w http.ResponseWriter, r *http.Re
 			return
 		}
 		if !a.Can(need) {
-			writeErr(w, model.Forbidden("token scope %q cannot do this (needs %q)", a.Scope, need))
+			e := model.Forbidden("token scope %q cannot do this (needs %q)", a.Scope, need)
+			if hint != "" {
+				e = e.WithHint(hint)
+			}
+			writeErr(w, e)
 			return
 		}
 		if viaCookie && !safeMethod(r.Method) && !sameOrigin(r) {
@@ -294,7 +298,7 @@ func httpStatus(code string) int {
 		return http.StatusUnprocessableEntity
 	case model.CodeNotFound:
 		return http.StatusNotFound
-	case model.CodeConflict, model.CodeCycle, model.CodeLeaseHeld:
+	case model.CodeConflict, model.CodeCycle, model.CodeLeaseHeld, model.CodeInUse:
 		return http.StatusConflict
 	case model.CodeForbidden:
 		return http.StatusForbidden
@@ -641,6 +645,50 @@ func (s *Server) advance(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) complete(w http.ResponseWriter, r *http.Request) error {
 	return s.transition(w, r, (*engine.Tx).Complete)
+}
+
+func (s *Server) deleteTicket(w http.ResponseWriter, r *http.Request) error {
+	n, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	var v *uint64
+	if q := r.URL.Query().Get("if_version"); q != "" {
+		x, err := strconv.ParseUint(q, 10, 64)
+		if err != nil {
+			return model.Invalid("if_version must be a ticket version number")
+		}
+		v = &x
+	} else if v, err = ifVersion(r, nil); err != nil {
+		return err
+	}
+	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeAdmin, idem(r), func(tx *engine.Tx) (any, error) {
+		return tx.Delete(n, v)
+	})
+	if err != nil {
+		return err
+	}
+	writeResult(w, 200, res)
+	return nil
+}
+
+func (s *Server) deleteComment(w http.ResponseWriter, r *http.Request) error {
+	n, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	id, err := strconv.ParseUint(r.PathValue("comment"), 10, 64)
+	if err != nil || id == 0 {
+		return model.Invalid("comment must be a comment id (a positive number)")
+	}
+	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeAdmin, idem(r), func(tx *engine.Tx) (any, error) {
+		return tx.DeleteComment(n, id)
+	})
+	if err != nil {
+		return err
+	}
+	writeResult(w, 200, res)
+	return nil
 }
 
 func (s *Server) listComments(w http.ResponseWriter, r *http.Request) error {

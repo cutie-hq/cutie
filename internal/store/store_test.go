@@ -219,3 +219,82 @@ func BenchmarkCommit(b *testing.B) {
 		}
 	})
 }
+
+// Deleting a ticket and comments survives a reload, matches event replay
+// (what `qt admin verify` checks), drops the FTS row and never reuses ids.
+func TestDeleteRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "w.db")
+	db, tn := open(t, path)
+	create := func(in engine.CreateInput) uint32 {
+		r := do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Create(&in) })
+		n, _ := model.ParseID(r.Value.(*engine.WriteResult).ID)
+		return n
+	}
+	comment := func(n uint32, body string) uint64 {
+		r := do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Comment(n, body) })
+		return r.Value.(*engine.CommentResult).Comment
+	}
+	y := create(engine.CreateInput{Title: "keeper"})
+	x := create(engine.CreateInput{Title: "zebra crossing", Body: "stripes", Links: []engine.LinkView{{Type: "relates", Target: model.FormatID(y)}}})
+	do(t, tn, "", func(tx *engine.Tx) (any, error) {
+		return tx.Update(y, &engine.UpdateInput{Links: &[]engine.LinkView{{Type: "relates", Target: model.FormatID(x)}}})
+	})
+	comment(x, "goes with x")
+	keep := comment(y, "stays")
+	drop := comment(y, "dropped")
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.DeleteComment(y, drop) })
+	// Added and deleted in one command (so one group commit): no row left.
+	do(t, tn, "", func(tx *engine.Tx) (any, error) {
+		c, err := tx.Comment(y, "fleeting")
+		if err != nil {
+			return nil, err
+		}
+		return tx.DeleteComment(y, c.Comment)
+	})
+	v := uint64(1)
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Delete(x, &v) })
+
+	var before string
+	_ = tn.Read(func(s *engine.State) error { before = snapJSON(t, s); return nil })
+	tn.Close()
+	db.Close()
+
+	db, tn = open(t, path)
+	defer db.Close()
+	defer tn.Close()
+	var after string
+	_ = tn.Read(func(s *engine.State) error { after = snapJSON(t, s); return nil })
+	if before != after {
+		t.Fatalf("reload mismatch:\n%s\n%s", before, after)
+	}
+	rp := engine.NewReplayer()
+	if err := db.AllEvents(context.Background(), rp.Apply); err != nil {
+		t.Fatal(err)
+	}
+	if got := snapJSON(t, rp.State()); got != before {
+		t.Fatalf("replay mismatch:\n%s\n%s", before, got)
+	}
+	comments, err := db.AllComments(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cj, _ := json.Marshal(comments)
+	rj, _ := json.Marshal(rp.Comments)
+	if string(cj) != string(rj) || len(comments) != 1 || comments[0].ID != keep {
+		t.Fatalf("comments: stored %s, replayed %s", cj, rj)
+	}
+	hits, err := db.Search(context.Background(), "zebra")
+	if err != nil || !hits.IsEmpty() {
+		t.Fatalf("deleted ticket still searchable: %v %v", hits.ToArray(), err)
+	}
+	// x was the newest ticket; after a reload its id is still not reused,
+	// and comment ids keep counting.
+	if n := create(engine.CreateInput{Title: "next"}); n != x+1 {
+		t.Fatalf("next ticket = T-%d, want T-%d", n, x+1)
+	}
+	if c := comment(y, "after reload"); c <= drop+1 {
+		t.Fatalf("comment id %d reused", c)
+	}
+	// The comment-owner index was loaded: a kept comment is deletable.
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.DeleteComment(y, keep) })
+}

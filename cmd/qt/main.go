@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -89,7 +90,7 @@ func main() {
 	root.AddCommand(meCmd(), claimCmd(), getCmd(), lsCmd(), newCmd(), editCmd(),
 		transitionCmd("advance", "Hand off to the next status, or --to a named one (releases your lease)"),
 		transitionCmd("done", "Complete a ticket; prints what it unblocked"),
-		releaseCmd(), heartbeatCmd(), commentCmd(), planCmd(), watchCmd(), batchCmd(),
+		releaseCmd(), heartbeatCmd(), commentCmd(), rmCmd(), planCmd(), watchCmd(), batchCmd(),
 		simpleGet("labels", "/v1/labels", "List labels with usage counts"),
 		simpleGet("statuses", "/v1/statuses", "List statuses"),
 		simpleGet("vocab", "/v1/vocabulary", "Statuses, labels and settings"),
@@ -385,6 +386,50 @@ func commentCmd() *cobra.Command {
 	return &cobra.Command{Use: "comment <id> <text>", Short: "Add a comment", Args: cobra.ExactArgs(2), RunE: func(_ *cobra.Command, a []string) error {
 		return call(server(), "POST", "/v1/tickets/"+a[0]+"/comments", map[string]string{"body": a[1]})
 	}}
+}
+
+func rmCmd() *cobra.Command {
+	var yes bool
+	var comment uint64
+	cmd := &cobra.Command{Use: "rm <id>", Short: "Permanently delete a ticket, or one of its comments (admin; cannot be undone)", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, a []string) error {
+		c := server() // the version must be current, not a replica's
+		if cmd.Flags().Changed("comment") {
+			if !yes && !confirm(fmt.Sprintf("Delete comment %d on %s? This cannot be undone. [y/N] ", comment, a[0])) {
+				return errNotDeleted
+			}
+			return call(c, "DELETE", fmt.Sprintf("/v1/tickets/%s/comments/%d", url.PathEscape(a[0]), comment), nil)
+		}
+		var t struct {
+			ID      string `json:"id"`
+			Title   string `json:"title"`
+			Version uint64 `json:"version"`
+		}
+		if err := c.Do(ctx(), "GET", "/v1/tickets/"+url.PathEscape(a[0])+"?fields=id,title,version", nil, &t); err != nil {
+			return err
+		}
+		if !yes && !confirm(fmt.Sprintf("Delete %s %q? This cannot be undone. Cancel it instead to keep it. [y/N] ", t.ID, t.Title)) {
+			return errNotDeleted
+		}
+		return call(c, "DELETE", "/v1/tickets/"+url.PathEscape(t.ID)+"?if_version="+strconv.FormatUint(t.Version, 10), nil)
+	}}
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "skip the confirmation prompt")
+	cmd.Flags().Uint64Var(&comment, "comment", 0, "delete this comment (by id) instead of the ticket")
+	return cmd
+}
+
+// errNotDeleted makes an unconfirmed qt rm exit non-zero, so a script can't
+// mistake it for a delete.
+var errNotDeleted = errors.New("not deleted (pass --yes to skip the prompt)")
+
+// confirm asks on stderr and reads one line from stdin; only y/yes agrees.
+func confirm(prompt string) bool {
+	fmt.Fprint(os.Stderr, prompt)
+	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	switch strings.ToLower(strings.TrimSpace(line)) {
+	case "y", "yes":
+		return true
+	}
+	return false
 }
 
 func planCmd() *cobra.Command {

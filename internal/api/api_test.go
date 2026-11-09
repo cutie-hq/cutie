@@ -376,3 +376,63 @@ func TestSkillsServedAsInstalled(t *testing.T) {
 		}
 	}
 }
+
+func TestHTTPDelete(t *testing.T) {
+	e := newEnv(t)
+	e.do(e.agent, "POST", "/v1/tickets", map[string]any{"title": "dep"})                                 // T-1
+	e.do(e.agent, "POST", "/v1/tickets", map[string]any{"title": "user", "depends_on": []string{"T-1"}}) // T-2
+	e.do(e.agent, "POST", "/v1/tickets", map[string]any{"title": "oops"})                                // T-3
+	e.do(e.agent, "POST", "/v1/tickets/T-3/comments", map[string]any{"body": "c"})
+	e.do(e.agent, "POST", "/v1/tickets/T-2/comments", map[string]any{"body": "wrong-note"}) // comment 2
+
+	// A deleted comment leaves the ticket's history; its comment.deleted stays.
+	if r := e.do(e.admin, "DELETE", "/v1/tickets/T-2/comments/2", nil); r.code != 200 {
+		t.Fatalf("delete comment: %d %s", r.code, r.raw)
+	}
+	if r := e.do(e.agent, "GET", "/v1/tickets/T-2/history", nil); r.code != 200 || strings.Contains(r.raw, "wrong-note") ||
+		!strings.Contains(r.raw, `"type":"comment.deleted"`) || !strings.Contains(r.raw, `"type":"ticket.created"`) {
+		t.Fatalf("history after comment delete: %d %s", r.code, r.raw)
+	}
+
+	// A write token is forbidden and told to cancel instead.
+	r := e.do(e.agent, "DELETE", "/v1/tickets/T-3?if_version=1", nil)
+	if r.code != 403 || !strings.Contains(r.raw, "cancel it instead") {
+		t.Fatalf("write token: %d %s", r.code, r.raw)
+	}
+	// Open dependents block, and are named.
+	r = e.do(e.admin, "DELETE", "/v1/tickets/T-1?if_version=1", nil)
+	if r.code != 409 || r.errCode() != "in_use" || !strings.Contains(r.raw, `"dependents":["T-2"]`) {
+		t.Fatalf("open dependent: %d %s", r.code, r.raw)
+	}
+	// Leased by someone else: refused, naming the holder.
+	if r := e.do(e.agent, "POST", "/v1/tickets/claim", map[string]any{"ids": []string{"T-3"}}); r.code != 200 || !strings.Contains(r.raw, `"holder":"agent-1"`) {
+		t.Fatalf("claim T-3: %d %s", r.code, r.raw)
+	}
+	r = e.do(e.admin, "DELETE", "/v1/tickets/T-3?if_version=1", nil)
+	if r.code != 409 || r.errCode() != "lease_held" || !strings.Contains(r.raw, "agent-1") {
+		t.Fatalf("foreign lease: %d %s", r.code, r.raw)
+	}
+	e.do(e.agent, "POST", "/v1/tickets/T-3/release", nil)
+	// If-Match works as the version, and the delete is idempotent by key.
+	r = e.do(e.admin, "DELETE", "/v1/tickets/T-3", nil, "If-Match", "1", "Idempotency-Key", "d1")
+	if r.code != 200 || r.raw != `{"id":"T-3","deleted":true}`+"\n" && r.raw != `{"id":"T-3","deleted":true}` {
+		t.Fatalf("delete: %d %q", r.code, r.raw)
+	}
+	if r2 := e.do(e.admin, "DELETE", "/v1/tickets/T-3", nil, "If-Match", "1", "Idempotency-Key", "d1"); r2.code != 200 || r2.raw != r.raw {
+		t.Fatalf("idempotent replay: %d %s", r2.code, r2.raw)
+	}
+	for _, p := range []string{"/v1/tickets/T-3", "/v1/tickets/T-3/comments", "/v1/tickets/T-3/history"} {
+		if r := e.do(e.agent, "GET", p, nil); r.code != 404 {
+			t.Fatalf("GET %s after delete: %d %s", p, r.code, r.raw)
+		}
+	}
+	// The event reaches the change feed; the next create gets a fresh id.
+	r = e.do(e.agent, "GET", "/v1/changes?since=0&limit=100", nil)
+	if !strings.Contains(r.raw, `"type":"ticket.deleted","id":"T-3","data":{"version":1}`) {
+		t.Fatalf("changes: %s", r.raw)
+	}
+	r = e.do(e.agent, "POST", "/v1/tickets", map[string]any{"title": "next"})
+	if r.body["id"] != "T-4" {
+		t.Fatalf("id reused: %s", r.raw)
+	}
+}

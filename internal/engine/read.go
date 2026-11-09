@@ -67,6 +67,8 @@ func (s *State) Snapshot() *Snapshot {
 		Settings:      s.settings,
 		LastSeq:       s.seq,
 		NextCommentID: s.nextComment,
+		NextTicket:    s.nextTicket,
+		CommentOwners: append([]uint32(nil), s.commentOwr...),
 	}
 	for _, t := range s.tickets {
 		if t != nil {

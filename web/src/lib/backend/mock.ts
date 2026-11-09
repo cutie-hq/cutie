@@ -193,6 +193,37 @@ export class MockBackend implements Backend {
 		return this.comment(this.me, n, body);
 	}
 
+	async deleteTicket(n: number, ifVersion: number): Promise<void> {
+		await this.latency();
+		const t = this.must(n);
+		const id = `T-${n}`;
+		if (t.version !== ifVersion) throw new ApiError('version_conflict', `${id} is at version ${t.version}, not ${ifVersion}`, 're-read it and confirm it should still be deleted');
+		if (t.lease && t.lease.holder !== this.me) throw new ApiError('lease_held', `${id} is leased by ${t.lease.holder}`, 'wait until the lease is released or expires');
+		const all = [...this.tickets.values()];
+		const kids = all.filter((x) => x.parent === n).map((x) => `T-${x.n}`);
+		if (kids.length) throw new ApiError('in_use', `${id} has children: ${kids.join(', ')}`, 're-parent or delete them first, or cancel it instead');
+		const open = all.filter((x) => x.depends_on?.includes(n) && !this.satisfies(x.status_id)).map((x) => `T-${x.n}`);
+		if (open.length) throw new ApiError('in_use', `open tickets depend on ${id}: ${open.join(', ')}`, 'remove the dependency or finish them first, or cancel it instead');
+		for (const x of all) {
+			if (!x.depends_on?.includes(n)) continue;
+			const deps = x.depends_on.filter((d) => d !== n);
+			this.put({ ...x, depends_on: deps.length ? deps : undefined, version: x.version + 1, updated_at: iso() }, 'ticket.updated', this.me, 'changed dependencies');
+		}
+		this.tickets.delete(n);
+		this.comments_.delete(n);
+		this.hist.delete(n);
+		this.emit({ actor: this.me, type: 'ticket.deleted', deleted: n, summary: 'deleted' });
+	}
+
+	async deleteComment(n: number, id: number): Promise<void> {
+		await this.latency();
+		this.must(n);
+		const list = this.comments_.get(n) ?? [];
+		if (!list.some((c) => c.id === id)) throw new ApiError('not_found', `comment ${id} not found on T-${n}`);
+		this.comments_.set(n, list.filter((c) => c.id !== id));
+		this.emit({ actor: this.me, type: 'comment.deleted', deletedComment: { id, n }, summary: 'deleted a comment' });
+	}
+
 	async history(n: number): Promise<Change[]> {
 		await sleep(20);
 		this.must(n);
@@ -356,7 +387,7 @@ export class MockBackend implements Backend {
 
 	private emit(c: Omit<Change, 'seq' | 'ts'>) {
 		const ch: Change = { ...c, seq: ++this.seq, ts: iso() };
-		const n = ch.ticket?.n ?? ch.comment?.n;
+		const n = ch.ticket?.n ?? ch.comment?.n ?? ch.deletedComment?.n;
 		if (n !== undefined) {
 			const h = this.hist.get(n) ?? [];
 			h.push(ch);

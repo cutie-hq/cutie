@@ -16,6 +16,7 @@ import type {
 	CommentResult,
 	CommentsResponse,
 	CreateInput,
+	DeleteResult,
 	ErrorEnvelope,
 	History,
 	Me,
@@ -263,9 +264,16 @@ export class HttpBackend implements Backend {
 				const summary = e.type === 'lease.expired' ? `lease expired (${holder})` : d.reason === 'status_changed' ? `lease ended (${holder})` : 'released the lease';
 				return { ...base, ticket: t, summary };
 			}
+			case 'ticket.deleted':
+				if (!cur) return null;
+				this.tickets.delete(cur.n);
+				return { ...base, deleted: cur.n, summary: 'deleted' };
 			case 'comment.added':
 				if (!n) return null;
 				return { ...base, comment: { id: Number(d.comment), author: e.actor, body: String(d.body ?? ''), created_at: e.ts, n }, summary: 'commented' };
+			case 'comment.deleted':
+				if (!n) return null;
+				return { ...base, deletedComment: { id: Number(d.comment), n }, summary: 'deleted a comment' };
 			case 'statuses.set':
 				this.statuses = (d.statuses as Status[]) ?? this.statuses;
 				return { ...base, statuses: this.statuses, summary: 'changed statuses' };
@@ -361,6 +369,9 @@ export class HttpBackend implements Backend {
 				case 'comment.added':
 					summary = 'commented';
 					break;
+				case 'comment.deleted':
+					summary = 'deleted a comment';
+					break;
 				default:
 					summary = e.type;
 			}
@@ -426,6 +437,15 @@ export class HttpBackend implements Backend {
 		const t = { ...cur, lease: undefined };
 		this.tickets.set(n, t);
 		return t;
+	}
+
+	async deleteTicket(n: number, ifVersion: number): Promise<void> {
+		await this.req<DeleteResult>('DELETE', `/v1/tickets/${fmtId(n)}?if_version=${ifVersion}`);
+		this.tickets.delete(n); // the stream's ticket.deleted then finds nothing to fold
+	}
+
+	async deleteComment(n: number, id: number): Promise<void> {
+		await this.req<DeleteResult>('DELETE', `/v1/tickets/${fmtId(n)}/comments/${id}`);
 	}
 
 	async addComment(n: number, body: string): Promise<Comment> {

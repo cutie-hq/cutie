@@ -11,11 +11,13 @@
 	import LeaseBar from './LeaseBar.svelte';
 	import PriorityGlyph from './PriorityGlyph.svelte';
 	import Markdown from './Markdown.svelte';
+	import ConfirmDialog from './ConfirmDialog.svelte';
 	import X from '@lucide/svelte/icons/x';
 	import Maximize from '@lucide/svelte/icons/maximize-2';
 	import Minimize from '@lucide/svelte/icons/minimize-2';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Link2 from '@lucide/svelte/icons/link-2';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
 
 	/**
 	 * Everything about one ticket: header, fields, description, comments and
@@ -100,6 +102,17 @@
 		}
 	}
 
+	// Deletes are permanent and admin-only; both ask first.
+	let confirmDelete = $state(false);
+	let doomedComment = $state<Comment | null>(null);
+
+	async function deleteComment() {
+		const c = doomedComment;
+		if (!c || !(await board.deleteComment(n, c.id))) return false;
+		comments = comments.filter((x) => x.id !== c.id);
+		return true;
+	}
+
 	const field = 'grid grid-cols-[104px_minmax(0,1fr)] items-start gap-3 py-1.5';
 	const key = 'pt-1 text-[12.5px] text-muted-ink';
 	const iconBtn = 'rounded p-1.5 text-muted-ink hover:bg-accent hover:text-ink';
@@ -119,6 +132,12 @@
 			{:else}
 				<button onclick={() => (board.view = 'panel')} class={iconBtn} title="Show in the side panel (f)" aria-label="Show in the side panel">
 					<Minimize class="size-4" />
+				</button>
+			{/if}
+			<!-- After the view toggle: opening the full view focuses its first button, which must not be this one. -->
+			{#if board.isAdmin}
+				<button onclick={() => (confirmDelete = true)} class="{iconBtn} hover:!text-destructive" title="Delete ticket" aria-label="Delete ticket">
+					<Trash2 class="size-4" />
 				</button>
 			{/if}
 			<button onclick={() => board.closeTicket()} class={iconBtn} title="Close (Esc)" aria-label="Close">
@@ -360,6 +379,9 @@
 						<div class="flex items-baseline gap-2 text-[12.5px]">
 							<span class="font-medium" class:text-signal={board.isAgent(c.author)}>{c.author}</span>
 							<span class="text-muted-ink">{ago(c.created_at, board.now)}</span>
+							{#if board.isAdmin}
+								<button class="ml-auto text-muted-ink hover:text-destructive" onclick={() => (doomedComment = c)}>Delete</button>
+							{/if}
 						</div>
 						<Markdown text={c.body} class="mt-0.5 text-[13.5px] leading-relaxed" />
 					</li>
@@ -418,4 +440,18 @@
 			</div>
 		</div>
 	{/if}
+	<ConfirmDialog
+		bind:open={confirmDelete}
+		title="Delete {fmtId(n)}?"
+		description="This permanently removes the ticket and cannot be undone. To keep its history, cancel it instead."
+		confirmLabel="Delete ticket"
+		onconfirm={() => board.deleteTicket(n)}
+	/>
+	<ConfirmDialog
+		bind:open={() => doomedComment !== null, (o) => !o && (doomedComment = null)}
+		title="Delete this comment?"
+		description="This permanently removes the comment from {fmtId(n)} and cannot be undone."
+		confirmLabel="Delete comment"
+		onconfirm={deleteComment}
+	/>
 {/if}

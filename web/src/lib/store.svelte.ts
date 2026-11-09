@@ -410,10 +410,24 @@ class BoardStore {
 			this.bump(t.n);
 		}
 		if (c.comment) this.bump(c.comment.n);
+		if (c.deletedComment) this.bump(c.deletedComment.n);
+		if (c.deleted !== undefined) this.forget(c.deleted, c.actor !== this.me);
 		if (c.statuses) this.statuses = c.statuses;
 		if (c.labels) {
 			const have = new Set(this.labels.map((l) => l.id));
 			this.labels = [...this.labels, ...c.labels.filter((l) => !have.has(l.id))];
+		}
+	}
+
+	/** Drop a deleted ticket; an open panel or full view on it closes. */
+	private forget(n: number, remote: boolean) {
+		if (!this.tickets.delete(n)) return;
+		this.pending.delete(n);
+		this.touched.delete(n);
+		if (this.selected === n) this.selected = null;
+		if (this.open === n) {
+			this.closeTicket();
+			if (remote) toast(`${fmtId(n)} was deleted`, { description: 'Someone else deleted the ticket you had open.' });
 		}
 	}
 
@@ -531,6 +545,34 @@ class BoardStore {
 			this.rev++;
 		} catch (e) {
 			this.fail(e, n);
+		}
+	}
+
+	/** Permanently delete a ticket (admin). Not optimistic: it waits for the server. */
+	async deleteTicket(n: number) {
+		const t = this.tickets.get(n);
+		if (!t) return false;
+		try {
+			await this.backend.deleteTicket(n, t.version);
+			this.forget(n, false);
+			this.rev++;
+			toast.success(`Deleted ${fmtId(n)}`, { description: t.title });
+			return true;
+		} catch (e) {
+			this.fail(e, n);
+			return false;
+		}
+	}
+
+	/** Permanently delete a comment (admin). */
+	async deleteComment(n: number, id: number) {
+		try {
+			await this.backend.deleteComment(n, id);
+			this.bump(n);
+			return true;
+		} catch (e) {
+			this.fail(e, n);
+			return false;
 		}
 	}
 

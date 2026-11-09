@@ -14,19 +14,23 @@ import (
 
 // Batch is a group-committed set of changes from one or more commands.
 type Batch struct {
-	Events        []model.Event
-	Comments      []model.Comment
-	Tickets       []*model.Ticket         // upserts (immutable snapshots)
-	Deleted       []uint32                // rolled-back creates that must not exist
-	Leases        map[uint32]*model.Lease // nil = delete
-	NewLabels     []Label
-	Statuses      bool
-	StatusList    []model.Status
-	SettingsDirty bool
-	Settings      Settings
-	Idem          []IdemRecord
-	LastSeq       uint64
-	NextCommentID uint64
+	Events   []model.Event
+	Comments []model.Comment
+	Tickets  []*model.Ticket // upserts (immutable snapshots)
+	Deleted  []uint32        // deleted tickets (and rolled-back creates): row and comments go
+	// DeletedComments are comment ids removed by comment.deleted. The store
+	// applies them after inserting Comments, so an add and a delete in one
+	// group commit leave no row.
+	DeletedComments []uint64
+	Leases          map[uint32]*model.Lease // nil = delete
+	NewLabels       []Label
+	Statuses        bool
+	StatusList      []model.Status
+	SettingsDirty   bool
+	Settings        Settings
+	Idem            []IdemRecord
+	LastSeq         uint64
+	NextCommentID   uint64
 
 	dirtyT    map[uint32]struct{}
 	dirtyL    map[uint32]struct{}

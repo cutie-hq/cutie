@@ -357,7 +357,13 @@ export interface paths {
         get: operations["getTicket"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete a ticket permanently
+         * @description **Permanent: cannot be undone.** Prefer cancelling unless the ticket was created by mistake. `if_version` (or If-Match) is required. Refused with `lease_held` while another principal holds the lease, and with `in_use` while the ticket has children or an open ticket depends on it. Dependencies from done/cancelled tickets and links from any ticket are removed first (as `ticket.updated` events). The event log keeps the ticket's history; its id is never reused.
+         *
+         *     Requires `admin` scope.
+         */
+        delete: operations["deleteTicket"];
         options?: never;
         head?: never;
         /**
@@ -410,6 +416,28 @@ export interface paths {
          */
         post: operations["addComment"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tickets/{id}/comments/{comment}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a comment permanently
+         * @description **Permanent: cannot be undone.** The event log keeps the original comment.added event.
+         *
+         *     Requires `admin` scope.
+         */
+        delete: operations["deleteComment"];
         options?: never;
         head?: never;
         patch?: never;
@@ -811,6 +839,11 @@ export interface components {
             links?: components["schemas"]["Link"][];
             meta?: unknown;
         };
+        DeleteResult: {
+            id: string;
+            comment?: number;
+            deleted: boolean;
+        };
         ErrorBody: {
             code: string;
             message: string;
@@ -828,7 +861,7 @@ export interface components {
             ts: string;
             actor: string;
             /** @enum {string} */
-            type: "ticket.created" | "ticket.updated" | "lease.acquired" | "lease.renewed" | "lease.released" | "lease.expired" | "comment.added" | "statuses.set" | "labels.created" | "settings.updated";
+            type: "ticket.created" | "ticket.updated" | "ticket.deleted" | "lease.acquired" | "lease.renewed" | "lease.released" | "lease.expired" | "comment.added" | "comment.deleted" | "statuses.set" | "labels.created" | "settings.updated";
             id?: string;
             /** @description event payload; ticket.updated carries only the changed fields plus version */
             data?: {
@@ -1648,6 +1681,40 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    deleteTicket: {
+        parameters: {
+            query?: {
+                /** @description required (here or as If-Match): the version you read */
+                if_version?: number;
+            };
+            header?: {
+                /** @description Ticket version for compare-and-set (the ETag of a read); equivalent to if_version in the body. A mismatch is version_conflict with the current state */
+                "If-Match"?: components["parameters"]["IfMatch"];
+                /** @description Retrying with the same key (same method and path) replays the stored response instead of applying the write twice */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Ticket id, e.g. T-12 (the T- prefix is optional) */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description true when this is the stored response to a repeated Idempotency-Key */
+                    "Idempotent-Replay"?: "true";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeleteResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     updateTicket: {
         parameters: {
             query?: never;
@@ -1770,6 +1837,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CommentResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteComment: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Retrying with the same key (same method and path) replays the stored response instead of applying the write twice */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Ticket id, e.g. T-12 (the T- prefix is optional) */
+                id: string;
+                /** @description Comment id, from the ticket's comments */
+                comment: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description true when this is the stored response to a repeated Idempotency-Key */
+                    "Idempotent-Replay"?: "true";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeleteResult"];
                 };
             };
             default: components["responses"]["Error"];

@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/brendanstennett/quick-ticket/internal/model"
@@ -66,6 +67,7 @@ func (r *Replayer) Apply(e model.Event) error {
 			return fmt.Errorf("event %d: %w", e.Seq, err)
 		}
 		s.replace(nil, t)
+		s.nextTicket = max(s.nextTicket, n+1)
 	case model.EvTicketUpdated:
 		old := s.ticket(n)
 		if old == nil {
@@ -76,6 +78,15 @@ func (r *Replayer) Apply(e model.Event) error {
 			return fmt.Errorf("event %d: %w", e.Seq, err)
 		}
 		s.replace(old, t)
+	case model.EvTicketDeleted:
+		old := s.ticket(n)
+		if old == nil {
+			return fmt.Errorf("event %d: delete of missing ticket %d", e.Seq, n)
+		}
+		delete(s.leases, n) // released by an earlier event; never left behind
+		s.leased.Remove(n)
+		s.replace(old, nil)
+		r.dropComments(func(c model.Comment) bool { return c.N == n })
 	case model.EvLeaseAcquired:
 		// The op stamps acquired/renewed with the instant it emits as the
 		// event's ts, so the payload need not carry them.
@@ -102,6 +113,9 @@ func (r *Replayer) Apply(e model.Event) error {
 		_ = json.Unmarshal(e.Payload, &body)
 		r.Comments = append(r.Comments, model.Comment{ID: p.Comment, N: n, Author: e.Actor, Body: body.Body, Seq: e.Seq, CreatedAt: e.TS})
 		s.nextComment = p.Comment + 1
+		s.setCommentOwner(p.Comment, n)
+	case model.EvCommentDeleted:
+		r.dropComments(func(c model.Comment) bool { return c.ID == p.Comment })
 	case model.EvStatusesSet:
 		s.setStatuses(p.Statuses)
 		s.rebuildIndexes()
@@ -124,6 +138,17 @@ func (r *Replayer) Apply(e model.Event) error {
 		return fmt.Errorf("event %d: unknown type %q", e.Seq, e.Type)
 	}
 	return nil
+}
+
+// dropComments removes the comments matching drop (and their owner entries).
+func (r *Replayer) dropComments(drop func(model.Comment) bool) {
+	r.Comments = slices.DeleteFunc(r.Comments, func(c model.Comment) bool {
+		if drop(c) {
+			r.s.setCommentOwner(c.ID, 0)
+			return true
+		}
+		return false
+	})
 }
 
 func (r *Replayer) patch(t *model.Ticket, p *evPayload, ts time.Time) error {

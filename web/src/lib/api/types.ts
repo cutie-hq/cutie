@@ -19,6 +19,7 @@ export type TicketView = S['Ticket'];
 export type CreateInput = S['CreateInput'];
 export type UpdateInput = S['UpdateInput'];
 export type WriteResult = S['WriteResult'];
+export type DeleteResult = S['DeleteResult'];
 
 // Comments, history and the event stream
 export type Comment = S['Comment'];

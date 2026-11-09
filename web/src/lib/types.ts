@@ -31,6 +31,10 @@ export interface Change {
 	type: EventType;
 	ticket?: Ticket;
 	comment?: Comment & { n: number };
+	/** ticket.deleted: the ticket is gone from the board. */
+	deleted?: number;
+	/** comment.deleted: comment `id` on ticket `n` is gone. */
+	deletedComment?: { id: number; n: number };
 	statuses?: Status[];
 	labels?: Label[];
 	/** Human summary for the history timeline, e.g. "todo → in_review". */

@@ -296,6 +296,7 @@ each.
 | `batch(ops[], atomic=true)` | Many ops, one transaction. Supports temp ids. |
 | `watch(filter, since=cursor)` | Stream of changes. SSE/WebSocket, plus a long-poll form for MCP tools. |
 | `get_plan(root)` | The dependency DAG under a ticket, grouped into **parallel waves**, with the **critical path** marked. |
+| `delete(id, if_version)` / `delete_comment(id, comment)` | Admin only, permanent (§12). Prefer cancelling. |
 
 ### 6.2 Write semantics
 
@@ -525,7 +526,7 @@ draft above. Where they conflict, this section wins.
 | 2 | Ticket ids | Per-workspace `T-<n>`; `n` is also the dense internal index. |
 | 3 | Does `cancelled` satisfy a dependency? | **Yes** — cancelled unblocks dependents, same as done. |
 | 4 | `claim_next` ordering | Priority ascending, then creation order (oldest first). No critical-path boost yet. |
-| 5 | Comments | First-class append-only records (`comments` table), also emitted as `comment.added` events. Read with `fields=+comments`. |
+| 5 | Comments | First-class records (`comments` table), also emitted as `comment.added` events. Read with `fields=+comments`. Immutable; only an admin can delete one (`comment.deleted`, see below). |
 | 6 | Body edits | Full replace. |
 | 7 | Leases | Claim TTL default 5 min, min 5 s, max 1 h; a heartbeat takes no TTL and renews by the lease's own length. Only the holder (or an admin) may heartbeat/release. Any writer may complete/advance; a status change releases the lease. |
 | 8 | Auth | Per-principal workspace API tokens (`qt_...`), sha256-hashed at rest, scopes read/write/admin. 30 s auth cache, so revocation takes up to 30 s. IdP later. |
@@ -654,6 +655,37 @@ draft above. Where they conflict, this section wins.
   memory, which is updated just before the batch commits. Anything an agent
   acts on (claim, CAS write, complete) is only returned after commit, and
   watch/changes only ever deliver committed events.
+
+- **Deleting tickets and comments** (admin only; cancelling is the normal
+  way to drop work). `DELETE /v1/tickets/{id}?if_version=N` (or If-Match),
+  MCP `delete_ticket`, `qt rm T-n` (prompts; `--yes` skips). The event
+  `ticket.deleted {version}` removes the ticket from every projection (row,
+  FTS, its comments, indexes). The log keeps its earlier events, title and
+  body included: this removes it from the board and is not erasure.
+  `ticket_history` on a deleted id is `not_found`. **CAS is mandatory**
+  (missing `if_version` is `invalid`). **Refused** (409), in this order: a
+  lease held by another principal (`lease_held`, even for an admin), any child
+  open or closed (`in_use` + `children`), any dependent not done or cancelled
+  (`in_use` + `dependents`). There is no cascade. In the same command, edges
+  into the ticket are stripped first as ordinary `ticket.updated` events
+  (version bumps): `depends_on` from done/cancelled dependents, and links from
+  any ticket, because links carry no scheduling meaning and never block. A
+  lease the caller holds ends with `lease.released reason:"deleted"`. **Ids
+  are never reused:** the next id is `max(events.ticket)+1` on load (the log,
+  not the surviving rows), tracked in memory as `nextTicket`. No migration is
+  needed. Comments: `DELETE /v1/tickets/{id}/comments/{comment}`, MCP
+  `delete_comment`, `qt rm T-n --comment N`, event `comment.deleted
+  {comment}`. They are admin only, like everything destructive: letting
+  authors delete their own comments would be a per-record ACL. No version
+  bump, and the id is not reused. `ticket_history` drops a deleted comment's
+  `comment.added` (the change feed still carries it). The writer checks existence and ownership
+  against a dense in-memory comment→ticket index (4 B per comment, loaded
+  from the `comments` table). A write token gets `forbidden` with a hint (cancel
+  instead / add a correcting comment). The MCP delete tools are registered
+  only for admin sessions, so write-scope agents never see them or pay for
+  their descriptions. The web UI shows the delete actions to admins only,
+  each behind a confirm. A ticket deleted elsewhere closes its open panel or
+  full view.
 
 ### Implementation shape (Go)
 

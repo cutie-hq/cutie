@@ -216,7 +216,7 @@ const specDescription = "Headless ticketing for teams of agents.\n\n" +
 	"reads return a small default field set unless `fields=` asks for more. " +
 	"Request bodies are strict: unknown fields are rejected.\n\n" +
 	"Errors are `{\"error\":{\"code\",\"message\",\"hint\"}}`; codes include invalid, not_found, " +
-	"version_conflict, cycle, lease_held, unknown_label, forbidden, unauthorized, " +
+	"version_conflict, cycle, lease_held, in_use, unknown_label, forbidden, unauthorized, " +
 	"unavailable and cursor_reset."
 
 // errorEnvelope is every error response.
@@ -298,6 +298,8 @@ func (g *gen) operation(rt *route) *operation {
 	for _, m := range pathParam.FindAllStringSubmatch(rt.Path, -1) {
 		desc := "Ticket id, e.g. T-12 (the T- prefix is optional)"
 		switch {
+		case m[1] == "comment":
+			desc = "Comment id, from the ticket's comments"
 		case strings.HasPrefix(rt.Path, "/v1/tokens"):
 			desc = "Token id from GET /v1/tokens"
 		case strings.HasPrefix(rt.Path, "/v1/skills"):

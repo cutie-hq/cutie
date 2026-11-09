@@ -70,7 +70,7 @@ func (s *Server) Handler() http.Handler {
 	}
 
 	if s.MCP != nil {
-		mcp := s.instrument("/mcp", s.authHTTP(s.MCP))
+		mcp := s.instrument("/mcp", s.authHTTP(capBody(s.MCP)))
 		mux.Handle("/mcp", mcp)
 		mux.Handle("/mcp/", mcp)
 	}
@@ -236,6 +236,20 @@ func (s *Server) authHTTP(next http.Handler) http.Handler {
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), actorKey, a)))
+	})
+}
+
+// capBody bounds a request body the way decode bounds /v1 bodies: a declared
+// oversize body is refused unread with the same error, and anything else is
+// cut off at the cap (the handler's read then fails).
+func capBody(next http.Handler) http.Handler {
+	capped := http.MaxBytesHandler(next, maxBodyBytes)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength > maxBodyBytes {
+			writeErr(w, model.Invalid("body larger than %d bytes", maxBodyBytes))
+			return
+		}
+		capped.ServeHTTP(w, r)
 	})
 }
 

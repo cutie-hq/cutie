@@ -124,7 +124,6 @@ export class HttpBackend implements Backend {
 			scope: s.me.scope,
 			workspace: s.workspace_name,
 			version: s.version,
-			leaseTtl: s.lease_ttl * 1000,
 			statuses: s.statuses,
 			labels,
 			tickets: [...this.tickets.values()]
@@ -245,13 +244,13 @@ export class HttpBackend implements Backend {
 			}
 			case 'lease.acquired': {
 				if (!cur) return null;
-				const t = { ...cur, lease: { holder: String(d.holder), status_id: Number(d.status_id ?? cur.status_id), acquired_at: e.ts, expires_at: String(d.expires_at) } };
+				const t = { ...cur, lease: { holder: String(d.holder), status_id: Number(d.status_id ?? cur.status_id), acquired_at: e.ts, renewed_at: e.ts, expires_at: String(d.expires_at) } };
 				this.tickets.set(t.n, t);
 				return { ...base, ticket: t, summary: 'claimed' };
 			}
 			case 'lease.renewed': {
 				if (!cur?.lease) return null;
-				const t = { ...cur, lease: { ...cur.lease, expires_at: String(d.expires_at) } };
+				const t = { ...cur, lease: { ...cur.lease, renewed_at: e.ts, expires_at: String(d.expires_at) } };
 				this.tickets.set(t.n, t);
 				return { ...base, ticket: t, summary: 'heartbeat' };
 			}

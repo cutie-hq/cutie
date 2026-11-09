@@ -133,7 +133,10 @@ type BoardLease struct {
 	Holder     string    `json:"holder"`
 	StatusID   uint16    `json:"status_id"`
 	AcquiredAt time.Time `json:"acquired_at"`
-	ExpiresAt  time.Time `json:"expires_at"`
+	// RenewedAt is the last claim or heartbeat; a client draws the lease
+	// window as RenewedAt..ExpiresAt (the event's ts on the stream).
+	RenewedAt time.Time `json:"renewed_at"`
+	ExpiresAt time.Time `json:"expires_at"`
 }
 
 // Board is a consistent snapshot of a whole workspace at Seq, for clients
@@ -168,7 +171,7 @@ func (s *State) Board() *Board {
 			r.Labels = s.labelSet(t.Labels)
 		}
 		if l := s.leases[t.N]; l != nil {
-			r.Lease = &BoardLease{Holder: l.Holder, StatusID: l.StatusID, AcquiredAt: l.AcquiredAt, ExpiresAt: l.ExpiresAt}
+			r.Lease = &BoardLease{Holder: l.Holder, StatusID: l.StatusID, AcquiredAt: l.AcquiredAt, RenewedAt: l.RenewedAt, ExpiresAt: l.ExpiresAt}
 		}
 		b.Tickets = append(b.Tickets, r)
 	}

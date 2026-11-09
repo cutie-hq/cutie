@@ -236,7 +236,7 @@ Each ticket keeps an in-memory counter of **unsatisfied dependencies**.
 | `lease`    | "Agent X is working on this stage right now" | Set by `claim_next`; expires automatically. |
 
 ```
-lease = { holder, status, acquired_at, expires_at }
+lease = { holder, status, acquired_at, renewed_at, expires_at }
 ```
 
 - `claim_next` grants a lease with a TTL; `heartbeat` extends it.
@@ -593,6 +593,15 @@ draft above. Where they conflict, this section wins.
   when, blocked by which open deps, has open children). `why` only appears
   in that case, so plain claims stay terse. A malformed id is `invalid`; a
   well-formed id that doesn't exist is reported in `why` as `not found`.
+- **A lease's window is `renewed_at`..`expires_at`.** `renewed_at` is the
+  last claim or heartbeat (`acquired_at` keeps the original claim). It is
+  not in the `lease.*` payloads: the op stamps it with the instant it emits,
+  which is the event's `ts`, so replay and the `/v1/ws` client take it from
+  there. It is in the snapshot/stream lease (`BoardLease`) so the board's
+  lease bar drains over the real TTL (skills use 30–60 min leases, not the
+  5-minute default); the agent-facing lease view stays `{holder, status,
+  expires_at}`. The snapshot's old `lease_ttl` (the default TTL the UI
+  guessed with) is gone.
 - **The build is visible in the UI.** `qt` and the web bundle are both
   stamped with the short git commit at build time (`-ldflags -X
   main.version`, Vite `define __QT_VERSION__`; `dev` without git info).

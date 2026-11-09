@@ -156,7 +156,6 @@ class BoardStore {
 	/** The server's build (the version shown), and this UI bundle's. */
 	serverVersion = $state('dev');
 	readonly uiVersion = __QT_VERSION__;
-	leaseTtl = 300_000;
 	statuses = $state.raw<Status[]>([]);
 	labels = $state.raw<Label[]>([]);
 	tickets = new SvelteMap<number, Ticket>();
@@ -189,7 +188,6 @@ class BoardStore {
 
 	private queue: Change[] = [];
 	private raf = 0;
-	private leaseSeen = new Map<number, { exp: string; at: number }>();
 
 	canWrite = $derived(this.scope !== 'read');
 	isAdmin = $derived(this.scope === 'admin');
@@ -318,10 +316,8 @@ class BoardStore {
 		this.me = snap.me;
 		this.scope = snap.scope;
 		this.serverVersion = snap.version || 'dev';
-		this.leaseTtl = snap.leaseTtl;
 		this.statuses = snap.statuses;
 		this.labels = snap.labels;
-		this.leaseSeen.clear();
 		this.tickets.clear();
 		for (const t of snap.tickets) this.tickets.set(t.n, t);
 		this.seq = snap.seq;
@@ -436,15 +432,12 @@ class BoardStore {
 	}
 
 	/**
-	 * When the browser first saw the current lease expiry. A remounted card
-	 * (virtual scroll) seeks its bar to the same point instead of refilling.
+	 * Start of the lease's current window: its last claim or heartbeat. The
+	 * bar drains from there to expires_at, so a remounted card (virtual
+	 * scroll) or a fresh page load lands at the same point.
 	 */
-	leaseWindow(n: number, lease: { expires_at: string; acquired_at: string }) {
-		const seen = this.leaseSeen.get(n);
-		if (seen && seen.exp === lease.expires_at) return seen.at;
-		const at = seen ? Date.now() : Math.max(Date.parse(lease.acquired_at), Date.parse(lease.expires_at) - this.leaseTtl);
-		this.leaseSeen.set(n, { exp: lease.expires_at, at });
-		return at;
+	leaseStart(lease: { renewed_at: string }) {
+		return Date.parse(lease.renewed_at);
 	}
 
 	isAgent(name?: string) {

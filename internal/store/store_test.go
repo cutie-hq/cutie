@@ -73,7 +73,10 @@ func TestRoundTripAndReplay(t *testing.T) {
 	})
 	nilMeta := json.RawMessage("null")
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Update(2, &engine.UpdateInput{Meta: nilMeta}) })
-	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Claim(&engine.ClaimInput{}) })
+	last := do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Claim(&engine.ClaimInput{}) })
+	held, _ := model.ParseID(last.Value.(*engine.ClaimResult).Ticket.ID)
+	// A renewed lease that is still held: renewed_at must round-trip and replay.
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Heartbeat(held, time.Hour) })
 
 	var before string
 	_ = tn.Read(func(s *engine.State) error { before = snapJSON(t, s); return nil })
@@ -128,6 +131,46 @@ func TestRoundTripAndReplay(t *testing.T) {
 	evs, err := db.EventsSince(context.Background(), 3, 2)
 	if err != nil || len(evs) != 2 || evs[0].Seq != 4 {
 		t.Fatalf("EventsSince = %+v, %v", evs, err)
+	}
+}
+
+// A database from before renewed_at existed (schema 2) with a live renewed
+// lease: migration 0003 backfills renewed_at from the log, so the loaded
+// projection matches event replay (what `qt admin verify` checks).
+func TestLeaseRenewedAtMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "w.db")
+	db, tn := open(t, path)
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Create(&engine.CreateInput{Title: "A"}) })
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Claim(&engine.ClaimInput{TTL: time.Hour}) })
+	time.Sleep(2 * time.Millisecond)
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Heartbeat(1, time.Hour) })
+	tn.Close()
+	// Roll the schema back to 2, as an older qt left it.
+	if _, err := db.w.Exec(`ALTER TABLE leases DROP COLUMN renewed_at; PRAGMA user_version = 2`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	db, tn = open(t, path)
+	defer db.Close()
+	defer tn.Close()
+	var loaded string
+	var renewed, acquired time.Time
+	_ = tn.Read(func(s *engine.State) error {
+		loaded = snapJSON(t, s)
+		l := s.Snapshot().Leases[1]
+		renewed, acquired = l.RenewedAt, l.AcquiredAt
+		return nil
+	})
+	if !renewed.After(acquired) {
+		t.Fatalf("backfill: renewed %v should be after acquired %v", renewed, acquired)
+	}
+	rp := engine.NewReplayer()
+	if err := db.AllEvents(context.Background(), rp.Apply); err != nil {
+		t.Fatal(err)
+	}
+	if got := snapJSON(t, rp.State()); got != loaded {
+		t.Fatalf("replay mismatch after migration:\n%s\n%s", loaded, got)
 	}
 }
 

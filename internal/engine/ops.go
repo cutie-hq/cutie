@@ -637,7 +637,7 @@ func (tx *Tx) Claim(in *ClaimInput) (*ClaimResult, error) {
 		c := cand.Clone()
 		c.And(s.byPrio[p])
 		n := c.Minimum()
-		l := &model.Lease{Holder: tx.actor.Name, StatusID: statusID, AcquiredAt: tx.now, ExpiresAt: tx.now.Add(ttl)}
+		l := &model.Lease{Holder: tx.actor.Name, StatusID: statusID, AcquiredAt: tx.now, RenewedAt: tx.now, ExpiresAt: tx.now.Add(ttl)}
 		tx.setLease(n, l)
 		tx.emit(model.EvLeaseAcquired, n, map[string]any{
 			"holder": l.Holder, "status": s.statusName(statusID), "status_id": statusID,
@@ -706,6 +706,7 @@ func (tx *Tx) Heartbeat(n uint32, d time.Duration) (*LeaseResult, error) {
 		return nil, err
 	}
 	nl := *l
+	nl.RenewedAt = tx.now
 	nl.ExpiresAt = tx.now.Add(ttl)
 	tx.setLease(n, &nl)
 	tx.emit(model.EvLeaseRenewed, n, map[string]any{"holder": nl.Holder, "expires_at": nl.ExpiresAt})

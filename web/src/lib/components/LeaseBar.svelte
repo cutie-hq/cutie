@@ -5,7 +5,7 @@
 	let { n, lease }: { n: number; lease: Lease } = $props();
 
 	const exp = $derived(Date.parse(lease.expires_at));
-	const at = $derived(board.leaseWindow(n, lease));
+	const at = $derived(board.leaseStart(lease));
 	const left = $derived(Math.max(0, exp - board.now));
 	const clock = $derived(`${Math.floor(left / 60000)}:${String(Math.floor((left % 60000) / 1000)).padStart(2, '0')}`);
 	const late = $derived(left < (exp - at) * 0.2);

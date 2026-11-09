@@ -26,7 +26,7 @@
 		<input
 			id="search"
 			bind:value={board.q}
-			placeholder="Filter by title or ID"
+			placeholder="Search title, body or ID"
 			class="h-8 w-56 rounded-md border border-hairline bg-surface pr-8 pl-8 text-[13px] placeholder:text-muted-ink focus:border-signal focus:outline-none"
 			onkeydown={(e) => e.key === 'Escape' && (e.currentTarget as HTMLElement).blur()}
 		/>

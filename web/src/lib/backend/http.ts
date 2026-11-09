@@ -20,6 +20,7 @@ import type {
 	ErrorEnvelope,
 	History,
 	Me,
+	QueryResult,
 	ServerEvent,
 	SessionRequest,
 	SnapshotResponse,
@@ -333,6 +334,28 @@ export class HttpBackend implements Backend {
 		return v.body ?? '';
 	}
 
+	/** Every page of GET /v1/tickets?q=, ids only (the board already has the rows). */
+	async search(text: string, signal?: AbortSignal): Promise<number[]> {
+		// word* on every term: the server's porter index stems prefixes too,
+		// so a whole word and a half-typed one both match.
+		const words = text.trim().split(/\s+/).filter(Boolean);
+		if (!words.length) return [];
+		const fts = words.map((w) => (w.endsWith('*') ? w : `${w}*`)).join(' ');
+		const out: number[] = [];
+		let cursor = '';
+		do {
+			const q = new URLSearchParams({ q: fts, fields: 'id', limit: '500' });
+			if (cursor) q.set('cursor', cursor);
+			const r = await this.req<QueryResult>('GET', `/v1/tickets?${q}`, undefined, signal);
+			for (const v of r.items) {
+				const n = parseId(v.id);
+				if (n) out.push(n);
+			}
+			cursor = r.next_cursor ?? '';
+		} while (cursor);
+		return out;
+	}
+
 	async comments(n: number): Promise<Comment[]> {
 		const r = await this.req<CommentsResponse>('GET', `/v1/tickets/${fmtId(n)}/comments`);
 		return r.comments ?? [];
@@ -471,16 +494,18 @@ export class HttpBackend implements Backend {
  * arrive as the server's envelope and are thrown as ApiError; a 401 is always
  * `unauthorized`.
  */
-async function req<Res, Body = never>(method: string, path: string, body?: Body): Promise<Res> {
+async function req<Res, Body = never>(method: string, path: string, body?: Body, signal?: AbortSignal): Promise<Res> {
 	let res: Response;
 	try {
 		res = await fetch(path, {
 			method,
 			credentials: 'same-origin',
 			headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-			body: body === undefined ? undefined : JSON.stringify(body)
+			body: body === undefined ? undefined : JSON.stringify(body),
+			signal
 		});
-	} catch {
+	} catch (e) {
+		if (signal?.aborted) throw e; // the caller cancelled; not an outage
 		throw new ApiError('unavailable', 'The server is unreachable.', 'Check that qt serve is running.');
 	}
 	if (res.status === 204) return undefined as Res;

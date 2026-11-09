@@ -145,6 +145,9 @@ export class Keyed<V> {
 }
 
 
+/** The ticket number in a query shaped like an id (`39`, `T-39`): those match by id only. */
+const idQuery = (q: string) => /^t?-?(\d+)$/i.exec(q)?.[1];
+
 const LAST_VIEW = 'qt.lastView';
 function storedView(): 'board' | 'list' {
 	try {
@@ -177,7 +180,17 @@ class BoardStore {
 	now = $state(Date.now());
 
 	// filters
-	q = $state('');
+	#q = $state('');
+	/** The search box. Setting it schedules a server full-text search (title and body). */
+	get q() {
+		return this.#q;
+	}
+	set q(v: string) {
+		this.#q = v;
+		this.search(false);
+	}
+	/** The server's matches for the query `q` (trimmed, lowercased); unioned with the instant local match. */
+	searchHits = $state.raw<{ q: string; ids: Set<number> } | null>(null);
 	labelFilter = $state.raw<number[]>([]);
 	assigneeFilter = $state<string | null>(null);
 	priorityFilter = $state<number | null>(null);
@@ -203,6 +216,10 @@ class BoardStore {
 
 	private queue: Change[] = [];
 	private raf = 0;
+	private searchTimer: ReturnType<typeof setTimeout> | undefined;
+	private searchAbort: AbortController | null = null;
+	/** Text changed while a search was in flight: run it again when it lands. */
+	private searchDirty = false;
 
 	canWrite = $derived(this.scope !== 'read');
 	isAdmin = $derived(this.scope === 'admin');
@@ -226,7 +243,9 @@ class BoardStore {
 	columns = $derived.by(() => {
 		void this.rev;
 		const q = this.q.trim().toLowerCase();
-		const idQ = /^t?-?(\d+)$/i.exec(q)?.[1];
+		const idQ = idQuery(q);
+		// Server hits apply only to the query they answered.
+		const hits = this.searchHits?.q === q ? this.searchHits.ids : null;
 		const labels = this.labelFilter;
 		const who = this.assigneeFilter;
 		const prio = this.priorityFilter;
@@ -234,7 +253,7 @@ class BoardStore {
 		for (const s of this.statuses) buckets.set(s.id, []);
 		const all = untrack(() => [...this.tickets.values()]);
 		for (const t of all) {
-			if (idQ ? !String(t.n).startsWith(idQ) : q && !t.title.toLowerCase().includes(q)) continue;
+			if (idQ ? !String(t.n).startsWith(idQ) : q && !t.title.toLowerCase().includes(q) && !hits?.has(t.n)) continue;
 			if (labels.length && !labels.every((l) => t.labels?.includes(l))) continue;
 			if (who !== null && (who === '' ? !!t.assignee : t.assignee !== who && t.lease?.holder !== who)) continue;
 			if (prio !== null && t.priority !== prio) continue;
@@ -386,9 +405,12 @@ class BoardStore {
 		const from = new Map<number, DOMRect>();
 		if (movers.length <= 12) for (const n of movers) from.set(n, cards.get(n)!.getBoundingClientRect());
 
-		for (const c of cs) this.apply(c);
+		let text = false;
+		for (const c of cs) text = this.apply(c) || text;
 		this.seq = cs[cs.length - 1].seq;
 		this.rev++;
+		// A new ticket or an edited title/body may change what the search matches.
+		if (text) this.search(true);
 
 		if (from.size) {
 			await tick();
@@ -396,10 +418,13 @@ class BoardStore {
 		}
 	}
 
-	private apply(c: Change) {
+	/** Apply one change; true when it added a ticket or changed a title or body. */
+	private apply(c: Change): boolean {
+		let text = false;
 		if (c.ticket) {
 			const t = c.ticket;
 			const cur = this.tickets.get(t.n);
+			text = !cur || t.title !== cur.title || t.body !== cur.body;
 			if (!cur || t.version > cur.version) this.tickets.set(t.n, t);
 			else if (t.version === cur.version) {
 				// Lease traffic does not bump the version; keep any optimistic
@@ -416,6 +441,57 @@ class BoardStore {
 		if (c.labels) {
 			const have = new Set(this.labels.map((l) => l.id));
 			this.labels = [...this.labels, ...c.labels.filter((l) => !have.has(l.id))];
+		}
+		return text;
+	}
+
+	// ── search: the server's full text, unioned with the instant title match ──
+
+	/**
+	 * Schedule a server search for `q`: 150 ms after typing stops, or (refresh)
+	 * within a second of a live change to some ticket's text. Typing aborts
+	 * the search in flight, so an old query's answer is never applied.
+	 */
+	private search(refresh: boolean) {
+		const q = this.#q.trim().toLowerCase();
+		const server = q.length >= 2 && !idQuery(q);
+		if (refresh) {
+			if (!server || this.searchTimer !== undefined) return;
+			if (this.searchAbort) {
+				this.searchDirty = true;
+				return;
+			}
+		} else {
+			clearTimeout(this.searchTimer);
+			this.searchTimer = undefined;
+			this.searchAbort?.abort();
+			this.searchAbort = null;
+			this.searchDirty = false;
+			if (!server) {
+				this.searchHits = null;
+				return;
+			}
+		}
+		this.searchTimer = setTimeout(() => this.runSearch(q), refresh ? 1000 : 150);
+	}
+
+	private async runSearch(q: string) {
+		this.searchTimer = undefined;
+		const ac = new AbortController();
+		this.searchAbort = ac;
+		try {
+			const ids = await this.backend.search(q, ac.signal);
+			if (!ac.signal.aborted) this.searchHits = { q, ids: new Set(ids) };
+		} catch (e) {
+			if (!ac.signal.aborted) this.fail(e);
+		} finally {
+			if (this.searchAbort === ac) {
+				this.searchAbort = null;
+				if (this.searchDirty) {
+					this.searchDirty = false;
+					this.search(true);
+				}
+			}
 		}
 	}
 

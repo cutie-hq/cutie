@@ -106,6 +106,16 @@ func newServer(ctx context.Context, svc *api.Service, a model.Actor) *sdk.Server
 	add(server, &sdk.Tool{Name: "ticket_history", Description: "Everything that happened to one ticket (edits, status changes, leases, comments), oldest first.", Annotations: ro}, s.history)
 	add(server, &sdk.Tool{Name: "workspace_stats", Description: "Counts by status and category, plus ready, blocked and leased totals.", Annotations: ro}, s.stats)
 	add(server, &sdk.Tool{Name: "describe_workspace", Description: "Statuses (with categories), known labels with counts, and settings.", Annotations: ro}, s.describe)
+	// Destructive admin tools are listed only to admin sessions: write-scope
+	// agents never see them (or pay for their descriptions). The HTTP API
+	// still answers a write token with forbidden and a hint to cancel.
+	if a.Can(model.ScopeAdmin) {
+		add(server, &sdk.Tool{Name: "delete_ticket", Description: "Permanently deletes the ticket and cannot be undone. " +
+			"Prefer update_ticket(status=cancelled) unless the ticket was created by mistake. " +
+			"if_version is required. Refused while someone else holds the lease, while it has children, or while an open ticket depends on it."}, s.deleteTicket)
+		add(server, &sdk.Tool{Name: "delete_comment", Description: "Permanently deletes a comment and cannot be undone. " +
+			"Prefer adding a comment that corrects it."}, s.deleteComment)
+	}
 	addSkills(server)
 	return server
 }
@@ -413,6 +423,32 @@ func (s *srv) comment(ctx context.Context, in commentIn) (any, error) {
 		return nil, err
 	}
 	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.Comment(n, in.Body) })
+}
+
+type deleteTicketIn struct {
+	ID        string `json:"id" jsonschema:"ticket id"`
+	IfVersion uint64 `json:"if_version" jsonschema:"the version you read; the delete fails if the ticket changed since"`
+}
+
+func (s *srv) deleteTicket(ctx context.Context, in deleteTicketIn) (any, error) {
+	n, err := id(in.ID)
+	if err != nil {
+		return nil, err
+	}
+	return s.write(ctx, "", model.ScopeAdmin, func(tx *engine.Tx) (any, error) { return tx.Delete(n, &in.IfVersion) })
+}
+
+type deleteCommentIn struct {
+	ID      string `json:"id" jsonschema:"ticket id"`
+	Comment uint64 `json:"comment" jsonschema:"comment id, from get_ticket fields=+comments"`
+}
+
+func (s *srv) deleteComment(ctx context.Context, in deleteCommentIn) (any, error) {
+	n, err := id(in.ID)
+	if err != nil {
+		return nil, err
+	}
+	return s.write(ctx, "", model.ScopeAdmin, func(tx *engine.Tx) (any, error) { return tx.DeleteComment(n, in.Comment) })
 }
 
 func (s *srv) plan(ctx context.Context, in idIn) (any, error) {

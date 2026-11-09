@@ -289,3 +289,86 @@ func TestMCPBodyCap(t *testing.T) {
 		t.Fatalf("chunked oversize: server read %d bytes, cap %d", cb.n, maxBody)
 	}
 }
+
+// The destructive tools are listed only to admin sessions; a write-scope
+// agent never sees them.
+func TestMCPDeleteToolsAdminOnly(t *testing.T) {
+	dir := t.TempDir()
+	ctl, err := control.Open(filepath.Join(dir, "system.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ctl.Close()
+	reg, err := tenant.NewRegistry(dir, tenant.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reg.Close()
+	w, _ := ctl.CreateWorkspace("acme")
+	adminTok, _, _ := ctl.CreateToken(w.ID, "root", model.ScopeAdmin)
+	writeTok, _, _ := ctl.CreateToken(w.ID, "agent-7", model.ScopeWrite)
+	svc := &api.Service{Ctl: ctl, Reg: reg}
+	srv := httptest.NewServer((&api.Server{Svc: svc, MCP: mcp.Handler(svc, nil)}).Handler())
+	defer srv.Close() // runs after the sessions close: Close waits for open streams
+	var sessions []*sdk.ClientSession
+	defer func() {
+		for _, s := range sessions {
+			s.Close()
+		}
+	}()
+	ctx := context.Background()
+	connect := func(tok string) *sdk.ClientSession {
+		t.Helper()
+		c := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "0"}, nil)
+		s, err := c.Connect(ctx, &sdk.StreamableClientTransport{
+			Endpoint:   srv.URL + "/mcp",
+			HTTPClient: &http.Client{Transport: bearer{tok, http.DefaultTransport}},
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sessions = append(sessions, s)
+		return s
+	}
+	names := func(s *sdk.ClientSession) map[string]*sdk.Tool {
+		tools, err := s.ListTools(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := map[string]*sdk.Tool{}
+		for _, tl := range tools.Tools {
+			m[tl.Name] = tl
+		}
+		return m
+	}
+	if m := names(connect(writeTok)); m["delete_ticket"] != nil || m["delete_comment"] != nil {
+		t.Fatal("write session lists delete tools")
+	}
+	admin := connect(adminTok)
+	m := names(admin)
+	if m["delete_ticket"] == nil || m["delete_comment"] == nil {
+		t.Fatal("admin session is missing delete tools")
+	}
+	if d := m["delete_ticket"].Description; !strings.HasPrefix(d, "Permanently deletes the ticket and cannot be undone. Prefer update_ticket(status=cancelled) unless the ticket was created by mistake.") {
+		t.Fatalf("delete_ticket description: %s", d)
+	}
+	call := func(name string, args any) (string, bool) {
+		t.Helper()
+		res, err := admin.CallTool(ctx, &sdk.CallToolParams{Name: name, Arguments: args})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return res.Content[0].(*sdk.TextContent).Text, res.IsError
+	}
+	call("create_ticket", map[string]any{"title": "oops"})
+	call("add_comment", map[string]any{"id": "T-1", "body": "c"})
+	if out, isErr := call("delete_comment", map[string]any{"id": "T-1", "comment": 1}); isErr || out != `{"id":"T-1","comment":1,"deleted":true}` {
+		t.Fatalf("delete_comment: %s", out)
+	}
+	if out, isErr := call("delete_ticket", map[string]any{"id": "T-1", "if_version": 2}); !isErr || !strings.Contains(out, "version_conflict") {
+		t.Fatalf("stale delete_ticket: %s", out)
+	}
+	if out, isErr := call("delete_ticket", map[string]any{"id": "T-1", "if_version": 1}); isErr || out != `{"id":"T-1","deleted":true}` {
+		t.Fatalf("delete_ticket: %s", out)
+	}
+}

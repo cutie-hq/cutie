@@ -19,6 +19,8 @@ type route struct {
 
 	Public bool        // no authentication (session exchange)
 	Scope  model.Scope // minimum token scope; zero means read
+	// ScopeHint is the hint on the forbidden error for a token below Scope.
+	ScopeHint string
 
 	// Documentation.
 	Tag, ID, Summary, Desc string
@@ -122,6 +124,17 @@ func (s *Server) routes() []route {
 			Body: engine.UpdateInput{}, Resp: engine.WriteResult{},
 		},
 		{
+			Method: "DELETE", Path: "/v1/tickets/{id}", Handler: s.deleteTicket, Scope: model.ScopeAdmin, Idempotent: true, IfMatch: true,
+			ScopeHint: engine.CancelInsteadHint,
+			Tag:       "tickets", ID: "deleteTicket", Summary: "Delete a ticket permanently",
+			Desc: "**Permanent: cannot be undone.** Prefer cancelling unless the ticket was created by mistake. " +
+				"`if_version` (or If-Match) is required. Refused with `lease_held` while another principal holds the lease, " +
+				"and with `in_use` while the ticket has children or an open ticket depends on it. " +
+				"Dependencies from done/cancelled tickets and links from any ticket are removed first (as `ticket.updated` events). " +
+				"The event log keeps the ticket's history; its id is never reused.",
+			Query: deleteQuery{}, Resp: engine.DeleteResult{},
+		},
+		{
 			Method: "POST", Path: "/v1/tickets/{id}/heartbeat", Handler: s.heartbeat, Scope: model.ScopeWrite, Idempotent: true,
 			Tag: "tickets", ID: "heartbeat", Summary: "Extend your lease",
 			Desc: "Renews the lease by its own length (the TTL it was claimed with) from now. Takes no body.",
@@ -153,6 +166,13 @@ func (s *Server) routes() []route {
 			Method: "POST", Path: "/v1/tickets/{id}/comments", Handler: s.addComment, Scope: model.ScopeWrite, Idempotent: true,
 			Tag: "tickets", ID: "addComment", Summary: "Add a comment",
 			Body: commentReq{}, Resp: engine.CommentResult{}, Status: http.StatusCreated,
+		},
+		{
+			Method: "DELETE", Path: "/v1/tickets/{id}/comments/{comment}", Handler: s.deleteComment, Scope: model.ScopeAdmin, Idempotent: true,
+			ScopeHint: engine.CorrectInsteadHint,
+			Tag:       "tickets", ID: "deleteComment", Summary: "Delete a comment permanently",
+			Desc: "**Permanent: cannot be undone.** The event log keeps the original comment.added event.",
+			Resp: engine.DeleteResult{},
 		},
 		{
 			Method: "GET", Path: "/v1/tickets/{id}/history", Handler: s.history,
@@ -368,6 +388,10 @@ type ticketQuery struct {
 	Cursor   string   `query:"cursor" jsonschema:"next_cursor from the previous page"`
 	Limit    int      `query:"limit"`
 	Fields   string   `query:"fields" jsonschema:"comma list of fields; +field adds to the defaults; all for everything (not comments)"`
+}
+
+type deleteQuery struct {
+	IfVersion uint64 `query:"if_version" jsonschema:"required (here or as If-Match): the version you read"`
 }
 
 type historyQuery struct {

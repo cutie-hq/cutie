@@ -29,7 +29,8 @@
 	});
 
 	$effect(() => {
-		if (board.link === 'signed-out') goto('/signin');
+		// Sign-in returns here (a shared /tickets/T-n link, say).
+		if (board.link === 'signed-out') goto('/signin?next=' + encodeURIComponent(page.url.pathname + page.url.search));
 	});
 
 	$effect(() => {

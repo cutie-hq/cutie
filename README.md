@@ -32,6 +32,7 @@ qt claim T-2             # hand-pick: leases every id named, or none and says wh
 qt done T-1              # → "unblocked": ["T-2"]
 qt claim T-2             # ...work it, then:
 qt advance T-2 --to in_review   # hand off to a named stage (default: the next one)
+qt rm T-9                # admin: permanently delete (prompts; prefer cancelling); --comment N deletes a comment
 qt plan T-1 ; qt ls --ready ; qt watch
 qt sync &                # local replica: get/ls/plan skip the network
 ```
@@ -116,7 +117,8 @@ A board and list view of a workspace, live over a WebSocket. `qt serve`
 hosts it at `/` when the binary was built with `make web` (or `make release`;
 the Docker image always includes it). Open it, paste a token on the sign-in
 page, and the server swaps it for an HttpOnly session cookie. A `read` token
-gives a view-only board; changing statuses needs `admin`.
+gives a view-only board; changing statuses, and deleting tickets or
+comments (each behind a confirm), needs `admin`.
 
 Development, with hot reload against a real server:
 

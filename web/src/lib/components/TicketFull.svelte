@@ -21,6 +21,7 @@
 	}}
 >
 	<Dialog.Content
+		data-ticket-full
 		showCloseButton={false}
 		class="flex h-[90vh] w-[90vw] max-w-none flex-col gap-0 overflow-hidden bg-surface p-0 sm:max-w-none"
 	>

@@ -113,11 +113,11 @@
 		{#if board.pending.has(n)}<span class="text-[12px] text-signal">Saving...</span>{/if}
 		<div class="ml-auto flex items-center gap-0.5">
 			{#if view === 'panel'}
-				<button onclick={() => board.openTicket(n, 'full')} class={iconBtn} title="Open full view" aria-label="Open full view">
+				<button onclick={() => board.openTicket(n, 'full')} class={iconBtn} title="Open full view (f)" aria-label="Open full view">
 					<Maximize class="size-4" />
 				</button>
 			{:else}
-				<button onclick={() => (board.view = 'panel')} class={iconBtn} title="Show in the side panel" aria-label="Show in the side panel">
+				<button onclick={() => (board.view = 'panel')} class={iconBtn} title="Show in the side panel (f)" aria-label="Show in the side panel">
 					<Minimize class="size-4" />
 				</button>
 			{/if}

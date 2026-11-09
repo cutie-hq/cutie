@@ -572,6 +572,12 @@ class BoardStore {
 		this.open = null;
 	}
 
+	/** Expand the open ticket to the full view, or collapse it to the side panel. */
+	toggleView() {
+		if (this.open === null) return;
+		this.view = this.view === 'full' ? 'panel' : 'full';
+	}
+
 	rememberView(v: 'board' | 'list') {
 		this.lastView = v;
 		try {

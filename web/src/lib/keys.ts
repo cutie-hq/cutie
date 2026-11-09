@@ -93,7 +93,9 @@ export function onKey(e: KeyboardEvent) {
 			else handled = false;
 			break;
 		case 'Enter':
-			if (sel !== null) board.openTicket(sel);
+			// A focused button or link activates itself; Enter opens the selection only elsewhere.
+			if (el.closest('button, a[href]')) handled = false;
+			else if (sel !== null) board.openTicket(sel);
 			break;
 		case 'j':
 		case 'ArrowDown':

@@ -3,6 +3,7 @@ package mcp_test
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -207,5 +208,84 @@ func TestMCPSessionBoundToToken(t *testing.T) {
 	_ = h.Tenant.Read(func(st *engine.State) error { count = st.Count(); return nil })
 	if count != 0 {
 		t.Fatalf("victim workspace has %d tickets", count)
+	}
+}
+
+// countingBody counts the bytes the server pulls from a request body.
+type countingBody struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countingBody) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
+
+func (c *countingBody) Close() error { return nil }
+
+// /mcp bodies are capped at 4 MiB like /v1: an oversized request is refused
+// without the server buffering it, and a normal request still works.
+func TestMCPBodyCap(t *testing.T) {
+	dir := t.TempDir()
+	ctl, err := control.Open(filepath.Join(dir, "system.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ctl.Close()
+	reg, err := tenant.NewRegistry(dir, tenant.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reg.Close()
+	w, _ := ctl.CreateWorkspace("acme")
+	tok, _, _ := ctl.CreateToken(w.ID, "agent-7", model.ScopeWrite)
+	svc := &api.Service{Ctl: ctl, Reg: reg}
+	h := (&api.Server{Svc: svc, MCP: mcp.Handler(svc, nil)}).Handler()
+
+	const maxBody = 4 << 20
+	initialize := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}`
+	// Trailing JSON whitespace: still a valid initialize, just too big.
+	big := initialize + strings.Repeat(" ", maxBody)
+
+	post := func(body string, declared bool) (*httptest.ResponseRecorder, *countingBody) {
+		t.Helper()
+		cb := &countingBody{r: strings.NewReader(body)}
+		req := httptest.NewRequest("POST", "/mcp", nil)
+		req.Body = cb
+		req.ContentLength = -1
+		if declared {
+			req.ContentLength = int64(len(body))
+		}
+		req.Header.Set("Authorization", "Bearer "+tok)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec, cb
+	}
+
+	rec, cb := post(initialize, true)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"serverInfo"`) {
+		t.Fatalf("normal initialize: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Declared oversize: refused unread, with the /v1 error.
+	rec, cb = post(big, true)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), `"code":"invalid"`) || rec.Body.Len() > 200 {
+		t.Fatalf("declared oversize: %d %s", rec.Code, rec.Body.String())
+	}
+	if cb.n != 0 {
+		t.Fatalf("declared oversize: server read %d bytes", cb.n)
+	}
+
+	// Unknown length (chunked): reading stops at the cap.
+	rec, cb = post(big, false)
+	if rec.Code < 400 || rec.Code >= 500 || rec.Body.Len() > 200 {
+		t.Fatalf("chunked oversize: %d %s", rec.Code, rec.Body.String())
+	}
+	if cb.n > maxBody+1 {
+		t.Fatalf("chunked oversize: server read %d bytes, cap %d", cb.n, maxBody)
 	}
 }

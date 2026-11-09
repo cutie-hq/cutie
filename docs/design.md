@@ -678,6 +678,12 @@ draft above. Where they conflict, this section wins.
   re-running the write.
 - **MCP sessions** are bound to the token identity (workspace, principal,
   scope) that opened them; another token presenting the session id gets 403.
+- **Request bodies are capped at 4 MiB**, on `/v1` and `/mcp` alike. An
+  oversized `/v1` body, or an `/mcp` body whose declared length is over the
+  cap, gets 400 `invalid` ("body larger than … bytes"); an `/mcp` body with
+  no declared length is cut off at the cap (`http.MaxBytesHandler`), so the
+  MCP SDK's read fails rather than buffering it. A size cap, not throttling:
+  the largest real MCP call (a skill's files for a merge check) is ~50 KB.
 - **Client replica** (`qt sync`): replays the event stream into the same
   engine locally (with a JSONL cache) instead of copying rows, so derived
   fields like `ready` stay exact; reads go over a unix socket.

@@ -7,6 +7,25 @@
 	let error = $state('');
 	let busy = $state(false);
 
+	/**
+	 * Where to go after signing in: `?next=` when it is a path on this
+	 * origin, else the board. Parsing as a URL also catches `/\host` and
+	 * other forms that browsers read as protocol-relative. Return the
+	 * absolute href: the parsed pathname can itself start with `//`
+	 * (`/.//evil.com`), which would be protocol-relative again.
+	 */
+	function returnTo(): string {
+		const next = new URLSearchParams(location.search).get('next');
+		if (!next?.startsWith('/')) return '/board';
+		try {
+			const u = new URL(next, location.origin);
+			if (u.origin !== location.origin || u.pathname === '/signin') return '/board';
+			return u.href;
+		} catch {
+			return '/board';
+		}
+	}
+
 	async function submit(e: Event) {
 		e.preventDefault();
 		if (!token.trim() || busy) return;
@@ -15,7 +34,7 @@
 		try {
 			await signIn(token.trim());
 			// A full load, so the board boots with the new session.
-			location.assign('/board');
+			location.assign(returnTo());
 		} catch (err) {
 			error = !(err instanceof ApiError)
 				? 'Could not reach the server. Check that qt serve is running.'

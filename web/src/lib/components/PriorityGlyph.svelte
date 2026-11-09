@@ -6,13 +6,13 @@
 	const names = ['Urgent', 'High', 'Normal', 'Low'];
 </script>
 
-<svg viewBox="0 0 14 12" class="h-3 w-3.5 shrink-0 {klass}" role="img" aria-label="P{p} {names[p]}">
+<svg viewBox="0 0 14 12" class="h-4 w-[18px] shrink-0 {klass}" role="img" aria-label="P{p} {names[p]}">
 	<title>P{p} · {names[p]}</title>
 	{#each [0, 1, 2, 3] as i (i)}
 		<rect
 			x={i * 3.6}
 			y={9 - i * 3}
-			width="2.4"
+			width="2.8"
 			height={3 + i * 3}
 			rx="0.6"
 			fill={i < 4 - p ? `var(--prio-${p})` : 'currentColor'}

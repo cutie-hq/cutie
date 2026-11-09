@@ -27,8 +27,8 @@
 	--cat-done: #2e9e6b;
 	--cat-cancelled: #b4b9c2;
 
-	--prio-0: #c2412d;
-	--prio-1: #e06a1b;
+	--prio-0: #d1122f;
+	--prio-1: #f77b0a;
 	--prio-2: #c9a20a;
 	--prio-3: var(--muted-ink);
 
@@ -68,8 +68,8 @@
 	--cat-done: #3fb27f;
 	--cat-cancelled: #4b525d;
 
-	--prio-0: #e0644f;
-	--prio-1: #f08a3c;
+	--prio-0: #ff4560;
+	--prio-1: #ff9020;
 	--prio-2: #e3c23a;
 	--prio-3: var(--muted-ink);
 

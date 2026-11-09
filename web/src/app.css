@@ -248,6 +248,9 @@
 	.md :where(th, td) {
 		border: 1px solid var(--hairline);
 		padding: 0.25em 0.6em;
+	}
+	/* Author CSS beats the align attribute, so only default the unaligned columns. */
+	.md :where(th, td):not([align]) {
 		text-align: left;
 	}
 	.md th {

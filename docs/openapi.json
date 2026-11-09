@@ -939,7 +939,7 @@
       "patch": {
         "operationId": "updateTicket",
         "summary": "Update a ticket",
-        "description": "Only the fields sent change. A status change releases the lease. Returns the changed fields and any tickets this unblocked.\n\nRequires `write` scope.",
+        "description": "Only the fields sent change. A status change releases the lease. Returns the changed fields (title, body and meta by name only, never echoed) and any tickets this unblocked.\n\nRequires `write` scope.",
         "tags": [
           "tickets"
         ],
@@ -3215,6 +3215,7 @@
           },
           "changed": {
             "type": "object",
+            "description": "fields this write changed, with the values the server derived or normalised; title, body and meta are stored as sent and appear as true",
             "additionalProperties": {}
           },
           "unblocked": {

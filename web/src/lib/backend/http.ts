@@ -406,14 +406,16 @@ export class HttpBackend implements Backend {
 	}
 
 	async update(n: number, ifVersion: number, patch: TicketPatch): Promise<Ticket> {
-		const r = await this.req<WriteResult, UpdateInput>('PATCH', `/v1/tickets/${fmtId(n)}`, {
-			if_version: ifVersion,
-			...this.wire(patch)
-		});
+		const sent = this.wire(patch);
+		const r = await this.req<WriteResult, UpdateInput>('PATCH', `/v1/tickets/${fmtId(n)}`, { if_version: ifVersion, ...sent });
 		const cur = this.tickets.get(n);
 		if (!cur) throw new ApiError('not_found', `${fmtId(n)} no longer exists.`);
 		if (r.version <= cur.version) return cur; // no-op, or the event got here first
-		const t = this.patchTicket(cur, { ...(r.changed ?? {}), version: r.version }, new Date().toISOString());
+		// Title and body come back by name only (`true`): the server stored what we sent.
+		const d: EventData = { ...(r.changed ?? {}), version: r.version };
+		if (d.title === true) d.title = sent.title;
+		if (d.body === true) d.body = sent.body;
+		const t = this.patchTicket(cur, d, new Date().toISOString());
 		this.tickets.set(n, t);
 		return t;
 	}

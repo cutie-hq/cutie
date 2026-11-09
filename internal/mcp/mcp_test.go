@@ -109,6 +109,10 @@ func TestMCPAgentLoop(t *testing.T) {
 	if !strings.Contains(out, `"why":{"T-1":"status done, not todo"}`) {
 		t.Fatalf("hand-picked claim of a done ticket: %s", out)
 	}
+	out, _ = call("update_ticket", map[string]any{"id": "T-1", "body": strings.Repeat("spec ", 400)})
+	if len(out) > 64 || !strings.Contains(out, `"changed":{"body":true}`) {
+		t.Fatalf("update_ticket echoed the body (%d bytes): %s", len(out), out)
+	}
 	out, isErr = call("update_ticket", map[string]any{"id": "T-1", "add_depends_on": []string{"T-2"}})
 	if !isErr || !strings.Contains(out, `"code":"cycle"`) {
 		t.Fatalf("cycle via MCP: %s", out)

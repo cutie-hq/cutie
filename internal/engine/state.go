@@ -378,6 +378,9 @@ func (s *State) commentOn(n uint32, id uint64) bool {
 	return id < uint64(len(s.commentOwr)) && s.commentOwr[id] == n && s.ticket(n) != nil
 }
 
+// CommentLive reports whether comment id exists on ticket n (false once deleted).
+func (s *State) CommentLive(n uint32, id uint64) bool { return s.commentOn(n, id) }
+
 // setCommentOwner records comment id's ticket (0 = deleted).
 func (s *State) setCommentOwner(id uint64, n uint32) {
 	for uint64(len(s.commentOwr)) <= id {

@@ -677,7 +677,8 @@ draft above. Where they conflict, this section wins.
   `delete_comment`, `qt rm T-n --comment N`, event `comment.deleted
   {comment}`. They are admin only, like everything destructive: letting
   authors delete their own comments would be a per-record ACL. No version
-  bump, and the id is not reused. The writer checks existence and ownership
+  bump, and the id is not reused. `ticket_history` drops a deleted comment's
+  `comment.added` (the change feed still carries it). The writer checks existence and ownership
   against a dense in-memory comment→ticket index (4 B per comment, loaded
   from the `comments` table). A write token gets `forbidden` with a hint (cancel
   instead / add a correcting comment). The MCP delete tools are registered

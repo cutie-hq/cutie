@@ -281,14 +281,6 @@ func (s *Service) History(ctx context.Context, a model.Actor, n uint32, after ui
 	if err != nil {
 		return nil, err
 	}
-	if err := h.Tenant.Read(func(st *engine.State) error {
-		if !st.Exists(n) {
-			return model.NotFound("ticket %s not found", model.FormatID(n))
-		}
-		return nil
-	}); err != nil {
-		return nil, err
-	}
 	if limit <= 0 || limit > 1000 {
 		limit = 200
 	}
@@ -300,6 +292,29 @@ func (s *Service) History(ctx context.Context, a model.Actor, n uint32, after ui
 	if len(evs) > limit {
 		out.Events = evs[:limit]
 		out.NextCursor = evs[limit-1].Seq
+	}
+	// A deleted comment's body is dropped from the history (its
+	// comment.deleted event stays); the change feed still carries it.
+	if err := h.Tenant.Read(func(st *engine.State) error {
+		if !st.Exists(n) {
+			return model.NotFound("ticket %s not found", model.FormatID(n))
+		}
+		kept := out.Events[:0:0]
+		for _, ev := range out.Events {
+			if ev.Type == model.EvCommentAdded {
+				var p struct {
+					Comment uint64 `json:"comment"`
+				}
+				if json.Unmarshal(ev.Payload, &p) == nil && !st.CommentLive(n, p.Comment) {
+					continue
+				}
+			}
+			kept = append(kept, ev)
+		}
+		out.Events = kept
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	if out.Events == nil {
 		out.Events = []model.Event{}

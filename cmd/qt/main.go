@@ -395,8 +395,7 @@ func rmCmd() *cobra.Command {
 		c := server() // the version must be current, not a replica's
 		if cmd.Flags().Changed("comment") {
 			if !yes && !confirm(fmt.Sprintf("Delete comment %d on %s? This cannot be undone. [y/N] ", comment, a[0])) {
-				fmt.Fprintln(os.Stderr, "Not deleted.")
-				return nil
+				return errNotDeleted
 			}
 			return call(c, "DELETE", fmt.Sprintf("/v1/tickets/%s/comments/%d", url.PathEscape(a[0]), comment), nil)
 		}
@@ -409,8 +408,7 @@ func rmCmd() *cobra.Command {
 			return err
 		}
 		if !yes && !confirm(fmt.Sprintf("Delete %s %q? This cannot be undone. Cancel it instead to keep it. [y/N] ", t.ID, t.Title)) {
-			fmt.Fprintln(os.Stderr, "Not deleted.")
-			return nil
+			return errNotDeleted
 		}
 		return call(c, "DELETE", "/v1/tickets/"+url.PathEscape(t.ID)+"?if_version="+strconv.FormatUint(t.Version, 10), nil)
 	}}
@@ -418,6 +416,10 @@ func rmCmd() *cobra.Command {
 	cmd.Flags().Uint64Var(&comment, "comment", 0, "delete this comment (by id) instead of the ticket")
 	return cmd
 }
+
+// errNotDeleted makes an unconfirmed qt rm exit non-zero, so a script can't
+// mistake it for a delete.
+var errNotDeleted = errors.New("not deleted (pass --yes to skip the prompt)")
 
 // confirm asks on stderr and reads one line from stdin; only y/yes agrees.
 func confirm(prompt string) bool {

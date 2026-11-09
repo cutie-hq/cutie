@@ -383,6 +383,16 @@ func TestHTTPDelete(t *testing.T) {
 	e.do(e.agent, "POST", "/v1/tickets", map[string]any{"title": "user", "depends_on": []string{"T-1"}}) // T-2
 	e.do(e.agent, "POST", "/v1/tickets", map[string]any{"title": "oops"})                                // T-3
 	e.do(e.agent, "POST", "/v1/tickets/T-3/comments", map[string]any{"body": "c"})
+	e.do(e.agent, "POST", "/v1/tickets/T-2/comments", map[string]any{"body": "wrong-note"}) // comment 2
+
+	// A deleted comment leaves the ticket's history; its comment.deleted stays.
+	if r := e.do(e.admin, "DELETE", "/v1/tickets/T-2/comments/2", nil); r.code != 200 {
+		t.Fatalf("delete comment: %d %s", r.code, r.raw)
+	}
+	if r := e.do(e.agent, "GET", "/v1/tickets/T-2/history", nil); r.code != 200 || strings.Contains(r.raw, "wrong-note") ||
+		!strings.Contains(r.raw, `"type":"comment.deleted"`) || !strings.Contains(r.raw, `"type":"ticket.created"`) {
+		t.Fatalf("history after comment delete: %d %s", r.code, r.raw)
+	}
 
 	// A write token is forbidden and told to cancel instead.
 	r := e.do(e.agent, "DELETE", "/v1/tickets/T-3?if_version=1", nil)

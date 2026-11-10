@@ -163,6 +163,20 @@ export class MockBackend implements Backend {
 		return this.must(n).body ?? '';
 	}
 
+	/** The server's search, minus stemming: every query word prefixes a word of title or body (the server misses a half-typed word past its stem). */
+	async search(text: string): Promise<number[]> {
+		await sleep(40);
+		const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+		const want = words(text);
+		if (!want.length) return [];
+		const out: number[] = [];
+		for (const t of this.tickets.values()) {
+			const have = words(`${t.title} ${t.body ?? ''}`);
+			if (want.every((w) => have.some((h) => h.startsWith(w)))) out.push(t.n);
+		}
+		return out;
+	}
+
 	async signOut() {}
 
 	async create(fields: TicketPatch & { title: string }): Promise<Ticket> {
@@ -380,8 +394,10 @@ export class MockBackend implements Backend {
 	}
 
 	private put(t: Ticket, type: Change['type'], actor: string, summary?: string) {
+		const prev = this.tickets.get(t.n);
+		const text = !prev || type === 'ticket.created' || t.title !== prev.title || t.body !== prev.body;
 		this.tickets.set(t.n, t);
-		this.emit({ actor, type, ticket: t, summary });
+		this.emit({ actor, type, ticket: t, summary, text });
 		return t;
 	}
 

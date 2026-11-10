@@ -20,6 +20,7 @@ import type {
 	ErrorEnvelope,
 	History,
 	Me,
+	QueryResult,
 	ServerEvent,
 	SessionRequest,
 	SnapshotResponse,
@@ -234,14 +235,14 @@ export class HttpBackend implements Backend {
 			case 'ticket.created': {
 				const t = this.patchTicket({ n: n!, title: '', status_id: 0, priority: 2, version: 0, created_at: e.ts, updated_at: e.ts }, d, e.ts);
 				this.tickets.set(t.n, t);
-				return { ...base, ticket: t, summary: 'created' };
+				return { ...base, ticket: t, summary: 'created', text: true };
 			}
 			case 'ticket.updated': {
 				if (!cur) return null;
 				const summary = this.describe(cur, d);
 				const t = this.patchTicket(cur, d, e.ts);
 				this.tickets.set(t.n, t);
-				return { ...base, ticket: t, summary };
+				return { ...base, ticket: t, summary, text: 'title' in d || 'body' in d };
 			}
 			case 'lease.acquired': {
 				if (!cur) return null;
@@ -331,6 +332,30 @@ export class HttpBackend implements Backend {
 		const cur = this.tickets.get(n);
 		if (cur && v.version === cur.version) this.tickets.set(n, { ...cur, body: v.body || undefined });
 		return v.body ?? '';
+	}
+
+	/** Every page of GET /v1/tickets?q=, ids only (the board already has the rows). */
+	async search(text: string, signal?: AbortSignal): Promise<number[]> {
+		// word* on every term. The server's index is porter-stemmed, so a
+		// whole word ("searching") and a prefix of its stem ("sear") match,
+		// but a half-typed word past the stem ("searchi") matches nothing
+		// until it is complete.
+		const words = text.trim().split(/\s+/).filter(Boolean);
+		if (!words.length) return [];
+		const fts = words.map((w) => (w.endsWith('*') ? w : `${w}*`)).join(' ');
+		const out: number[] = [];
+		let cursor = '';
+		do {
+			const q = new URLSearchParams({ q: fts, fields: 'id', limit: '500' });
+			if (cursor) q.set('cursor', cursor);
+			const r = await this.req<QueryResult>('GET', `/v1/tickets?${q}`, undefined, signal);
+			for (const v of r.items) {
+				const n = parseId(v.id);
+				if (n) out.push(n);
+			}
+			cursor = r.next_cursor ?? '';
+		} while (cursor);
+		return out;
 	}
 
 	async comments(n: number): Promise<Comment[]> {
@@ -471,16 +496,18 @@ export class HttpBackend implements Backend {
  * arrive as the server's envelope and are thrown as ApiError; a 401 is always
  * `unauthorized`.
  */
-async function req<Res, Body = never>(method: string, path: string, body?: Body): Promise<Res> {
+async function req<Res, Body = never>(method: string, path: string, body?: Body, signal?: AbortSignal): Promise<Res> {
 	let res: Response;
 	try {
 		res = await fetch(path, {
 			method,
 			credentials: 'same-origin',
 			headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-			body: body === undefined ? undefined : JSON.stringify(body)
+			body: body === undefined ? undefined : JSON.stringify(body),
+			signal
 		});
-	} catch {
+	} catch (e) {
+		if (signal?.aborted) throw e; // the caller cancelled; not an outage
 		throw new ApiError('unavailable', 'The server is unreachable.', 'Check that qt serve is running.');
 	}
 	if (res.status === 204) return undefined as Res;

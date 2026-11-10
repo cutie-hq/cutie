@@ -39,6 +39,8 @@ export interface Change {
 	labels?: Label[];
 	/** Human summary for the history timeline, e.g. "todo → in_review". */
 	summary?: string;
+	/** The event created the ticket or changed its title or body (what full-text search sees). */
+	text?: boolean;
 }
 
 export interface Snapshot {

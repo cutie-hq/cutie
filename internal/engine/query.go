@@ -26,7 +26,7 @@ type Query struct {
 	Order      string          // "n" (default), "-n", "priority"
 	Cursor     string
 	Limit      int
-	Fields     Fields
+	Fields     Fields // from ParseFields; zero renders the id only
 }
 
 type QueryResult struct {
@@ -141,10 +141,8 @@ func (s *State) Run(q *Query) (*QueryResult, error) {
 		limit = DefaultLimit
 	}
 	limit = min(limit, MaxLimit)
+	// Zero is fields=id: ParseFields turns "" into DefaultFields.
 	fields := q.Fields
-	if fields == 0 {
-		fields = DefaultFields
-	}
 	res := &QueryResult{Total: b.GetCardinality(), Items: []View{}}
 	var page []uint32
 	var next string

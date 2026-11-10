@@ -20,6 +20,8 @@ export type CreateInput = S['CreateInput'];
 export type UpdateInput = S['UpdateInput'];
 export type WriteResult = S['WriteResult'];
 export type DeleteResult = S['DeleteResult'];
+/** GET /v1/tickets: one page of a query (q = full-text over title and body). */
+export type QueryResult = S['QueryResult'];
 
 // Comments, history and the event stream
 export type Comment = S['Comment'];

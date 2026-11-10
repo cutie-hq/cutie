@@ -219,6 +219,11 @@ func TestHTTPFlow(t *testing.T) {
 	if r.body["total"].(float64) != 1 {
 		t.Fatalf("query: %s", r.raw)
 	}
+	// fields=id is the id only, as on a single-ticket read.
+	r = e.do(e.agent, "GET", "/v1/tickets?label=area:*&q=A&fields=id", nil)
+	if it := r.body["items"].([]any); len(it) != 1 || len(it[0].(map[string]any)) != 1 {
+		t.Fatalf("query fields=id: %s", r.raw)
+	}
 
 	// Plan.
 	r = e.do(e.agent, "GET", "/v1/plan/T-1", nil)

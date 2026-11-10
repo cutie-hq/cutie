@@ -355,6 +355,7 @@ them. Cycle checks run over the whole batch before commit.
 
 The browser holds the whole board in memory and follows the log, so every
 view (board, list, filters) is local and changes render within a frame.
+The one exception is the search box, since bodies are not in the snapshot.
 
 - `GET /v1/snapshot` returns every ticket (without bodies), statuses,
   labels and settings under one read lock, at cursor `seq`; gzipped it is
@@ -372,6 +373,16 @@ view (board, list, filters) is local and changes render within a frame.
   an `error` frame and close 4401.
 - Writes use the ordinary REST endpoints with `if_version` and are shown
   optimistically, rolled back if rejected.
+- The search box matches ids and titles locally as you type, and unions in
+  `GET /v1/tickets?q=` (full text over title and body, every word as a
+  prefix, `fields=id`, all pages) 150 ms after typing stops. The index is
+  porter-stemmed, so whole words and prefixes of their stem match, but a
+  half-typed word that runs past its stem ("searchi") does not until it
+  is finished. Typing aborts the request in flight; a change to a
+  ticket's text (live, or the user's own edit) re-runs the search, at
+  most once a second per page of hits; a failing search is reported once
+  per query. Id-shaped queries (including a bare `T-`) and one-character
+  queries stay local. The ticket picker and the command palette stay title/id only.
 
 The built UI is embedded in `qt` (`internal/ui`, `go:embed`); every non-API
 `GET` serves it, with hashed assets cached as immutable.

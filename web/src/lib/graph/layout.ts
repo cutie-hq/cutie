@@ -337,11 +337,18 @@ function route(edges: LEdge[], nodes: LNode[], boxes: LBox[]) {
 		if (x2 - x1 > NODE_W) {
 			// Cards and tray headers fully between the ends, clustered into columns by x.
 			const between = byX.filter((r) => r.x > x1 && r.x + r.w < x2 && r !== a && r !== b);
+			// A column runs to its widest member's right edge, so a narrow first
+			// card can't split it into overlapping columns that route backwards.
 			const cols: (typeof between)[] = [];
+			let colRight = -Infinity;
 			for (const r of between) {
-				const last = cols[cols.length - 1];
-				if (last && r.x < last[0].x + last[0].w) last.push(r);
-				else cols.push([r]);
+				if (cols.length && r.x < colRight) {
+					cols[cols.length - 1].push(r);
+					colRight = Math.max(colRight, r.x + r.w);
+				} else {
+					cols.push([r]);
+					colRight = r.x + r.w;
+				}
 			}
 			// Cross each column level, at the straight line's height when it's
 			// free or else in the nearest gap; bends happen between columns.

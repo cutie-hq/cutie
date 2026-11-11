@@ -25,6 +25,33 @@ export const LIST_ROW = 36;
 export type ListRow = { kind: 'group'; status: Status; count: number } | { kind: 'ticket'; n: number };
 export type ListSort = 'priority' | 'updated' | 'id';
 
+/** An epic's derived progress: its descendant leaves counted by category. */
+export interface Progress {
+	done: number;
+	active: number;
+	todo: number;
+	cancelled: number;
+	total: number;
+}
+
+/**
+ * The parent tree and the dependency index, rebuilt once per applied batch.
+ * "Epic" is a convention, not a concept: a ticket with children. A container
+ * is an epic with an unsatisfied child, which the engine refuses to claim.
+ */
+interface Tree {
+	kids: Map<number, number[]>;
+	containers: Set<number>;
+	progress: Map<number, Progress>;
+	dependents: Map<number, number[]>;
+}
+
+function push<K, V>(m: Map<K, V[]>, k: K, v: V) {
+	const xs = m.get(k);
+	if (xs) xs.push(v);
+	else m.set(k, [v]);
+}
+
 const reducedMotion = () =>
 	typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -196,6 +223,10 @@ class BoardStore {
 	labelFilter = $state.raw<number[]>([]);
 	assigneeFilter = $state<string | null>(null);
 	priorityFilter = $state<number | null>(null);
+	/** Only this epic and its descendants. */
+	epicFilter = $state<number | null>(null);
+	/** Leave tickets that have children out of the columns. */
+	hideEpics = $state(false);
 
 	// UI
 	selected = $state<number | null>(null);
@@ -244,8 +275,20 @@ class BoardStore {
 		)
 	);
 	filtering = $derived(
-		this.q.trim() !== '' || this.labelFilter.length > 0 || this.assigneeFilter !== null || this.priorityFilter !== null
+		this.q.trim() !== '' ||
+			this.labelFilter.length > 0 ||
+			this.assigneeFilter !== null ||
+			this.priorityFilter !== null ||
+			this.epicFilter !== null ||
+			this.hideEpics
 	);
+
+	tree = $derived.by(() => {
+		void this.rev;
+		return untrack(() => this.buildTree());
+	});
+	/** Last batch's progress objects, reused when unchanged so epic cards don't re-render. */
+	private lastProgress = new Map<number, Progress>();
 
 	/** Every ticket's id, bucketed by status and sorted the way agents claim them. */
 	columns = $derived.by(() => {
@@ -257,6 +300,9 @@ class BoardStore {
 		const labels = this.labelFilter;
 		const who = this.assigneeFilter;
 		const prio = this.priorityFilter;
+		const epic = this.epicFilter;
+		const kids = epic !== null || this.hideEpics ? this.tree.kids : null;
+		const hideEpics = this.hideEpics;
 		const buckets = new Map<number, Ticket[]>();
 		for (const s of this.statuses) buckets.set(s.id, []);
 		const all = untrack(() => [...this.tickets.values()]);
@@ -265,6 +311,8 @@ class BoardStore {
 			if (labels.length && !labels.every((l) => t.labels?.includes(l))) continue;
 			if (who !== null && (who === '' ? !!t.assignee : t.assignee !== who && t.lease?.holder !== who)) continue;
 			if (prio !== null && t.priority !== prio) continue;
+			if (hideEpics && kids!.has(t.n)) continue;
+			if (epic !== null && t.n !== epic && !this.ancestors(t.n).includes(epic)) continue;
 			buckets.get(t.status_id)?.push(t);
 		}
 		const out = new Map<number, number[]>();
@@ -286,7 +334,7 @@ class BoardStore {
 			if (!c) continue;
 			c.all++;
 			if (t.lease) c.leased++;
-			else if (!this.blockedBy(t, true).length) c.ready++;
+			else if (this.claimable(t, true)) c.ready++;
 		}
 		return out;
 	});
@@ -564,10 +612,107 @@ class BoardStore {
 
 	/** Tickets that depend on n. */
 	dependents(n: number): number[] {
-		void this.rev;
+		return this.tree.dependents.get(n) ?? [];
+	}
+
+	private buildTree(): Tree {
+		const all = [...this.tickets.values()];
+		const kids = new Map<number, number[]>();
+		const dependents = new Map<number, number[]>();
+		const containers = new Set<number>();
+		for (const t of all) {
+			if (t.parent && this.tickets.has(t.parent)) {
+				push(kids, t.parent, t.n);
+				if (!this.satisfies(t.status_id)) containers.add(t.parent);
+			}
+			for (const d of t.depends_on ?? []) push(dependents, d, t.n);
+		}
+		const progress = new Map<number, Progress>();
+		for (const t of all) {
+			if (kids.has(t.n)) continue; // count leaves only
+			const cat = this.statusById.get(t.status_id)?.category ?? 'todo';
+			for (const p of this.walkUp(t.n)) {
+				let pr = progress.get(p);
+				if (!pr) progress.set(p, (pr = { done: 0, active: 0, todo: 0, cancelled: 0, total: 0 }));
+				pr[cat]++;
+				pr.total++;
+			}
+		}
+		for (const [n, pr] of progress) {
+			const old = this.lastProgress.get(n);
+			if (old && old.done === pr.done && old.active === pr.active && old.todo === pr.todo && old.cancelled === pr.cancelled)
+				progress.set(n, old);
+		}
+		this.lastProgress = progress;
+		return { kids, containers, progress, dependents };
+	}
+
+	/**
+	 * Parent, grandparent, ... A visited set stops the walk: an optimistic
+	 * parent edit can form a loop before the server's cycle check rejects it.
+	 */
+	private walkUp(n: number): number[] {
 		const out: number[] = [];
-		for (const t of untrack(() => [...this.tickets.values()])) if (t.depends_on?.includes(n)) out.push(t.n);
+		const seen = new Set([n]);
+		let p = this.tickets.get(n)?.parent;
+		while (p && !seen.has(p) && this.tickets.has(p)) {
+			out.push(p);
+			seen.add(p);
+			p = this.tickets.get(p)?.parent;
+		}
 		return out;
+	}
+
+	/** n's ancestors, nearest first. */
+	ancestors(n: number): number[] {
+		void this.rev;
+		return untrack(() => this.walkUp(n));
+	}
+
+	/** n and every ticket under it. */
+	descendants(n: number): number[] {
+		const kids = this.tree.kids;
+		const out: number[] = [];
+		const seen = new Set<number>();
+		const stack = [n];
+		while (stack.length) {
+			const x = stack.pop()!;
+			if (seen.has(x)) continue;
+			seen.add(x);
+			out.push(x);
+			stack.push(...(kids.get(x) ?? []));
+		}
+		return out;
+	}
+
+	/** Has children: shown as an epic. */
+	isEpic(n: number) {
+		return this.tree.kids.has(n);
+	}
+
+	/** Has an unsatisfied child, so agents can't claim it. */
+	isContainer(n: number) {
+		return this.tree.containers.has(n);
+	}
+
+	children(n: number): number[] {
+		return this.tree.kids.get(n) ?? [];
+	}
+
+	progress(n: number): Progress | undefined {
+		return this.tree.progress.get(n);
+	}
+
+	/**
+	 * Claimable in its current status (every status is a claim queue): not
+	 * finished, not leased, no open dependency, no open child. The server
+	 * additionally ties claim_next's default queue to the workspace's ready status.
+	 */
+	claimable(t: Ticket, quiet = false): boolean {
+		const cat = this.statusById.get(t.status_id)?.category;
+		if (cat === 'done' || cat === 'cancelled' || t.lease) return false;
+		if (this.blockedBy(t, quiet).length) return false;
+		return quiet ? !untrack(() => this.isContainer(t.n)) : !this.isContainer(t.n);
 	}
 
 	/**
@@ -777,6 +922,8 @@ class BoardStore {
 		this.labelFilter = [];
 		this.assigneeFilter = null;
 		this.priorityFilter = null;
+		this.epicFilter = null;
+		this.hideEpics = false;
 	}
 
 	// ── simulator (mock only) ──────────────────────────────────────────────

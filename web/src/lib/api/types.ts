@@ -37,8 +37,8 @@ export type StatusInput = S['StatusInput'];
 export type StatusesRequest = S['StatusesRequest'];
 export type StatusesResponse = S['StatusesResponse'];
 export type SessionRequest = S['SessionRequest'];
-/** GET /v1/settings: strict labels, and the status claim_next takes from by default. */
-export type SettingsView = S['SettingsView'];
+/** GET /v1/vocabulary: statuses, labels and settings (incl. ready_status) read together. */
+export type Vocabulary = S['Vocabulary'];
 export type ErrorEnvelope = S['ErrorEnvelope'];
 
 // Enums, as string/number unions

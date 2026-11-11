@@ -671,8 +671,8 @@ draft above. Where they conflict, this section wins.
   dependencies inside the set, ordered by id, done ones set aside. A Plan
   row's "Ready" is the engine's: claimable (not done, not leased, no open
   dependency, no open child) and in the workspace's ready status, which the
-  UI reads by id from `GET /v1/settings` with the snapshot and follows
-  through `settings.updated`. A column header's "ready" count means
+  UI resolves to an id from `GET /v1/vocabulary` right after the snapshot
+  and then follows through `settings.updated`. A column header's "ready" count means
   claimable in that column's own status. The board and list filter to one
   epic's subtree, and can hide the epics themselves.
 - **The build is visible in the UI.** `qt` and the web bundle are both

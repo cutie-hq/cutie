@@ -23,12 +23,12 @@ import type {
 	QueryResult,
 	ServerEvent,
 	SessionRequest,
-	SettingsView,
 	SnapshotResponse,
 	StatusesRequest,
 	StatusesResponse,
 	TicketView,
 	UpdateInput,
+	Vocabulary,
 	WriteResult,
 	WsFrame
 } from '$lib/api/types';
@@ -92,10 +92,13 @@ export class HttpBackend implements Backend {
 	// ── snapshot ───────────────────────────────────────────────────────────
 
 	async load(): Promise<Snapshot> {
-		const [s, settings] = await Promise.all([
-			this.req<SnapshotResponse>('GET', '/v1/snapshot'),
-			this.req<SettingsView>('GET', '/v1/settings')
-		]);
+		const s = await this.req<SnapshotResponse>('GET', '/v1/snapshot');
+		// The ready status, read after the snapshot so any later change replays
+		// through the stream (settings.updated). The vocabulary reads statuses
+		// and settings together, so the name resolves to the id it meant even
+		// across a rename since the snapshot; ids never change.
+		const vocab = await this.req<Vocabulary>('GET', '/v1/vocabulary');
+		const readyStatusId = vocab.statuses.find((st) => st.name === vocab.settings.ready_status)?.id ?? 0;
 		this.tickets.clear();
 		this.freshLabels = [];
 		this.statuses = s.statuses;
@@ -133,7 +136,7 @@ export class HttpBackend implements Backend {
 			statuses: s.statuses,
 			labels,
 			tickets: [...this.tickets.values()],
-			readyStatusId: this.statusId(settings.ready_status) ?? 0
+			readyStatusId
 		};
 	}
 

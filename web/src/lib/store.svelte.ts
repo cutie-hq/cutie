@@ -633,7 +633,7 @@ class BoardStore {
 		}
 		const progress = new Map<number, Progress>();
 		for (const t of all) {
-			if (kids.has(t.n)) continue; // count leaves only
+			if (kids.has(t.n) || !t.parent) continue; // count leaves under an epic only
 			const cat = this.statusById.get(t.status_id)?.category ?? 'todo';
 			for (const p of this.walkUp(t.n)) {
 				let pr = progress.get(p);

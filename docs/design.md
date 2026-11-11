@@ -381,7 +381,9 @@ The one exception is the search box, since bodies are not in the snapshot.
   is finished. Typing aborts the request in flight; a change to a
   ticket's text (live, or the user's own edit) re-runs the search, at
   most once a second per page of hits; a failing search is reported once
-  per query. Id-shaped queries (including a bare `T-`) and one-character
+  per query. A search the server refuses as `too_broad` (over 10,000
+  matches) shows "Too many matches — keep typing" beside the box instead,
+  with no toast, and the board keeps the local id/title matches. Id-shaped queries (including a bare `T-`) and one-character
   queries stay local. The ticket picker and the command palette stay title/id only.
 
 The built UI is embedded in `qt` (`internal/ui`, `go:embed`); every non-API
@@ -541,7 +543,7 @@ draft above. Where they conflict, this section wins.
 | 6 | Body edits | Full replace. |
 | 7 | Leases | Claim TTL default 5 min, min 5 s, max 1 h; a heartbeat takes no TTL and renews by the lease's own length. Only the holder (or an admin) may heartbeat/release. Any writer may complete/advance; a status change releases the lease. |
 | 8 | Auth | Per-principal workspace API tokens (`qt_...`), sha256-hashed at rest, scopes read/write/admin. 30 s auth cache, so revocation takes up to 30 s. IdP later. |
-| 9 | Search | SQLite FTS5 (porter stemming), terms quoted so user input can't inject FTS syntax; `word*` for prefix. No semantic search. |
+| 9 | Search | SQLite FTS5 (porter stemming), terms quoted so user input can't inject FTS syntax; `word*` for prefix. No semantic search. Capped at 10,000 matches (`store.SearchCap`, a constant): over the cap a search is refused with `too_broad` (422, hint: add words or a longer prefix), never answered with an arbitrary subset, so results and `total` are complete whenever they are returned. Status/label filters apply in memory after FTS, so a broad term with a narrow filter can still be refused; accepted, and filters are not pushed into SQL. |
 | 10 | UI | None in v1; a web admin (board + list, live over WebSocket) was added afterwards — see §6.6. |
 
 ### Additional semantics

@@ -383,7 +383,7 @@ type ticketQuery struct {
 	Ready    bool     `query:"ready" jsonschema:"computed: open, in the ready status, nothing blocking"`
 	Blocked  bool     `query:"blocked" jsonschema:"has unfinished dependencies"`
 	Leased   bool     `query:"leased"`
-	Q        string   `query:"q" jsonschema:"full-text search over title and body"`
+	Q        string   `query:"q" jsonschema:"full-text search over title and body; over 10,000 matches is too_broad"`
 	Order    string   `query:"order" enum:"n,-n,priority" jsonschema:"n (oldest first, default), -n, or priority"`
 	Cursor   string   `query:"cursor" jsonschema:"next_cursor from the previous page"`
 	Limit    int      `query:"limit"`

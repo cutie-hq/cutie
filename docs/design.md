@@ -695,7 +695,8 @@ draft above. Where they conflict, this section wins.
   hidden by default; "show only its chain" narrows to one ticket's
   dependency chain. Past 800 tickets it draws the most urgent 800 in claim
   order and says so, and cards off screen are not in the DOM. Epics open to
-  two levels by default. Nothing is editable from the graph in v1.
+  two levels by default, counted from the epic in scope when the graph is
+  filtered to one. Nothing is editable from the graph in v1.
 - **The build is visible in the UI.** `qt` and the web bundle are both
   stamped with the short git commit at build time (`-ldflags -X
   main.version`, Vite `define __QT_VERSION__`; `dev` without git info).

@@ -98,7 +98,10 @@
 		lastRun = performance.now();
 		untrack(() => {
 			rows = buildRows();
-			const opts = { depth: graph.depth, override: [...graph.override] };
+			// Open levels count from the epic in scope, so a nested epic opens too.
+			const scope = board.epicFilter;
+			const below = scope !== null && board.tickets.has(scope) ? board.ancestors(scope).length : 0;
+			const opts = { depth: graph.depth + below, override: [...graph.override] };
 			// Only structure moves cards: a lease or status-name change re-renders, it doesn't re-lay out.
 			const sig = rows.map((r) => `${r.n},${r.parent},${r.deps.join('.')},${+r.open},${r.prio},${+r.epic}`).join(';') + JSON.stringify(opts);
 			if (sig === lastSig) return;

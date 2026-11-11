@@ -32,9 +32,6 @@
 		/>
 		<kbd class="pointer-events-none absolute right-2 rounded border border-hairline px-1 text-[11px] text-muted-ink">/</kbd>
 	</label>
-	{#if board.searchTooBroad !== null && board.searchTooBroad === board.q.trim().toLowerCase()}
-		<span role="status" class="text-[12px] text-muted-ink">Too many matches — keep typing</span>
-	{/if}
 
 	<Popover.Root>
 		<Popover.Trigger class={chip} data-on={board.labelFilter.length > 0}>
@@ -104,4 +101,6 @@
 			<X class="size-3.5" /> Clear
 		</button>
 	{/if}
+	<!-- Last in the row, so appearing never moves the chips; always present, so screen readers announce the change. -->
+	<span role="status" class="text-[12px] text-muted-ink">{board.searchTooBroad !== null ? 'Too many matches — keep typing' : ''}</span>
 </div>

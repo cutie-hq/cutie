@@ -382,9 +382,11 @@ The one exception is the search box, since bodies are not in the snapshot.
   ticket's text (live, or the user's own edit) re-runs the search, at
   most once a second per page of hits; a failing search is reported once
   per query. A search the server refuses as `too_broad` (over 10,000
-  matches) shows "Too many matches — keep typing" beside the box instead,
-  with no toast, and the board keeps the local id/title matches. Id-shaped queries (including a bare `T-`) and one-character
-  queries stay local. The ticket picker and the command palette stay title/id only.
+  matches) shows "Too many matches — keep typing" at the end of the
+  filter row instead, with no toast, and the board keeps the local
+  id/title matches; the note stays up while typing until the next answer.
+  Id-shaped queries (including a bare `T-`) and one-character queries stay
+  local. The ticket picker and the command palette stay title/id only.
 
 The built UI is embedded in `qt` (`internal/ui`, `go:embed`); every non-API
 `GET` serves it, with hashed assets cached as immutable.

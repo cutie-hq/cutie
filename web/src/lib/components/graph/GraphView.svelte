@@ -510,9 +510,13 @@
 			{#if laidOut && !shown.nodes.length && !shown.boxes.length}
 				<div class="absolute inset-0 flex items-center justify-center p-6 text-center">
 					<p class="text-muted-ink">
+						<!-- Each link stops pointerdown, or the canvas captures the pointer and swallows its click. -->
 						Nothing open to show.
 						{#each emptyActions as a, i (a.label)}
-							{#if i}{i === emptyActions.length - 1 ? ' or ' : ', '}{/if}<button class="font-medium text-signal hover:underline" onclick={a.run}
+							{#if i}{i === emptyActions.length - 1 ? ' or ' : ', '}{/if}<button
+								class="font-medium text-signal hover:underline"
+								onpointerdown={(e) => e.stopPropagation()}
+								onclick={a.run}
 								>{i ? a.label : a.label[0].toUpperCase() + a.label.slice(1)}</button
 							>
 						{/each}

@@ -675,6 +675,23 @@ draft above. Where they conflict, this section wins.
   and then follows through `settings.updated`. A column header's "ready" count means
   claimable in that column's own status. The board and list filter to one
   epic's subtree, and can hide the epics themselves.
+- **The graph view is a read-only picture of the same store** (T-19,
+  `/graph`). Tickets are cards, `depends_on` arrows run from prerequisite
+  to dependent, and `parent` is containment: an open epic is a tray around
+  its children, nested trays for nested epics, and a collapsed epic is one
+  card that keeps every arrow into or out of its subtree. Arrows always join
+  cards, never a tray's border. The layout is hand-rolled (no ELK): inside
+  each tray, siblings are layered by the dependencies between them (so
+  parallel work shares a column), then trays are placed the same way one
+  level up; arrows cross intermediate columns level, through the nearest
+  gap. It runs in a web worker, only when the visible set's structure
+  changes (ids, parents, dependencies, open/done, priority), at most every
+  300 ms, and tweens to the new positions; leases and status names
+  re-render without a re-layout. The board's filters apply; done work is
+  hidden by default; "show only its chain" narrows to one ticket's
+  dependency chain. Past 800 tickets it draws the most urgent 800 in claim
+  order and says so, and cards off screen are not in the DOM. Epics open to
+  two levels by default. Nothing is editable from the graph in v1.
 - **The build is visible in the UI.** `qt` and the web bundle are both
   stamped with the short git commit at build time (`-ldflags -X
   main.version`, Vite `define __QT_VERSION__`; `dev` without git info).

@@ -4,6 +4,7 @@
 	import { board } from '$lib/store.svelte';
 	import Kanban from '@lucide/svelte/icons/square-kanban';
 	import Rows from '@lucide/svelte/icons/rows-3';
+	import Workflow from '@lucide/svelte/icons/workflow';
 	import Settings from '@lucide/svelte/icons/settings-2';
 	import Moon from '@lucide/svelte/icons/moon';
 	import Sun from '@lucide/svelte/icons/sun';
@@ -13,6 +14,7 @@
 	const items = [
 		{ href: '/board', label: 'Board', icon: Kanban },
 		{ href: '/list', label: 'List', icon: Rows },
+		{ href: '/graph', label: 'Graph', icon: Workflow },
 		{ href: '/settings', label: 'Settings', icon: Settings }
 	];
 	// A fresh /tickets/T-n draws the last view behind the full view.

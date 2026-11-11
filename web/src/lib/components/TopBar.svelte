@@ -8,7 +8,8 @@
 
 	const views = [
 		{ href: '/board', label: 'Board', key: 'b' },
-		{ href: '/list', label: 'List', key: 'l' }
+		{ href: '/list', label: 'List', key: 'l' },
+		{ href: '/graph', label: 'Graph', key: 'g' }
 	];
 	const onTickets = $derived(page.url.pathname !== '/settings');
 	// A fresh /tickets/T-n draws the last view behind the full view.

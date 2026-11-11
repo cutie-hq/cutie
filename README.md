@@ -113,9 +113,11 @@ TypeScript types); `make test` fails while the committed spec is stale.
 
 ## Web UI
 
-A board and list view of a workspace, live over a WebSocket. Epics (tickets
-with children) show their progress on the board, and the ticket panel shows
-the parent chain and an epic's plan in `get_plan`'s waves. `qt serve`
+A board, list and graph view of a workspace, live over a WebSocket. Epics
+(tickets with children) show their progress on the board, and the ticket
+panel shows the parent chain and an epic's plan in `get_plan`'s waves. The
+graph draws tickets as cards, dependencies as arrows and epics as nested
+trays; hover a card to trace what it waits on and what waits on it. `qt serve`
 hosts it at `/` when the binary was built with `make web` (or `make release`;
 the Docker image always includes it). Open it, paste a token on the sign-in
 page, and the server swaps it for an HttpOnly session cookie. A `read` token

@@ -12,6 +12,9 @@
 	import PriorityGlyph from './PriorityGlyph.svelte';
 	import Markdown from './Markdown.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
+	import EpicProgress from './EpicProgress.svelte';
+	import Layers from '@lucide/svelte/icons/layers';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import X from '@lucide/svelte/icons/x';
 	import Maximize from '@lucide/svelte/icons/maximize-2';
 	import Minimize from '@lucide/svelte/icons/minimize-2';
@@ -37,6 +40,27 @@
 	const labelNames = $derived(labelList.map((l) => l.name));
 	const blocked = $derived(t ? board.blockedBy(t) : []);
 	const dependents = $derived(board.dependents(n));
+	// Epics (T-17): the parent chain, derived progress and get_plan's waves.
+	const crumbs = $derived(board.ancestors(n).reverse());
+	const pr = $derived(board.progress(n));
+	const container = $derived(board.isContainer(n));
+	const plan = $derived(pr ? board.plan(n) : null);
+
+	/** What a plan row says about a ticket: who holds it, or why it can't start. */
+	function rowState(x: number): { text: string; cls: string } {
+		const r = board.tickets.get(x);
+		if (!r) return { text: '', cls: '' };
+		const st = board.statusById.get(r.status_id);
+		if (r.lease) return { text: r.lease.holder, cls: 'font-medium text-signal' };
+		const p = board.progress(x);
+		if (p && board.isContainer(x)) return { text: `${p.done}/${p.total - p.cancelled} done`, cls: 'tnum text-muted-ink' };
+		if (board.isReady(r)) return { text: 'Ready', cls: 'font-medium text-ink' };
+		// Done and cancelled rows don't wait, even on a dependency that was reopened.
+		if (board.satisfies(r.status_id)) return { text: st ? statusLabel(st) : '', cls: 'text-muted-ink' };
+		const b = board.blockedBy(r);
+		if (b.length) return { text: `Waits on ${fmtId(b[0])}${b.length > 1 ? ` +${b.length - 1}` : ''}`, cls: 'text-muted-ink' };
+		return { text: st ? statusLabel(st) : '', cls: 'text-muted-ink' };
+	}
 
 	// Local drafts: re-seed when the ticket changes underneath, unless the
 	// field is being edited.
@@ -148,6 +172,18 @@
 	</header>
 
 	{#snippet titleBlock()}
+		{#if crumbs.length}
+			<nav class="mb-1 flex flex-wrap items-center gap-x-1 px-1.5 text-[12.5px] text-muted-ink" aria-label="Epics this ticket is in">
+				{#each crumbs as c (c)}
+					<button class="inline-flex max-w-56 items-center gap-1 hover:text-ink" onclick={() => board.openTicket(c)}>
+						<Layers class="size-3.5 shrink-0" />
+						<span class="tnum shrink-0">{fmtId(c)}</span>
+						<span class="truncate">{board.tickets.get(c)?.title}</span>
+					</button>
+					<ChevronRight class="size-3.5 shrink-0" />
+				{/each}
+			</nav>
+		{/if}
 		<textarea
 			readonly={!board.canWrite}
 			bind:value={title}
@@ -276,6 +312,42 @@
 			</div>
 
 			<div class={field}>
+				<span class={key}>Parent</span>
+				<div class="flex flex-col gap-1">
+					{#if t.parent}
+						{@const pt = board.tickets.get(t.parent)}
+						<div class="group flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-accent/60">
+							<Layers class="size-3.5 shrink-0 text-muted-ink" />
+							<button class="tnum shrink-0 text-muted-ink hover:text-ink hover:underline" onclick={() => board.openTicket(t.parent!)}>{fmtId(t.parent)}</button>
+							<span class="truncate">{pt?.title}</span>
+							{#if board.canWrite}
+								<button
+									class="ml-auto rounded p-0.5 text-muted-ink opacity-0 group-hover:opacity-100 hover:text-ink"
+									onclick={() => board.patch(n, { parent: 0 })}
+									aria-label="Remove from {fmtId(t.parent)}"><X class="size-3.5" /></button
+								>
+							{/if}
+						</div>
+					{:else if !board.canWrite}
+						<span class="pt-1 text-muted-ink">None</span>
+					{/if}
+					{#if board.canWrite}
+						<TicketPicker
+							exclude={[...board.descendants(n), ...(t.parent ? [t.parent] : [])]}
+							placeholder="Find the epic by ID or title"
+							onpick={(p) => board.patch(n, { parent: p })}
+						>
+							{#snippet trigger()}
+								<span class="inline-flex h-7 items-center gap-1 px-1.5 text-[12.5px] text-muted-ink hover:text-ink">
+									<Layers class="size-3.5" /> {t.parent ? 'Move to another epic' : 'Add to an epic'}
+								</span>
+							{/snippet}
+						</TicketPicker>
+					{/if}
+				</div>
+			</div>
+
+			<div class={field}>
 				<span class={key}>Depends on</span>
 				<div class="flex flex-col gap-1">
 					{#each t.depends_on ?? [] as d (d)}
@@ -316,7 +388,13 @@
 					<span class={key}>Unblocks</span>
 					<div class="flex flex-wrap gap-1.5 pt-1">
 						{#each dependents.slice(0, 12) as d (d)}
-							<button class="tnum text-[12.5px] text-muted-ink hover:text-ink hover:underline" onclick={() => board.openTicket(d)}>{fmtId(d)}</button>
+							{@const dp = board.tickets.get(d)?.parent}
+							{@const other = dp !== undefined && dp !== t.parent && dp !== n}
+							<button
+								class="tnum inline-flex items-center gap-1 text-[12.5px] text-muted-ink hover:text-ink hover:underline"
+								title={other ? `In epic ${fmtId(dp!)} ${board.tickets.get(dp!)?.title ?? ''}` : undefined}
+								onclick={() => board.openTicket(d)}>{fmtId(d)}{#if other}<Layers class="size-3" />{/if}</button
+							>
 						{/each}
 						{#if dependents.length > 12}<span class="text-[12.5px] text-muted-ink">and {dependents.length - 12} more</span>{/if}
 					</div>
@@ -328,6 +406,58 @@
 				<span>{new Date(t.created_at).toLocaleString()}, last changed {ago(t.updated_at, board.now) === 'now' ? 'just now' : `${ago(t.updated_at, board.now)} ago`}</span>
 			</div>
 		</div>
+	{/snippet}
+
+	{#snippet planRow(x: number)}
+		{@const r = board.tickets.get(x)}
+		{#if r}
+			{@const s = rowState(x)}
+			<li>
+				<button class="relative flex w-full items-center gap-2 py-1.5 pr-2.5 pl-3.5 text-left hover:bg-accent/60" onclick={() => board.openTicket(x)}>
+					<span class="absolute inset-y-1.5 left-1 w-[3px] rounded-full" style:background="var(--cat-{board.statusById.get(r.status_id)?.category})"></span>
+					{#if board.isEpic(x)}<Layers class="size-3.5 shrink-0" />{:else}<PriorityGlyph p={r.priority} />{/if}
+					<span class="tnum shrink-0 text-[12px] text-muted-ink">{fmtId(x)}</span>
+					<span class="min-w-0 flex-1 truncate">{r.title}</span>
+					{#if r.parent && r.parent !== n}
+						<span class="tnum inline-flex shrink-0 items-center gap-0.5 text-[11.5px] text-muted-ink" title="In {board.tickets.get(r.parent)?.title ?? ''}">
+							<Layers class="size-3" />{fmtId(r.parent)}
+						</span>
+					{/if}
+					<span class="shrink-0 text-[12px] {s.cls}">{s.text}</span>
+				</button>
+			</li>
+		{/if}
+	{/snippet}
+
+	{#snippet planBlock()}
+		{#if pr && plan}
+			<section class="mt-5" aria-label="Plan">
+				<div class="mb-1.5 flex flex-wrap items-baseline gap-x-3 text-[12.5px]">
+					<h3 class="text-[13px] font-semibold">Plan</h3>
+					<span class="tnum">{pr.done} of {pr.total - pr.cancelled} done</span>
+					{#if pr.active}<span class="tnum text-muted-ink">{pr.active} in progress</span>{/if}
+					{#if pr.todo}<span class="tnum text-muted-ink">{pr.todo} to do</span>{/if}
+				</div>
+				<EpicProgress {pr} h={6} />
+				{#if container}
+					<p class="mt-2 text-[12.5px] text-muted-ink">Agents can’t claim an epic while it has open children. It becomes claimable once they’re done.</p>
+				{/if}
+				{#each plan.waves as w, i (i)}
+					<h4 class="mt-3 mb-1 text-[12px] font-medium text-muted-ink">Wave {i + 1}</h4>
+					<ul class="divide-y divide-hairline rounded-md border border-hairline">
+						{#each w as x (x)}{@render planRow(x)}{/each}
+					</ul>
+				{/each}
+				{#if plan.done.length}
+					<details class="mt-3">
+						<summary class="mb-1 text-[12px] font-medium text-muted-ink hover:text-ink">Done <span class="tnum">({plan.done.length})</span></summary>
+						<ul class="divide-y divide-hairline rounded-md border border-hairline">
+							{#each plan.done as x (x)}{@render planRow(x)}{/each}
+						</ul>
+					</details>
+				{/if}
+			</section>
+		{/if}
 	{/snippet}
 
 	{#snippet descriptionBlock()}
@@ -424,6 +554,7 @@
 		<div class="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-8">
 			{@render titleBlock()}
 			{@render fieldsBlock()}
+			{@render planBlock()}
 			{@render descriptionBlock()}
 			{@render activityBlock()}
 		</div>
@@ -432,6 +563,7 @@
 			<div class="grid gap-x-8 px-6 pt-5 pb-10 md:grid-cols-[minmax(0,1fr)_minmax(300px,380px)]">
 				<div class="min-w-0">
 					{@render titleBlock()}
+					{@render planBlock()}
 					{@render descriptionBlock()}
 					{@render activityBlock()}
 				</div>

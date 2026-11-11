@@ -46,7 +46,7 @@
 							q = '';
 						}}
 					>
-						<span class="tnum w-14 shrink-0 text-muted-ink">{fmtId(t.n)}</span>
+						<span class="tnum min-w-14 shrink-0 whitespace-nowrap text-muted-ink">{fmtId(t.n)}</span>
 						<span class="truncate">{t.title}</span>
 					</Command.Item>
 				{/each}

@@ -162,54 +162,52 @@ func main() {
 
 // seedTickets creates n tickets in batches. Older tickets are mostly done;
 // newer ones fill the backlog and todo, with dependency chains on earlier work.
+// About 1 in 40 becomes an epic over the tickets that follow it.
 func seedTickets(ctx context.Context, c *client.Client, r *rand.Rand, n int) error {
 	ids := make([]string, n) // index → T-id once its batch has committed
 	for lo := 0; lo < n; lo += 500 {
 		hi := min(lo+500, n)
-		ops := make([]map[string]any, 0, hi-lo)
+		ops := make([]map[string]any, hi-lo)
+		status := make([]string, hi-lo)
 		for i := lo; i < hi; i++ {
-			op := newTicket(r)
-			op["op"], op["ref"] = "create", fmt.Sprintf("$%d", i)
-			frac, x := float64(i)/float64(n), r.Float64()
-			status := "backlog"
-			switch {
-			case frac < 0.2:
-				status = map[bool]string{true: "done", false: "backlog"}[x < 0.85]
-				if x >= 0.85 && x < 0.9 {
-					status = "cancelled"
-				}
-			case frac < 0.85:
-				switch {
-				case x < 0.2:
-					status = "done"
-				case x < 0.22:
-					status = "cancelled"
-				case x < 0.25:
-					status = "todo"
-				}
-			case x < 0.25:
-				status = "todo"
+			ops[i-lo] = newTicket(r)
+			status[i-lo] = seedStatus(r, float64(i)/float64(n))
+		}
+		epic, sibling := seedEpics(r, ops, status, lo)
+		for i := lo; i < hi; i++ {
+			op, st := ops[i-lo], status[i-lo]
+			op["op"], op["status"] = "create", st
+			if epic[i] {
+				// Epics have their own refs, so the dependency rule below never targets one.
+				op["ref"] = fmt.Sprintf("$e%d", i)
+			} else {
+				op["ref"] = fmt.Sprintf("$%d", i)
 			}
-			if status == "todo" && r.Float64() < 0.04 {
-				status = map[bool]string{true: "in_progress", false: "in_review"}[r.Float64() < 0.6]
-			}
-			op["status"] = status
-			if status == "done" || status == "in_progress" || r.Float64() < 0.25 {
+			if st == "done" || st == "in_progress" || r.Float64() < 0.25 {
 				op["assignee"] = pick(r, humans)
 			}
-			if status != "done" && status != "cancelled" && i > 20 && r.Float64() < 0.18 {
-				var deps []string
+			if epic[i] || st == "done" || st == "cancelled" {
+				continue
+			}
+			var deps []string
+			if i > 20 && r.Float64() < 0.18 {
 				for k := 1 + r.IntN(3); k > 0; k-- {
 					j := max(0, i-1-r.IntN(200))
-					if ids[j] != "" {
+					switch {
+					case j >= lo && epic[j]:
+					case ids[j] != "":
 						deps = append(deps, ids[j])
-					} else {
+					case j >= lo:
 						deps = append(deps, fmt.Sprintf("$%d", j))
 					}
 				}
+			}
+			if j, ok := sibling[i]; ok {
+				deps = append(deps, fmt.Sprintf("$%d", j))
+			}
+			if len(deps) > 0 {
 				op["depends_on"] = dedupe(deps)
 			}
-			ops = append(ops, op)
 		}
 		var res struct {
 			Refs map[string]string `json:"refs"`
@@ -225,6 +223,106 @@ func seedTickets(ctx context.Context, c *client.Client, r *rand.Rand, n int) err
 		}
 	}
 	return nil
+}
+
+func seedStatus(r *rand.Rand, frac float64) string {
+	x := r.Float64()
+	status := "backlog"
+	switch {
+	case frac < 0.2:
+		status = map[bool]string{true: "done", false: "backlog"}[x < 0.85]
+		if x >= 0.85 && x < 0.9 {
+			status = "cancelled"
+		}
+	case frac < 0.85:
+		switch {
+		case x < 0.2:
+			status = "done"
+		case x < 0.22:
+			status = "cancelled"
+		case x < 0.25:
+			status = "todo"
+		}
+	case x < 0.25:
+		status = "todo"
+	}
+	if status == "todo" && r.Float64() < 0.04 {
+		status = map[bool]string{true: "in_progress", false: "in_review"}[r.Float64() < 0.6]
+	}
+	return status
+}
+
+var epicTitles = []string{"%s hardening", "%s v2", "Faster %s", "%s cleanup", "Observability for %s", "Rework %s", "%s for agents", "%s at 20k tickets"}
+
+// seedEpics turns about 1 in 40 tickets of a batch into epics over the next
+// 4–12 tickets, all within the batch so parents resolve by ref. About a fifth
+// nest under the previous epic (three levels at most), and some children wait
+// on an earlier sibling (returned as child → sibling index). An epic is todo
+// while any child is open, done otherwise.
+func seedEpics(r *rand.Rand, ops []map[string]any, status []string, lo int) (epic map[int]bool, sibling map[int]int) {
+	epic, sibling = map[int]bool{}, map[int]int{}
+	hi := lo + len(ops)
+	parented := map[int]bool{}
+	depth := map[int]int{}
+	kids := map[int][]int{}
+	var order []int
+	prev := -1
+	for e := lo; e < hi-4; e++ {
+		if e <= 20 || parented[e] || r.Float64() >= 1.0/40 {
+			continue
+		}
+		epic[e] = true
+		order = append(order, e)
+		op := ops[e-lo]
+		labels := op["labels"].([]string)
+		area := strings.TrimPrefix(labels[0], "area:")
+		kept := []string{labels[0], "kind:epic"}
+		for _, l := range labels[1:] {
+			if !strings.HasPrefix(l, "kind:") {
+				kept = append(kept, l)
+			}
+		}
+		op["labels"] = kept
+		t := fmt.Sprintf(pick(r, epicTitles), area)
+		op["title"] = strings.ToUpper(t[:1]) + t[1:]
+		depth[e] = 1
+		if prev >= 0 && e-prev < 60 && depth[prev] < 3 && r.Float64() < 0.2 {
+			op["parent"] = fmt.Sprintf("$e%d", prev)
+			depth[e] = depth[prev] + 1
+			kids[prev] = append(kids[prev], e)
+		}
+		want, last := 4+r.IntN(9), -1
+		for i := e + 1; i < hi && len(kids[e]) < want; i++ {
+			if parented[i] {
+				continue
+			}
+			parented[i] = true
+			ops[i-lo]["parent"] = fmt.Sprintf("$e%d", e)
+			kids[e] = append(kids[e], i)
+			if last >= 0 && r.Float64() < 0.35 {
+				sibling[i] = last
+			}
+			last = i
+		}
+		prev = e
+	}
+	// Children picked later may themselves become epics; they keep their ref.
+	for i := range sibling {
+		if epic[i] || epic[sibling[i]] {
+			delete(sibling, i)
+		}
+	}
+	// Deepest first: a sub-epic always comes after its parent.
+	for k := len(order) - 1; k >= 0; k-- {
+		e := order[k]
+		status[e-lo] = "done"
+		for _, c := range kids[e] {
+			if s := status[c-lo]; s != "done" && s != "cancelled" {
+				status[e-lo] = "todo"
+			}
+		}
+	}
+	return epic, sibling
 }
 
 func dedupe(xs []string) []string {

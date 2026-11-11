@@ -51,6 +51,9 @@ const AREAS: Record<string, string[]> = {
 	web: ['board drag and drop', 'list virtualisation', 'lease bar timing', 'ticket sheet', 'command palette', 'dark theme', 'keyboard shortcuts', 'label picker', 'status settings', 'live indicator']
 };
 
+/** Epic titles; {A} is an area. */
+const EPICS = ['{A} hardening', '{A} v2', 'Faster {A}', '{A} cleanup', 'Observability for {A}', 'Rework {A}', '{A} for agents', '{A} at 20k tickets'];
+
 const KINDS: Record<string, string[]> = {
 	bug: ['{O} drops events after reconnect', '{O} returns 500 on an empty body', 'Race in {O} under -race', '{O} leaks goroutines on shutdown', '{O} ignores context cancellation', 'Off-by-one in {O}', '{O} panics on a negative cursor', '{O} double-counts after restart'],
 	feature: ['Add filtering to {O}', 'Support {O} in batch', 'Expose {O} over MCP', 'Add metrics for {O}', 'Make {O} configurable', 'Show {O} in the CLI'],
@@ -144,7 +147,8 @@ export class MockBackend implements Backend {
 			version: 'dev',
 			statuses: this.statuses.map((s) => ({ ...s })),
 			labels: [...this.labels],
-			tickets: [...this.tickets.values()]
+			tickets: [...this.tickets.values()],
+			readyStatusId: this.statuses.find((s) => s.name === 'todo')?.id ?? 0
 		};
 	}
 
@@ -369,6 +373,24 @@ export class MockBackend implements Backend {
 		});
 	}
 
+	/** Tickets with an unsatisfied child: containers, which the engine won't claim. */
+	private containers() {
+		const out = new Set<number>();
+		for (const t of this.tickets.values()) if (t.parent && !this.satisfies(t.status_id)) out.add(t.parent);
+		return out;
+	}
+
+	/** The engine's checkParent: no self-parent, no loop through n. */
+	private checkParent(n: number, p: number) {
+		if (!p) return;
+		if (p === n) throw new ApiError('invalid', `T-${n} cannot be its own parent`);
+		if (!this.tickets.has(p)) throw new ApiError('not_found', `T-${p} does not exist.`);
+		for (let cur: number | undefined = p, hops = 0; cur && hops < 10_000; hops++) {
+			if (cur === n) throw new ApiError('cycle', `parent chain would loop through T-${n}`);
+			cur = this.tickets.get(cur)?.parent;
+		}
+	}
+
 	private labelIds(names: string[], actor: string): number[] {
 		const created: Label[] = [];
 		const ids = names.map((raw) => {
@@ -438,6 +460,7 @@ export class MockBackend implements Backend {
 		if (!title) throw new ApiError('invalid', 'A ticket needs a title.');
 		const n = this.nextN++;
 		if (f.depends_on?.length) this.checkDeps(n, f.depends_on);
+		if (f.parent) this.checkParent(n, f.parent);
 		const now = iso();
 		const t: Ticket = {
 			n,
@@ -491,7 +514,8 @@ export class MockBackend implements Backend {
 			next.depends_on = d.length ? d : undefined;
 			bits.push('dependencies');
 		}
-		if (p.parent !== undefined) {
+		if (p.parent !== undefined && p.parent !== (cur.parent ?? 0)) {
+			this.checkParent(n, p.parent);
 			next.parent = p.parent || undefined;
 			bits.push('parent');
 		}
@@ -524,8 +548,9 @@ export class MockBackend implements Backend {
 		const st = this.statuses.find((s) => s.name === statusName);
 		if (!st) return;
 		let best: Ticket | undefined;
+		const containers = this.containers();
 		for (const t of this.tickets.values()) {
-			if (t.status_id !== st.id || t.lease || this.depsOpen(t)) continue;
+			if (t.status_id !== st.id || t.lease || this.depsOpen(t) || containers.has(t.n)) continue;
 			if (!best || t.priority < best.priority || (t.priority === best.priority && t.n < best.n)) best = t;
 		}
 		if (!best) return;
@@ -620,9 +645,10 @@ export class MockBackend implements Backend {
 			this.triageAt = now + (3000 + this.rnd() * 3000) / sp;
 			let todo = 0;
 			let pick: Ticket | undefined;
+			const containers = this.containers();
 			for (const t of this.tickets.values()) {
 				if (t.status_id === 2) todo++;
-				if (t.status_id === 1 && (!pick || t.priority < pick.priority || (t.priority === pick.priority && t.n < pick.n))) pick = t;
+				if (t.status_id === 1 && !containers.has(t.n) && (!pick || t.priority < pick.priority || (t.priority === pick.priority && t.n < pick.n))) pick = t;
 			}
 			if (todo < 60 && pick) this.applyUpdate('triage-bot', pick.n, { status_id: 2 });
 			if (this.rnd() < 0.35) this.createTicket('triage-bot', this.makeTicket());
@@ -649,12 +675,16 @@ export class MockBackend implements Backend {
 	}
 
 	private seed(count: number) {
-		for (const name of ['area:api', 'area:engine', 'area:sync', 'area:cli', 'area:mcp', 'area:auth', 'area:deploy', 'area:web', 'kind:bug', 'kind:feature', 'kind:chore', 'kind:perf', 'kind:docs', 'risk:high', 'needs:design']) {
+		for (const name of ['area:api', 'area:engine', 'area:sync', 'area:cli', 'area:mcp', 'area:auth', 'area:deploy', 'area:web', 'kind:bug', 'kind:feature', 'kind:chore', 'kind:perf', 'kind:docs', 'kind:epic', 'risk:high', 'needs:design']) {
 			this.labelId.set(name, this.labels.length + 1);
 			this.labels.push({ id: this.labels.length + 1, name });
 		}
 		const DAY = 86_400_000;
 		const start = Date.now() - 90 * DAY;
+		// About 1 in 40 tickets is an epic. Epics are never dependency targets,
+		// so a child can't end up depending on its own epic.
+		const epics = new Set<number>();
+		for (let n = 21; n <= count - 4; n++) if (this.rnd() < 1 / 40) epics.add(n);
 		for (let n = 1; n <= count; n++) {
 			const f = this.makeTicket();
 			const r = n / count;
@@ -680,8 +710,11 @@ export class MockBackend implements Backend {
 			if (status < 5 && n > 20 && this.rnd() < 0.18) {
 				const deps = new Set<number>();
 				const k = 1 + Math.floor(this.rnd() * 3);
-				for (let i = 0; i < k; i++) deps.add(Math.max(1, n - 1 - Math.floor(this.rnd() * 200)));
-				t.depends_on = [...deps].sort((a, b) => a - b);
+				for (let i = 0; i < k; i++) {
+					const d = Math.max(1, n - 1 - Math.floor(this.rnd() * 200));
+					if (!epics.has(d)) deps.add(d);
+				}
+				if (deps.size && !epics.has(n)) t.depends_on = [...deps].sort((a, b) => a - b);
 			}
 			if (status === 5) t.assignee = this.rnd() < 0.7 ? this.pick(this.agents).name : this.pick(HUMANS);
 			else if (this.rnd() < 0.25) t.assignee = this.pick(HUMANS);
@@ -689,12 +722,60 @@ export class MockBackend implements Backend {
 			this.seq += t.version;
 		}
 		this.nextN = count + 1;
+		this.seedEpics(epics);
 
 		// A handful of tickets people are holding by hand, and some awaiting review.
-		const todo = [...this.tickets.values()].filter((t) => t.status_id === 2 && !this.depsOpen(t));
+		const containers = this.containers();
+		const todo = [...this.tickets.values()].filter((t) => t.status_id === 2 && !this.depsOpen(t) && !containers.has(t.n));
 		for (let i = 0; i < 12 && todo.length; i++) {
 			const t = todo.splice(Math.floor(this.rnd() * todo.length), 1)[0];
 			this.tickets.set(t.n, { ...t, status_id: i < 7 ? 3 : 4, assignee: this.pick(HUMANS) });
+		}
+	}
+
+	/**
+	 * Each epic takes the next 4–12 tickets as children. About a fifth nest
+	 * under the previous epic (three levels at most), and some children wait
+	 * on an earlier sibling. An epic is todo while any child is open.
+	 */
+	private seedEpics(epics: Set<number>) {
+		const epicLabel = this.labelId.get('kind:epic')!;
+		const depth = new Map<number, number>();
+		let prev: number | undefined;
+		for (const e of [...epics].sort((a, b) => a - b)) {
+			const t = this.tickets.get(e)!;
+			const area = this.pick(Object.keys(AREAS));
+			const kinds = new Set([...Object.keys(KINDS).map((k) => this.labelId.get(`kind:${k}`))]);
+			const labels = (t.labels ?? []).filter((l) => !kinds.has(l));
+			const epic: Ticket = { ...t, title: cap(this.pick(EPICS).replace('{A}', area)), labels: [...labels, epicLabel].sort((a, b) => a - b), depends_on: undefined };
+			let d = 1;
+			if (prev !== undefined && e - prev < 60 && (depth.get(prev) ?? 1) < 3 && this.rnd() < 0.2) {
+				epic.parent = prev;
+				d = depth.get(prev)! + 1;
+			}
+			depth.set(e, d);
+			this.tickets.set(e, epic);
+			const kids: Ticket[] = [];
+			for (let n = e + 1, want = 4 + Math.floor(this.rnd() * 9); n < this.nextN && kids.length < want; n++) {
+				const c = this.tickets.get(n)!;
+				if (epics.has(n) || c.parent) continue;
+				const sib = kids[kids.length - 1];
+				const child: Ticket = { ...c, parent: e };
+				if (sib && !this.satisfies(c.status_id) && this.rnd() < 0.35) {
+					child.depends_on = [...new Set([...(c.depends_on ?? []), sib.n])].sort((a, b) => a - b);
+				}
+				this.tickets.set(n, child);
+				kids.push(child);
+			}
+			prev = e;
+		}
+		// Statuses last, deepest epics first, so a parent sees its sub-epics' final state.
+		const kidsOf = new Map<number, number[]>();
+		for (const c of this.tickets.values()) if (c.parent) kidsOf.set(c.parent, [...(kidsOf.get(c.parent) ?? []), c.n]);
+		for (const e of [...epics].sort((a, b) => (depth.get(b) ?? 0) - (depth.get(a) ?? 0) || b - a)) {
+			const t = this.tickets.get(e)!;
+			const open = (kidsOf.get(e) ?? []).some((c) => !this.satisfies(this.tickets.get(c)!.status_id));
+			this.tickets.set(e, { ...t, status_id: open ? 2 : 5, assignee: open ? t.assignee : (t.assignee ?? this.pick(HUMANS)) });
 		}
 	}
 }

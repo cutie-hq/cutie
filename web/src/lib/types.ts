@@ -36,6 +36,8 @@ export interface Change {
 	/** comment.deleted: comment `id` on ticket `n` is gone. */
 	deletedComment?: { id: number; n: number };
 	statuses?: Status[];
+	/** settings.updated: the workspace's ready status changed. */
+	readyStatusId?: number;
 	labels?: Label[];
 	/** Human summary for the history timeline, e.g. "todo → in_review". */
 	summary?: string;
@@ -53,6 +55,8 @@ export interface Snapshot {
 	statuses: Status[];
 	labels: Label[];
 	tickets: Ticket[];
+	/** The workspace's ready status (by id, which survives a rename): where claim_next takes work from. */
+	readyStatusId: number;
 }
 
 export interface TicketPatch {

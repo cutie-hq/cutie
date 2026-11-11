@@ -72,12 +72,11 @@
 		for (const n of ids) for (const a of board.ancestors(n)) set.add(a);
 		return [...set].map((n) => {
 			const t = board.tickets.get(n)!;
-			const cat = board.statusById.get(t.status_id)?.category;
 			return {
 				n,
 				parent: t.parent && set.has(t.parent) ? t.parent : 0,
 				deps: (t.depends_on ?? []).filter((d) => set.has(d)),
-				open: cat !== 'done' && cat !== 'cancelled',
+				open: !board.satisfies(t.status_id),
 				prio: t.priority,
 				epic: board.isEpic(n)
 			};
@@ -152,6 +151,7 @@
 		target = l;
 		rep = new Map(l.rep);
 		graph.open = new Set(l.boxes.map((b) => b.n));
+		graph.expandable = new Set([...graph.open, ...l.nodes.filter((r) => r.kids).map((r) => r.n)]);
 		crit = graph.critical ? criticalPairs(rows) : new Set();
 		laidOut = true;
 		tweenTo(l);
@@ -170,7 +170,9 @@
 		const fromN = new Map(shown.nodes.map((r) => [r.n, r]));
 		const fromB = new Map(shown.boxes.map((r) => [r.n, r]));
 		if (reduce || !shown.nodes.length) return void (shown = to);
-		const toN = new Map(to.nodes.map((r) => [r.n, r]));
+		// Arrow ends: cards, and tray headers for an open epic's own dependencies.
+		const fromE = new Map<number, LNode | LBox>([...fromB, ...fromN]);
+		const toE = new Map<number, LNode | LBox>([...to.boxes, ...to.nodes].map((r) => [r.n, r]));
 		const t0 = performance.now();
 		const lerp = <R extends LNode | LBox>(f: R | undefined, r: R, k: number): R =>
 			f ? { ...r, x: f.x + (r.x - f.x) * k, y: f.y + (r.y - f.y) * k, w: f.w + (r.w - f.w) * k, h: f.h + (r.h - f.h) * k } : r;
@@ -178,8 +180,8 @@
 			const p = Math.min(1, (now - t0) / 280);
 			const k = 1 - Math.pow(1 - p, 3);
 			const off = (n: number) => {
-				const f = fromN.get(n);
-				const r = toN.get(n)!;
+				const f = fromE.get(n);
+				const r = toE.get(n)!;
 				return f ? [(f.x - r.x) * (1 - k), (f.y - r.y) * (1 - k)] : [0, 0];
 			};
 			shown = {
@@ -206,19 +208,21 @@
 	const trace = $derived.by(() => {
 		void board.rev;
 		const a = active;
-		if (a === null || !rep.has(a)) return null;
+		// Drawn: a card (or inside a collapsed one), or an open tray.
+		const drawn = (x: number) => rep.has(x) || graph.open.has(x);
+		if (a === null || !drawn(a)) return null;
 		return untrack(() => {
-			const self = new Set(board.descendants(a).filter((x) => rep.has(x)));
+			const self = new Set(board.descendants(a).filter(drawn));
 			const bfs = (next: (x: number) => number[]) => {
 				const out = new Set<number>();
 				const stack = [...self];
 				while (stack.length)
-					for (const y of next(stack.pop()!)) if (rep.has(y) && !out.has(y) && !self.has(y)) out.add(y), stack.push(y);
+					for (const y of next(stack.pop()!)) if (drawn(y) && !out.has(y) && !self.has(y)) out.add(y), stack.push(y);
 				return out;
 			};
 			const up = bfs((x) => board.tickets.get(x)?.depends_on ?? []);
 			const down = bfs((x) => board.dependents(x));
-			const reps = (s: Set<number>) => new Set([...s].map((x) => rep.get(x)!));
+			const reps = (s: Set<number>) => new Set([...s].flatMap((x) => rep.get(x) ?? []));
 			return { self, up, down, selfR: reps(self), upR: reps(up), downR: reps(down) };
 		});
 	});
@@ -270,7 +274,9 @@
 	function onwheel(e: WheelEvent) {
 		e.preventDefault();
 		const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-		if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top);
+		// A pinch sends small deltas, a mouse notch ~100 (or 3 lines): cap a notch at ~10%.
+		const dy = Math.max(-10, Math.min(10, e.deltaY * (e.deltaMode === 1 ? 16 : 1)));
+		if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-dy * 0.01), e.clientX - r.left, e.clientY - r.top);
 		else view = { ...view, x: view.x - e.deltaX, y: view.y - e.deltaY };
 	}
 	let drag = $state<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
@@ -336,8 +342,9 @@
 		const n = board.selected;
 		if (n === null || !laidOut) return;
 		untrack(() => {
+			// Drawn, but inside a collapsed epic: open the epics above it.
 			const r = rep.get(n);
-			if (r === undefined || r !== n) {
+			if (r !== undefined && r !== n) {
 				const anc = board.ancestors(n).filter((a) => rep.has(a) || graph.open.has(a));
 				if (anc.length) graph.reveal(anc);
 			}
@@ -425,7 +432,7 @@
 		>
 			<div class="absolute top-0 left-0 origin-top-left" style:transform="translate({view.x}px, {view.y}px) scale({view.k})">
 				{#each boxes as b (b.n)}
-					<GraphTray {b} lit={trace?.self.has(b.n) ?? false} onhover={(n) => (hovered = n)} ontoggle={(n) => graph.toggle(n)} />
+					<GraphTray {b} lit={!!trace && (trace.self.has(b.n) || trace.up.has(b.n) || trace.down.has(b.n))} onhover={(n) => (hovered = n)} ontoggle={(n) => graph.toggle(n)} />
 				{/each}
 
 				<svg class="pointer-events-none absolute top-0 left-0 overflow-visible" width="1" height="1" aria-hidden="true">
@@ -477,7 +484,7 @@
 
 		<div class="pointer-events-none absolute bottom-3 left-3 hidden flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-hairline bg-surface/90 px-3 py-2 text-[11.5px] text-muted-ink backdrop-blur sm:flex">
 			<span class="flex items-center gap-1.5"><svg width="26" height="8" aria-hidden="true"><path d="M0,4 H20" stroke="var(--muted-ink)" stroke-width="1.4" /><path d="M19,0.5 L26,4 L19,7.5z" fill="var(--muted-ink)" /></svg>waits on</span>
-			{#if graph.showDone}<span class="flex items-center gap-1.5"><svg width="26" height="8" aria-hidden="true"><path d="M0,4 H20" stroke="var(--muted-ink)" stroke-width="1.2" stroke-dasharray="3 3" opacity=".6" /><path d="M19,0.5 L26,4 L19,7.5z" fill="var(--hairline)" /></svg>done</span>{/if}
+			{#if graph.showDone || shown.edges.some((e) => e.satisfied)}<span class="flex items-center gap-1.5" title="The prerequisite is done, or in a status that unblocks dependents"><svg width="26" height="8" aria-hidden="true"><path d="M0,4 H20" stroke="var(--muted-ink)" stroke-width="1.2" stroke-dasharray="3 3" opacity=".6" /><path d="M19,0.5 L26,4 L19,7.5z" fill="var(--hairline)" /></svg>met</span>{/if}
 			<span class="flex items-center gap-1.5"><span class="h-3 w-5 rounded-[3px] border border-dashed border-muted-ink/60"></span>waiting</span>
 			<span class="flex items-center gap-1.5"><span class="tray-swatch h-3 w-5 rounded-[3px]"></span>epic</span>
 			<span class="text-muted-ink/80">Hover a card to trace its chain. Drag to pan, ctrl+scroll to zoom.</span>

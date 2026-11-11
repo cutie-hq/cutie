@@ -104,7 +104,7 @@
 			{/if}
 		</span>
 	</button>
-	{#if r.kind === 'epic'}
+	{#if r.kids}
 		<button
 			type="button"
 			class="expand absolute top-0 left-0 flex size-6 items-center justify-center rounded-full border border-hairline bg-surface text-muted-ink hover:text-ink"

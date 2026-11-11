@@ -5,7 +5,9 @@
 // Lay out inside each epic first (siblings layered by the dependencies
 // between them, so parallel work stands in one column), then place the epics
 // the same way one level up. Arrows join tickets (or a collapsed epic) and
-// never a tray's border; they are routed through the gaps between cards.
+// never a tray's border; a dependency of an open epic itself joins its
+// tray's header, which stands for the epic's ticket. Arrows are routed
+// through the gaps between cards.
 
 export const NODE_W = 228;
 export const NODE_H = 70;
@@ -23,7 +25,7 @@ export interface Row {
 	parent: number;
 	/** Dependencies on tickets in the visible set. */
 	deps: number[];
-	/** Not done or cancelled. */
+	/** Still holds dependents back: its status does not satisfy dependencies. */
 	open: boolean;
 	prio: number;
 	/** Has children in the workspace (drawn as an epic even when none are visible). */
@@ -44,6 +46,8 @@ export interface LNode {
 	y: number;
 	w: number;
 	h: number;
+	/** A collapsed epic with visible tickets to open into. */
+	kids: boolean;
 }
 export interface LBox {
 	n: number;
@@ -84,6 +88,7 @@ interface Placed {
 	w: number;
 	h: number;
 	depth: number;
+	kids?: boolean;
 	inner?: Group;
 }
 interface Group {
@@ -164,7 +169,7 @@ export function layout(rows: Row[], o: Opts): Layout {
 			if (!ks?.length || !open || path.has(n)) {
 				const kind = r.epic || ks?.length ? 'epic' : 'node';
 				rendered.set(n, kind);
-				return { n, kind, x: 0, y: 0, w: NODE_W, h: NODE_H, depth };
+				return { n, kind, x: 0, y: 0, w: NODE_W, h: NODE_H, depth, kids: !!ks?.length && !path.has(n) };
 			}
 			rendered.set(n, 'box');
 			const inner = group(ks, depth + 1, new Set([...path, n]));
@@ -251,7 +256,7 @@ export function layout(rows: Row[], o: Opts): Layout {
 				const dividers = cols.slice(1).map((c, i) => ix + (cols[i].x + cols[i].w + c.x) / 2);
 				boxes.push({ n: it.n, depth: it.depth, x, y, w: it.w, h: it.h, dividers });
 				flat(it.inner!, ix, y + BOX_HEAD);
-			} else nodes.push({ n: it.n, kind: it.kind, x, y, w: it.w, h: it.h });
+			} else nodes.push({ n: it.n, kind: it.kind, x, y, w: it.w, h: it.h, kids: !!it.kids });
 		}
 	};
 	flat(top, 0, 0);
@@ -264,13 +269,18 @@ export function layout(rows: Row[], o: Opts): Layout {
 		if (to !== undefined) rep.set(r.n, to);
 	}
 
+	// An arrow ends on the card that draws a ticket, or on its open tray's header.
+	const head = new Set(boxes.map((b) => b.n));
+	const end = (n: number) => rep.get(n) ?? (head.has(n) ? n : undefined);
 	const edges = new Map<string, LEdge>();
 	for (const r of rows) {
-		const b = rep.get(r.n);
+		const b = end(r.n);
 		if (b === undefined) continue;
 		for (const d of r.deps) {
-			const a = rep.get(d);
+			const a = end(d);
 			if (a === undefined || a === b) continue;
+			// A tray and a ticket inside it: containment already shows the tie.
+			if ((head.has(a) && ancestors(b).includes(a)) || (head.has(b) && ancestors(a).includes(b))) continue;
 			const open = byN.get(d)!.open;
 			const key = `${a}>${b}`;
 			const e = edges.get(key);
@@ -281,7 +291,7 @@ export function layout(rows: Row[], o: Opts): Layout {
 		}
 	}
 	const list = [...edges.values()];
-	route(list, nodes);
+	route(list, nodes, boxes);
 	return { nodes, boxes, edges: list, w: top.w, h: top.h, rep: [...rep] };
 }
 
@@ -290,8 +300,10 @@ export function layout(rows: Row[], o: Opts): Layout {
  * an arrow that would cross a card between its ends detours through the
  * nearest gap in that column.
  */
-function route(edges: LEdge[], nodes: LNode[]) {
-	const rect = new Map(nodes.map((r) => [r.n, r]));
+function route(edges: LEdge[], nodes: LNode[], boxes: LBox[]) {
+	// A tray's header is the port for the epic's own dependencies.
+	const rect = new Map<number, { x: number; y: number; w: number; h: number }>(boxes.map((b) => [b.n, { x: b.x, y: b.y, w: b.w, h: BOX_HEAD }]));
+	for (const r of nodes) rect.set(r.n, r);
 	const outs = new Map<number, LEdge[]>();
 	const ins = new Map<number, LEdge[]>();
 	for (const e of edges) {

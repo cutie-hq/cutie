@@ -212,7 +212,7 @@
 				>
 					<Crosshair class="size-3.5" /> {graph.focus === n ? 'Show the whole graph' : 'Show only its chain'}
 				</button>
-				{#if pr}
+				{#if graph.expandable.has(n)}
 					<button class="inline-flex h-7 items-center gap-1.5 rounded-md border border-hairline px-2 text-[12.5px] text-muted-ink hover:text-ink" onclick={() => graph.toggle(n)}>
 						<Layers class="size-3.5" /> {graph.open.has(n) ? 'Collapse to one card' : 'Show its tickets'}
 					</button>

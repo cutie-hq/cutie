@@ -680,7 +680,11 @@ draft above. Where they conflict, this section wins.
   to dependent, and `parent` is containment: an open epic is a tray around
   its children, nested trays for nested epics, and a collapsed epic is one
   card that keeps every arrow into or out of its subtree. Arrows always join
-  cards, never a tray's border. The layout is hand-rolled (no ELK): inside
+  cards, never a tray's border; a dependency of an open epic itself joins
+  its tray's header, which stands for the epic's ticket (a parent's
+  dependencies don't block its children, so they are not fanned out to
+  them). An arrow is "met" once its prerequisite's status satisfies
+  dependencies (done, or a `satisfies_deps` status). The layout is hand-rolled (no ELK): inside
   each tray, siblings are layered by the dependencies between them (so
   parallel work shares a column), then trays are placed the same way one
   level up; arrows cross intermediate columns level, through the nearest

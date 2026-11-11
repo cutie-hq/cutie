@@ -13,6 +13,8 @@ class GraphState {
 	mounted = $state(false);
 	/** Epics currently drawn as open trays. */
 	open = $state.raw(new Set<number>());
+	/** Epics with visible tickets: open trays, and collapsed ones that can open. */
+	expandable = $state.raw(new Set<number>());
 
 	setDepth(d: number) {
 		this.depth = d;

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"github.com/brendanstennett/quick-ticket/internal/control"
 	"github.com/brendanstennett/quick-ticket/internal/model"
 	"github.com/brendanstennett/quick-ticket/internal/skills"
+	"github.com/brendanstennett/quick-ticket/internal/store"
 	"github.com/brendanstennett/quick-ticket/internal/tenant"
 	embedded "github.com/brendanstennett/quick-ticket/skills"
 )
@@ -29,6 +31,8 @@ type env struct {
 	admin string
 	agent string
 	read  string
+	reg   *tenant.Registry
+	ws    string
 }
 
 func newEnv(t *testing.T) *env {
@@ -46,7 +50,7 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t: t}
+	e := &env{t: t, reg: reg, ws: w.ID}
 	e.admin, _, _ = ctl.CreateToken(w.ID, "root", model.ScopeAdmin)
 	e.agent, _, _ = ctl.CreateToken(w.ID, "agent-1", model.ScopeWrite)
 	e.read, _, _ = ctl.CreateToken(w.ID, "viewer", model.ScopeRead)
@@ -439,5 +443,48 @@ func TestHTTPDelete(t *testing.T) {
 	r = e.do(e.agent, "POST", "/v1/tickets", map[string]any{"title": "next"})
 	if r.body["id"] != "T-4" {
 		t.Fatalf("id reused: %s", r.raw)
+	}
+}
+
+// A search over store.SearchCap matches is refused with too_broad (422) and a
+// hint, never answered with an arbitrary subset; a narrower one still works.
+func TestSearchTooBroad(t *testing.T) {
+	e := newEnv(t)
+	if r := e.do(e.agent, "POST", "/v1/tickets", `{"title":"zzbroad zznarrow"}`); r.code != 201 {
+		t.Fatalf("create: %d %s", r.code, r.raw)
+	}
+	// Index rows straight into FTS: 10k real tickets would be too slow here.
+	db, err := sql.Open("sqlite3", "file:"+e.reg.Path(e.ws)+"?_busy_timeout=5000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1000; i < 1000+store.SearchCap; i++ {
+		if _, err := tx.Exec(`INSERT INTO tickets_fts(rowid, title, body) VALUES (?, 'zzbroad', '')`, i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	r := e.do(e.agent, "GET", "/v1/tickets?q=zzbroad", nil)
+	if r.code != 422 || r.errCode() != model.CodeTooBroad {
+		t.Fatalf("broad search: %d %s", r.code, r.raw)
+	}
+	if er := r.body["error"].(map[string]any); er["message"] == "" || er["hint"] == nil {
+		t.Fatalf("broad search error shape: %s", r.raw)
+	}
+	// A bad filter is reported ahead of too_broad.
+	r = e.do(e.agent, "GET", "/v1/tickets?q=zzbroad&status=bogus", nil)
+	if r.code != 400 || r.errCode() != model.CodeInvalid {
+		t.Fatalf("broad search, bad status: %d %s", r.code, r.raw)
+	}
+	r = e.do(e.agent, "GET", "/v1/tickets?q=zznarrow", nil)
+	if r.code != 200 || r.body["total"].(float64) != 1 {
+		t.Fatalf("narrow search: %d %s", r.code, r.raw)
 	}
 }

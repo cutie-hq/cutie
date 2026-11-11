@@ -3,7 +3,7 @@
   "info": {
     "title": "quick-ticket",
     "version": "1",
-    "description": "Headless ticketing for teams of agents.\n\nAuthenticate with `Authorization: Bearer qt_...`. The web UI uses the `qt_session` cookie from POST /v1/session; cookie-authenticated writes must be same-origin. MCP (streamable HTTP, bearer only) is served at /mcp and is not described here.\n\nResponses are terse: empty values are omitted, never sent as null, and ticket reads return a small default field set unless `fields=` asks for more. Request bodies are strict: unknown fields are rejected.\n\nErrors are `{\"error\":{\"code\",\"message\",\"hint\"}}`; codes include invalid, not_found, version_conflict, cycle, lease_held, in_use, unknown_label, forbidden, unauthorized, unavailable and cursor_reset."
+    "description": "Headless ticketing for teams of agents.\n\nAuthenticate with `Authorization: Bearer qt_...`. The web UI uses the `qt_session` cookie from POST /v1/session; cookie-authenticated writes must be same-origin. MCP (streamable HTTP, bearer only) is served at /mcp and is not described here.\n\nResponses are terse: empty values are omitted, never sent as null, and ticket reads return a small default field set unless `fields=` asks for more. Request bodies are strict: unknown fields are rejected.\n\nErrors are `{\"error\":{\"code\",\"message\",\"hint\"}}`; codes include invalid, not_found, version_conflict, cycle, lease_held, in_use, unknown_label, too_broad, forbidden, unauthorized, unavailable and cursor_reset."
   },
   "servers": [
     {
@@ -774,7 +774,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "full-text search over title and body",
+            "description": "full-text search over title and body; over 10,000 matches is too_broad",
             "schema": {
               "type": "string"
             }

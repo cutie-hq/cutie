@@ -272,6 +272,9 @@ const (
 	// server's history (it was restored from a backup, or lost commits to
 	// a power cut under --sync normal). Discard local state, resync from 0.
 	CodeCursorReset = "cursor_reset"
+	// CodeTooBroad: a full-text search matched more tickets than the cap;
+	// the caller should refine it rather than act on a partial set.
+	CodeTooBroad = "too_broad"
 )
 
 func Invalid(f string, a ...any) *Error   { return newErr(CodeInvalid, f, a...) }

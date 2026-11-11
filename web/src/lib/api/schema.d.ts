@@ -1564,7 +1564,7 @@ export interface operations {
                 /** @description has unfinished dependencies */
                 blocked?: boolean;
                 leased?: boolean;
-                /** @description full-text search over title and body */
+                /** @description full-text search over title and body; over 10,000 matches is too_broad */
                 q?: string;
                 /** @description n (oldest first, default), -n, or priority */
                 order?: "n" | "-n" | "priority";

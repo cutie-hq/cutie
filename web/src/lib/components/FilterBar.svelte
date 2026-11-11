@@ -101,4 +101,6 @@
 			<X class="size-3.5" /> Clear
 		</button>
 	{/if}
+	<!-- Last in the row, so appearing never moves the chips; always present, so screen readers announce the change. -->
+	<span role="status" class="text-[12px] text-muted-ink">{board.searchTooBroad !== null ? 'Too many matches — keep typing' : ''}</span>
 </div>

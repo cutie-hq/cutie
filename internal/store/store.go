@@ -611,15 +611,21 @@ func (db *DB) Comments(ctx context.Context, n uint32, limit int) ([]model.Commen
 	return out, rows.Err()
 }
 
-// Search runs a full-text query over title and body, returning matching
-// ticket numbers. Plain words are ANDed; FTS5 syntax is not exposed.
+// SearchCap is the most matches a full-text search returns. It bounds the
+// FTS scan; a search matching more is refused rather than truncated.
+const SearchCap = 10000
+
+// Search runs a full-text query over title and body, returning every
+// matching ticket number. Plain words are ANDed; FTS5 syntax is not exposed.
+// Over SearchCap matches it fails with too_broad: there is no useful order to
+// truncate by, so a partial set would be an arbitrary one.
 func (db *DB) Search(ctx context.Context, q string) (*roaring.Bitmap, error) {
 	expr := ftsExpr(q)
 	out := roaring.New()
 	if expr == "" {
 		return out, nil
 	}
-	rows, err := db.r.QueryContext(ctx, `SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH ? LIMIT 10000`, expr)
+	rows, err := db.r.QueryContext(ctx, `SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH ? LIMIT ?`, expr, SearchCap+1)
 	if err != nil {
 		return nil, model.Invalid("search: %v", err)
 	}
@@ -631,7 +637,14 @@ func (db *DB) Search(ctx context.Context, q string) (*roaring.Bitmap, error) {
 		}
 		out.Add(n)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if out.GetCardinality() > SearchCap {
+		return nil, model.Errf(model.CodeTooBroad, "search matches over %d tickets", SearchCap).
+			WithHint("add words or a longer prefix")
+	}
+	return out, nil
 }
 
 // ftsExpr quotes each term so user input can't inject FTS5 operators; a

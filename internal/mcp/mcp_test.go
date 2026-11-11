@@ -2,6 +2,7 @@ package mcp_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"github.com/brendanstennett/quick-ticket/internal/engine"
 	"github.com/brendanstennett/quick-ticket/internal/mcp"
 	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/brendanstennett/quick-ticket/internal/store"
 	"github.com/brendanstennett/quick-ticket/internal/tenant"
 )
 
@@ -138,6 +140,29 @@ func TestMCPAgentLoop(t *testing.T) {
 		if tl.Name == "create_ticket" && !strings.Contains(tl.Description, "area:auth") {
 			t.Fatalf("create_ticket description lacks known labels: %s", tl.Description)
 		}
+	}
+
+	// A search over the cap is a too_broad tool error, not a partial list.
+	db, err := sql.Open("sqlite3", "file:"+reg.Path(w.ID)+"?_busy_timeout=5000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ins, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1000; i <= 1000+store.SearchCap; i++ {
+		if _, err := ins.Exec(`INSERT INTO tickets_fts(rowid, title, body) VALUES (?, 'zzbroad', '')`, i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ins.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if out, isErr := call("query_tickets", map[string]any{"text": "zzbroad"}); !isErr ||
+		!strings.Contains(out, `"code":"too_broad"`) || !strings.Contains(out, `"hint":`) {
+		t.Fatalf("broad search: %s", out)
 	}
 
 	// Unauthenticated MCP requests are rejected.

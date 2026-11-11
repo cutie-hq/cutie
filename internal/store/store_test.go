@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -297,4 +298,49 @@ func TestDeleteRoundTrip(t *testing.T) {
 	}
 	// The comment-owner index was loaded: a kept comment is deletable.
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.DeleteComment(y, keep) })
+}
+
+// A search returns every match up to SearchCap; over it, it is refused with
+// too_broad rather than handing back an arbitrary subset.
+func TestSearchCap(t *testing.T) {
+	db, _ := open(t, filepath.Join(t.TempDir(), "w.db"))
+	defer db.Close()
+	insert := func(from, to int) {
+		t.Helper()
+		tx, err := db.w.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := from; i < to; i++ {
+			body := "common"
+			if i%2 == 0 {
+				body += " even"
+			}
+			if _, err := tx.Exec(`INSERT INTO tickets_fts(rowid, title, body) VALUES (?, 'row', ?)`, i, body); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := context.Background()
+	insert(1, SearchCap+1)
+	for _, q := range []string{"common", "comm*"} {
+		hits, err := db.Search(ctx, q)
+		if err != nil || hits.GetCardinality() != SearchCap {
+			t.Fatalf("%q at the cap: %v hits, %v", q, hits.GetCardinality(), err)
+		}
+	}
+	insert(SearchCap+1, SearchCap+2)
+	for _, q := range []string{"common", "comm*"} {
+		_, err := db.Search(ctx, q)
+		var me *model.Error
+		if !errors.As(err, &me) || me.Code != model.CodeTooBroad || me.Hint == "" {
+			t.Fatalf("%q over the cap: %v", q, err)
+		}
+	}
+	if hits, err := db.Search(ctx, "common even"); err != nil || hits.GetCardinality() != (SearchCap+1)/2 {
+		t.Fatalf("narrower term: %v hits, %v", hits.GetCardinality(), err)
+	}
 }

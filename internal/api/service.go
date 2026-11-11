@@ -5,10 +5,12 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/RoaringBitmap/roaring/v2"
 	"github.com/brendanstennett/quick-ticket/internal/control"
 	"github.com/brendanstennett/quick-ticket/internal/engine"
 	"github.com/brendanstennett/quick-ticket/internal/model"
@@ -87,6 +89,18 @@ func (s *Service) Query(ctx context.Context, a model.Actor, q *QueryParams) (*en
 	}
 	if strings.TrimSpace(q.Text) != "" {
 		if q.Within, err = h.DB.Search(ctx, q.Text); err != nil {
+			// A bad filter (unknown status, ...) outranks too_broad:
+			// refining the search wouldn't fix it.
+			var me *model.Error
+			if errors.As(err, &me) && me.Code == model.CodeTooBroad {
+				q.Within = roaring.New()
+				if verr := h.Tenant.Read(func(st *engine.State) error {
+					_, e := st.Run(&q.Query)
+					return e
+				}); verr != nil {
+					return nil, verr
+				}
+			}
 			return nil, err
 		}
 	}

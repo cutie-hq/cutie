@@ -301,8 +301,11 @@ export function layout(rows: Row[], o: Opts): Layout {
  * nearest gap in that column.
  */
 function route(edges: LEdge[], nodes: LNode[], boxes: LBox[]) {
-	// A tray's header is the port for the epic's own dependencies.
-	const rect = new Map<number, { x: number; y: number; w: number; h: number }>(boxes.map((b) => [b.n, { x: b.x, y: b.y, w: b.w, h: BOX_HEAD }]));
+	// A tray's header is the port for the epic's own dependencies, and an
+	// obstacle like a card for arrows that pass it (a tray holding either end
+	// starts left of the start or ends right of the end, so it never counts).
+	const heads = boxes.map((b) => ({ n: b.n, x: b.x, y: b.y, w: b.w, h: BOX_HEAD }));
+	const rect = new Map<number, { x: number; y: number; w: number; h: number }>(heads.map((h) => [h.n, h]));
 	for (const r of nodes) rect.set(r.n, r);
 	const outs = new Map<number, LEdge[]>();
 	const ins = new Map<number, LEdge[]>();
@@ -322,7 +325,7 @@ function route(edges: LEdge[], nodes: LNode[], boxes: LBox[]) {
 	for (const [n, list] of outs) spread(n, list, (e) => cy(e.to), (e, y) => (port.get(e.key)!.y1 = y));
 	for (const [n, list] of ins) spread(n, list, (e) => cy(e.from), (e, y) => (port.get(e.key)!.y2 = y));
 
-	const byX = [...nodes].sort((a, b) => a.x - b.x);
+	const byX = [...nodes, ...heads].sort((a, b) => a.x - b.x);
 	const PAD = 8;
 	for (const e of edges) {
 		const a = rect.get(e.from)!;
@@ -332,9 +335,9 @@ function route(edges: LEdge[], nodes: LNode[], boxes: LBox[]) {
 		const x2 = b.x;
 		const pts = [x1, y1];
 		if (x2 - x1 > NODE_W) {
-			// Cards fully between the ends, clustered into columns by x.
+			// Cards and tray headers fully between the ends, clustered into columns by x.
 			const between = byX.filter((r) => r.x > x1 && r.x + r.w < x2 && r !== a && r !== b);
-			const cols: LNode[][] = [];
+			const cols: (typeof between)[] = [];
 			for (const r of between) {
 				const last = cols[cols.length - 1];
 				if (last && r.x < last[0].x + last[0].w) last.push(r);

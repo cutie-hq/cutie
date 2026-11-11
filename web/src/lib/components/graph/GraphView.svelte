@@ -63,8 +63,13 @@
 		}
 		total = ids.length;
 		if (ids.length > CAP) {
+			// Claim order: open work first (done work is never claimed), then priority, then age.
 			const p = (n: number) => board.tickets.get(n)!.priority;
-			ids = ids.sort((a, b) => p(a) - p(b) || a - b).slice(0, CAP);
+			const c = (n: number) => {
+				const cat = board.statusById.get(board.tickets.get(n)!.status_id)?.category;
+				return cat === 'done' || cat === 'cancelled' ? 1 : 0;
+			};
+			ids = ids.sort((a, b) => c(a) - c(b) || p(a) - p(b) || a - b).slice(0, CAP);
 		}
 		drawn = ids.length;
 		// Epics above a visible ticket are drawn as its trays, filtered or not.

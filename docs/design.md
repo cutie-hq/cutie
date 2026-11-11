@@ -692,11 +692,15 @@ draft above. Where they conflict, this section wins.
   changes (ids, parents, dependencies, open/done, priority), at most every
   300 ms, and tweens to the new positions; leases and status names
   re-render without a re-layout. The board's filters apply; done work is
-  hidden by default; "show only its chain" narrows to one ticket's
+  hidden by default; "show backlog" (on by default, offered only when the
+  workspace has one) hides the todo statuses ordered before the ready
+  status, the same way; "show only its chain" narrows to one ticket's
   dependency chain. Past 800 tickets it draws the most urgent 800 in claim
   order and says so, and cards off screen are not in the DOM. Epics open to
   two levels by default, counted from the epic in scope when the graph is
-  filtered to one. Nothing is editable from the graph in v1.
+  filtered to one. Show done, show backlog, open levels and longest chain
+  are remembered in the browser (localStorage); focus, scope and per-epic
+  open/closed choices are not. Nothing is editable from the graph in v1.
 - **The build is visible in the UI.** `qt` and the web bundle are both
   stamped with the short git commit at build time (`-ldflags -X
   main.version`, Vite `define __QT_VERSION__`; `dev` without git info).

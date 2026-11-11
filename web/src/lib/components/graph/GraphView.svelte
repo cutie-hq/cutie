@@ -4,7 +4,7 @@
 	// laid out in a worker, read-only.
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { board } from '$lib/store.svelte';
-	import { fmtId } from '$lib/types';
+	import { fmtId, statusLabel, type Status } from '$lib/types';
 	import { graph } from '$lib/graph/state.svelte';
 	import { LayoutClient } from '$lib/graph/client';
 	import { criticalPairs, edgePath, type LBox, type LNode, type Layout, type Row } from '$lib/graph/layout';
@@ -53,12 +53,24 @@
 		return out;
 	}
 
+	/** The backlog: todo statuses ahead of the workspace's ready status, in status order. */
+	const backlog = $derived.by(() => {
+		const out: Status[] = [];
+		for (const s of board.ordered) {
+			if (s.id === board.readyStatusId) return out;
+			if (s.category === 'todo') out.push(s);
+		}
+		return []; // no ready status: no backlog
+	});
+	const backlogIds = $derived(new Set(backlog.map((s) => s.id)));
+
 	function buildRows(): Row[] {
 		const focus = graph.focus !== null ? focusSet(graph.focus) : null;
 		let ids: number[] = [];
 		for (const [sid, list] of board.columns) {
 			const cat = board.statusById.get(sid)?.category;
 			if (!graph.showDone && (cat === 'done' || cat === 'cancelled')) continue;
+			if (!graph.showBacklog && backlogIds.has(sid)) continue;
 			for (const n of list) if (!focus || focus.has(n)) ids.push(n);
 		}
 		total = ids.length;
@@ -117,6 +129,8 @@
 	$effect(() => {
 		void board.columns;
 		void graph.showDone;
+		void graph.showBacklog;
+		void backlogIds;
 		void graph.focus;
 		void graph.depth;
 		void graph.override;
@@ -373,6 +387,15 @@
 		});
 	});
 
+	/** Ways out of an empty graph, joined as "a, b or c". */
+	const emptyActions = $derived(
+		[
+			!graph.showBacklog && backlog.length > 0 && { label: 'show the backlog', run: () => graph.setBacklog(true) },
+			!graph.showDone && { label: 'show done work', run: () => graph.setDone(true) },
+			board.filtering && { label: 'clear the filters', run: () => board.clearFilters() }
+		].filter((a) => !!a)
+	);
+
 	const chip =
 		'inline-flex h-8 items-center gap-1.5 rounded-md border border-hairline bg-surface px-2.5 text-[12.5px] text-muted-ink hover:text-ink data-[on=true]:border-ink/40 data-[on=true]:text-ink';
 </script>
@@ -391,10 +414,15 @@
 				>
 			{/each}
 		</div>
-		<button class={chip} data-on={graph.showDone} aria-pressed={graph.showDone} onclick={() => (graph.showDone = !graph.showDone)}>
+		<button class={chip} data-on={graph.showDone} aria-pressed={graph.showDone} onclick={() => graph.setDone(!graph.showDone)}>
 			<Check class="size-3.5 {graph.showDone ? '' : 'opacity-30'}" /> Show done
 		</button>
-		<button class={chip} data-on={graph.critical} aria-pressed={graph.critical} onclick={() => (graph.critical = !graph.critical)} title="The longest chain of open work">
+		{#if backlog.length}
+			<button class={chip} data-on={graph.showBacklog} aria-pressed={graph.showBacklog} onclick={() => graph.setBacklog(!graph.showBacklog)} title="Todo statuses before the ready status: {backlog.map(statusLabel).join(', ')}">
+				<Check class="size-3.5 {graph.showBacklog ? '' : 'opacity-30'}" /> Show backlog
+			</button>
+		{/if}
+		<button class={chip} data-on={graph.critical} aria-pressed={graph.critical} onclick={() => graph.setCritical(!graph.critical)} title="The longest chain of open work">
 			<Check class="size-3.5 {graph.critical ? '' : 'opacity-30'}" /> Longest chain
 		</button>
 		{#if graph.focus !== null}
@@ -483,8 +511,11 @@
 				<div class="absolute inset-0 flex items-center justify-center p-6 text-center">
 					<p class="text-muted-ink">
 						Nothing open to show.
-						{#if !graph.showDone}<button class="font-medium text-signal hover:underline" onclick={() => (graph.showDone = true)}>Show done work</button>{/if}
-						{#if board.filtering}or <button class="font-medium text-signal hover:underline" onclick={() => board.clearFilters()}>clear the filters</button>{/if}
+						{#each emptyActions as a, i (a.label)}
+							{#if i}{i === emptyActions.length - 1 ? ' or ' : ', '}{/if}<button class="font-medium text-signal hover:underline" onclick={a.run}
+								>{i ? a.label : a.label[0].toUpperCase() + a.label.slice(1)}</button
+							>
+						{/each}
 					</p>
 				</div>
 			{/if}

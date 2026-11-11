@@ -471,20 +471,20 @@ func (db *DB) Load() (*engine.Snapshot, []engine.IdemRecord, error) {
 	}
 	snap.NextTicket = uint32(maxTicket.Int64) + 1
 
-	if rows, err = db.w.Query(`SELECT id, n FROM comments`); err != nil {
+	if rows, err = db.w.Query(`SELECT id, n, author FROM comments`); err != nil {
 		return nil, nil, err
 	}
 	for rows.Next() {
 		var id uint64
-		var n uint32
-		if err := rows.Scan(&id, &n); err != nil {
+		var o engine.CommentOwner
+		if err := rows.Scan(&id, &o.N, &o.Author); err != nil {
 			rows.Close()
 			return nil, nil, err
 		}
 		for uint64(len(snap.CommentOwners)) <= id {
-			snap.CommentOwners = append(snap.CommentOwners, 0)
+			snap.CommentOwners = append(snap.CommentOwners, engine.CommentOwner{})
 		}
-		snap.CommentOwners[id] = n
+		snap.CommentOwners[id] = o
 	}
 	rows.Close()
 

@@ -54,14 +54,15 @@ func (tx *Tx) remove(old *model.Ticket) {
 	tx.markT(old.N)
 }
 
-// setCommentOwner records (or, with n = 0, clears) comment id's ticket.
-func (tx *Tx) setCommentOwner(id uint64, n uint32) {
+// setCommentOwner records (or, with n = 0, clears) comment id's ticket and
+// author.
+func (tx *Tx) setCommentOwner(id uint64, n uint32, author string) {
 	s := tx.s
-	var prev uint32
+	var prev commentRef
 	if id < uint64(len(s.commentOwr)) {
 		prev = s.commentOwr[id]
 	}
-	s.setCommentOwner(id, n)
+	s.setCommentOwner(id, n, author)
 	tx.undo = append(tx.undo, func() { s.commentOwr[id] = prev })
 }
 

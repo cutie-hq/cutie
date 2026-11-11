@@ -295,6 +295,19 @@ func TestDeleteRoundTrip(t *testing.T) {
 	if c := comment(y, "after reload"); c <= drop+1 {
 		t.Fatalf("comment id %d reused", c)
 	}
-	// The comment-owner index was loaded: a kept comment is deletable.
-	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.DeleteComment(y, keep) })
+	// The comment index was loaded with authors: another write principal
+	// is still refused the kept comment, and its author (on a write token)
+	// deletes it.
+	delAs := func(name string) error {
+		_, err := tn.Do(context.Background(), model.Actor{Name: name, Scope: model.ScopeWrite}, "", func(tx *engine.Tx) (any, error) {
+			return tx.DeleteComment(y, keep)
+		})
+		return err
+	}
+	if err := delAs("bob"); err == nil || err.(*model.Error).Code != model.CodeForbidden {
+		t.Fatalf("other author after reload: %v", err)
+	}
+	if err := delAs(alice.Name); err != nil {
+		t.Fatalf("author after reload: %v", err)
+	}
 }

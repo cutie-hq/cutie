@@ -30,10 +30,22 @@ type Snapshot struct {
 	// NextTicket is the next ticket number to issue. Ids are never reused,
 	// so it can exceed the highest live ticket after a delete.
 	NextTicket uint32
-	// CommentOwners maps comment id (the index) to its ticket; 0 = deleted.
-	// Verify compares comment rows directly, so it stays out of the JSON.
-	CommentOwners []uint32 `json:"-"`
+	// CommentOwners maps comment id (the index) to its ticket and author;
+	// N = 0 = deleted. Verify compares comment rows directly, so it stays out
+	// of the JSON.
+	CommentOwners []CommentOwner `json:"-"`
 }
+
+// CommentOwner is a live comment's ticket and author (the principal that
+// added it), which decide who may delete it.
+type CommentOwner struct {
+	N      uint32
+	Author string
+}
+
+// commentRef is one entry of the dense comment index: the comment's ticket
+// (0 = deleted) and its author as an interned principal id.
+type commentRef struct{ n, author uint32 }
 
 // State is a tenant's materialised view plus indexes. All access goes
 // through Tenant, which serialises writers and lets readers share an RLock.
@@ -54,8 +66,12 @@ type State struct {
 	settings    Settings
 	seq         uint64
 	nextComment uint64
-	nextTicket  uint32   // next ticket number; never reused (see Snapshot.NextTicket)
-	commentOwr  []uint32 // index = comment id: its ticket, 0 = deleted
+	nextTicket  uint32       // next ticket number; never reused (see Snapshot.NextTicket)
+	commentOwr  []commentRef // index = comment id
+	// principals interns comment authors for commentOwr; [0] = "". Names
+	// are only ever appended, so a rolled-back intern is harmless.
+	principals  []string
+	principalID map[string]uint32
 
 	all        *roaring.Bitmap
 	byStatus   map[uint16]*roaring.Bitmap
@@ -129,7 +145,11 @@ func NewState(snap *Snapshot) *State {
 		s.tickets[t.N] = t
 	}
 	s.nextTicket = max(snap.NextTicket, maxN+1)
-	s.commentOwr = append([]uint32(nil), snap.CommentOwners...)
+	for id, o := range snap.CommentOwners {
+		if o.N != 0 {
+			s.setCommentOwner(uint64(id), o.N, o.Author)
+		}
+	}
 	for n, l := range snap.Leases {
 		s.leases[n] = l
 		heap.Push(&s.leaseExp, leaseEntry{n: n, exp: l.ExpiresAt.UnixNano()})
@@ -375,18 +395,46 @@ func (s *State) nextN() uint32 { return s.nextTicket }
 
 // commentOn reports whether comment id exists on ticket n.
 func (s *State) commentOn(n uint32, id uint64) bool {
-	return id < uint64(len(s.commentOwr)) && s.commentOwr[id] == n && s.ticket(n) != nil
+	return id < uint64(len(s.commentOwr)) && s.commentOwr[id].n == n && s.ticket(n) != nil
+}
+
+// commentBy reports whether principal wrote comment id (which must exist).
+func (s *State) commentBy(id uint64, principal string) bool {
+	pid, ok := s.principalID[principal]
+	return ok && s.commentOwr[id].author == pid
+}
+
+// commentAuthor names comment id's author (which must exist).
+func (s *State) commentAuthor(id uint64) string { return s.principals[s.commentOwr[id].author] }
+
+// internPrincipal returns principal's id in s.principals, adding it if new.
+func (s *State) internPrincipal(name string) uint32 {
+	if id, ok := s.principalID[name]; ok {
+		return id
+	}
+	if s.principalID == nil {
+		s.principalID = map[string]uint32{}
+		s.principals = []string{""}
+	}
+	id := uint32(len(s.principals))
+	s.principals = append(s.principals, name)
+	s.principalID[name] = id
+	return id
 }
 
 // CommentLive reports whether comment id exists on ticket n (false once deleted).
 func (s *State) CommentLive(n uint32, id uint64) bool { return s.commentOn(n, id) }
 
-// setCommentOwner records comment id's ticket (0 = deleted).
-func (s *State) setCommentOwner(id uint64, n uint32) {
+// setCommentOwner records comment id's ticket and author (n = 0: deleted).
+func (s *State) setCommentOwner(id uint64, n uint32, author string) {
 	for uint64(len(s.commentOwr)) <= id {
-		s.commentOwr = append(s.commentOwr, 0)
+		s.commentOwr = append(s.commentOwr, commentRef{})
 	}
-	s.commentOwr[id] = n
+	r := commentRef{n: n}
+	if n != 0 {
+		r.author = s.internPrincipal(author)
+	}
+	s.commentOwr[id] = r
 }
 
 func (s *State) isReady(n uint32) bool {

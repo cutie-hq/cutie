@@ -68,7 +68,14 @@ func (s *State) Snapshot() *Snapshot {
 		LastSeq:       s.seq,
 		NextCommentID: s.nextComment,
 		NextTicket:    s.nextTicket,
-		CommentOwners: append([]uint32(nil), s.commentOwr...),
+		CommentOwners: make([]CommentOwner, len(s.commentOwr)),
+	}
+	// A deleted ticket's comments keep their entries in memory (commentOn
+	// checks the ticket); export only live ones, as the comments table has.
+	for id, r := range s.commentOwr {
+		if r.n != 0 && s.ticket(r.n) != nil {
+			snap.CommentOwners[id] = CommentOwner{N: r.n, Author: s.principals[r.author]}
+		}
 	}
 	for _, t := range s.tickets {
 		if t != nil {

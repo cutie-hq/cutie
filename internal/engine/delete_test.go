@@ -170,8 +170,34 @@ func TestDeleteComment(t *testing.T) {
 	delC := func(actor model.Actor, id string, cid uint64) (*DeleteResult, error) {
 		return do(t, tn, actor, func(tx *Tx) (*DeleteResult, error) { return tx.DeleteComment(n(id), cid) })
 	}
-	if _, err := delC(alice, a, c.Comment); code(err) != model.CodeForbidden || err.(*model.Error).Hint != CorrectInsteadHint {
-		t.Fatalf("write scope: %v", err)
+	// Someone else's comment is forbidden to a write token; a read token is
+	// refused even for its principal's own comment.
+	if _, err := delC(bob, a, c.Comment); code(err) != model.CodeForbidden || err.(*model.Error).Hint != OwnCommentHint {
+		t.Fatalf("other author: %v", err)
+	}
+	reader := model.Actor{Workspace: "w", Name: "alice", Scope: model.ScopeRead}
+	if _, err := delC(reader, a, c.Comment); code(err) != model.CodeForbidden {
+		t.Fatalf("read scope: %v", err)
+	}
+	// The author deletes their own with a write token.
+	mine := must(do(t, tn, alice, func(tx *Tx) (*CommentResult, error) { return tx.Comment(n(a), "mine") }))
+	if r, err := delC(alice, a, mine.Comment); err != nil || !r.Deleted {
+		t.Fatalf("own comment: %+v %v", r, err)
+	}
+	if _, err := delC(alice, a, mine.Comment); code(err) != model.CodeNotFound {
+		t.Fatalf("own comment twice: %v", err)
+	}
+	// A rolled-back delete leaves the author index intact.
+	if _, err := do(t, tn, alice, func(tx *Tx) (*DeleteResult, error) {
+		if _, err := tx.DeleteComment(n(a), c.Comment); err != nil {
+			return nil, err
+		}
+		return nil, model.Invalid("abort")
+	}); code(err) != model.CodeInvalid {
+		t.Fatalf("aborted delete: %v", err)
+	}
+	if _, err := delC(bob, a, c.Comment); code(err) != model.CodeForbidden {
+		t.Fatalf("after rollback: %v", err)
 	}
 	if _, err := delC(admin, b, c.Comment); code(err) != model.CodeNotFound {
 		t.Fatalf("wrong ticket: %v", err)
@@ -179,6 +205,7 @@ func TestDeleteComment(t *testing.T) {
 	if _, err := delC(admin, a, 99); code(err) != model.CodeNotFound {
 		t.Fatalf("unknown comment: %v", err)
 	}
+	// An admin deletes anyone's.
 	r := must(delC(admin, a, c.Comment))
 	if r.ID != a || r.Comment != c.Comment || !r.Deleted {
 		t.Fatalf("result %+v", r)
@@ -192,7 +219,7 @@ func TestDeleteComment(t *testing.T) {
 	}
 	// A comment id is never reused, and comments go with their ticket.
 	c2 := must(do(t, tn, alice, func(tx *Tx) (*CommentResult, error) { return tx.Comment(n(b), "on b") }))
-	if c2.Comment != c.Comment+1 {
+	if c2.Comment != mine.Comment+1 {
 		t.Fatalf("comment id %d reused", c2.Comment)
 	}
 	must(del(t, tn, admin, b, ver(1)))
@@ -233,6 +260,12 @@ func TestReplayDelete(t *testing.T) {
 	}
 	if len(rp.Comments) != 1 || rp.Comments[0].ID != keep.Comment {
 		t.Fatalf("replayed comments %+v", rp.Comments)
+	}
+	// The comment index (ticket and author) replays too.
+	var liveOwners []CommentOwner
+	_ = tn.Read(func(s *State) error { liveOwners = s.Snapshot().CommentOwners; return nil })
+	if got := rp.State().Snapshot().CommentOwners; !slices.Equal(got, liveOwners) || got[keep.Comment] != (CommentOwner{N: n(done), Author: alice.Name}) {
+		t.Fatalf("comment owners: live %+v, replayed %+v", liveOwners, got)
 	}
 	if rp.State().nextN() != n(last)+1 {
 		t.Fatalf("replayed next id %d, want %d", rp.State().nextN(), n(last)+1)

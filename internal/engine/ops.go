@@ -806,7 +806,7 @@ func (tx *Tx) Comment(n uint32, body string) (*CommentResult, error) {
 	id := s.nextComment
 	s.nextComment++
 	tx.undo = append(tx.undo, func() { s.nextComment-- })
-	tx.setCommentOwner(id, n)
+	tx.setCommentOwner(id, n, tx.actor.Name)
 	tx.emit(model.EvCommentAdded, n, map[string]any{"comment": id, "body": body})
 	tx.comments = append(tx.comments, model.Comment{
 		ID: id, N: n, Author: tx.actor.Name, Body: body, Seq: tx.seq(), CreatedAt: tx.now,
@@ -820,8 +820,8 @@ func (tx *Tx) Comment(n uint32, body string) (*CommentResult, error) {
 // ticket and its history.
 const CancelInsteadHint = "cancel it instead (status: cancelled) to keep its history"
 
-// CorrectInsteadHint steers a caller away from deleting a comment.
-const CorrectInsteadHint = "add a comment that corrects it instead"
+// OwnCommentHint explains who may delete a comment.
+const OwnCommentHint = "only the comment's author or an admin can delete it"
 
 // Delete permanently removes ticket n. It requires admin scope and the
 // version the caller read, and refuses while another principal holds the
@@ -899,12 +899,13 @@ func (tx *Tx) Delete(n uint32, ifVersion *uint64) (*DeleteResult, error) {
 	return &DeleteResult{ID: id, Deleted: true}, nil
 }
 
-// DeleteComment permanently removes comment id from ticket n (admin only).
-// The comment.added event stays in the log; the id is never reused.
+// DeleteComment permanently removes comment id from ticket n. Its author
+// (write scope) or an admin may; the check is one lookup in the comment
+// index. The comment.added event stays in the log; the id is never reused.
 func (tx *Tx) DeleteComment(n uint32, id uint64) (*DeleteResult, error) {
 	s := tx.s
-	if !tx.actor.Can(model.ScopeAdmin) {
-		return nil, model.Forbidden("deleting a comment needs admin scope").WithHint(CorrectInsteadHint)
+	if !tx.actor.Can(model.ScopeWrite) {
+		return nil, model.Forbidden("deleting a comment needs write scope").WithHint(OwnCommentHint)
 	}
 	if _, err := tx.mustTicket(n); err != nil {
 		return nil, err
@@ -912,7 +913,10 @@ func (tx *Tx) DeleteComment(n uint32, id uint64) (*DeleteResult, error) {
 	if !s.commentOn(n, id) {
 		return nil, model.NotFound("comment %d not found on %s", id, model.FormatID(n))
 	}
-	tx.setCommentOwner(id, 0)
+	if !tx.actor.Can(model.ScopeAdmin) && !s.commentBy(id, tx.actor.Name) {
+		return nil, model.Forbidden("comment %d on %s is %s's", id, model.FormatID(n), s.commentAuthor(id)).WithHint(OwnCommentHint)
+	}
+	tx.setCommentOwner(id, 0, "")
 	tx.delComs = append(tx.delComs, id)
 	tx.emit(model.EvCommentDeleted, n, map[string]any{"comment": id})
 	return &DeleteResult{ID: model.FormatID(n), Comment: id, Deleted: true}, nil

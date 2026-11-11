@@ -379,7 +379,7 @@
 						<div class="flex items-baseline gap-2 text-[12.5px]">
 							<span class="font-medium" class:text-signal={board.isAgent(c.author)}>{c.author}</span>
 							<span class="text-muted-ink">{ago(c.created_at, board.now)}</span>
-							{#if board.isAdmin}
+							{#if board.canDeleteComment(c.author)}
 								<button class="ml-auto text-muted-ink hover:text-destructive" onclick={() => (doomedComment = c)}>Delete</button>
 							{/if}
 						</div>

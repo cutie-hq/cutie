@@ -4,6 +4,7 @@ import {
 	type Comment,
 	type Label,
 	type Priority,
+	type Scope,
 	type Snapshot,
 	type Status,
 	type Ticket,
@@ -93,6 +94,7 @@ const cap = (s: string) => (/^(qt |\w+_\w+)/.test(s) ? s : s.charAt(0).toUpperCa
 
 export class MockBackend implements Backend {
 	readonly me = 'brendan';
+	readonly scope: Scope = 'admin';
 	readonly workspace = 'Platform';
 	private rnd = mulberry32(20261106);
 
@@ -137,7 +139,7 @@ export class MockBackend implements Backend {
 		return {
 			seq: this.seq,
 			me: this.me,
-			scope: 'admin',
+			scope: this.scope,
 			workspace: this.workspace,
 			version: 'dev',
 			statuses: this.statuses.map((s) => ({ ...s })),
@@ -233,7 +235,11 @@ export class MockBackend implements Backend {
 		await this.latency();
 		this.must(n);
 		const list = this.comments_.get(n) ?? [];
-		if (!list.some((c) => c.id === id)) throw new ApiError('not_found', `comment ${id} not found on T-${n}`);
+		const c = list.find((c) => c.id === id);
+		if (!c) throw new ApiError('not_found', `comment ${id} not found on T-${n}`);
+		if (this.scope !== 'admin' && c.author !== this.me) {
+			throw new ApiError('forbidden', `comment ${id} on T-${n} is ${c.author}'s`, "only the comment's author or an admin can delete it");
+		}
 		this.comments_.set(n, list.filter((c) => c.id !== id));
 		this.emit({ actor: this.me, type: 'comment.deleted', deletedComment: { id, n }, summary: 'deleted a comment' });
 	}

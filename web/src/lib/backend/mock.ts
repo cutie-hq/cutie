@@ -163,6 +163,9 @@ export class MockBackend implements Backend {
 		return this.must(n).body ?? '';
 	}
 
+	/** The server's search cap: more matches than this is refused as too_broad. Lower it to exercise that path. */
+	searchCap = 10000;
+
 	/** The server's search, minus stemming: every query word prefixes a word of title or body (the server misses a half-typed word past its stem). */
 	async search(text: string): Promise<number[]> {
 		await sleep(40);
@@ -174,6 +177,8 @@ export class MockBackend implements Backend {
 			const have = words(`${t.title} ${t.body ?? ''}`);
 			if (want.every((w) => have.some((h) => h.startsWith(w)))) out.push(t.n);
 		}
+		if (out.length > this.searchCap)
+			throw new ApiError('too_broad', `search matches over ${this.searchCap} tickets`, 'add words or a longer prefix');
 		return out;
 	}
 

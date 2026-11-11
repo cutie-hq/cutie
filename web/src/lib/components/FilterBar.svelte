@@ -32,6 +32,9 @@
 		/>
 		<kbd class="pointer-events-none absolute right-2 rounded border border-hairline px-1 text-[11px] text-muted-ink">/</kbd>
 	</label>
+	{#if board.searchTooBroad !== null && board.searchTooBroad === board.q.trim().toLowerCase()}
+		<span role="status" class="text-[12px] text-muted-ink">Too many matches — keep typing</span>
+	{/if}
 
 	<Popover.Root>
 		<Popover.Trigger class={chip} data-on={board.labelFilter.length > 0}>

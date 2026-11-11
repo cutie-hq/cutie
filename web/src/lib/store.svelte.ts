@@ -191,6 +191,8 @@ class BoardStore {
 	}
 	/** The server's matches for the query `q` (trimmed, lowercased); unioned with the instant local match. */
 	searchHits = $state.raw<{ q: string; ids: Set<number> } | null>(null);
+	/** The query the server refused as too broad (over 10,000 matches): the search box asks for more. */
+	searchTooBroad = $state<string | null>(null);
 	labelFilter = $state.raw<number[]>([]);
 	assigneeFilter = $state<string | null>(null);
 	priorityFilter = $state<number | null>(null);
@@ -472,6 +474,7 @@ class BoardStore {
 			this.searchAbort = null;
 			this.searchDirty = false;
 			this.searchFailed = false;
+			this.searchTooBroad = null;
 			if (!server) {
 				this.searchHits = null;
 				return;
@@ -491,8 +494,19 @@ class BoardStore {
 			if (!ac.signal.aborted) {
 				this.searchHits = { q, ids: new Set(ids) };
 				this.searchFailed = false;
+				this.searchTooBroad = null;
 			}
 		} catch (e) {
+			// Too many matches is a prompt to keep typing, shown by the box, not a
+			// failure. The board falls back to the local id/title match; earlier
+			// hits are dropped rather than shown as if complete.
+			if (e instanceof ApiError && e.code === 'too_broad') {
+				if (!ac.signal.aborted) {
+					this.searchTooBroad = q;
+					this.searchHits = null;
+				}
+				return;
+			}
 			// Toast once per query: live refreshes would repeat a lasting failure every second.
 			if (!ac.signal.aborted && !this.searchFailed) {
 				this.searchFailed = true;

@@ -55,6 +55,8 @@
 		const p = board.progress(x);
 		if (p && board.isContainer(x)) return { text: `${p.done}/${p.total - p.cancelled} done`, cls: 'tnum text-muted-ink' };
 		if (board.isReady(r)) return { text: 'Ready', cls: 'font-medium text-ink' };
+		// Done and cancelled rows don't wait, even on a dependency that was reopened.
+		if (board.satisfies(r.status_id)) return { text: st ? statusLabel(st) : '', cls: 'text-muted-ink' };
 		const b = board.blockedBy(r);
 		if (b.length) return { text: `Waits on ${fmtId(b[0])}${b.length > 1 ? ` +${b.length - 1}` : ''}`, cls: 'text-muted-ink' };
 		return { text: st ? statusLabel(st) : '', cls: 'text-muted-ink' };

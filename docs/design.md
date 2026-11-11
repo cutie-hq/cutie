@@ -668,10 +668,12 @@ draft above. Where they conflict, this section wins.
   lease); a child's card carries a parent chip. The panel shows the parent
   chain, edits the parent (writers), and for an epic lists its **Plan** in
   the same waves `get_plan` returns: all open descendants, layered by open
-  dependencies inside the set, ordered by id, done ones set aside. The UI's
-  "ready" is claimable in the ticket's current status (not done, not
-  leased, no open dependency, no open child), since the snapshot does not
-  carry the workspace `ready_status`. The board and list filter to one
+  dependencies inside the set, ordered by id, done ones set aside. A Plan
+  row's "Ready" is the engine's: claimable (not done, not leased, no open
+  dependency, no open child) and in the workspace's ready status, which the
+  UI reads by id from `GET /v1/settings` with the snapshot and follows
+  through `settings.updated`. A column header's "ready" count means
+  claimable in that column's own status. The board and list filter to one
   epic's subtree, and can hide the epics themselves.
 - **The build is visible in the UI.** `qt` and the web bundle are both
   stamped with the short git commit at build time (`-ldflags -X

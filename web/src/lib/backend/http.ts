@@ -133,7 +133,7 @@ export class HttpBackend implements Backend {
 			statuses: s.statuses,
 			labels,
 			tickets: [...this.tickets.values()],
-			readyStatus: settings.ready_status
+			readyStatusId: this.statusId(settings.ready_status) ?? 0
 		};
 	}
 
@@ -283,6 +283,8 @@ export class HttpBackend implements Backend {
 			case 'statuses.set':
 				this.statuses = (d.statuses as Status[]) ?? this.statuses;
 				return { ...base, statuses: this.statuses, summary: 'changed statuses' };
+			case 'settings.updated':
+				return { ...base, readyStatusId: Number(d.ready_status_id), summary: 'changed settings' };
 			case 'labels.created':
 				for (const name of (d.labels as string[]) ?? []) this.label(name);
 				return null; // announced with the batch (freshLabels)

@@ -148,7 +148,7 @@ export class MockBackend implements Backend {
 			statuses: this.statuses.map((s) => ({ ...s })),
 			labels: [...this.labels],
 			tickets: [...this.tickets.values()],
-			readyStatus: 'todo'
+			readyStatusId: this.statuses.find((s) => s.name === 'todo')?.id ?? 0
 		};
 	}
 

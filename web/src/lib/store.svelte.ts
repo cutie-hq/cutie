@@ -198,8 +198,8 @@ class BoardStore {
 	serverVersion = $state('dev');
 	readonly uiVersion = __QT_VERSION__;
 	statuses = $state.raw<Status[]>([]);
-	/** The workspace's ready status (name), loaded with the snapshot. */
-	readyStatus = $state('todo');
+	/** The workspace's ready status (id, so a rename keeps it), loaded with the snapshot. */
+	readyStatusId = $state(0);
 	labels = $state.raw<Label[]>([]);
 	tickets = new SvelteMap<number, Ticket>();
 	/** Bumped once per applied batch; derived views key off it, not off 5,000 signals. */
@@ -410,7 +410,7 @@ class BoardStore {
 		this.serverVersion = snap.version || 'dev';
 		this.statuses = snap.statuses;
 		this.labels = snap.labels;
-		this.readyStatus = snap.readyStatus;
+		this.readyStatusId = snap.readyStatusId;
 		this.tickets.clear();
 		for (const t of snap.tickets) this.tickets.set(t.n, t);
 		this.seq = snap.seq;
@@ -498,6 +498,7 @@ class BoardStore {
 		if (c.deletedComment) this.bump(c.deletedComment.n);
 		if (c.deleted !== undefined) this.forget(c.deleted, c.actor !== this.me);
 		if (c.statuses) this.statuses = c.statuses;
+		if (c.readyStatusId !== undefined) this.readyStatusId = c.readyStatusId;
 		if (c.labels) {
 			const have = new Set(this.labels.map((l) => l.id));
 			this.labels = [...this.labels, ...c.labels.filter((l) => !have.has(l.id))];
@@ -742,7 +743,7 @@ class BoardStore {
 	 * status, which is where claim_next takes work from by default.
 	 */
 	isReady(t: Ticket): boolean {
-		return this.statusById.get(t.status_id)?.name === this.readyStatus && this.claimable(t);
+		return t.status_id === this.readyStatusId && this.claimable(t);
 	}
 
 	/** Has children: shown as an epic. */

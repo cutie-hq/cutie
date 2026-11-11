@@ -681,7 +681,7 @@ func (s *Server) deleteComment(w http.ResponseWriter, r *http.Request) error {
 	if err != nil || id == 0 {
 		return model.Invalid("comment must be a comment id (a positive number)")
 	}
-	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeAdmin, idem(r), func(tx *engine.Tx) (any, error) {
+	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeWrite, idem(r), func(tx *engine.Tx) (any, error) {
 		return tx.DeleteComment(n, id)
 	})
 	if err != nil {

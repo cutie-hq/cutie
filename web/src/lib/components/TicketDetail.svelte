@@ -102,7 +102,8 @@
 		}
 	}
 
-	// Deletes are permanent and admin-only; both ask first.
+	// Deletes are permanent and both ask first. Ticket delete is admin-only;
+	// comment delete is the author's or an admin's.
 	let confirmDelete = $state(false);
 	let doomedComment = $state<Comment | null>(null);
 
@@ -379,7 +380,7 @@
 						<div class="flex items-baseline gap-2 text-[12.5px]">
 							<span class="font-medium" class:text-signal={board.isAgent(c.author)}>{c.author}</span>
 							<span class="text-muted-ink">{ago(c.created_at, board.now)}</span>
-							{#if board.isAdmin}
+							{#if board.canDeleteComment(c.author)}
 								<button class="ml-auto text-muted-ink hover:text-destructive" onclick={() => (doomedComment = c)}>Delete</button>
 							{/if}
 						</div>

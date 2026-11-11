@@ -68,7 +68,7 @@ func TestMCPAgentLoop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools.Tools) != 18 {
+	if len(tools.Tools) != 19 { // incl. delete_comment; delete_ticket is admin-only
 		t.Fatalf("got %d tools", len(tools.Tools))
 	}
 
@@ -366,8 +366,9 @@ func TestMCPDeleteToolsAdminOnly(t *testing.T) {
 		}
 		return m
 	}
-	if m := names(connect(writeTok)); m["delete_ticket"] != nil || m["delete_comment"] != nil {
-		t.Fatal("write session lists delete tools")
+	writer := connect(writeTok)
+	if m := names(writer); m["delete_ticket"] != nil || m["delete_comment"] == nil {
+		t.Fatal("write session: want delete_comment and no delete_ticket")
 	}
 	admin := connect(adminTok)
 	m := names(admin)
@@ -389,6 +390,23 @@ func TestMCPDeleteToolsAdminOnly(t *testing.T) {
 	call("add_comment", map[string]any{"id": "T-1", "body": "c"})
 	if out, isErr := call("delete_comment", map[string]any{"id": "T-1", "comment": 1}); isErr || out != `{"id":"T-1","comment":1,"deleted":true}` {
 		t.Fatalf("delete_comment: %s", out)
+	}
+	// A write session deletes its own comment but not the admin's.
+	callAs := func(cs *sdk.ClientSession, name string, args any) (string, bool) {
+		t.Helper()
+		res, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: name, Arguments: args})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return res.Content[0].(*sdk.TextContent).Text, res.IsError
+	}
+	call("add_comment", map[string]any{"id": "T-1", "body": "admin's"})        // comment 2
+	callAs(writer, "add_comment", map[string]any{"id": "T-1", "body": "mine"}) // comment 3
+	if out, isErr := callAs(writer, "delete_comment", map[string]any{"id": "T-1", "comment": 2}); !isErr || !strings.Contains(out, "forbidden") {
+		t.Fatalf("write session on admin's comment: %s", out)
+	}
+	if out, isErr := callAs(writer, "delete_comment", map[string]any{"id": "T-1", "comment": 3}); isErr || out != `{"id":"T-1","comment":3,"deleted":true}` {
+		t.Fatalf("write session on its own comment: %s", out)
 	}
 	if out, isErr := call("delete_ticket", map[string]any{"id": "T-1", "if_version": 2}); !isErr || !strings.Contains(out, "version_conflict") {
 		t.Fatalf("stale delete_ticket: %s", out)

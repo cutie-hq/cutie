@@ -101,20 +101,20 @@ func newServer(ctx context.Context, svc *api.Service, a model.Actor) *sdk.Server
 	add(server, &sdk.Tool{Name: "update_ticket", Description: "Patch a ticket. Pass if_version to guard against concurrent edits (conflicts return the current version)."}, s.update)
 	add(server, &sdk.Tool{Name: "batch", Description: batchDesc}, s.batch)
 	add(server, &sdk.Tool{Name: "add_comment", Description: "Append a comment to a ticket."}, s.comment)
+	add(server, &sdk.Tool{Name: "delete_comment", Description: "Permanently deletes one of your own comments (or, as admin, anyone's) and cannot be undone. " +
+		"Prefer adding a comment that corrects it."}, s.deleteComment)
 	add(server, &sdk.Tool{Name: "get_plan", Description: "Dependency plan under a ticket: open work grouped into parallel waves, plus the critical path.", Annotations: ro}, s.plan)
 	add(server, &sdk.Tool{Name: "wait_for_changes", Description: "Block until events after cursor happen (or wait_seconds pass, max 60). Call without since to get the current cursor.", Annotations: ro}, s.changes)
 	add(server, &sdk.Tool{Name: "ticket_history", Description: "Everything that happened to one ticket (edits, status changes, leases, comments), oldest first.", Annotations: ro}, s.history)
 	add(server, &sdk.Tool{Name: "workspace_stats", Description: "Counts by status and category, plus ready, blocked and leased totals.", Annotations: ro}, s.stats)
 	add(server, &sdk.Tool{Name: "describe_workspace", Description: "Statuses (with categories), known labels with counts, and settings.", Annotations: ro}, s.describe)
-	// Destructive admin tools are listed only to admin sessions: write-scope
-	// agents never see them (or pay for their descriptions). The HTTP API
-	// still answers a write token with forbidden and a hint to cancel.
+	// delete_ticket is listed only to admin sessions: write-scope agents
+	// never see it (or pay for its description). The HTTP API still answers
+	// a write token with forbidden and a hint to cancel.
 	if a.Can(model.ScopeAdmin) {
 		add(server, &sdk.Tool{Name: "delete_ticket", Description: "Permanently deletes the ticket and cannot be undone. " +
 			"Prefer update_ticket(status=cancelled) unless the ticket was created by mistake. " +
 			"if_version is required. Refused while someone else holds the lease, while it has children, or while an open ticket depends on it."}, s.deleteTicket)
-		add(server, &sdk.Tool{Name: "delete_comment", Description: "Permanently deletes a comment and cannot be undone. " +
-			"Prefer adding a comment that corrects it."}, s.deleteComment)
 	}
 	addSkills(server)
 	return server
@@ -448,7 +448,7 @@ func (s *srv) deleteComment(ctx context.Context, in deleteCommentIn) (any, error
 	if err != nil {
 		return nil, err
 	}
-	return s.write(ctx, "", model.ScopeAdmin, func(tx *engine.Tx) (any, error) { return tx.DeleteComment(n, in.Comment) })
+	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.DeleteComment(n, in.Comment) })
 }
 
 func (s *srv) plan(ctx context.Context, in idIn) (any, error) {

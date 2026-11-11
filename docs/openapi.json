@@ -1276,7 +1276,7 @@
       "delete": {
         "operationId": "deleteComment",
         "summary": "Delete a comment permanently",
-        "description": "**Permanent: cannot be undone.** The event log keeps the original comment.added event.\n\nRequires `admin` scope.",
+        "description": "**Permanent: cannot be undone.** A write token deletes its own comments (by principal); an admin deletes any. Someone else's comment is `forbidden`. The event log keeps the original comment.added event.\n\nRequires `write` scope.",
         "tags": [
           "tickets"
         ],
@@ -1329,7 +1329,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-required-scope": "admin"
+        "x-required-scope": "write"
       }
     },
     "/v1/tickets/{id}/complete": {

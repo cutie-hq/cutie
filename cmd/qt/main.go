@@ -391,7 +391,7 @@ func commentCmd() *cobra.Command {
 func rmCmd() *cobra.Command {
 	var yes bool
 	var comment uint64
-	cmd := &cobra.Command{Use: "rm <id>", Short: "Permanently delete a ticket, or one of its comments (admin; cannot be undone)", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, a []string) error {
+	cmd := &cobra.Command{Use: "rm <id>", Short: "Permanently delete a ticket (admin), or a comment (yours, or any as admin); cannot be undone", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, a []string) error {
 		c := server() // the version must be current, not a replica's
 		if cmd.Flags().Changed("comment") {
 			if !yes && !confirm(fmt.Sprintf("Delete comment %d on %s? This cannot be undone. [y/N] ", comment, a[0])) {
@@ -413,7 +413,7 @@ func rmCmd() *cobra.Command {
 		return call(c, "DELETE", "/v1/tickets/"+url.PathEscape(t.ID)+"?if_version="+strconv.FormatUint(t.Version, 10), nil)
 	}}
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "skip the confirmation prompt")
-	cmd.Flags().Uint64Var(&comment, "comment", 0, "delete this comment (by id) instead of the ticket")
+	cmd.Flags().Uint64Var(&comment, "comment", 0, "delete this comment (by id) instead of the ticket; your own needs write scope, anyone's needs admin")
 	return cmd
 }
 

@@ -113,7 +113,7 @@ func (r *Replayer) Apply(e model.Event) error {
 		_ = json.Unmarshal(e.Payload, &body)
 		r.Comments = append(r.Comments, model.Comment{ID: p.Comment, N: n, Author: e.Actor, Body: body.Body, Seq: e.Seq, CreatedAt: e.TS})
 		s.nextComment = p.Comment + 1
-		s.setCommentOwner(p.Comment, n)
+		s.setCommentOwner(p.Comment, n, e.Actor)
 	case model.EvCommentDeleted:
 		r.dropComments(func(c model.Comment) bool { return c.ID == p.Comment })
 	case model.EvStatusesSet:
@@ -144,7 +144,7 @@ func (r *Replayer) Apply(e model.Event) error {
 func (r *Replayer) dropComments(drop func(model.Comment) bool) {
 	r.Comments = slices.DeleteFunc(r.Comments, func(c model.Comment) bool {
 		if drop(c) {
-			r.s.setCommentOwner(c.ID, 0)
+			r.s.setCommentOwner(c.ID, 0, "")
 			return true
 		}
 		return false

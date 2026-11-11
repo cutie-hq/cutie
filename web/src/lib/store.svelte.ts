@@ -227,6 +227,10 @@ class BoardStore {
 
 	canWrite = $derived(this.scope !== 'read');
 	isAdmin = $derived(this.scope === 'admin');
+	/** Comment delete: your own with write scope, anyone's as admin (the server decides; this hides the button). */
+	canDeleteComment(author: string) {
+		return this.isAdmin || (this.canWrite && author === this.me);
+	}
 	/** A stale tab: the UI bundle and the server are different known builds. */
 	versionMismatch = $derived(
 		this.serverVersion !== 'dev' && this.uiVersion !== 'dev' && this.serverVersion !== this.uiVersion
@@ -672,7 +676,7 @@ class BoardStore {
 		}
 	}
 
-	/** Permanently delete a comment (admin). */
+	/** Permanently delete a comment (your own, or any as admin). */
 	async deleteComment(n: number, id: number) {
 		try {
 			await this.backend.deleteComment(n, id);

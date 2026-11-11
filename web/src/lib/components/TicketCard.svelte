@@ -5,7 +5,10 @@
 	import LeaseBar from './LeaseBar.svelte';
 	import PriorityGlyph from './PriorityGlyph.svelte';
 	import LabelChip from './LabelChip.svelte';
+	import EpicProgress from './EpicProgress.svelte';
+	import ParentChip from './ParentChip.svelte';
 	import Link2 from '@lucide/svelte/icons/link-2';
+	import Layers from '@lucide/svelte/icons/layers';
 
 	let { n }: { n: number } = $props();
 
@@ -13,6 +16,9 @@
 	const status = $derived(t ? board.statusById.get(t.status_id) : undefined);
 	const blocked = $derived(t ? board.blockedBy(t).length : 0);
 	const touch = $derived(board.touched.get(n));
+	// Epics: progress replaces the labels; containers aren't claimable.
+	const pr = $derived(board.progress(n));
+	const container = $derived(board.isContainer(n));
 	const chips = $derived(
 		(t?.labels ?? []).flatMap((id) => {
 			const name = board.labelById.get(id)?.name;
@@ -35,6 +41,7 @@
 		class:ring-1={board.selected === n}
 		class:ring-signal={board.selected === n}
 		class:opacity-35={dnd.n === n}
+		class:epic={pr !== undefined && board.selected !== n}
 		class:opacity-70={status?.category === 'done' || status?.category === 'cancelled'}
 	>
 		{#key touch}
@@ -52,8 +59,13 @@
 			{#if board.pending.has(n)}
 				<span class="size-1.5 animate-pulse rounded-full bg-signal" title="Saving"></span>
 			{/if}
+			{#if pr}
+				<span class="ml-auto inline-flex items-center gap-1 text-[11.5px]"><Layers class="size-3.5 text-ink" />Epic</span>
+			{:else if t.lease && t.parent}
+				<ParentChip n={t.parent} short class="ml-auto" />
+			{/if}
 			{#if blocked}
-				<span class="ml-auto inline-flex items-center gap-0.5 text-[11.5px]" title="Blocked by {blocked} open {blocked === 1 ? 'ticket' : 'tickets'}">
+				<span class="inline-flex {pr || (t.lease && t.parent) ? '' : 'ml-auto'} items-center gap-0.5 text-[11.5px]" title="Blocked by {blocked} open {blocked === 1 ? 'ticket' : 'tickets'}">
 					<Link2 class="size-3" />
 					<span class="tnum">{blocked}</span>
 				</span>
@@ -67,12 +79,21 @@
 		<div class="relative mt-auto">
 			{#if t.lease}
 				<LeaseBar {n} lease={t.lease} />
+			{:else if pr}
+				<div class="mb-1.5 flex items-center text-[12px] leading-none">
+					<span class="tnum font-medium">{pr.done}/{pr.total - pr.cancelled} done</span>
+					{#if container}
+						<span class="ml-auto text-muted-ink" title="It has open children, so agents can’t claim it">Not claimable</span>
+					{/if}
+				</div>
+				<EpicProgress {pr} />
 			{:else}
 				<div class="flex items-center gap-1 overflow-hidden text-[11.5px] text-muted-ink">
-					{#each chips.slice(0, 2) as c (c.id)}
+					{#if t.parent}<ParentChip n={t.parent} class="min-w-0" />{/if}
+					{#each chips.slice(0, t.parent ? 1 : 2) as c (c.id)}
 						<LabelChip id={c.id} name={c.name} class="truncate" />
 					{/each}
-					{#if chips.length > 2}<span class="tnum">+{chips.length - 2}</span>{/if}
+					{#if chips.length > (t.parent ? 1 : 2)}<span class="tnum">+{chips.length - (t.parent ? 1 : 2)}</span>{/if}
 					{#if t.assignee}
 						<span class="ml-auto shrink-0 truncate pl-1">{t.assignee}</span>
 					{/if}
@@ -81,3 +102,12 @@
 		</div>
 	</div>
 {/if}
+
+<style>
+	/* An epic sits on a second sheet: it holds other tickets. */
+	.epic {
+		box-shadow:
+			3px 3px 0 -1px var(--surface),
+			3px 3px 0 0 var(--hairline);
+	}
+</style>

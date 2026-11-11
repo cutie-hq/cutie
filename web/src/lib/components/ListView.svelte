@@ -7,6 +7,8 @@
 	import VirtualList from './VirtualList.svelte';
 	import PriorityGlyph from './PriorityGlyph.svelte';
 	import LabelChip from './LabelChip.svelte';
+	import ParentChip from './ParentChip.svelte';
+	import Layers from '@lucide/svelte/icons/layers';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import Link2 from '@lucide/svelte/icons/link-2';
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
@@ -103,6 +105,7 @@
 							{#if t}
 								{@const st = board.statusById.get(t.status_id)}
 								{@const blocked = board.blockedBy(t).length}
+								{@const pr = board.progress(t.n)}
 								<!-- svelte-ignore a11y_click_events_have_key_events -->
 								<div
 									use:registerCard={t.n}
@@ -118,7 +121,10 @@
 									<PriorityGlyph p={t.priority} />
 									<span class="tnum text-muted-ink">{fmtId(t.n)}</span>
 									<span class="flex min-w-0 items-center gap-1.5">
+										{#if pr}<Layers class="size-3.5 shrink-0" aria-label="Epic" />{/if}
 										<span class="truncate font-medium" class:line-through={st?.category === 'cancelled'}>{t.title}</span>
+										{#if pr}<span class="tnum shrink-0 text-[12px] text-muted-ink">{pr.done}/{pr.total - pr.cancelled} done</span>{/if}
+										{#if t.parent}<ParentChip n={t.parent} short />{/if}
 										{#if board.pending.has(t.n)}<span class="size-1.5 shrink-0 animate-pulse rounded-full bg-signal"></span>{/if}
 									</span>
 									<span class="flex items-center gap-1.5 truncate">

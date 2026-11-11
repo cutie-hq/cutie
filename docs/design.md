@@ -658,6 +658,21 @@ draft above. Where they conflict, this section wins.
   `localStorage`) behind it, and closing goes to that view. The side panel
   has no URL; its width is a viewport fraction in `localStorage`
   (`qt.panelWidth`).
+- **Epics in the web UI are a convention, not a concept** (T-17). An epic is
+  a ticket with children; a container is one with an unsatisfied child,
+  which the engine refuses to claim. The board store derives a parent →
+  children index, each epic's progress over its descendant leaves by
+  category, and a dependents index, once per applied batch; nothing is
+  stored or sent. Epic cards show progress in place of labels and "not
+  claimable" only while they are containers (a leased epic shows its
+  lease); a child's card carries a parent chip. The panel shows the parent
+  chain, edits the parent (writers), and for an epic lists its **Plan** in
+  the same waves `get_plan` returns: all open descendants, layered by open
+  dependencies inside the set, ordered by id, done ones set aside. The UI's
+  "ready" is claimable in the ticket's current status (not done, not
+  leased, no open dependency, no open child), since the snapshot does not
+  carry the workspace `ready_status`. The board and list filter to one
+  epic's subtree, and can hide the epics themselves.
 - **The build is visible in the UI.** `qt` and the web bundle are both
   stamped with the short git commit at build time (`-ldflags -X
   main.version`, Vite `define __QT_VERSION__`; `dev` without git info).

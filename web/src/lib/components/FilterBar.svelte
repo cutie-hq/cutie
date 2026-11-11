@@ -7,9 +7,30 @@
 	import Check from '@lucide/svelte/icons/check';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import X from '@lucide/svelte/icons/x';
+	import Layers from '@lucide/svelte/icons/layers';
+	import { fmtId } from '$lib/types';
 
 	const chip =
 		'inline-flex h-8 items-center gap-1.5 rounded-md border border-hairline bg-surface px-2.5 text-[12.5px] text-muted-ink hover:text-ink data-[on=true]:border-ink/40 data-[on=true]:text-ink';
+
+	// Epics in tree order (each followed by its sub-epics), with their depth.
+	const epics = $derived.by(() => {
+		const kids = board.tree.kids;
+		const out: { n: number; depth: number }[] = [];
+		const visit = (n: number, depth: number) => {
+			out.push({ n, depth });
+			for (const k of kids.get(n) ?? []) if (kids.has(k) && depth < 8) visit(k, depth + 1);
+		};
+		const roots = [...kids.keys()].filter((n) => {
+			const p = board.tickets.get(n)?.parent;
+			return !p || !kids.has(p);
+		});
+		for (const n of roots.sort((a, b) => a - b)) visit(n, 0);
+		return out;
+	});
+	const epicText = $derived(
+		board.epicFilter !== null ? `In ${fmtId(board.epicFilter)} ${board.tickets.get(board.epicFilter)?.title ?? ''}` : board.hideEpics ? 'Epics hidden' : 'Epics'
+	);
 
 	const labelText = $derived(
 		board.labelFilter.length === 0
@@ -74,6 +95,39 @@
 						<Command.Item value={a} onSelect={() => (board.assigneeFilter = a)}>
 							<Check class="size-3.5 {board.assigneeFilter === a ? '' : 'invisible'}" />
 							<span class:text-signal={board.isAgent(a)}>{a}</span>
+						</Command.Item>
+					{/each}
+				</Command.List>
+			</Command.Root>
+		</Popover.Content>
+	</Popover.Root>
+
+	<Popover.Root>
+		<Popover.Trigger class="{chip} max-w-64" data-on={board.epicFilter !== null || board.hideEpics}>
+			<Layers class="size-3.5 shrink-0" />
+			<span class="truncate">{epicText}</span>
+			<ChevronDown class="size-3 shrink-0" />
+		</Popover.Trigger>
+		<Popover.Content class="w-80 p-0" align="start">
+			<Command.Root>
+				<Command.Input placeholder="Find an epic" />
+				<Command.List>
+					<Command.Empty>No epic by that name.</Command.Empty>
+					<Command.Item value="__all" onSelect={() => (board.epicFilter = null)}>
+						<Check class="size-3.5 {board.epicFilter === null ? '' : 'invisible'}" /> All tickets
+					</Command.Item>
+					<Command.Item value="__hide" onSelect={() => (board.hideEpics = !board.hideEpics)}>
+						<Check class="size-3.5 {board.hideEpics ? '' : 'invisible'}" /> Hide the epics themselves
+					</Command.Item>
+					<Command.Separator />
+					{#each epics as e (e.n)}
+						{@const et = board.tickets.get(e.n)}
+						<Command.Item value="{fmtId(e.n)} {et?.title ?? ''}" onSelect={() => (board.epicFilter = board.epicFilter === e.n ? null : e.n)}>
+							<Check class="size-3.5 shrink-0 {board.epicFilter === e.n ? '' : 'invisible'}" />
+							<span class="flex min-w-0 items-center gap-1.5" style:padding-left="{e.depth * 14}px">
+								<span class="tnum shrink-0 text-muted-ink">{fmtId(e.n)}</span>
+								<span class="truncate">{et?.title}</span>
+							</span>
 						</Command.Item>
 					{/each}
 				</Command.List>

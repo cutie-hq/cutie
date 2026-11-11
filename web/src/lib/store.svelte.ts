@@ -685,6 +685,55 @@ class BoardStore {
 		return out;
 	}
 
+	/**
+	 * get_plan's waves, computed the way the engine does (engine/graph.go
+	 * Plan): every descendant of root, satisfied ones set aside as done, the
+	 * rest layered by Kahn's algorithm over open dependencies inside the set,
+	 * ordered by id within a wave.
+	 */
+	plan(root: number): { waves: number[][]; done: number[] } {
+		const kids = this.tree.kids;
+		const deps = this.tree.dependents;
+		return untrack(() => {
+			const nodes: number[] = [];
+			const seen = new Set([root]);
+			const queue = [...(kids.get(root) ?? [])];
+			while (queue.length) {
+				const n = queue.shift()!;
+				if (seen.has(n)) continue;
+				seen.add(n);
+				nodes.push(n);
+				queue.push(...(kids.get(n) ?? []));
+			}
+			const done: number[] = [];
+			const open: number[] = [];
+			for (const n of nodes) {
+				const t = this.tickets.get(n);
+				if (t && this.satisfies(t.status_id)) done.push(n);
+				else if (t) open.push(n);
+			}
+			const inSet = new Set(open);
+			const indeg = new Map<number, number>();
+			for (const n of open)
+				for (const d of this.tickets.get(n)!.depends_on ?? []) if (inSet.has(d)) indeg.set(n, (indeg.get(n) ?? 0) + 1);
+			const waves: number[][] = [];
+			let frontier = open.filter((n) => !indeg.get(n)).sort((a, b) => a - b);
+			while (frontier.length) {
+				waves.push(frontier);
+				const next: number[] = [];
+				for (const n of frontier)
+					for (const x of deps.get(n) ?? []) {
+						if (!inSet.has(x)) continue;
+						const k = indeg.get(x)! - 1;
+						indeg.set(x, k);
+						if (k === 0) next.push(x);
+					}
+				frontier = next.sort((a, b) => a - b);
+			}
+			return { waves, done: done.sort((a, b) => a - b) };
+		});
+	}
+
 	/** Has children: shown as an epic. */
 	isEpic(n: number) {
 		return this.tree.kids.has(n);

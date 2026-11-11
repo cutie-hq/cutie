@@ -180,8 +180,10 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   order within a status is claim order (priority, then age).
 - Read-only scope hides/disables every write affordance (`board.canWrite`);
   statuses need `board.isAdmin`.
-- Routes: `(app)/` holds board, list and settings behind the backend boot;
-  `/signin` stands alone.
+- Routes: `(app)/` holds board, list, graph and settings behind the backend
+  boot; `/signin` stands alone.
+- The graph view lays out in a web worker (`lib/graph/layout.ts`, pure: type
+  imports only, since the worker bundle gets no SvelteKit plugins).
 - npm dependencies are pinned to exact versions.
 
 ## Verifying changes

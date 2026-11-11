@@ -176,9 +176,11 @@ export class Keyed<V> {
 const idQuery = (q: string) => /^t?-?(\d+)$/i.exec(q)?.[1];
 
 const LAST_VIEW = 'qt.lastView';
-function storedView(): 'board' | 'list' {
+type View = 'board' | 'list' | 'graph';
+function storedView(): View {
 	try {
-		return localStorage.getItem(LAST_VIEW) === 'list' ? 'list' : 'board';
+		const v = localStorage.getItem(LAST_VIEW);
+		return v === 'list' || v === 'graph' ? v : 'board';
 	} catch {
 		return 'board';
 	}
@@ -235,8 +237,8 @@ class BoardStore {
 	open = $state<number | null>(null);
 	/** How the open ticket shows: the side panel, or the full view over the board. */
 	view = $state<'panel' | 'full'>('panel');
-	/** Board or list, whichever was shown last: drawn behind a fresh /tickets/T-n. */
-	lastView = $state<'board' | 'list'>(storedView());
+	/** Board, list or graph, whichever was shown last: drawn behind a fresh /tickets/T-n. */
+	lastView = $state<View>(storedView());
 	creating = $state(false);
 	palette = $state(false);
 	listSort = $state<ListSort>('priority');
@@ -940,7 +942,7 @@ class BoardStore {
 		this.view = this.view === 'full' ? 'panel' : 'full';
 	}
 
-	rememberView(v: 'board' | 'list') {
+	rememberView(v: View) {
 		this.lastView = v;
 		try {
 			localStorage.setItem(LAST_VIEW, v);

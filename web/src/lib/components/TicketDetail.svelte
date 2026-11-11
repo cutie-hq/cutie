@@ -13,6 +13,8 @@
 	import Markdown from './Markdown.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import EpicProgress from './EpicProgress.svelte';
+	import { graph } from '$lib/graph/state.svelte';
+	import Crosshair from '@lucide/svelte/icons/crosshair';
 	import Layers from '@lucide/svelte/icons/layers';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import X from '@lucide/svelte/icons/x';
@@ -200,6 +202,23 @@
 			aria-label="Title"
 		></textarea>
 
+		{#if graph.mounted}
+			<div class="mt-2 flex flex-wrap gap-1.5 px-1.5">
+				<button
+					class="inline-flex h-7 items-center gap-1.5 rounded-md border border-hairline px-2 text-[12.5px] text-muted-ink hover:text-ink"
+					class:!text-ink={graph.focus === n}
+					aria-pressed={graph.focus === n}
+					onclick={() => (graph.focus = graph.focus === n ? null : n)}
+				>
+					<Crosshair class="size-3.5" /> {graph.focus === n ? 'Show the whole graph' : 'Show only its chain'}
+				</button>
+				{#if graph.expandable.has(n)}
+					<button class="inline-flex h-7 items-center gap-1.5 rounded-md border border-hairline px-2 text-[12.5px] text-muted-ink hover:text-ink" onclick={() => graph.toggle(n)}>
+						<Layers class="size-3.5" /> {graph.open.has(n) ? 'Collapse to one card' : 'Show its tickets'}
+					</button>
+				{/if}
+			</div>
+		{/if}
 		{#if blocked.length}
 			<div class="mt-2 flex items-center gap-2 rounded-md bg-muted px-3 py-2 text-[12.5px]">
 				<Link2 class="size-3.5 text-muted-ink" />

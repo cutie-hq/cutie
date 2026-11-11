@@ -24,6 +24,7 @@
 		...(board.canWrite ? [{ label: 'New ticket', key: 'C', run: () => (board.creating = true) }] : []),
 		{ label: 'Go to board', key: 'B', run: () => goto('/board') },
 		{ label: 'Go to list', key: 'L', run: () => goto('/list') },
+		{ label: 'Go to graph', key: 'G', run: () => goto('/graph') },
 		{ label: 'Workspace settings', key: '', run: () => goto('/settings') },
 		{ label: 'Toggle dark theme', key: '', run: toggleMode },
 		// The simulator's agents only exist in dev:mock; a real server's agents can't be paused.

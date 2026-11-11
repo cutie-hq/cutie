@@ -10,6 +10,7 @@ import type { Priority } from '$lib/types';
  *   enter    open ticket         esc  close / clear
  *   c        new ticket          /    filter
  *   b / l    board / list        [ ]  move to previous / next status
+ *   g        graph
  *   1–4      set priority P0–P3   f    full view / side panel
  *
  * Inside the full view (a dialog) only f works, so it toggles back.
@@ -84,6 +85,9 @@ export function onKey(e: KeyboardEvent) {
 		case 'l':
 			goto('/list');
 			break;
+		case 'g':
+			goto('/graph');
+			break;
 		case 'Escape':
 			if (board.open !== null) board.closeTicket();
 			else board.selected = null;
@@ -101,11 +105,13 @@ export function onKey(e: KeyboardEvent) {
 		case 'ArrowDown':
 			if (onBoard) boardMove(0, 1);
 			else if (onList) listMove(1);
+			else handled = false;
 			break;
 		case 'k':
 		case 'ArrowUp':
 			if (onBoard) boardMove(0, -1);
 			else if (onList) listMove(-1);
+			else handled = false;
 			break;
 		case 'ArrowLeft':
 		case 'ArrowRight':

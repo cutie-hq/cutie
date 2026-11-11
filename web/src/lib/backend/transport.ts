@@ -33,7 +33,7 @@ export interface Backend {
 	deleteTicket(n: number, ifVersion: number): Promise<void>;
 	comments(n: number): Promise<Comment[]>;
 	addComment(n: number, body: string): Promise<Comment>;
-	/** Permanent (admin only). */
+	/** Permanent: your own comment, or any as admin. */
 	deleteComment(n: number, id: number): Promise<void>;
 	history(n: number): Promise<Change[]>;
 	putStatuses(statuses: Status[]): Promise<Status[]>;

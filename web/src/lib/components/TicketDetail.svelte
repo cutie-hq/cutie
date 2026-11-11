@@ -102,7 +102,8 @@
 		}
 	}
 
-	// Deletes are permanent and admin-only; both ask first.
+	// Deletes are permanent and both ask first. Ticket delete is admin-only;
+	// comment delete is the author's or an admin's.
 	let confirmDelete = $state(false);
 	let doomedComment = $state<Comment | null>(null);
 

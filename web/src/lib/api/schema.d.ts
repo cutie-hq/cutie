@@ -433,9 +433,9 @@ export interface paths {
         post?: never;
         /**
          * Delete a comment permanently
-         * @description **Permanent: cannot be undone.** The event log keeps the original comment.added event.
+         * @description **Permanent: cannot be undone.** A write token deletes its own comments (by principal); an admin deletes any. Someone else's comment is `forbidden`. The event log keeps the original comment.added event.
          *
-         *     Requires `admin` scope.
+         *     Requires `write` scope.
          */
         delete: operations["deleteComment"];
         options?: never;

@@ -399,7 +399,16 @@ func TestHTTPDelete(t *testing.T) {
 		t.Fatalf("history after comment delete: %d %s", r.code, r.raw)
 	}
 
-	// A write token is forbidden and told to cancel instead.
+	// A write token deletes its own comment, not someone else's.
+	e.do(e.admin, "POST", "/v1/tickets/T-3/comments", map[string]any{"body": "admin's"}) // comment 3
+	if r := e.do(e.agent, "DELETE", "/v1/tickets/T-3/comments/3", nil); r.code != 403 || !strings.Contains(r.raw, "only the comment's author or an admin") {
+		t.Fatalf("someone else's comment: %d %s", r.code, r.raw)
+	}
+	if r := e.do(e.agent, "DELETE", "/v1/tickets/T-3/comments/1", nil); r.code != 200 {
+		t.Fatalf("own comment: %d %s", r.code, r.raw)
+	}
+
+	// A write token is forbidden to delete a ticket and told to cancel instead.
 	r := e.do(e.agent, "DELETE", "/v1/tickets/T-3?if_version=1", nil)
 	if r.code != 403 || !strings.Contains(r.raw, "cancel it instead") {
 		t.Fatalf("write token: %d %s", r.code, r.raw)

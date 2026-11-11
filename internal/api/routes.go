@@ -168,10 +168,10 @@ func (s *Server) routes() []route {
 			Body: commentReq{}, Resp: engine.CommentResult{}, Status: http.StatusCreated,
 		},
 		{
-			Method: "DELETE", Path: "/v1/tickets/{id}/comments/{comment}", Handler: s.deleteComment, Scope: model.ScopeAdmin, Idempotent: true,
-			ScopeHint: engine.OwnCommentHint,
-			Tag:       "tickets", ID: "deleteComment", Summary: "Delete a comment permanently",
-			Desc: "**Permanent: cannot be undone.** The event log keeps the original comment.added event.",
+			Method: "DELETE", Path: "/v1/tickets/{id}/comments/{comment}", Handler: s.deleteComment, Scope: model.ScopeWrite, Idempotent: true,
+			Tag: "tickets", ID: "deleteComment", Summary: "Delete a comment permanently",
+			Desc: "**Permanent: cannot be undone.** A write token deletes its own comments (by principal); an admin deletes any. " +
+				"Someone else's comment is `forbidden`. The event log keeps the original comment.added event.",
 			Resp: engine.DeleteResult{},
 		},
 		{

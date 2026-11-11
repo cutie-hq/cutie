@@ -170,11 +170,16 @@ func TestOpenAPIConformance(t *testing.T) {
 	call("GET /v1/changes", e.agent, "/v1/changes?since=0&limit=50", "", 200)
 
 	call("POST /v1/tickets", e.agent, "/v1/tickets", `{"title":"Oops"}`, 201)
-	r := call("POST /v1/tickets/{id}/comments", e.agent, "/v1/tickets/T-5/comments", `{"body":"typo"}`, 201)
+	// Comment delete: the author (write) or an admin.
+	r := call("POST /v1/tickets/{id}/comments", e.admin, "/v1/tickets/T-5/comments", `{"body":"admin's"}`, 201)
 	cid := strconv.Itoa(int(r.body["comment"].(float64)))
+	call("DELETE /v1/tickets/{id}/comments/{comment}", e.read, "/v1/tickets/T-5/comments/"+cid, "", 403)
 	call("DELETE /v1/tickets/{id}/comments/{comment}", e.agent, "/v1/tickets/T-5/comments/"+cid, "", 403)
 	call("DELETE /v1/tickets/{id}/comments/{comment}", e.admin, "/v1/tickets/T-5/comments/"+cid, "", 200)
-	call("DELETE /v1/tickets/{id}/comments/{comment}", e.admin, "/v1/tickets/T-5/comments/"+cid, "", 404)
+	r = call("POST /v1/tickets/{id}/comments", e.agent, "/v1/tickets/T-5/comments", `{"body":"typo"}`, 201)
+	cid = strconv.Itoa(int(r.body["comment"].(float64)))
+	call("DELETE /v1/tickets/{id}/comments/{comment}", e.agent, "/v1/tickets/T-5/comments/"+cid, "", 200)
+	call("DELETE /v1/tickets/{id}/comments/{comment}", e.agent, "/v1/tickets/T-5/comments/"+cid, "", 404)
 	call("DELETE /v1/tickets/{id}", e.agent, "/v1/tickets/T-5?if_version=1", "", 403)
 	call("DELETE /v1/tickets/{id}", e.admin, "/v1/tickets/T-5", "", 400)
 	call("DELETE /v1/tickets/{id}", e.admin, "/v1/tickets/T-3?if_version=1", "", 409) // has a child
@@ -351,7 +356,7 @@ func TestOpenAPIScopes(t *testing.T) {
 	// Pinned independently of the route table: dropping Scope from one of
 	// these routes must fail here, not just change the golden file.
 	admin := []string{
-		"DELETE /v1/tickets/{id}", "DELETE /v1/tickets/{id}/comments/{comment}",
+		"DELETE /v1/tickets/{id}",
 		"DELETE /v1/tokens/{id}", "GET /v1/tokens", "PATCH /v1/settings",
 		"POST /v1/labels", "POST /v1/tokens", "PUT /v1/statuses",
 	}

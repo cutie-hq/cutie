@@ -53,6 +53,8 @@ export interface Snapshot {
 	statuses: Status[];
 	labels: Label[];
 	tickets: Ticket[];
+	/** The workspace's ready status (by name): where claim_next takes work from. */
+	readyStatus: string;
 }
 
 export interface TicketPatch {

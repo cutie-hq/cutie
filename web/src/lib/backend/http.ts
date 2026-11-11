@@ -23,6 +23,7 @@ import type {
 	QueryResult,
 	ServerEvent,
 	SessionRequest,
+	SettingsView,
 	SnapshotResponse,
 	StatusesRequest,
 	StatusesResponse,
@@ -91,7 +92,10 @@ export class HttpBackend implements Backend {
 	// ── snapshot ───────────────────────────────────────────────────────────
 
 	async load(): Promise<Snapshot> {
-		const s = await this.req<SnapshotResponse>('GET', '/v1/snapshot');
+		const [s, settings] = await Promise.all([
+			this.req<SnapshotResponse>('GET', '/v1/snapshot'),
+			this.req<SettingsView>('GET', '/v1/settings')
+		]);
 		this.tickets.clear();
 		this.freshLabels = [];
 		this.statuses = s.statuses;
@@ -128,7 +132,8 @@ export class HttpBackend implements Backend {
 			version: s.version,
 			statuses: s.statuses,
 			labels,
-			tickets: [...this.tickets.values()]
+			tickets: [...this.tickets.values()],
+			readyStatus: settings.ready_status
 		};
 	}
 

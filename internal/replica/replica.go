@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sync"
@@ -287,7 +288,15 @@ func (r *Replica) Handler() http.Handler {
 		})
 		write(w, v, err)
 	})
-	return mux
+	// Like the server, refuse a query string that r.URL.Query() would
+	// partly drop, rather than answer a wider read (T-51).
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if _, err := url.ParseQuery(req.URL.RawQuery); err != nil {
+			write(w, nil, model.Invalid("malformed query: %v", err))
+			return
+		}
+		mux.ServeHTTP(w, req)
+	})
 }
 
 // Serve listens on a unix socket until ctx ends.

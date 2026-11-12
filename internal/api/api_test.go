@@ -347,6 +347,45 @@ func TestChangesCursorReset(t *testing.T) {
 	}
 }
 
+// A query string with a pair url.ParseQuery can't decode (a bad escape, a ;
+// separator) is rejected on every route rather than dropped, which would
+// silently widen a filter or reset a cursor to "now" (T-51).
+func TestMalformedQuery(t *testing.T) {
+	e := newEnv(t)
+	for _, ls := range []string{`["kind:bug"]`, `["kind:feature"]`} {
+		if r := e.do(e.agent, "POST", "/v1/tickets", `{"title":"t","labels":`+ls+`}`); r.code != 201 {
+			t.Fatalf("create: %d %s", r.code, r.raw)
+		}
+	}
+	if r := e.do(e.read, "GET", "/v1/tickets?label=kind:bug", nil); r.code != 200 || len(r.body["items"].([]any)) != 1 {
+		t.Fatalf("well-formed filter: %d %s", r.code, r.raw)
+	}
+	for _, c := range []struct{ tok, method, path string }{
+		{e.read, "GET", "/v1/tickets?label=kind:bug%"},
+		{e.read, "GET", "/v1/tickets?label=kind:bug;label=x"},
+		{e.read, "GET", "/v1/tickets?label=kind:bug&status=%zz"},
+		{e.read, "GET", "/v1/tickets/T-1?fields=all%"},
+		{e.read, "GET", "/v1/changes?since=%zz"},
+		{e.read, "GET", "/v1/changes?wait=1s&since=1;"},
+		{e.read, "GET", "/v1/ws?since=1%"},
+		{e.read, "GET", "/v1/labels?in=kind:*%"},
+		{e.admin, "DELETE", "/v1/tickets/T-2?if_version=1;"},
+		{"", "DELETE", "/v1/session?x=%"},
+	} {
+		if r := e.do(c.tok, c.method, c.path, nil); r.code != 400 || r.errCode() != model.CodeInvalid {
+			t.Errorf("%s %s: got %d %s, want 400 invalid", c.method, c.path, r.code, r.raw)
+		}
+	}
+	// The delete above was refused, not applied.
+	if r := e.do(e.read, "GET", "/v1/tickets/T-2", nil); r.code != 200 {
+		t.Errorf("T-2 after a refused delete: %d %s", r.code, r.raw)
+	}
+	// Authentication still comes first.
+	if r := e.do("", "GET", "/v1/tickets?label=%", nil); r.code != 401 {
+		t.Errorf("no token: got %d %s, want 401", r.code, r.raw)
+	}
+}
+
 // Served skills are byte-identical to `qt skill install` output (stamped
 // with the server's version), so edit detection works however they arrive.
 func TestSkillsServedAsInstalled(t *testing.T) {

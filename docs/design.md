@@ -708,7 +708,10 @@ draft above. Where they conflict, this section wins.
   bundle from a different known build than the server is flagged so a
   stale tab gets reloaded.
 - **Strict input.** Unknown JSON fields are rejected (HTTP and batch ops),
-  so agent typos like `depends` for `depends_on` fail loudly.
+  so agent typos like `depends` for `depends_on` fail loudly. So is a
+  malformed query string (a bad `%` escape, a `;` separator) on every route
+  and on the `qt sync` replica: 400 `invalid`, where Go's `r.URL.Query()`
+  would drop the pair and widen the filter or reset `since` (T-51).
 - **The label list filters by pattern** (T-47).
   `GET /v1/labels?in=sprint:*&in=area:*&not_in=found-in:*` takes repeatable
   (or comma-list) `in` / `not_in` patterns: an exact name, `key:*` for any

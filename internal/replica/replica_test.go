@@ -107,6 +107,31 @@ func TestReplicaCacheTornTail(t *testing.T) {
 	}
 }
 
+// The local API refuses a query it would partly drop, like the server (T-51).
+func TestReplicaMalformedQuery(t *testing.T) {
+	cache := filepath.Join(t.TempDir(), "r.jsonl")
+	ev := `{"seq":1,"ts":"2026-11-06T00:00:00Z","actor":"a","type":"ticket.created","id":"T-1","data":{"title":"A","status":"todo","status_id":2,"priority":2,"version":1}}` + "\n"
+	if err := os.WriteFile(cache, []byte(ev), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := replica.Open(nil, cache, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]int{
+		"/v1/tickets?status=todo":     200,
+		"/v1/tickets?status=todo%":    400,
+		"/v1/tickets?status=todo;x=1": 400,
+		"/v1/tickets/T-1?fields=all%": 400,
+	} {
+		rec := httptest.NewRecorder()
+		r.Handler().ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != want {
+			t.Errorf("%s: got %d %s, want %d", path, rec.Code, rec.Body, want)
+		}
+	}
+}
+
 // When the server's history changes under the replica (restored from a
 // backup), the replica discards its cache and rebuilds instead of serving
 // the old history's tickets under reused ids.

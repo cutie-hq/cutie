@@ -62,9 +62,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	mux.Handle("GET /v1/openapi.json", s.instrument("GET /v1/openapi.json", http.HandlerFunc(s.serveOpenAPI)))
 	for _, rt := range s.routes() {
-		h := s.auth(rt.scope(), rt.ScopeHint, rt.Handler)
+		h := s.auth(rt.scope(), rt.ScopeHint, strictQuery(rt.Handler))
 		if rt.Public {
-			h = unauthenticated(rt.Handler)
+			h = unauthenticated(strictQuery(rt.Handler))
 		}
 		mux.Handle(rt.pattern(), s.instrument(rt.pattern(), h))
 	}
@@ -229,6 +229,18 @@ func unauthenticated(h func(w http.ResponseWriter, r *http.Request) error) http.
 			writeErr(w, err)
 		}
 	})
+}
+
+// strictQuery rejects a query string url.ParseQuery can't decode (a bad
+// escape, a ; separator). r.URL.Query() would drop those pairs, so a typo'd
+// filter would silently widen the result (T-51).
+func strictQuery(h func(w http.ResponseWriter, r *http.Request) error) func(w http.ResponseWriter, r *http.Request) error {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		if _, err := url.ParseQuery(r.URL.RawQuery); err != nil {
+			return model.Invalid("malformed query: %v", err).WithHint("percent-encode values (%25 for %) and separate pairs with &")
+		}
+		return h(w, r)
+	}
 }
 
 // authHTTP guards non-browser surfaces (MCP): bearer tokens only.

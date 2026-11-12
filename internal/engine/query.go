@@ -64,7 +64,7 @@ func (s *State) compile(q *Query) (*roaring.Bitmap, error) {
 	}
 	for _, raw := range q.Labels {
 		l := NormalizeLabel(raw)
-		if k, ok := strings.CutSuffix(l, ":*"); ok {
+		if k, ok := keyWildcard(l); ok {
 			u := roaring.New()
 			for _, id := range s.labelsByKey[k] {
 				if x := s.byLabel[id]; x != nil {

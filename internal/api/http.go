@@ -972,8 +972,22 @@ func (s *Server) putStatuses(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) getLabels(w http.ResponseWriter, r *http.Request) error {
+	q := r.URL.Query()
+	for k := range q {
+		if k != "in" && k != "not_in" {
+			return model.Invalid("unknown parameter %q", k).WithHint("filter with in and not_in, e.g. ?in=sprint:*&not_in=sprint:old")
+		}
+	}
+	in, err := engine.ParseLabelPatterns(q["in"])
+	if err != nil {
+		return err
+	}
+	notIn, err := engine.ParseLabelPatterns(q["not_in"])
+	if err != nil {
+		return err
+	}
 	v, err := s.Svc.Read(r.Context(), actor(r), func(st *engine.State) (any, error) {
-		return labelsResp{Labels: st.Labels()}, nil
+		return labelsResp{Labels: engine.FilterLabels(st.Labels(), in, notIn)}, nil
 	})
 	if err != nil {
 		return err

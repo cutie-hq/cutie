@@ -111,6 +111,10 @@ code: `GET /v1/openapi.json`, also committed as
 request/response type, run `make openapi` (it also regenerates the web UI's
 TypeScript types); `make test` fails while the committed spec is stale.
 
+`GET /v1/labels` lists labels with usage counts; narrow it with repeatable
+`in` / `not_in` patterns (an exact name, `key:*`, or a trailing `*` prefix),
+e.g. `/v1/labels?in=sprint:*&not_in=sprint:old`. `not_in` wins on overlap.
+
 ## Web UI
 
 A board, list and graph view of a workspace, live over a WebSocket. Epics

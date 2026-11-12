@@ -238,7 +238,8 @@ func (s *Server) routes() []route {
 		{
 			Method: "GET", Path: "/v1/labels", Handler: s.getLabels,
 			Tag: "workspace", ID: "listLabels", Summary: "List labels with counts",
-			Resp: labelsResp{},
+			Desc:  "Patterns: an exact name (kind:bug), key:* for any value of a key (sprint:*), or a trailing * for a plain prefix (spr*). `in` keeps labels matching any pattern (absent: all); `not_in` then drops labels matching any, so it wins on overlap. No match is an empty list. Other parameters and empty patterns are invalid.",
+			Query: labelsQuery{}, Resp: labelsResp{},
 		},
 		{
 			Method: "POST", Path: "/v1/labels", Handler: s.postLabels, Scope: model.ScopeAdmin, Idempotent: true,
@@ -388,6 +389,11 @@ type ticketQuery struct {
 	Cursor   string   `query:"cursor" jsonschema:"next_cursor from the previous page"`
 	Limit    int      `query:"limit"`
 	Fields   string   `query:"fields" jsonschema:"comma list of fields; +field adds to the defaults; all for everything (not comments)"`
+}
+
+type labelsQuery struct {
+	In    []string `query:"in" jsonschema:"keep labels matching any pattern (repeat or comma list)"`
+	NotIn []string `query:"not_in" jsonschema:"drop labels matching any pattern; applied after in"`
 }
 
 type deleteQuery struct {

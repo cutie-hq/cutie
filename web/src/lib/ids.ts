@@ -35,6 +35,16 @@ export function parseId(id: string | undefined | null): number | undefined {
 	return key ? byId.get(key) : undefined;
 }
 
+/**
+ * A linked id (/tickets/AUTH-12) → the UI's number. A well-formed id the
+ * board hasn't seen (deleted, a typo) is interned, so the full view can say
+ * it wasn't found; anything else → undefined.
+ */
+export function linkedId(id: string | undefined): number | undefined {
+	const key = id ? canonical(id) : undefined;
+	return key ? internId(key) : undefined;
+}
+
 /** "AUTH-12" → "AUTH". */
 export const prefixOf = (id: string) => id.slice(0, id.indexOf('-'));
 

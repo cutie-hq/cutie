@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import * as Select from '$lib/components/ui/select';
 	import { Button } from '$lib/components/ui/button';
@@ -21,9 +22,10 @@
 
 	const st = $derived(board.statusById.get(Number(status)));
 	const proj = $derived(board.projectById.get(Number(project)));
-	// Each time it opens: the project in view, else the first.
+	// Each time it opens: the project in view, else the first. Only on open: a
+	// project change while it is open must not swap the one the user chose.
 	$effect(() => {
-		if (board.creating) project = String(board.currentProject ?? board.projects[0]?.id ?? '');
+		if (board.creating) untrack(() => (project = String(board.currentProject ?? board.projects[0]?.id ?? '')));
 	});
 
 	async function submit(e: Event | null = null) {

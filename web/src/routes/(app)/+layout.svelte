@@ -2,7 +2,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { goto, pushState, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
-	import { fmtId, parseId } from '$lib/types';
+	import { fmtId, linkedId, parseId } from '$lib/types';
 	import { board } from '$lib/store.svelte';
 	import { HttpBackend } from '$lib/backend/http';
 	import { onKey } from '$lib/keys';
@@ -55,7 +55,7 @@
 	let urlRead = $state(false);
 	$effect(() => {
 		if (!board.ready) return;
-		const routeId = onTicketRoute ? parseId(page.params.id) : undefined;
+		const routeId = onTicketRoute ? linkedId(page.params.id) : undefined;
 		const shallow = page.state.ticket;
 		untrack(() => {
 			urlRead = true;

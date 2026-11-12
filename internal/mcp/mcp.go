@@ -108,6 +108,7 @@ func newServer(ctx context.Context, svc *api.Service, a model.Actor) *sdk.Server
 	add(server, &sdk.Tool{Name: "ticket_history", Description: "Everything that happened to one ticket (edits, status changes, leases, comments), oldest first.", Annotations: ro}, s.history)
 	add(server, &sdk.Tool{Name: "workspace_stats", Description: "Counts by status and category, plus ready, blocked and leased totals.", Annotations: ro}, s.stats)
 	add(server, &sdk.Tool{Name: "describe_workspace", Description: "Statuses (with categories), known labels with counts, and settings.", Annotations: ro}, s.describe)
+	add(server, &sdk.Tool{Name: "list_labels", Description: "Labels with counts. Patterns: name, key:*, or prefix*.", Annotations: ro}, s.labels)
 	// delete_ticket is listed only to admin sessions: write-scope agents
 	// never see it (or pay for its description). The HTTP API still answers
 	// a write token with forbidden and a hint to cancel.
@@ -487,6 +488,23 @@ type emptyIn struct{}
 
 func (s *srv) describe(ctx context.Context, _ emptyIn) (any, error) {
 	return s.svc.Vocabulary(ctx, s.actor)
+}
+
+type labelsIn struct {
+	In    []string `json:"in,omitempty" jsonschema:"keep any match (default: all)"`
+	NotIn []string `json:"not_in,omitempty" jsonschema:"drop any match; wins over in"`
+}
+
+type labelsOut struct {
+	Labels []engine.LabelInfo `json:"labels"`
+}
+
+func (s *srv) labels(ctx context.Context, in labelsIn) (any, error) {
+	ls, err := s.svc.Labels(ctx, s.actor, in.In, in.NotIn)
+	if err != nil {
+		return nil, err
+	}
+	return labelsOut{Labels: ls}, nil
 }
 
 type historyIn struct {

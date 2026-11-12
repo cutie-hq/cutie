@@ -344,3 +344,24 @@ func (s *Service) Stats(ctx context.Context, a model.Actor) (engine.Stats, error
 	}
 	return v.(engine.Stats), nil
 }
+
+// Labels returns the known labels with counts, kept when they match any of
+// in (all when in is empty) and dropped when they match any of notIn. Each
+// entry is a pattern or a comma list of them (engine.ParseLabelPatterns).
+func (s *Service) Labels(ctx context.Context, a model.Actor, in, notIn []string) ([]engine.LabelInfo, error) {
+	inP, err := engine.ParseLabelPatterns(in)
+	if err != nil {
+		return nil, err
+	}
+	notP, err := engine.ParseLabelPatterns(notIn)
+	if err != nil {
+		return nil, err
+	}
+	// Labels() is a copy: filter it after the read lock is released, so the
+	// client-sized pattern work never holds up the writer.
+	v, err := s.Read(ctx, a, func(st *engine.State) (any, error) { return st.Labels(), nil })
+	if err != nil {
+		return nil, err
+	}
+	return engine.FilterLabels(v.([]engine.LabelInfo), inP, notP), nil
+}

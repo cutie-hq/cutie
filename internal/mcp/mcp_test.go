@@ -68,7 +68,7 @@ func TestMCPAgentLoop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools.Tools) != 19 { // incl. delete_comment; delete_ticket is admin-only
+	if len(tools.Tools) != 20 { // incl. delete_comment; delete_ticket is admin-only
 		t.Fatalf("got %d tools", len(tools.Tools))
 	}
 
@@ -413,5 +413,100 @@ func TestMCPDeleteToolsAdminOnly(t *testing.T) {
 	}
 	if out, isErr := call("delete_ticket", map[string]any{"id": "T-1", "if_version": 1}); isErr || out != `{"id":"T-1","deleted":true}` {
 		t.Fatalf("delete_ticket: %s", out)
+	}
+}
+
+func TestMCPListLabels(t *testing.T) {
+	dir := t.TempDir()
+	ctl, err := control.Open(filepath.Join(dir, "system.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ctl.Close()
+	reg, err := tenant.NewRegistry(dir, tenant.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reg.Close()
+	w, _ := ctl.CreateWorkspace("acme")
+	writeTok, _, _ := ctl.CreateToken(w.ID, "agent-7", model.ScopeWrite)
+	readTok, _, _ := ctl.CreateToken(w.ID, "viewer", model.ScopeRead)
+	svc := &api.Service{Ctl: ctl, Reg: reg}
+	srv := httptest.NewServer((&api.Server{Svc: svc, MCP: mcp.Handler(svc, nil)}).Handler())
+	defer srv.Close() // runs after the sessions close: Close waits for open streams
+	var sessions []*sdk.ClientSession
+	defer func() {
+		for _, s := range sessions {
+			s.Close()
+		}
+	}()
+	ctx := context.Background()
+	connect := func(tok string) *sdk.ClientSession {
+		t.Helper()
+		c := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "0"}, nil)
+		s, err := c.Connect(ctx, &sdk.StreamableClientTransport{
+			Endpoint:   srv.URL + "/mcp",
+			HTTPClient: &http.Client{Transport: bearer{tok, http.DefaultTransport}},
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sessions = append(sessions, s)
+		return s
+	}
+	callAs := func(cs *sdk.ClientSession, name string, args any) (string, bool) {
+		t.Helper()
+		res, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: name, Arguments: args})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return res.Content[0].(*sdk.TextContent).Text, res.IsError
+	}
+	writer := connect(writeTok)
+	for _, ls := range [][]string{{"kind:bug", "sprint:1"}, {"kind:bug", "sprint:2"}, {"spring"}, {"found-in:qa"}} {
+		if out, isErr := callAs(writer, "create_ticket", map[string]any{"title": "t", "labels": ls}); isErr {
+			t.Fatalf("create: %s", out)
+		}
+	}
+
+	// A read-only session sees the tool, marked read-only.
+	reader := connect(readTok)
+	tools, err := reader.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tool *sdk.Tool
+	for _, tl := range tools.Tools {
+		if tl.Name == "list_labels" {
+			tool = tl
+		}
+	}
+	if tool == nil || tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
+		t.Fatalf("list_labels missing or not read-only: %+v", tool)
+	}
+
+	for _, c := range []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{}, `{"labels":[{"name":"kind:bug","count":2},{"name":"sprint:1","count":1},{"name":"sprint:2","count":1},{"name":"spring","count":1},{"name":"found-in:qa","count":1}]}`},
+		{map[string]any{"in": []string{"sprint:*"}}, `{"labels":[{"name":"sprint:1","count":1},{"name":"sprint:2","count":1}]}`},
+		{map[string]any{"in": []string{"spr*"}}, `{"labels":[{"name":"sprint:1","count":1},{"name":"sprint:2","count":1},{"name":"spring","count":1}]}`},
+		{map[string]any{"in": []string{"sprint:*", "kind:bug"}, "not_in": []string{"sprint:2"}}, `{"labels":[{"name":"kind:bug","count":2},{"name":"sprint:1","count":1}]}`},
+		{map[string]any{"not_in": []string{"kind:*", "sprint:*"}}, `{"labels":[{"name":"spring","count":1},{"name":"found-in:qa","count":1}]}`},
+		{map[string]any{"in": []string{"area:*"}}, `{"labels":[]}`},
+	} {
+		if out, isErr := callAs(reader, "list_labels", c.args); isErr || out != c.want {
+			t.Errorf("list_labels(%v) = %s, want %s", c.args, out, c.want)
+		}
+	}
+	for _, args := range []map[string]any{
+		{"in": []string{""}},
+		{"in": []string{"a*b"}},
+		{"not_in": []string{"a,,b"}},
+	} {
+		if out, isErr := callAs(reader, "list_labels", args); !isErr || !strings.Contains(out, `"code":"invalid"`) {
+			t.Errorf("list_labels(%v) = %s, want invalid", args, out)
+		}
 	}
 }

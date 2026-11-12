@@ -79,7 +79,9 @@ export interface paths {
         };
         /**
          * List labels with counts
-         * @description Requires `read` scope.
+         * @description Patterns: an exact name (kind:bug), key:* for any value of a key (sprint:*), or a trailing * for a plain prefix (spr*). `in` keeps labels matching any pattern (absent: all); `not_in` then drops labels matching any, so it wins on overlap. No match is an empty list. Other parameters and empty patterns are invalid.
+         *
+         *     Requires `read` scope.
          */
         get: operations["listLabels"];
         put?: never;
@@ -1220,7 +1222,12 @@ export interface operations {
     };
     listLabels: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description keep labels matching any pattern (repeat or comma list) */
+                in?: string[];
+                /** @description drop labels matching any pattern; applied after in */
+                not_in?: string[];
+            };
             header?: never;
             path?: never;
             cookie?: never;

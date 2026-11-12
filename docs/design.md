@@ -176,7 +176,7 @@ manually-set "blocked" status goes stale; a derived one can't.
 - Auto-created on first use.
 - **Convention: `key:value`** — `area:auth`, `type:bug`, `model:opus`. This
   covers ~90% of what custom fields are used for. Filters support key
-  wildcards: `area:*`.
+  wildcards: `area:*`. The label list filters by pattern too (§12).
 
 ### 4.2 Storage: interned
 
@@ -709,6 +709,20 @@ draft above. Where they conflict, this section wins.
   stale tab gets reloaded.
 - **Strict input.** Unknown JSON fields are rejected (HTTP and batch ops),
   so agent typos like `depends` for `depends_on` fail loudly.
+- **The label list filters by pattern** (T-47).
+  `GET /v1/labels?in=sprint:*&in=area:*&not_in=found-in:*` takes repeatable
+  (or comma-list) `in` / `not_in` patterns: an exact name, `key:*` for any
+  value of a key (the same rule `query_tickets` uses, shared in
+  `engine/labels.go`), or a trailing `*` for a plain prefix (`spr*`; a bare
+  `*` is everything). Patterns are normalised like labels. `in` keeps labels
+  matching any pattern (absent: all); `not_in` then drops any match, so it
+  wins on overlap. Counts and the response shape are unchanged, and no match
+  is `{"labels":[]}`. An empty pattern, a `*` anywhere but the end, a
+  malformed query string (a bad `%` escape or a `;`) or any other query
+  parameter is `invalid`; the filtering runs outside the workspace read
+  lock. `query_tickets` is unchanged: its
+  label filter still takes exact names and `key:*` only. The MCP tool and
+  the CLI don't expose the filters yet.
 - **Reads may run up to one group commit ahead of durability.** Readers see
   memory, which is updated just before the batch commits. Anything an agent
   acts on (claim, CAS write, complete) is only returned after commit, and

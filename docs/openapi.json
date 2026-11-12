@@ -231,9 +231,33 @@
       "get": {
         "operationId": "listLabels",
         "summary": "List labels with counts",
-        "description": "Requires `read` scope.",
+        "description": "Patterns: an exact name (kind:bug), key:* for any value of a key (sprint:*), or a trailing * for a plain prefix (spr*). `in` keeps labels matching any pattern (absent: all); `not_in` then drops labels matching any, so it wins on overlap. No match is an empty list. Other parameters and empty patterns are invalid.\n\nRequires `read` scope.",
         "tags": [
           "workspace"
+        ],
+        "parameters": [
+          {
+            "name": "in",
+            "in": "query",
+            "description": "keep labels matching any pattern (repeat or comma list)",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "not_in",
+            "in": "query",
+            "description": "drop labels matching any pattern; applied after in",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
         ],
         "responses": {
           "200": {

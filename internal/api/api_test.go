@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -495,5 +496,66 @@ func TestSearchTooBroad(t *testing.T) {
 	r = e.do(e.agent, "GET", "/v1/tickets?q=zznarrow", nil)
 	if r.code != 200 || r.body["total"].(float64) != 1 {
 		t.Fatalf("narrow search: %d %s", r.code, r.raw)
+	}
+}
+
+// GET /v1/labels filters by in / not_in patterns: exact, key:* and a
+// trailing-* prefix. in keeps any match, not_in then drops any match.
+func TestLabelFilters(t *testing.T) {
+	e := newEnv(t)
+	for _, ls := range []string{
+		`["kind:bug","sprint:1"]`, `["kind:bug","sprint:2"]`, `["kind:feature","spring"]`,
+		`["area:api","found-in:qa"]`,
+	} {
+		if r := e.do(e.agent, "POST", "/v1/tickets", `{"title":"t","labels":`+ls+`}`); r.code != 201 {
+			t.Fatalf("create: %d %s", r.code, r.raw)
+		}
+	}
+	list := func(q string) string {
+		t.Helper()
+		r := e.do(e.read, "GET", "/v1/labels"+q, nil)
+		if r.code != 200 {
+			t.Fatalf("%s: %d %s", q, r.code, r.raw)
+		}
+		var out []string
+		for _, l := range r.body["labels"].([]any) {
+			m := l.(map[string]any)
+			out = append(out, m["name"].(string)+"="+strconv.Itoa(int(m["count"].(float64))))
+		}
+		return strings.Join(out, " ")
+	}
+	all := "kind:bug=2 sprint:1=1 sprint:2=1 kind:feature=1 spring=1 area:api=1 found-in:qa=1"
+	for q, want := range map[string]string{
+		"":                                     all,
+		"?in=kind:bug":                         "kind:bug=2",
+		"?in=sprint:*":                         "sprint:1=1 sprint:2=1",
+		"?in=spr*":                             "sprint:1=1 sprint:2=1 spring=1",
+		"?in=*":                                all,
+		"?in=sprint:*&in=area:*":               "sprint:1=1 sprint:2=1 area:api=1",
+		"?in=sprint:*,area:*":                  "sprint:1=1 sprint:2=1 area:api=1",
+		"?in=+KIND:*+":                         "kind:bug=2 kind:feature=1",
+		"?in=spr*&not_in=sprint:2":             "sprint:1=1 spring=1",
+		"?in=sprint:1&not_in=sprint:*":         "",
+		"?not_in=kind:*&not_in=sprint:*":       "spring=1 area:api=1 found-in:qa=1",
+		"?in=nope":                             "",
+		"?in=kind:&not_in=found-in:qa":         "",
+		"?in=:*":                               "", // like query_tickets: an empty key matches nothing
+		"?in=sprint:*&not_in=found-in:*&in=k*": "kind:bug=2 sprint:1=1 sprint:2=1 kind:feature=1",
+	} {
+		if got := list(q); got != want {
+			t.Errorf("%q: got %q, want %q", q, got, want)
+		}
+	}
+	// No match is an empty list, not null.
+	if r := e.do(e.read, "GET", "/v1/labels?in=nope", nil); strings.TrimSpace(r.raw) != `{"labels":[]}` {
+		t.Errorf("no match: %s", r.raw)
+	}
+	// Malformed pairs (a bad escape, a ; separator) are rejected, not
+	// silently dropped into a wider list.
+	for _, q := range []string{"?in=", "?in=a,,b", "?not_in=", "?in=a*b", "?in=*:*", "?label=x", "?in=a&fields=all",
+		"?in=kind:*&not_in=kind:bug%", "?in=sprint:*;area:*"} {
+		if r := e.do(e.read, "GET", "/v1/labels"+q, nil); r.code != 400 || r.errCode() != model.CodeInvalid {
+			t.Errorf("%q: got %d %s, want 400 invalid", q, r.code, r.raw)
+		}
 	}
 }

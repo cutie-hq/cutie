@@ -191,6 +191,8 @@ func TestOpenAPIConformance(t *testing.T) {
 	call("PUT /v1/statuses", e.admin, "/v1/statuses", string(sts), 200)
 	call("GET /v1/labels", e.agent, "/v1/labels", "", 200)
 	call("POST /v1/labels", e.admin, "/v1/labels", `{"labels":["area:billing"]}`, 200)
+	call("GET /v1/labels", e.read, "/v1/labels?in=area:*&in=kind*&not_in=area:billing", "", 200)
+	call("GET /v1/labels", e.read, "/v1/labels?in=", "", 400)
 	call("GET /v1/settings", e.agent, "/v1/settings", "", 200)
 	call("PATCH /v1/settings", e.admin, "/v1/settings", `{"strict_labels":true}`, 200)
 	call("PATCH /v1/settings", e.agent, "/v1/settings", `{"strict_labels":false}`, 403)

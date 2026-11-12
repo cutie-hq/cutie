@@ -3,6 +3,7 @@ package replica_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/brendanstennett/quick-ticket/internal/engine"
 	"log/slog"
 	"net/http/httptest"
 	"os"
@@ -26,7 +27,9 @@ func TestReplicaTracksDerivedState(t *testing.T) {
 	defer reg.Close()
 	w, _ := ctl.CreateWorkspace("acme")
 	tok, _, _ := ctl.CreateToken(w.ID, "dev", model.ScopeWrite)
-	srv := httptest.NewServer((&api.Server{Svc: &api.Service{Ctl: ctl, Reg: reg}}).Handler())
+	svc := &api.Service{Ctl: ctl, Reg: reg}
+	addProject(t, svc, w.ID, "T")
+	srv := httptest.NewServer((&api.Server{Svc: svc}).Handler())
 	defer srv.Close()
 	c := client.New(srv.URL, tok)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -61,7 +64,7 @@ func TestReplicaTracksDerivedState(t *testing.T) {
 		t.Fatal("timed out")
 	}
 	var local *client.Client
-	waitFor(func() bool { local = replica.LocalClient(sock, time.Minute); return local != nil && r.Cursor() >= 3 })
+	waitFor(func() bool { local = replica.LocalClient(sock, time.Minute); return local != nil && r.Cursor() >= 4 })
 
 	b, err := local.Get(ctx, "T-2", "all")
 	must(err)
@@ -118,7 +121,9 @@ func TestReplicaResyncsAfterHistoryReset(t *testing.T) {
 		reg, _ := tenant.NewRegistry(d, tenant.Options{})
 		w, _ := ctl.CreateWorkspace("acme")
 		tok, _, _ := ctl.CreateToken(w.ID, "dev", model.ScopeWrite)
-		srv := httptest.NewServer((&api.Server{Svc: &api.Service{Ctl: ctl, Reg: reg}}).Handler())
+		svc := &api.Service{Ctl: ctl, Reg: reg}
+		addProject(t, svc, w.ID, "T")
+		srv := httptest.NewServer((&api.Server{Svc: svc}).Handler())
 		t.Cleanup(func() { srv.Close(); reg.Close(); ctl.Close() })
 		c := client.New(srv.URL, tok)
 		for _, title := range titles {
@@ -156,14 +161,26 @@ func TestReplicaResyncsAfterHistoryReset(t *testing.T) {
 		}
 		return r
 	}
-	run(3)
+	run(4) // project.created + 3 tickets
 	c.BaseURL, c.Token = restored.URL, newTok
-	r := run(4)
+	r := run(5)
 	rec := httptest.NewRecorder()
 	r.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/v1/tickets/T-1", nil))
 	var v struct{ Title string }
 	json.Unmarshal(rec.Body.Bytes(), &v)
 	if v.Title != "new-1" {
 		t.Fatalf("T-1 is %q after the reset, want new-1 (stale cache served)", v.Title)
+	}
+}
+
+// addProject creates a project in workspace ws: there is no default, so a
+// test names its own.
+func addProject(t *testing.T, svc *api.Service, ws, prefix string) {
+	t.Helper()
+	a := model.Actor{Workspace: ws, Name: "root", Scope: model.ScopeAdmin}
+	if _, err := svc.Write(context.Background(), a, model.ScopeAdmin, "", func(tx *engine.Tx) (any, error) {
+		return tx.CreateProject(&engine.ProjectInput{Prefix: prefix, Name: prefix})
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

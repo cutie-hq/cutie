@@ -397,7 +397,18 @@ func idem(r *http.Request) string {
 	return r.Method + " " + r.URL.Path + "\x00" + k
 }
 
-func pathID(r *http.Request) (uint32, error) { return model.ParseID(r.PathValue("id")) }
+// byID runs a write on the ticket the path's {id} names, resolved inside the
+// command so the lookup and the write see the same state.
+func byID(r *http.Request, fn func(tx *engine.Tx, n uint32) (any, error)) func(tx *engine.Tx) (any, error) {
+	id := r.PathValue("id")
+	return func(tx *engine.Tx) (any, error) {
+		n, err := tx.Resolve(id)
+		if err != nil {
+			return nil, err
+		}
+		return fn(tx, n)
+	}
+}
 
 func ifVersion(r *http.Request, body *uint64) (*uint64, error) {
 	if body != nil {
@@ -501,15 +512,11 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) get(w http.ResponseWriter, r *http.Request) error {
-	n, err := pathID(r)
-	if err != nil {
-		return err
-	}
 	f, err := engine.ParseFields(r.URL.Query().Get("fields"))
 	if err != nil {
 		return err
 	}
-	v, err := s.Svc.Get(r.Context(), actor(r), n, f)
+	v, err := s.Svc.Get(r.Context(), actor(r), r.PathValue("id"), f)
 	if err != nil {
 		return err
 	}
@@ -541,20 +548,17 @@ func (s *Server) query(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) update(w http.ResponseWriter, r *http.Request) error {
-	n, err := pathID(r)
-	if err != nil {
-		return err
-	}
 	var in engine.UpdateInput
 	if err := decode(r, &in); err != nil {
 		return err
 	}
+	var err error
 	if in.IfVersion, err = ifVersion(r, in.IfVersion); err != nil {
 		return err
 	}
-	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeWrite, idem(r), func(tx *engine.Tx) (any, error) {
+	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeWrite, idem(r), byID(r, func(tx *engine.Tx, n uint32) (any, error) {
 		return tx.Update(n, &in)
-	})
+	}))
 	if err != nil {
 		return err
 	}
@@ -563,18 +567,14 @@ func (s *Server) update(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) error {
-	n, err := pathID(r)
-	if err != nil {
-		return err
-	}
 	// A heartbeat takes no body: it renews by the lease's own length. Decoding
 	// into an empty struct still rejects a field such as an old client's ttl.
 	if err := decode(r, &struct{}{}); err != nil {
 		return err
 	}
-	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeWrite, idem(r), func(tx *engine.Tx) (any, error) {
+	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeWrite, idem(r), byID(r, func(tx *engine.Tx, n uint32) (any, error) {
 		return tx.Heartbeat(n)
-	})
+	}))
 	if err != nil {
 		return err
 	}
@@ -583,13 +583,9 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) release(w http.ResponseWriter, r *http.Request) error {
-	n, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeWrite, idem(r), func(tx *engine.Tx) (any, error) {
+	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeWrite, idem(r), byID(r, func(tx *engine.Tx, n uint32) (any, error) {
 		return tx.Release(n)
-	})
+	}))
 	if err != nil {
 		return err
 	}
@@ -598,10 +594,6 @@ func (s *Server) release(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) transition(w http.ResponseWriter, r *http.Request, fn func(tx *engine.Tx, n uint32, v *uint64) (*engine.WriteResult, error)) error {
-	n, err := pathID(r)
-	if err != nil {
-		return err
-	}
 	var in transitionReq
 	if err := decode(r, &in); err != nil {
 		return err
@@ -610,9 +602,9 @@ func (s *Server) transition(w http.ResponseWriter, r *http.Request, fn func(tx *
 	if err != nil {
 		return err
 	}
-	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeWrite, idem(r), func(tx *engine.Tx) (any, error) {
+	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeWrite, idem(r), byID(r, func(tx *engine.Tx, n uint32) (any, error) {
 		return fn(tx, n, v)
-	})
+	}))
 	if err != nil {
 		return err
 	}
@@ -621,10 +613,6 @@ func (s *Server) transition(w http.ResponseWriter, r *http.Request, fn func(tx *
 }
 
 func (s *Server) advance(w http.ResponseWriter, r *http.Request) error {
-	n, err := pathID(r)
-	if err != nil {
-		return err
-	}
 	var in advanceReq
 	if err := decode(r, &in); err != nil {
 		return err
@@ -633,9 +621,9 @@ func (s *Server) advance(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeWrite, idem(r), func(tx *engine.Tx) (any, error) {
+	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeWrite, idem(r), byID(r, func(tx *engine.Tx, n uint32) (any, error) {
 		return tx.Advance(n, in.To, v)
-	})
+	}))
 	if err != nil {
 		return err
 	}
@@ -648,11 +636,8 @@ func (s *Server) complete(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) deleteTicket(w http.ResponseWriter, r *http.Request) error {
-	n, err := pathID(r)
-	if err != nil {
-		return err
-	}
 	var v *uint64
+	var err error
 	if q := r.URL.Query().Get("if_version"); q != "" {
 		x, err := strconv.ParseUint(q, 10, 64)
 		if err != nil {
@@ -662,9 +647,9 @@ func (s *Server) deleteTicket(w http.ResponseWriter, r *http.Request) error {
 	} else if v, err = ifVersion(r, nil); err != nil {
 		return err
 	}
-	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeAdmin, idem(r), func(tx *engine.Tx) (any, error) {
+	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeAdmin, idem(r), byID(r, func(tx *engine.Tx, n uint32) (any, error) {
 		return tx.Delete(n, v)
-	})
+	}))
 	if err != nil {
 		return err
 	}
@@ -673,17 +658,13 @@ func (s *Server) deleteTicket(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) deleteComment(w http.ResponseWriter, r *http.Request) error {
-	n, err := pathID(r)
-	if err != nil {
-		return err
-	}
 	id, err := strconv.ParseUint(r.PathValue("comment"), 10, 64)
 	if err != nil || id == 0 {
 		return model.Invalid("comment must be a comment id (a positive number)")
 	}
-	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeWrite, idem(r), func(tx *engine.Tx) (any, error) {
+	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeWrite, idem(r), byID(r, func(tx *engine.Tx, n uint32) (any, error) {
 		return tx.DeleteComment(n, id)
-	})
+	}))
 	if err != nil {
 		return err
 	}
@@ -692,11 +673,7 @@ func (s *Server) deleteComment(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) listComments(w http.ResponseWriter, r *http.Request) error {
-	n, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	cs, err := s.Svc.Comments(r.Context(), actor(r), n)
+	cs, err := s.Svc.Comments(r.Context(), actor(r), r.PathValue("id"))
 	if err != nil {
 		return err
 	}
@@ -705,10 +682,6 @@ func (s *Server) listComments(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) history(w http.ResponseWriter, r *http.Request) error {
-	n, err := pathID(r)
-	if err != nil {
-		return err
-	}
 	since, err := parseSince(r.URL.Query().Get("since"))
 	if err != nil {
 		return err
@@ -718,7 +691,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) error {
 		after = *since
 	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	h, err := s.Svc.History(r.Context(), actor(r), n, after, limit)
+	h, err := s.Svc.History(r.Context(), actor(r), r.PathValue("id"), after, limit)
 	if err != nil {
 		return err
 	}
@@ -736,17 +709,13 @@ func (s *Server) stats(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) addComment(w http.ResponseWriter, r *http.Request) error {
-	n, err := pathID(r)
-	if err != nil {
-		return err
-	}
 	var in commentReq
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeWrite, idem(r), func(tx *engine.Tx) (any, error) {
+	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeWrite, idem(r), byID(r, func(tx *engine.Tx, n uint32) (any, error) {
 		return tx.Comment(n, in.Body)
-	})
+	}))
 	if err != nil {
 		return err
 	}
@@ -772,38 +741,18 @@ func (s *Server) batch(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) plan(w http.ResponseWriter, r *http.Request) error {
-	n, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	p, err := s.Svc.Read(r.Context(), actor(r), func(st *engine.State) (any, error) { return st.Plan(n) })
+	p, err := s.Svc.Read(r.Context(), actor(r), func(st *engine.State) (any, error) {
+		n, err := st.Resolve(r.PathValue("id"))
+		if err != nil {
+			return nil, err
+		}
+		return st.Plan(n)
+	})
 	if err != nil {
 		return err
 	}
 	writeJSON(w, 200, p)
 	return nil
-}
-
-// ParseFilter builds a watch filter from types=...&ids=....
-func ParseFilter(v map[string][]string) (*watch.Filter, error) {
-	f := &watch.Filter{}
-	for _, t := range list(v["types"]) {
-		if f.Types == nil {
-			f.Types = map[string]bool{}
-		}
-		f.Types[t] = true
-	}
-	for _, id := range list(v["ids"]) {
-		n, err := model.ParseID(id)
-		if err != nil {
-			return nil, err
-		}
-		if f.Tickets == nil {
-			f.Tickets = map[uint32]bool{}
-		}
-		f.Tickets[n] = true
-	}
-	return f, nil
 }
 
 func parseSince(s string) (*uint64, error) {
@@ -848,7 +797,7 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request) error {
 			wait = time.Duration(secs) * time.Second
 		}
 	}
-	f, err := ParseFilter(q)
+	f, err := s.Svc.WatchFilter(r.Context(), actor(r), q)
 	if err != nil {
 		return err
 	}
@@ -879,7 +828,7 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	f, err := ParseFilter(q)
+	f, err := s.Svc.WatchFilter(r.Context(), a, q)
 	if err != nil {
 		return err
 	}

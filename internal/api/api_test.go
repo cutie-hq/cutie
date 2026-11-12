@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"github.com/brendanstennett/quick-ticket/internal/engine"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -56,6 +57,7 @@ func newEnv(t *testing.T) *env {
 	e.agent, _, _ = ctl.CreateToken(w.ID, "agent-1", model.ScopeWrite)
 	e.read, _, _ = ctl.CreateToken(w.ID, "viewer", model.ScopeRead)
 	e.svc = &api.Service{Ctl: ctl, Reg: reg}
+	addProject(t, e.svc, w.ID, "T")
 	s := &api.Server{Svc: e.svc}
 	e.srv = httptest.NewServer(s.Handler())
 	t.Cleanup(func() { e.srv.Close(); reg.Close(); ctl.Close() })
@@ -284,7 +286,7 @@ func TestSSEWatch(t *testing.T) {
 	e := newEnv(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "GET", e.srv.URL+"/v1/watch?since=0", nil)
+	req, _ := http.NewRequestWithContext(ctx, "GET", e.srv.URL+"/v1/watch?since=1", nil) // past project.created
 	req.Header.Set("Authorization", "Bearer "+e.agent)
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -319,10 +321,11 @@ func TestChangesCursorReset(t *testing.T) {
 	}
 	r := e.do(e.read, "GET", "/v1/changes?since=1", nil)
 	ts, _ := r.body["cursor_ts"].(string)
-	if r.code != 200 || r.body["cursor"].(float64) != 3 || ts == "" {
-		t.Fatalf("want cursor 3 with cursor_ts: %s", r.raw)
+	// Seq 1 is the test's project.created.
+	if r.code != 200 || r.body["cursor"].(float64) != 4 || ts == "" {
+		t.Fatalf("want cursor 4 with cursor_ts: %s", r.raw)
 	}
-	q := url.Values{"since": {"3"}, "since_ts": {ts}}
+	q := url.Values{"since": {"4"}, "since_ts": {ts}}
 	if r := e.do(e.read, "GET", "/v1/changes?"+q.Encode(), nil); r.code != 200 {
 		t.Fatalf("valid cursor rejected: %s", r.raw)
 	}
@@ -333,7 +336,7 @@ func TestChangesCursorReset(t *testing.T) {
 
 	for name, q := range map[string]url.Values{
 		"ahead":           {"since": {"9"}},
-		"different event": {"since": {"3"}, "since_ts": {"2001-01-01T00:00:00Z"}},
+		"different event": {"since": {"4"}, "since_ts": {"2001-01-01T00:00:00Z"}},
 	} {
 		for _, path := range []string{"/v1/changes?", "/v1/watch?"} {
 			r := e.do(e.read, "GET", path+q.Encode(), nil)
@@ -557,5 +560,17 @@ func TestLabelFilters(t *testing.T) {
 		if r := e.do(e.read, "GET", "/v1/labels"+q, nil); r.code != 400 || r.errCode() != model.CodeInvalid {
 			t.Errorf("%q: got %d %s, want 400 invalid", q, r.code, r.raw)
 		}
+	}
+}
+
+// addProject creates a project in workspace ws: there is no default, so a
+// test names its own.
+func addProject(t *testing.T, svc *api.Service, ws, prefix string) {
+	t.Helper()
+	a := model.Actor{Workspace: ws, Name: "root", Scope: model.ScopeAdmin}
+	if _, err := svc.Write(context.Background(), a, model.ScopeAdmin, "", func(tx *engine.Tx) (any, error) {
+		return tx.CreateProject(&engine.ProjectInput{Prefix: prefix, Name: prefix})
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

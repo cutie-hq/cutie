@@ -10,7 +10,7 @@ import (
 func (s *State) Get(n uint32, f Fields) (View, error) {
 	t := s.ticket(n)
 	if t == nil {
-		return View{}, model.NotFound("ticket %s not found", model.FormatID(n))
+		return View{}, model.NotFound("ticket %s not found", s.id(n))
 	}
 	return s.view(t, f), nil
 }
@@ -23,6 +23,17 @@ func (s *State) Exists(n uint32) bool { return s.ticket(n) != nil }
 
 // Statuses returns statuses in display order.
 func (s *State) Statuses() []model.Status { return s.statusList() }
+
+// Projects returns the projects in id order. Never nil: it is sent as [] on
+// a workspace that has none yet.
+func (s *State) Projects() []ProjectView {
+	ps := s.projectList()
+	out := make([]ProjectView, len(ps))
+	for i, p := range ps {
+		out[i] = projectView(p)
+	}
+	return out
+}
 
 // LabelInfo is a label with its usage count.
 type LabelInfo struct {
@@ -61,6 +72,7 @@ func (s *State) Count() uint64 { return s.all.GetCardinality() }
 // Snapshot exports the full state (used by rebuild verification and tests).
 func (s *State) Snapshot() *Snapshot {
 	snap := &Snapshot{
+		Projects:      []model.Project{},
 		Leases:        map[uint32]*model.Lease{},
 		Labels:        append([]string(nil), s.labelNames...),
 		Statuses:      s.statusList(),
@@ -76,6 +88,9 @@ func (s *State) Snapshot() *Snapshot {
 		if r.n != 0 && s.ticket(r.n) != nil {
 			snap.CommentOwners[id] = CommentOwner{N: r.n, Author: s.principals[r.author]}
 		}
+	}
+	for _, p := range s.projectList() {
+		snap.Projects = append(snap.Projects, *p)
 	}
 	for _, t := range s.tickets {
 		if t != nil {
@@ -125,6 +140,7 @@ func (s *State) Stats() Stats {
 // on a card or uses to group, filter and sort, without the body.
 type BoardRow struct {
 	N         uint32      `json:"n"`
+	ID        string      `json:"id" jsonschema:"external id, e.g. AUTH-12; parent and depends_on refer to rows by n"`
 	Title     string      `json:"title"`
 	StatusID  uint16      `json:"status_id"`
 	Priority  uint8       `json:"priority" enum:"0,1,2,3"`
@@ -152,6 +168,7 @@ type BoardLease struct {
 // that hold the board in memory and then follow the event stream from Seq.
 type Board struct {
 	Seq      uint64         `json:"seq"`
+	Projects []ProjectView  `json:"projects"`
 	Statuses []model.Status `json:"statuses"`
 	Labels   []string       `json:"labels"`
 	Settings SettingsView   `json:"settings"`
@@ -162,6 +179,7 @@ type Board struct {
 func (s *State) Board() *Board {
 	b := &Board{
 		Seq:      s.seq,
+		Projects: s.Projects(),
 		Statuses: s.statusList(),
 		Labels:   s.LabelNames(),
 		Settings: s.settingsView(),
@@ -172,7 +190,7 @@ func (s *State) Board() *Board {
 			continue
 		}
 		r := BoardRow{
-			N: t.N, Title: t.Title, StatusID: t.StatusID, Priority: t.Priority, Assignee: t.Assignee,
+			N: t.N, ID: s.id(t.N), Title: t.Title, StatusID: t.StatusID, Priority: t.Priority, Assignee: t.Assignee,
 			Parent: t.Parent, DependsOn: t.DependsOn, Version: t.Version,
 			CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 		}

@@ -23,6 +23,10 @@ type Batch struct {
 	// group commit leave no row.
 	DeletedComments []uint64
 	Leases          map[uint32]*model.Lease // nil = delete
+	// Projects are upserts of projects created or changed (a ticket create
+	// bumps its project's NextNum); DeletedProjects are removed.
+	Projects        []model.Project
+	DeletedProjects []uint16
 	NewLabels       []Label
 	Statuses        bool
 	StatusList      []model.Status
@@ -34,6 +38,7 @@ type Batch struct {
 
 	dirtyT    map[uint32]struct{}
 	dirtyL    map[uint32]struct{}
+	dirtyP    map[uint16]struct{}
 	newLabels []uint32
 }
 
@@ -309,7 +314,7 @@ type pending struct {
 func (t *Tenant) process(cmds []*command) {
 	start := time.Now()
 	now := t.now()
-	b := &Batch{dirtyT: map[uint32]struct{}{}, dirtyL: map[uint32]struct{}{}}
+	b := &Batch{dirtyT: map[uint32]struct{}{}, dirtyL: map[uint32]struct{}{}, dirtyP: map[uint16]struct{}{}}
 	outs := make([]pending, 0, len(cmds))
 
 	// Keys evicted from memory are looked up on disk before taking the
@@ -468,6 +473,13 @@ func (t *Tenant) finalize(b *Batch) {
 		b.Leases = make(map[uint32]*model.Lease, len(b.dirtyL))
 		for n := range b.dirtyL {
 			b.Leases[n] = st.leases[n]
+		}
+	}
+	for id := range b.dirtyP {
+		if p := st.project(id); p != nil {
+			b.Projects = append(b.Projects, *p)
+		} else {
+			b.DeletedProjects = append(b.DeletedProjects, id)
 		}
 	}
 	for _, id := range b.newLabels {

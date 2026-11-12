@@ -1888,6 +1888,10 @@
             "type": "string",
             "description": "batch only: a temp id like $a that later ops can use"
           },
+          "project": {
+            "type": "string",
+            "description": "project prefix, e.g. AUTH; required when the workspace has several projects"
+          },
           "title": {
             "type": "string"
           },
@@ -2165,6 +2169,10 @@
             "type": "integer",
             "minimum": 0
           },
+          "id": {
+            "type": "string",
+            "description": "external id, e.g. AUTH-12; parent and depends_on refer to rows by n"
+          },
           "title": {
             "type": "string"
           },
@@ -2220,6 +2228,7 @@
         },
         "required": [
           "n",
+          "id",
           "title",
           "status_id",
           "priority",
@@ -2308,6 +2317,10 @@
       "ClaimRequest": {
         "type": "object",
         "properties": {
+          "project": {
+            "type": "string",
+            "description": "only this project's tickets (prefix, e.g. AUTH); default: the whole workspace"
+          },
           "status": {
             "type": "string",
             "description": "status queue to claim from (default: the ready status)"
@@ -2437,6 +2450,10 @@
           "ref": {
             "type": "string",
             "description": "batch only: a temp id like $a that later ops can use"
+          },
+          "project": {
+            "type": "string",
+            "description": "project prefix, e.g. AUTH; required when the workspace has several projects"
           },
           "title": {
             "type": "string"
@@ -2571,7 +2588,10 @@
               "comment.deleted",
               "statuses.set",
               "labels.created",
-              "settings.updated"
+              "settings.updated",
+              "project.created",
+              "project.updated",
+              "project.deleted"
             ]
           },
           "id": {
@@ -2836,6 +2856,27 @@
         ],
         "additionalProperties": false
       },
+      "ProjectView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "prefix",
+          "name"
+        ],
+        "additionalProperties": false
+      },
       "QueryResult": {
         "type": "object",
         "properties": {
@@ -2946,6 +2987,12 @@
             "type": "integer",
             "minimum": 0
           },
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectView"
+            }
+          },
           "statuses": {
             "type": "array",
             "items": {
@@ -2980,6 +3027,7 @@
         },
         "required": [
           "seq",
+          "projects",
           "statuses",
           "labels",
           "settings",
@@ -3434,6 +3482,12 @@
       "Vocabulary": {
         "type": "object",
         "properties": {
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectView"
+            }
+          },
           "statuses": {
             "type": "array",
             "items": {
@@ -3451,6 +3505,7 @@
           }
         },
         "required": [
+          "projects",
           "statuses",
           "labels",
           "settings"

@@ -682,6 +682,8 @@ export interface components {
             op: "create";
             /** @description batch only: a temp id like $a that later ops can use */
             ref?: string;
+            /** @description project prefix, e.g. AUTH; required when the workspace has several projects */
+            project?: string;
             title: string;
             body?: string;
             status?: string;
@@ -756,6 +758,8 @@ export interface components {
         };
         BoardRow: {
             n: number;
+            /** @description external id, e.g. AUTH-12; parent and depends_on refer to rows by n */
+            id: string;
             title: string;
             status_id: number;
             /** @enum {integer} */
@@ -793,6 +797,8 @@ export interface components {
             };
         };
         ClaimRequest: {
+            /** @description only this project's tickets (prefix, e.g. AUTH); default: the whole workspace */
+            project?: string;
             /** @description status queue to claim from (default: the ready status) */
             status?: string;
             /** @description all must match; key:* matches any value */
@@ -826,6 +832,8 @@ export interface components {
         CreateInput: {
             /** @description batch only: a temp id like $a that later ops can use */
             ref?: string;
+            /** @description project prefix, e.g. AUTH; required when the workspace has several projects */
+            project?: string;
             title: string;
             body?: string;
             status?: string;
@@ -863,7 +871,7 @@ export interface components {
             ts: string;
             actor: string;
             /** @enum {string} */
-            type: "ticket.created" | "ticket.updated" | "ticket.deleted" | "lease.acquired" | "lease.renewed" | "lease.released" | "lease.expired" | "comment.added" | "comment.deleted" | "statuses.set" | "labels.created" | "settings.updated";
+            type: "ticket.created" | "ticket.updated" | "ticket.deleted" | "lease.acquired" | "lease.renewed" | "lease.released" | "lease.expired" | "comment.added" | "comment.deleted" | "statuses.set" | "labels.created" | "settings.updated" | "project.created" | "project.updated" | "project.deleted";
             id?: string;
             /** @description event payload; ticket.updated carries only the changed fields plus version */
             data?: {
@@ -927,6 +935,11 @@ export interface components {
             leased_by?: string;
             blocked_by?: string[];
         };
+        ProjectView: {
+            id: number;
+            prefix: string;
+            name: string;
+        };
         QueryResult: {
             items: components["schemas"]["Ticket"][];
             total: number;
@@ -957,6 +970,7 @@ export interface components {
         };
         SnapshotResponse: {
             seq: number;
+            projects: components["schemas"]["ProjectView"][];
             statuses: components["schemas"]["Status"][];
             labels: string[];
             settings: components["schemas"]["SettingsView"];
@@ -1083,6 +1097,7 @@ export interface components {
             meta?: unknown;
         };
         Vocabulary: {
+            projects: components["schemas"]["ProjectView"][];
             statuses: components["schemas"]["Status"][];
             labels: components["schemas"]["LabelInfo"][];
             settings: components["schemas"]["SettingsView"];

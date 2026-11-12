@@ -19,6 +19,17 @@ func create(t *testing.T, h *Handle, title string) error {
 	return err
 }
 
+// addProject creates the workspace's project: there is no default.
+func addProject(t *testing.T, h *Handle) {
+	t.Helper()
+	admin := model.Actor{Name: "root", Scope: model.ScopeAdmin}
+	if _, err := h.Tenant.Do(context.Background(), admin, "", func(tx *engine.Tx) (any, error) {
+		return tx.CreateProject(&engine.ProjectInput{Prefix: "T", Name: "T"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPoisonedTenantReloads(t *testing.T) {
 	r, err := NewRegistry(t.TempDir(), Options{})
 	if err != nil {
@@ -30,6 +41,7 @@ func TestPoisonedTenantReloads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	addProject(t, h)
 	if err := create(t, h, "kept"); err != nil {
 		t.Fatal(err)
 	}
@@ -99,6 +111,7 @@ func TestEvictionWakesLongPoll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	addProject(t, h)
 	if err := create(t, h, "one"); err != nil {
 		t.Fatal(err)
 	}

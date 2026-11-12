@@ -750,8 +750,8 @@ func checkFeed(ctx context.Context, c *client.Client, last uint64) *engine.Repla
 				failf("feed: seq %d follows %d", ce.Seq, cursor)
 				return rp
 			}
+			// The feed carries ids only; the replayer resolves them.
 			e := model.Event{Seq: ce.Seq, TS: ce.TS, Actor: ce.Actor, Type: ce.Type, ID: ce.ID, Payload: ce.Data}
-			e.Ticket, _ = model.ParseID(ce.ID)
 			if err := rp.Apply(e); err != nil {
 				failf("feed replay: %v", err)
 				return rp
@@ -793,7 +793,7 @@ func checkLedger(ctx context.Context, c *client.Client, led *ledger, rp *engine.
 		}
 	}
 	for id := range led.created {
-		if n, err := model.ParseID(id); err != nil || !rp.State().Exists(n) {
+		if n, err := rp.State().Resolve(id); err != nil || !rp.State().Exists(n) {
 			failf("acked create %s missing", id)
 		}
 	}
@@ -870,7 +870,7 @@ func ticketIDs(st *engine.State) []string {
 	var out []string
 	for n := uint32(1); uint64(len(out)) < st.Count() && n < 1<<24; n++ {
 		if st.Exists(n) {
-			out = append(out, model.FormatID(n))
+			out = append(out, st.TicketID(n))
 		}
 	}
 	return out

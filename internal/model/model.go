@@ -77,10 +77,26 @@ const (
 	DefaultPriority = 2
 )
 
+// Project owns a ticket id prefix (AUTH in AUTH-12) and numbers its tickets
+// independently. A workspace has any number of projects, flat; statuses,
+// labels and permissions stay workspace-level.
+type Project struct {
+	ID     uint16 `json:"id"`
+	Name   string `json:"name"`
+	Prefix string `json:"prefix"`
+	// NextNum is the next ticket number to issue. Numbers are never reused,
+	// so it can exceed the highest live ticket's after a delete.
+	NextNum uint32 `json:"next_num"`
+}
+
 // Ticket is immutable once published into engine state: every mutation
 // produces a new *Ticket, so readers may hold a pointer outside any lock.
+// N is the workspace-wide internal handle (the index of every in-memory
+// structure and table key); the external id is the project's prefix and Num.
 type Ticket struct {
 	N          uint32          `json:"n"`
+	Project    uint16          `json:"project"`
+	Num        uint32          `json:"num"`
 	Title      string          `json:"title"`
 	Body       string          `json:"body,omitempty"`
 	StatusID   uint16          `json:"status_id"`
@@ -157,6 +173,9 @@ const (
 	EvStatusesSet     = "statuses.set"
 	EvLabelsCreated   = "labels.created"
 	EvSettingsUpdated = "settings.updated"
+	EvProjectCreated  = "project.created"
+	EvProjectUpdated  = "project.updated"
+	EvProjectDeleted  = "project.deleted"
 )
 
 // EventTypes lists every event type (documented as the Event.type enum).
@@ -164,6 +183,7 @@ var EventTypes = []string{
 	EvTicketCreated, EvTicketUpdated, EvTicketDeleted,
 	EvLeaseAcquired, EvLeaseRenewed, EvLeaseReleased, EvLeaseExpired,
 	EvCommentAdded, EvCommentDeleted, EvStatusesSet, EvLabelsCreated, EvSettingsUpdated,
+	EvProjectCreated, EvProjectUpdated, EvProjectDeleted,
 }
 
 // Scope is a token's permission level within its workspace.
@@ -208,26 +228,49 @@ type Actor struct {
 
 func (a Actor) Can(s Scope) bool { return a.Scope >= s }
 
-// FormatID renders a ticket number as its external id.
-func FormatID(n uint32) string {
-	if n == 0 {
-		return ""
-	}
-	return "T-" + strconv.FormatUint(uint64(n), 10)
+// FormatID renders a project prefix and ticket number as an external id.
+func FormatID(prefix string, num uint32) string {
+	return prefix + "-" + strconv.FormatUint(uint64(num), 10)
 }
 
-// ParseID accepts "T-12", "t-12" or "12".
-func ParseID(s string) (uint32, error) {
+// SplitID parses the syntax of a ticket id: "AUTH-12", "auth-12" (prefixes
+// are case-insensitive) or a bare "12" (prefix ""). Which ticket it names
+// depends on the workspace's projects; see engine.State.Resolve.
+func SplitID(s string) (prefix string, num uint32, err error) {
 	s = strings.TrimSpace(s)
-	if len(s) > 2 && (s[0] == 'T' || s[0] == 't') && s[1] == '-' {
-		s = s[2:]
+	raw := s
+	if i := strings.IndexByte(s, '-'); i >= 0 {
+		prefix, s = strings.ToUpper(s[:i]), s[i+1:]
+		if !ValidPrefix(prefix) {
+			return "", 0, Invalid("invalid ticket id %q", raw).WithHint("ids look like AUTH-12")
+		}
 	}
-	v, err := strconv.ParseUint(s, 10, 32)
-	if err != nil || v == 0 {
-		return 0, Invalid("invalid ticket id %q", s).WithHint("ids look like T-123")
+	v, perr := strconv.ParseUint(s, 10, 32)
+	if perr != nil || v == 0 {
+		return "", 0, Invalid("invalid ticket id %q", raw).WithHint("ids look like AUTH-12")
 	}
-	return uint32(v), nil
+	return prefix, uint32(v), nil
 }
+
+// MaxPrefix bounds a project prefix's length.
+const MaxPrefix = 10
+
+// ValidPrefix reports whether p is a canonical project prefix: an uppercase
+// letter, then up to MaxPrefix-1 uppercase letters or digits.
+func ValidPrefix(p string) bool {
+	if p == "" || len(p) > MaxPrefix || p[0] < 'A' || p[0] > 'Z' {
+		return false
+	}
+	for i := 1; i < len(p); i++ {
+		if c := p[i]; !(c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+			return false
+		}
+	}
+	return true
+}
+
+// NormalizePrefix trims and uppercases a prefix as typed.
+func NormalizePrefix(p string) string { return strings.ToUpper(strings.TrimSpace(p)) }
 
 // Error is the single error type surfaced across the API.
 type Error struct {

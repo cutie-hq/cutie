@@ -76,7 +76,7 @@ func (*failingIdem) LookupIdem(context.Context, string) (IdemRecord, bool, error
 // A failed lookup of an evicted key must not re-run the command.
 func TestIdempotencyLookupErrorFailsCommand(t *testing.T) {
 	p := &failingIdem{}
-	tn := Open("w", NewState(NewSnapshot()), p, Options{IdemCap: 1})
+	tn := Open("w", projectState("T"), p, Options{IdemCap: 1})
 	t.Cleanup(tn.Close)
 	fn := func(tx *Tx) (any, error) { return tx.Create(&CreateInput{Title: "x"}) }
 	must(tn.Do(context.Background(), alice, "a", fn))

@@ -15,7 +15,7 @@ export interface Label {
 }
 
 /** A board row with labels interned to ids, plus the lazily fetched body. */
-export type Ticket = Omit<BoardRow, 'labels'> & {
+export type Ticket = Omit<BoardRow, 'labels' | 'id'> & {
 	labels?: number[];
 	body?: string;
 };

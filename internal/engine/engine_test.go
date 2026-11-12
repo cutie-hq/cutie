@@ -55,7 +55,25 @@ func newTenant(t *testing.T) (*Tenant, *memPersist, *clock) {
 	c := &clock{t: time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)}
 	tn := Open("w", NewState(NewSnapshot()), p, Options{Now: c.now})
 	t.Cleanup(tn.Close)
+	addProject(t, tn, "T")
 	return tn, p, c
+}
+
+// addProject creates a project (tests name theirs; there is no default).
+func addProject(t *testing.T, tn *Tenant, prefix string) {
+	t.Helper()
+	must(do(t, tn, admin, func(tx *Tx) (*ProjectView, error) {
+		return tx.CreateProject(&ProjectInput{Prefix: prefix, Name: prefix + " project"})
+	}))
+}
+
+// projectState is a bare state with the given projects, created as events.
+func projectState(prefixes ...string) *State {
+	st := NewState(NewSnapshot())
+	for _, p := range prefixes {
+		must(newTx(st, admin, time.Now()).CreateProject(&ProjectInput{Prefix: p, Name: p}))
+	}
+	return st
 }
 
 func do[T any](t *testing.T, tn *Tenant, a model.Actor, fn func(tx *Tx) (T, error)) (T, error) {
@@ -88,7 +106,9 @@ func create(t *testing.T, tn *Tenant, in CreateInput) string {
 	return r.ID
 }
 
-func n(id string) uint32 { v, _ := model.ParseID(id); return v }
+// n is a ticket's internal number in a single-project tenant, where it equals
+// the id's number.
+func n(id string) uint32 { _, v, _ := model.SplitID(id); return v }
 
 func claim(t *testing.T, tn *Tenant, a model.Actor, in ClaimInput) *View {
 	t.Helper()
@@ -540,19 +560,27 @@ func TestInvariantsRandomized(t *testing.T) {
 	}
 	for seed := int64(1); seed <= int64(seeds); seed++ {
 		rng := rand.New(rand.NewSource(seed))
-		st := NewState(NewSnapshot())
+		st := projectState("T", "U")
 		now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 		statuses := []string{"backlog", "todo", "in_progress", "in_review", "done", "cancelled"}
 		labels := []string{"area:a", "area:b", "type:bug", "x"}
 		agents := []model.Actor{alice, bob, admin}
-		pick := func() string { return model.FormatID(uint32(rng.Intn(int(st.nextN())) + 1)) }
+		pick := func() string {
+			k := uint32(rng.Intn(int(st.nextN())) + 1)
+			if id := st.id(k); id != "" {
+				return id
+			}
+			return fmt.Sprintf("T-%d", 100000+k) // never issued
+		}
+		res := func(id string) uint32 { v, _ := st.Resolve(id); return v }
+		projects := []string{"T", "U"}
 		for i := 0; i < steps; i++ {
 			now = now.Add(time.Duration(rng.Intn(90)) * time.Second)
 			tx := newTx(st, agents[rng.Intn(len(agents))], now)
 			var err error
 			switch op := rng.Intn(12); {
 			case op < 3:
-				in := CreateInput{Title: "t", Labels: []string{labels[rng.Intn(len(labels))]}}
+				in := CreateInput{Title: "t", Project: projects[rng.Intn(2)], Labels: []string{labels[rng.Intn(len(labels))]}}
 				for k := rng.Intn(3); k > 0 && st.nextN() > 1; k-- {
 					in.DependsOn = append(in.DependsOn, pick())
 				}
@@ -562,21 +590,21 @@ func TestInvariantsRandomized(t *testing.T) {
 				_, err = tx.Create(&in)
 			case op < 5:
 				s := statuses[rng.Intn(len(statuses))]
-				_, err = tx.Update(n(pick()), &UpdateInput{Status: &s})
+				_, err = tx.Update(res(pick()), &UpdateInput{Status: &s})
 			case op < 6:
-				_, err = tx.Update(n(pick()), &UpdateInput{AddDeps: []string{pick()}, RemoveLabels: []string{"x"}})
+				_, err = tx.Update(res(pick()), &UpdateInput{AddDeps: []string{pick()}, RemoveLabels: []string{"x"}})
 			case op < 7:
 				_, err = tx.Claim(&ClaimInput{Status: statuses[rng.Intn(4)], TTL: time.Duration(rng.Intn(120)+5) * time.Second})
 			case op < 8:
-				_, err = tx.Complete(n(pick()), nil)
+				_, err = tx.Complete(res(pick()), nil)
 			case op < 9:
 				var ops []BatchOp
-				_ = json.Unmarshal([]byte(fmt.Sprintf(`[{"op":"create","ref":"$a","title":"b"},
+				_ = json.Unmarshal([]byte(fmt.Sprintf(`[{"op":"create","ref":"$a","title":"b","project":"U"},
 					{"op":"update","id":"%s","add_depends_on":["$a"]},
 					{"op":"update","id":"$a","add_depends_on":["%s"]}]`, pick(), pick())), &ops)
 				_, err = tx.Batch(ops)
 			case op < 10:
-				id := n(pick())
+				id := res(pick())
 				var v *uint64
 				if tk := st.ticket(id); tk != nil {
 					x := tk.Version
@@ -585,8 +613,8 @@ func TestInvariantsRandomized(t *testing.T) {
 				_, err = tx.Delete(id, v)
 			case op < 11:
 				var r *CommentResult
-				if r, err = tx.Comment(n(pick()), "c"); err == nil && rng.Intn(2) == 0 {
-					_, err = tx.DeleteComment(n(r.ID), r.Comment)
+				if r, err = tx.Comment(res(pick()), "c"); err == nil && rng.Intn(2) == 0 {
+					_, err = tx.DeleteComment(res(r.ID), r.Comment)
 				}
 			default:
 				tx.ExpireLeases()
@@ -619,6 +647,23 @@ func checkInvariants(t *testing.T, st *State, seed int64, step int) {
 	}
 	if !st.all.Equals(fresh.all) {
 		fail("all")
+	}
+	for id, b := range fresh.byProject {
+		if !b.Equals(st.byProject[id]) {
+			fail("byProject")
+		}
+	}
+	for id := range fresh.nums {
+		a, b := slices.Clone(st.nums[id]), slices.Clone(fresh.nums[id])
+		for len(a) > 0 && a[len(a)-1] == 0 {
+			a = a[:len(a)-1]
+		}
+		for len(b) > 0 && b[len(b)-1] == 0 {
+			b = b[:len(b)-1]
+		}
+		if !slices.Equal(a, b) {
+			fail(fmt.Sprintf("nums[%d]", id))
+		}
 	}
 	for i := range st.byCat {
 		if !st.byCat[i].Equals(fresh.byCat[i]) {

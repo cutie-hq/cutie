@@ -27,6 +27,21 @@ func open(t *testing.T, path string) (*DB, *engine.Tenant) {
 	return db, engine.Open("w", engine.NewState(snap), db, engine.Options{Idem: idem})
 }
 
+// project creates a project; tests name theirs (there is no default).
+func project(t *testing.T, tn *engine.Tenant, prefix, name string) {
+	t.Helper()
+	do(t, tn, "", func(tx *engine.Tx) (any, error) {
+		return tx.CreateProject(&engine.ProjectInput{Prefix: prefix, Name: name})
+	})
+}
+
+// num is a ticket's number from its id; in a single-project test it is also
+// the internal number.
+func num(id string) uint32 {
+	_, n, _ := model.SplitID(id)
+	return n
+}
+
 func do(t *testing.T, tn *engine.Tenant, key string, fn func(tx *engine.Tx) (any, error)) engine.Result {
 	t.Helper()
 	r, err := tn.Do(context.Background(), alice, key, fn)
@@ -47,6 +62,7 @@ func snapJSON(t *testing.T, s *engine.State) string {
 func TestRoundTripAndReplay(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "w.db")
 	db, tn := open(t, path)
+	project(t, tn, "T", "Main")
 
 	var ops []engine.BatchOp
 	if err := json.Unmarshal([]byte(`[
@@ -75,7 +91,7 @@ func TestRoundTripAndReplay(t *testing.T) {
 	nilMeta := json.RawMessage("null")
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Update(2, &engine.UpdateInput{Meta: nilMeta}) })
 	last := do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Claim(&engine.ClaimInput{}) })
-	held, _ := model.ParseID(last.Value.(*engine.ClaimResult).Ticket.ID)
+	held := num(last.Value.(*engine.ClaimResult).Ticket.ID)
 	// A renewed lease that is still held: renewed_at must round-trip and replay.
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Heartbeat(held) })
 
@@ -140,6 +156,7 @@ func TestRoundTripAndReplay(t *testing.T) {
 func TestHeartbeatKeepsLeaseLengthAcrossRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "w.db")
 	db, tn := open(t, path)
+	project(t, tn, "T", "Main")
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Create(&engine.CreateInput{Title: "A"}) })
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Claim(&engine.ClaimInput{TTL: 40 * time.Minute}) })
 	tn.Close()
@@ -164,13 +181,17 @@ func TestHeartbeatKeepsLeaseLengthAcrossRestart(t *testing.T) {
 func TestLeaseRenewedAtMigration(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "w.db")
 	db, tn := open(t, path)
+	// Named as migration 0004 names a legacy project, so rolling 0004 back
+	// and re-running it below reproduces it exactly.
+	project(t, tn, "T", engine.LegacyProjectName)
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Create(&engine.CreateInput{Title: "A"}) })
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Claim(&engine.ClaimInput{TTL: time.Hour}) })
 	time.Sleep(2 * time.Millisecond)
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Heartbeat(1) })
 	tn.Close()
 	// Roll the schema back to 2, as an older qt left it.
-	if _, err := db.w.Exec(`ALTER TABLE leases DROP COLUMN renewed_at; PRAGMA user_version = 2`); err != nil {
+	if _, err := db.w.Exec(`DROP TABLE projects; ALTER TABLE tickets DROP COLUMN project; ALTER TABLE tickets DROP COLUMN num;
+		ALTER TABLE events DROP COLUMN id; ALTER TABLE leases DROP COLUMN renewed_at; PRAGMA user_version = 2`); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -206,6 +227,11 @@ func BenchmarkCommit(b *testing.B) {
 	snap, _, _ := db.Load()
 	tn := engine.Open("b", engine.NewState(snap), db, engine.Options{})
 	defer tn.Close()
+	if _, err := tn.Do(context.Background(), alice, "", func(tx *engine.Tx) (any, error) {
+		return tx.CreateProject(&engine.ProjectInput{Prefix: "B", Name: "bench"})
+	}); err != nil {
+		b.Fatal(err)
+	}
 	b.ReportAllocs()
 	b.SetParallelism(16)
 	b.RunParallel(func(pb *testing.PB) {
@@ -226,19 +252,19 @@ func BenchmarkCommit(b *testing.B) {
 func TestDeleteRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "w.db")
 	db, tn := open(t, path)
+	project(t, tn, "T", "Main")
 	create := func(in engine.CreateInput) uint32 {
 		r := do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Create(&in) })
-		n, _ := model.ParseID(r.Value.(*engine.WriteResult).ID)
-		return n
+		return num(r.Value.(*engine.WriteResult).ID)
 	}
 	comment := func(n uint32, body string) uint64 {
 		r := do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Comment(n, body) })
 		return r.Value.(*engine.CommentResult).Comment
 	}
 	y := create(engine.CreateInput{Title: "keeper"})
-	x := create(engine.CreateInput{Title: "zebra crossing", Body: "stripes", Links: []engine.LinkView{{Type: "relates", Target: model.FormatID(y)}}})
+	x := create(engine.CreateInput{Title: "zebra crossing", Body: "stripes", Links: []engine.LinkView{{Type: "relates", Target: model.FormatID("T", y)}}})
 	do(t, tn, "", func(tx *engine.Tx) (any, error) {
-		return tx.Update(y, &engine.UpdateInput{Links: &[]engine.LinkView{{Type: "relates", Target: model.FormatID(x)}}})
+		return tx.Update(y, &engine.UpdateInput{Links: &[]engine.LinkView{{Type: "relates", Target: model.FormatID("T", x)}}})
 	})
 	comment(x, "goes with x")
 	keep := comment(y, "stays")

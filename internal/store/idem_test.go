@@ -25,6 +25,7 @@ func TestIdempotencyEvictedKeysReplayFromDisk(t *testing.T) {
 	}
 	tn := engine.Open("w", engine.NewState(snap), db, engine.Options{IdemCap: 2})
 	defer tn.Close()
+	project(t, tn, "T", "Main")
 	create := func(tx *engine.Tx) (any, error) { return tx.Create(&engine.CreateInput{Title: "x"}) }
 	for i := range 5 {
 		do(t, tn, fmt.Sprint("k", i), create)
@@ -55,6 +56,7 @@ func TestOpenReadOnlyDB(t *testing.T) {
 		t.Fatal("read-only open created the file")
 	}
 	db, tn := open(t, path)
+	project(t, tn, "T", "Main")
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Create(&engine.CreateInput{Title: "x"}) })
 	tn.Close()
 	db.Close()

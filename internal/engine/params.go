@@ -9,11 +9,12 @@ import (
 )
 
 // ParseQueryValues parses the shared ticket-query parameters:
-// status, category, label (repeatable or comma lists), assignee, parent,
+// project, status, category, label (repeatable or comma lists), assignee, parent,
 // ready, blocked, leased, order, cursor, limit, fields, and q (full text,
 // returned separately because only the server can evaluate it).
 func ParseQueryValues(v url.Values) (*Query, string, error) {
 	q := &Query{
+		Project:    v.Get("project"),
 		Statuses:   splitList(v["status"]),
 		Categories: splitList(v["category"]),
 		Labels:     splitList(v["label"]),

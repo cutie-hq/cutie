@@ -14,6 +14,7 @@ import (
 // Statuses / Categories are ORed. Labels are ANDed; "key:*" matches any
 // label with that key.
 type Query struct {
+	Project    string // prefix; "" = every project
 	Statuses   []string
 	Categories []string
 	Labels     []string
@@ -38,6 +39,17 @@ type QueryResult struct {
 // compile turns q's filter clauses into a fresh bitmap the caller may mutate.
 func (s *State) compile(q *Query) (*roaring.Bitmap, error) {
 	b := s.all.Clone()
+	if q.Project != "" {
+		p, err := s.lookupProject(q.Project)
+		if err != nil {
+			return nil, err
+		}
+		if x := s.byProject[p.ID]; x != nil {
+			b.And(x)
+		} else {
+			return roaring.New(), nil
+		}
+	}
 	if len(q.Statuses) > 0 {
 		u := roaring.New()
 		for _, name := range q.Statuses {
@@ -96,12 +108,12 @@ func (s *State) compile(q *Query) (*roaring.Bitmap, error) {
 		}
 	}
 	if q.Parent != "" {
-		p, err := model.ParseID(q.Parent)
+		p, err := s.Resolve(q.Parent)
+		if isNotFound(err) {
+			return roaring.New(), nil
+		}
 		if err != nil {
 			return nil, err
-		}
-		if s.ticket(p) == nil {
-			return roaring.New(), nil
 		}
 		b.And(roaring.BitmapOf(s.children[p]...))
 	}

@@ -44,6 +44,10 @@ type evPayload struct {
 	Statuses      []model.Status `json:"statuses"`
 	StrictLabels  *bool          `json:"strict_labels"`
 	ReadyStatusID *uint16        `json:"ready_status_id"`
+
+	ProjectID *uint16 `json:"id"`
+	Name      *string `json:"name"`
+	Prefix    *string `json:"prefix"`
 }
 
 // Apply folds one event into the state.
@@ -59,15 +63,46 @@ func (r *Replayer) Apply(e model.Event) error {
 		return fmt.Errorf("event %d: expected seq %d (gap in log)", e.Seq, s.seq+1)
 	}
 	s.seq = e.Seq
+	// The store's events carry the internal number; the change feed (replica,
+	// qtchaos) carries only the id, which resolves against the state so far.
 	n := e.Ticket
+	if n == 0 && e.ID != "" && e.Type != model.EvTicketCreated {
+		v, err := s.Resolve(e.ID)
+		if err != nil {
+			return fmt.Errorf("event %d: %w", e.Seq, err)
+		}
+		n = v
+	}
 	switch e.Type {
 	case model.EvTicketCreated:
-		t := &model.Ticket{N: n, CreatedSeq: e.Seq, CreatedAt: e.TS}
+		prefix, num, err := model.SplitID(e.ID)
+		if err != nil || prefix == "" {
+			return fmt.Errorf("event %d: ticket.created with id %q", e.Seq, e.ID)
+		}
+		// A log from before projects has ticket events and no project
+		// events: the 0004 migration made its project 1 from the ids it had
+		// issued (all one prefix), and replay recreates it the same way. The
+		// server refuses creates while there are no projects, so nothing
+		// later can take this path.
+		if len(s.projectList()) == 0 {
+			s.setProject(1, &model.Project{ID: 1, Name: LegacyProjectName, Prefix: prefix, NextNum: 1})
+		}
+		pid, ok := s.projectByPrefix[prefix]
+		if !ok {
+			return fmt.Errorf("event %d: %s names no project", e.Seq, e.ID)
+		}
+		if n == 0 {
+			n = s.nextTicket
+		}
+		t := &model.Ticket{N: n, Project: pid, Num: num, CreatedSeq: e.Seq, CreatedAt: e.TS}
 		if err := r.patch(t, &p, e.TS); err != nil {
 			return fmt.Errorf("event %d: %w", e.Seq, err)
 		}
 		s.replace(nil, t)
 		s.nextTicket = max(s.nextTicket, n+1)
+		np := *s.projects[pid]
+		np.NextNum = max(np.NextNum, num+1)
+		s.setProject(pid, &np)
 	case model.EvTicketUpdated:
 		old := s.ticket(n)
 		if old == nil {
@@ -127,6 +162,29 @@ func (r *Replayer) Apply(e model.Event) error {
 		for _, l := range body.Labels {
 			s.internLabel(l)
 		}
+	case model.EvProjectCreated:
+		if p.ProjectID == nil || p.Prefix == nil || p.Name == nil {
+			return fmt.Errorf("event %d: project.created needs id, prefix and name", e.Seq)
+		}
+		s.setProject(*p.ProjectID, &model.Project{ID: *p.ProjectID, Name: *p.Name, Prefix: *p.Prefix, NextNum: 1})
+	case model.EvProjectUpdated:
+		old := s.project(derefID(p.ProjectID))
+		if old == nil {
+			return fmt.Errorf("event %d: update of missing project %d", e.Seq, derefID(p.ProjectID))
+		}
+		np := *old
+		if p.Name != nil {
+			np.Name = *p.Name
+		}
+		if p.Prefix != nil {
+			np.Prefix = *p.Prefix
+		}
+		s.setProject(np.ID, &np)
+	case model.EvProjectDeleted:
+		if s.project(derefID(p.ProjectID)) == nil {
+			return fmt.Errorf("event %d: delete of missing project %d", e.Seq, derefID(p.ProjectID))
+		}
+		s.setProject(*p.ProjectID, nil)
 	case model.EvSettingsUpdated:
 		if p.StrictLabels != nil {
 			s.settings.StrictLabels = *p.StrictLabels
@@ -138,6 +196,13 @@ func (r *Replayer) Apply(e model.Event) error {
 		return fmt.Errorf("event %d: unknown type %q", e.Seq, e.Type)
 	}
 	return nil
+}
+
+func derefID(id *uint16) uint16 {
+	if id == nil {
+		return 0
+	}
+	return *id
 }
 
 // dropComments removes the comments matching drop (and their owner entries).
@@ -178,7 +243,7 @@ func (r *Replayer) patch(t *model.Ticket, p *evPayload, ts time.Time) error {
 	if p.Parent != nil {
 		t.Parent = 0
 		if *p.Parent != "" {
-			v, err := model.ParseID(*p.Parent)
+			v, err := s.Resolve(*p.Parent)
 			if err != nil {
 				return err
 			}
@@ -188,7 +253,7 @@ func (r *Replayer) patch(t *model.Ticket, p *evPayload, ts time.Time) error {
 	if p.DependsOn != nil {
 		t.DependsOn = nil
 		for _, d := range *p.DependsOn {
-			v, err := model.ParseID(d)
+			v, err := s.Resolve(d)
 			if err != nil {
 				return err
 			}
@@ -198,7 +263,7 @@ func (r *Replayer) patch(t *model.Ticket, p *evPayload, ts time.Time) error {
 	if p.Links != nil {
 		t.Links = nil
 		for _, l := range *p.Links {
-			v, err := model.ParseID(l.Target)
+			v, err := s.Resolve(l.Target)
 			if err != nil {
 				return err
 			}

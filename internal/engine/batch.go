@@ -132,7 +132,7 @@ func (tx *Tx) Batch(ops []BatchOp) (*BatchResult, error) {
 	if len(r) > 0 {
 		out.Refs = make(map[string]string, len(r))
 		for k, n := range r {
-			out.Refs[k] = model.FormatID(n)
+			out.Refs[k] = tx.s.id(n)
 		}
 	}
 	return out, nil
@@ -144,7 +144,7 @@ func (tx *Tx) batchOp(r refs, op *BatchOp) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &WriteResult{ID: model.FormatID(t.N), Version: t.Version}, nil
+		return &WriteResult{ID: tx.s.id(t.N), Version: t.Version}, nil
 	}
 	if op.ID == "" {
 		return nil, model.Invalid("op %q needs an id", op.Op)

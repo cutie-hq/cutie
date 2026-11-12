@@ -36,7 +36,7 @@ type DB struct {
 	w    *sql.DB
 	r    *sql.DB
 
-	insEvent, upTicket, delTicket, upLease, delLease,
+	insEvent, upTicket, delTicket, upLease, delLease, insProject, delProject,
 	insLabel, insComment, delComment, delTicketComments, upIdem, upKV *sql.Stmt
 
 	commitsN atomic.Int64
@@ -172,7 +172,7 @@ func (db *DB) close() error {
 		<-db.ckDone
 		db.ck.Close()
 	}
-	for _, s := range []*sql.Stmt{db.insEvent, db.upTicket, db.delTicket, db.upLease, db.delLease, db.insLabel, db.insComment, db.delComment, db.delTicketComments, db.upIdem, db.upKV} {
+	for _, s := range []*sql.Stmt{db.insEvent, db.upTicket, db.delTicket, db.upLease, db.delLease, db.insProject, db.delProject, db.insLabel, db.insComment, db.delComment, db.delTicketComments, db.upIdem, db.upKV} {
 		if s != nil {
 			s.Close()
 		}
@@ -257,9 +257,10 @@ func (db *DB) prepare() error {
 		s, err = db.w.Prepare(q)
 		return s
 	}
-	db.insEvent = p(`INSERT INTO events(seq, ts, actor, type, ticket, payload) VALUES (?, ?, ?, ?, ?, ?)`)
-	db.upTicket = p(`INSERT INTO tickets(n, title, body, status_id, assignee, priority, labels, parent, depends_on, links, meta, version, created_seq, updated_seq, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	db.insEvent = p(`INSERT INTO events(seq, ts, actor, type, ticket, id, payload) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+	// project and num are fixed at creation, so an update never touches them.
+	db.upTicket = p(`INSERT INTO tickets(n, project, num, title, body, status_id, assignee, priority, labels, parent, depends_on, links, meta, version, created_seq, updated_seq, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(n) DO UPDATE SET title=excluded.title, body=excluded.body, status_id=excluded.status_id,
 		  assignee=excluded.assignee, priority=excluded.priority, labels=excluded.labels, parent=excluded.parent,
 		  depends_on=excluded.depends_on, links=excluded.links, meta=excluded.meta, version=excluded.version,
@@ -269,6 +270,8 @@ func (db *DB) prepare() error {
 		ON CONFLICT(n) DO UPDATE SET holder=excluded.holder, status_id=excluded.status_id,
 		  acquired_at=excluded.acquired_at, renewed_at=excluded.renewed_at, expires_at=excluded.expires_at`)
 	db.delLease = p(`DELETE FROM leases WHERE n = ?`)
+	db.insProject = p(`INSERT INTO projects(id, name, prefix, next_num) VALUES (?, ?, ?, ?)`)
+	db.delProject = p(`DELETE FROM projects WHERE id = ?`)
 	db.insLabel = p(`INSERT INTO labels(id, name) VALUES (?, ?)`)
 	db.insComment = p(`INSERT INTO comments(id, n, author, body, seq, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
 	db.delComment = p(`DELETE FROM comments WHERE id = ?`)
@@ -304,7 +307,7 @@ func (db *DB) Commit(ctx context.Context, b *engine.Batch) error {
 
 	ins := st(db.insEvent)
 	for _, e := range b.Events {
-		if _, err := ins.Exec(e.Seq, e.TS.UnixNano(), e.Actor, e.Type, e.Ticket, nullable(e.Payload)); err != nil {
+		if _, err := ins.Exec(e.Seq, e.TS.UnixNano(), e.Actor, e.Type, e.Ticket, e.ID, nullable(e.Payload)); err != nil {
 			return fmt.Errorf("event %d: %w", e.Seq, err)
 		}
 	}
@@ -313,6 +316,27 @@ func (db *DB) Commit(ctx context.Context, b *engine.Batch) error {
 		for _, l := range b.NewLabels {
 			if _, err := s.Exec(l.ID, l.Name); err != nil {
 				return fmt.Errorf("label %q: %w", l.Name, err)
+			}
+		}
+	}
+	// Changed projects are deleted, then the live ones re-inserted: all the
+	// deletes first, so two renames that swap prefixes in one group commit
+	// never collide on UNIQUE(prefix) halfway through.
+	if len(b.Projects)+len(b.DeletedProjects) > 0 {
+		del, ins := st(db.delProject), st(db.insProject)
+		for _, id := range b.DeletedProjects {
+			if _, err := del.Exec(id); err != nil {
+				return fmt.Errorf("project %d: %w", id, err)
+			}
+		}
+		for _, p := range b.Projects {
+			if _, err := del.Exec(p.ID); err != nil {
+				return fmt.Errorf("project %d: %w", p.ID, err)
+			}
+		}
+		for _, p := range b.Projects {
+			if _, err := ins.Exec(p.ID, p.Name, p.Prefix, p.NextNum); err != nil {
+				return fmt.Errorf("project %s: %w", p.Prefix, err)
 			}
 		}
 	}
@@ -332,7 +356,7 @@ func (db *DB) Commit(ctx context.Context, b *engine.Batch) error {
 				lb, _ := json.Marshal(t.Links)
 				links = string(lb)
 			}
-			if _, err := s.Exec(t.N, t.Title, t.Body, t.StatusID, t.Assignee, t.Priority, jsonU32(t.Labels),
+			if _, err := s.Exec(t.N, t.Project, t.Num, t.Title, t.Body, t.StatusID, t.Assignee, t.Priority, jsonU32(t.Labels),
 				t.Parent, jsonU32(t.DependsOn), links, nullable(t.Meta), t.Version, t.CreatedSeq, t.UpdatedSeq,
 				t.CreatedAt.UnixNano(), t.UpdatedAt.UnixNano()); err != nil {
 				return fmt.Errorf("ticket %d: %w", t.N, err)
@@ -488,6 +512,20 @@ func (db *DB) Load() (*engine.Snapshot, []engine.IdemRecord, error) {
 	}
 	rows.Close()
 
+	snap.Projects = []model.Project{}
+	if rows, err = db.w.Query(`SELECT id, name, prefix, next_num FROM projects ORDER BY id`); err != nil {
+		return nil, nil, err
+	}
+	for rows.Next() {
+		var p model.Project
+		if err := rows.Scan(&p.ID, &p.Name, &p.Prefix, &p.NextNum); err != nil {
+			rows.Close()
+			return nil, nil, err
+		}
+		snap.Projects = append(snap.Projects, p)
+	}
+	rows.Close()
+
 	if rows, err = db.w.Query(`SELECT id, name, category, position, satisfies_deps FROM statuses`); err != nil {
 		return nil, nil, err
 	}
@@ -519,7 +557,7 @@ func (db *DB) Load() (*engine.Snapshot, []engine.IdemRecord, error) {
 	}
 	rows.Close()
 
-	if rows, err = db.w.Query(`SELECT n, title, body, status_id, assignee, priority, labels, parent, depends_on, links, meta,
+	if rows, err = db.w.Query(`SELECT n, project, num, title, body, status_id, assignee, priority, labels, parent, depends_on, links, meta,
 		version, created_seq, updated_seq, created_at, updated_at FROM tickets ORDER BY n`); err != nil {
 		return nil, nil, err
 	}
@@ -528,7 +566,7 @@ func (db *DB) Load() (*engine.Snapshot, []engine.IdemRecord, error) {
 		var labels, deps, links string
 		var meta sql.NullString
 		var ca, ua int64
-		if err := rows.Scan(&t.N, &t.Title, &t.Body, &t.StatusID, &t.Assignee, &t.Priority, &labels, &t.Parent,
+		if err := rows.Scan(&t.N, &t.Project, &t.Num, &t.Title, &t.Body, &t.StatusID, &t.Assignee, &t.Priority, &labels, &t.Parent,
 			&deps, &links, &meta, &t.Version, &t.CreatedSeq, &t.UpdatedSeq, &ca, &ua); err != nil {
 			rows.Close()
 			return nil, nil, err
@@ -669,7 +707,7 @@ func ftsExpr(q string) string {
 
 // EventsSince returns up to limit events with seq > after, in order.
 func (db *DB) EventsSince(ctx context.Context, after uint64, limit int) ([]model.Event, error) {
-	rows, err := db.r.QueryContext(ctx, `SELECT seq, ts, actor, type, ticket, payload FROM events WHERE seq > ? ORDER BY seq LIMIT ?`, after, limit)
+	rows, err := db.r.QueryContext(ctx, `SELECT seq, ts, actor, type, ticket, id, payload FROM events WHERE seq > ? ORDER BY seq LIMIT ?`, after, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -679,7 +717,7 @@ func (db *DB) EventsSince(ctx context.Context, after uint64, limit int) ([]model
 
 // AllEvents streams every event in order to fn (used by rebuild).
 func (db *DB) AllEvents(ctx context.Context, fn func(model.Event) error) error {
-	rows, err := db.w.QueryContext(ctx, `SELECT seq, ts, actor, type, ticket, payload FROM events ORDER BY seq`)
+	rows, err := db.w.QueryContext(ctx, `SELECT seq, ts, actor, type, ticket, id, payload FROM events ORDER BY seq`)
 	if err != nil {
 		return err
 	}
@@ -732,11 +770,10 @@ func scanEvent(rows *sql.Rows) (model.Event, error) {
 	var e model.Event
 	var ts int64
 	var payload sql.NullString
-	if err := rows.Scan(&e.Seq, &ts, &e.Actor, &e.Type, &e.Ticket, &payload); err != nil {
+	if err := rows.Scan(&e.Seq, &ts, &e.Actor, &e.Type, &e.Ticket, &e.ID, &payload); err != nil {
 		return e, err
 	}
 	e.TS = time.Unix(0, ts).UTC()
-	e.ID = model.FormatID(e.Ticket)
 	if payload.Valid {
 		e.Payload = json.RawMessage(payload.String)
 	}
@@ -810,7 +847,7 @@ func OpenReadOnly(path string) (*sql.DB, error) {
 
 // TicketEvents returns a ticket's events with seq > after, oldest first.
 func (db *DB) TicketEvents(ctx context.Context, n uint32, after uint64, limit int) ([]model.Event, error) {
-	rows, err := db.r.QueryContext(ctx, `SELECT seq, ts, actor, type, ticket, payload FROM events
+	rows, err := db.r.QueryContext(ctx, `SELECT seq, ts, actor, type, ticket, id, payload FROM events
 		WHERE ticket = ? AND seq > ? ORDER BY seq LIMIT ?`, n, after, limit)
 	if err != nil {
 		return nil, err

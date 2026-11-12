@@ -20,6 +20,7 @@ type Settings struct {
 
 // Snapshot is everything needed to build State; produced by the store on load.
 type Snapshot struct {
+	Projects      []model.Project // by id; a fresh workspace has none
 	Tickets       []*model.Ticket
 	Leases        map[uint32]*model.Lease
 	Labels        []string // index = label id; [0] unused
@@ -52,6 +53,12 @@ type commentRef struct{ n, author uint32 }
 type State struct {
 	tickets []*model.Ticket // index = n; [0] nil
 
+	// projects is indexed by project id ([0] and deleted ids nil). Entries
+	// are replaced, never mutated, so a batch may hold them after unlock.
+	projects        []*model.Project
+	projectByPrefix map[string]uint16
+	nums            [][]uint32 // [project id][num] = n (0 = none or deleted)
+
 	statuses     map[uint16]model.Status
 	order        []uint16 // status ids sorted by (category, position, id)
 	statusByName map[string]uint16
@@ -76,6 +83,7 @@ type State struct {
 	all        *roaring.Bitmap
 	byStatus   map[uint16]*roaring.Bitmap
 	byCat      [4]*roaring.Bitmap
+	byProject  map[uint16]*roaring.Bitmap
 	byPrio     [model.MaxPriority + 1]*roaring.Bitmap
 	byLabel    map[uint32]*roaring.Bitmap
 	byAssignee map[string]*roaring.Bitmap // "" = unassigned
@@ -101,7 +109,13 @@ func DefaultStatuses() []model.Status {
 	}
 }
 
-// NewSnapshot is the initial snapshot for a freshly created workspace.
+// LegacyProjectName names the project the 0004 migration makes for a
+// workspace that issued ids before projects existed (prefix T). Replay
+// recreates it from the log (see Replayer.Apply), so the two must agree.
+const LegacyProjectName = "Main"
+
+// NewSnapshot is the initial snapshot for a freshly created workspace. It has
+// no projects: an admin creates the first, choosing its prefix.
 func NewSnapshot() *Snapshot {
 	return &Snapshot{
 		Labels:        []string{""},
@@ -121,6 +135,12 @@ func NewState(snap *Snapshot) *State {
 		nextComment: snap.NextCommentID,
 		labelByName: map[string]uint32{},
 		labelsByKey: map[string][]uint32{},
+
+		projectByPrefix: map[string]uint16{},
+	}
+	for i := range snap.Projects {
+		p := snap.Projects[i]
+		s.setProject(p.ID, &p)
 	}
 	if s.nextComment == 0 {
 		s.nextComment = 1
@@ -192,6 +212,8 @@ func (s *State) rebuildIndexes() {
 	}
 	s.byLabel = map[uint32]*roaring.Bitmap{}
 	s.byAssignee = map[string]*roaring.Bitmap{}
+	s.byProject = map[uint16]*roaring.Bitmap{}
+	s.nums = make([][]uint32, len(s.projects))
 	s.leased = roaring.New()
 	s.depsOpen = roaring.New()
 	s.kidsOpen = roaring.New()
@@ -260,6 +282,8 @@ func bm[K comparable](m map[K]*roaring.Bitmap, k K) *roaring.Bitmap {
 func (s *State) indexScalar(t *model.Ticket) {
 	n := t.N
 	s.all.Add(n)
+	bm(s.byProject, t.Project).Add(n)
+	s.setNum(t.Project, t.Num, n)
 	bm(s.byStatus, t.StatusID).Add(n)
 	s.byCat[s.statuses[t.StatusID].Category].Add(n)
 	s.byPrio[t.Priority].Add(n)
@@ -272,6 +296,10 @@ func (s *State) indexScalar(t *model.Ticket) {
 func (s *State) unindexScalar(t *model.Ticket) {
 	n := t.N
 	s.all.Remove(n)
+	if b := s.byProject[t.Project]; b != nil {
+		b.Remove(n)
+	}
+	s.setNum(t.Project, t.Num, 0)
 	if b := s.byStatus[t.StatusID]; b != nil {
 		b.Remove(n)
 	}
@@ -392,6 +420,196 @@ func (s *State) ticket(n uint32) *model.Ticket {
 }
 
 func (s *State) nextN() uint32 { return s.nextTicket }
+
+// --- projects and ticket ids -----------------------------------------------
+
+// NoProjectsHint tells a caller how to get past an empty workspace.
+const NoProjectsHint = "an admin must create a project first: in Settings, with POST /v1/projects, or with qt projects add PREFIX name"
+
+func (s *State) project(id uint16) *model.Project {
+	if int(id) >= len(s.projects) {
+		return nil
+	}
+	return s.projects[id]
+}
+
+// setProject installs p as project id (nil removes it), keeping the prefix
+// map in step. Removal is only for projects that never issued an id, so no
+// ticket refers to it.
+func (s *State) setProject(id uint16, p *model.Project) {
+	if old := s.project(id); old != nil && s.projectByPrefix[old.Prefix] == id {
+		delete(s.projectByPrefix, old.Prefix)
+	}
+	for int(id) >= len(s.projects) {
+		s.projects = append(s.projects, nil)
+	}
+	for int(id) >= len(s.nums) {
+		s.nums = append(s.nums, nil)
+	}
+	s.projects[id] = p
+	if p != nil {
+		s.projectByPrefix[p.Prefix] = id
+		return
+	}
+	s.nums[id] = nil
+	delete(s.byProject, id)
+	for len(s.projects) > 0 && s.projects[len(s.projects)-1] == nil {
+		s.projects = s.projects[:len(s.projects)-1]
+	}
+	s.nums = s.nums[:min(len(s.nums), len(s.projects))]
+}
+
+func (s *State) setNum(pid uint16, num, n uint32) {
+	for int(pid) >= len(s.nums) {
+		s.nums = append(s.nums, nil)
+	}
+	ns := s.nums[pid]
+	if n == 0 && int(num) >= len(ns) {
+		return
+	}
+	for int(num) >= len(ns) {
+		ns = append(ns, 0)
+	}
+	ns[num] = n
+	s.nums[pid] = ns
+}
+
+// projectList returns the projects in id order.
+func (s *State) projectList() []*model.Project {
+	out := make([]*model.Project, 0, len(s.projects))
+	for _, p := range s.projects {
+		if p != nil {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// onlyProject returns the workspace's project when it has exactly one.
+func (s *State) onlyProject() (*model.Project, bool) {
+	var only *model.Project
+	for _, p := range s.projects {
+		if p == nil {
+			continue
+		}
+		if only != nil {
+			return nil, false
+		}
+		only = p
+	}
+	return only, only != nil
+}
+
+// projectsHint lists the prefixes, or says how to create the first project.
+func (s *State) projectsHint() string {
+	ps := s.projectList()
+	if len(ps) == 0 {
+		return NoProjectsHint
+	}
+	names := make([]string, len(ps))
+	for i, p := range ps {
+		names[i] = p.Prefix
+	}
+	return "projects: " + strings.Join(names, ", ")
+}
+
+// lookupProject finds a project by prefix (case-insensitive).
+func (s *State) lookupProject(prefix string) (*model.Project, error) {
+	if id, ok := s.projectByPrefix[model.NormalizePrefix(prefix)]; ok {
+		return s.projects[id], nil
+	}
+	return nil, model.Invalid("unknown project %q", strings.TrimSpace(prefix)).WithHint(s.projectsHint())
+}
+
+// ProjectPrefix returns a project's canonical prefix, or invalid when no
+// project has it.
+func (s *State) ProjectPrefix(prefix string) (string, error) {
+	p, err := s.lookupProject(prefix)
+	if err != nil {
+		return "", err
+	}
+	return p.Prefix, nil
+}
+
+// idProject picks the project an id names: its prefix's, or for a bare
+// number the workspace's only project.
+func (s *State) idProject(raw, prefix string) (*model.Project, error) {
+	if prefix == "" {
+		if p, ok := s.onlyProject(); ok {
+			return p, nil
+		}
+		if len(s.projectList()) == 0 {
+			return nil, model.NotFound("ticket %s not found: the workspace has no projects yet", strings.TrimSpace(raw)).WithHint(NoProjectsHint)
+		}
+		return nil, model.Invalid("ticket id %q needs a project prefix", strings.TrimSpace(raw)).WithHint(s.projectsHint())
+	}
+	if id, ok := s.projectByPrefix[prefix]; ok {
+		return s.projects[id], nil
+	}
+	return nil, model.NotFound("no project with prefix %s", prefix).WithHint(s.projectsHint())
+}
+
+// Resolve maps an external ticket id (AUTH-12, auth-12, or a bare 12 when
+// the workspace has one project) to its internal number, in O(1).
+func (s *State) Resolve(raw string) (uint32, error) {
+	prefix, num, err := model.SplitID(raw)
+	if err != nil {
+		return 0, err
+	}
+	p, err := s.idProject(raw, prefix)
+	if err != nil {
+		return 0, err
+	}
+	if ns := s.nums[p.ID]; int(num) < len(ns) && ns[num] != 0 {
+		return ns[num], nil
+	}
+	return 0, model.NotFound("ticket %s not found", model.FormatID(p.Prefix, num))
+}
+
+// CanonicalID normalises an id ("auth-07" → "AUTH-7"; a bare number gets the
+// only project's prefix) without requiring the ticket or prefix to exist.
+func (s *State) CanonicalID(raw string) (string, error) {
+	prefix, num, err := model.SplitID(raw)
+	if err != nil {
+		return "", err
+	}
+	if prefix == "" {
+		p, err := s.idProject(raw, prefix)
+		if err != nil {
+			return "", err
+		}
+		prefix = p.Prefix
+	}
+	return model.FormatID(prefix, num), nil
+}
+
+func isNotFound(err error) bool {
+	me, ok := err.(*model.Error)
+	return ok && me.Code == model.CodeNotFound
+}
+
+// id renders ticket n's external id ("" for 0 or a missing ticket).
+func (s *State) id(n uint32) string {
+	t := s.ticket(n)
+	if t == nil {
+		return ""
+	}
+	return model.FormatID(s.projects[t.Project].Prefix, t.Num)
+}
+
+// TicketID renders ticket n's external id ("" when it doesn't exist).
+func (s *State) TicketID(n uint32) string { return s.id(n) }
+
+func (s *State) ids(ns []uint32) []string {
+	if len(ns) == 0 {
+		return nil
+	}
+	out := make([]string, len(ns))
+	for i, n := range ns {
+		out[i] = s.id(n)
+	}
+	return out
+}
 
 // commentOn reports whether comment id exists on ticket n.
 func (s *State) commentOn(n uint32, id uint64) bool {

@@ -66,7 +66,7 @@ type Plan struct {
 // critical path is the longest chain of open dependencies.
 func (s *State) Plan(root uint32) (*Plan, error) {
 	if s.ticket(root) == nil {
-		return nil, model.NotFound("ticket %s not found", model.FormatID(root))
+		return nil, model.NotFound("ticket %s not found", s.id(root))
 	}
 	var nodes []uint32
 	queue := append([]uint32(nil), s.children[root]...)
@@ -84,12 +84,12 @@ func (s *State) Plan(root uint32) (*Plan, error) {
 	if len(nodes) == 0 {
 		nodes = []uint32{root}
 	}
-	p := &Plan{Root: model.FormatID(root), Total: len(nodes), Waves: [][]PlanNode{}}
+	p := &Plan{Root: s.id(root), Total: len(nodes), Waves: [][]PlanNode{}}
 	inSet := map[uint32]bool{}
 	var open []uint32
 	for _, n := range nodes {
 		if s.satisfied(n) {
-			p.Done = append(p.Done, model.FormatID(n))
+			p.Done = append(p.Done, s.id(n))
 			continue
 		}
 		inSet[n] = true
@@ -150,12 +150,12 @@ func (s *State) Plan(root uint32) (*Plan, error) {
 	if depth >= 0 {
 		var path []string
 		for cur, ok := lastOfLongest, true; ok; cur, ok = pred[cur] {
-			path = append([]string{model.FormatID(cur)}, path...)
+			path = append([]string{s.id(cur)}, path...)
 		}
 		p.CriticalPath = path
 	}
 	for d := range ext {
-		p.ExternalBlockers = append(p.ExternalBlockers, model.FormatID(d))
+		p.ExternalBlockers = append(p.ExternalBlockers, s.id(d))
 	}
 	sortStrings(p.ExternalBlockers)
 	return p, nil
@@ -163,10 +163,10 @@ func (s *State) Plan(root uint32) (*Plan, error) {
 
 func (s *State) planNode(n uint32) PlanNode {
 	t := s.tickets[n]
-	pn := PlanNode{ID: model.FormatID(n), Title: t.Title, Status: s.statusName(t.StatusID), Ready: s.isReady(n)}
+	pn := PlanNode{ID: s.id(n), Title: t.Title, Status: s.statusName(t.StatusID), Ready: s.isReady(n)}
 	if l := s.leases[n]; l != nil {
 		pn.Leased = l.Holder
 	}
-	pn.BlockedBy = ids(s.openDepIDs(n))
+	pn.BlockedBy = s.ids(s.openDepIDs(n))
 	return pn
 }

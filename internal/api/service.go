@@ -54,15 +54,20 @@ func (s *Service) Read(ctx context.Context, a model.Actor, fn func(st *engine.St
 	return out, err
 }
 
-// Get renders a ticket, loading comments from the store when requested.
-func (s *Service) Get(ctx context.Context, a model.Actor, n uint32, f engine.Fields) (*engine.View, error) {
+// Get renders the ticket id names, loading comments from the store when
+// requested.
+func (s *Service) Get(ctx context.Context, a model.Actor, id string, f engine.Fields) (*engine.View, error) {
 	h, err := s.handle(ctx, a, model.ScopeRead)
 	if err != nil {
 		return nil, err
 	}
 	var v engine.View
+	var n uint32
 	if err := h.Tenant.Read(func(st *engine.State) error {
 		var err error
+		if n, err = st.Resolve(id); err != nil {
+			return err
+		}
 		v, err = st.Get(n, f)
 		return err
 	}); err != nil {
@@ -113,16 +118,16 @@ func (s *Service) Query(ctx context.Context, a model.Actor, q *QueryParams) (*en
 	return res, err
 }
 
-func (s *Service) Comments(ctx context.Context, a model.Actor, n uint32) ([]model.Comment, error) {
+func (s *Service) Comments(ctx context.Context, a model.Actor, id string) ([]model.Comment, error) {
 	h, err := s.handle(ctx, a, model.ScopeRead)
 	if err != nil {
 		return nil, err
 	}
+	var n uint32
 	if err := h.Tenant.Read(func(st *engine.State) error {
-		if !st.Exists(n) {
-			return model.NotFound("ticket %s not found", model.FormatID(n))
-		}
-		return nil
+		var err error
+		n, err = st.Resolve(id)
+		return err
 	}); err != nil {
 		return nil, err
 	}
@@ -174,6 +179,51 @@ func CheckCursor(ctx context.Context, h *watch.Hub, since uint64, at time.Time) 
 }
 
 const MaxWait = 60 * time.Second
+
+// WatchFilter builds a watch filter from types=, ids= and project= (each
+// repeatable or a comma list). Ids are canonicalised against the workspace
+// (a bare number needs a single project) but needn't exist yet; the project
+// must.
+func (s *Service) WatchFilter(ctx context.Context, a model.Actor, v map[string][]string) (*watch.Filter, error) {
+	f := &watch.Filter{}
+	for _, t := range list(v["types"]) {
+		if f.Types == nil {
+			f.Types = map[string]bool{}
+		}
+		f.Types[t] = true
+	}
+	ids, projects := list(v["ids"]), list(v["project"])
+	if len(projects) > 1 {
+		return nil, model.Invalid("one project per filter")
+	}
+	if len(ids) == 0 && len(projects) == 0 {
+		return f, nil
+	}
+	_, err := s.Read(ctx, a, func(st *engine.State) (any, error) {
+		for _, raw := range ids {
+			id, err := st.CanonicalID(raw)
+			if err != nil {
+				return nil, err
+			}
+			if f.IDs == nil {
+				f.IDs = map[string]bool{}
+			}
+			f.IDs[id] = true
+		}
+		if len(projects) == 1 {
+			p, err := st.ProjectPrefix(projects[0])
+			if err != nil {
+				return nil, err
+			}
+			f.Project = p
+		}
+		return nil, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return f, nil
+}
 
 // Changes returns committed events after since that match f, waiting up to
 // wait for at least one. since=nil returns just the current cursor.
@@ -257,17 +307,18 @@ func (s *Service) Me(a model.Actor) Me {
 	return Me{Principal: a.Name, Workspace: a.Workspace, Scope: a.Scope.String()}
 }
 
-// Describe returns workspace vocabulary (statuses, labels, settings): what
+// Vocabulary is the workspace's projects, statuses, labels and settings: what
 // an agent needs to use the API correctly.
 type Vocabulary struct {
-	Statuses []model.Status      `json:"statuses"`
-	Labels   []engine.LabelInfo  `json:"labels"`
-	Settings engine.SettingsView `json:"settings"`
+	Projects []engine.ProjectView `json:"projects"`
+	Statuses []model.Status       `json:"statuses"`
+	Labels   []engine.LabelInfo   `json:"labels"`
+	Settings engine.SettingsView  `json:"settings"`
 }
 
 func (s *Service) Vocabulary(ctx context.Context, a model.Actor) (*Vocabulary, error) {
 	v, err := s.Read(ctx, a, func(st *engine.State) (any, error) {
-		return &Vocabulary{Statuses: st.Statuses(), Labels: st.Labels(), Settings: st.Settings()}, nil
+		return &Vocabulary{Projects: st.Projects(), Statuses: st.Statuses(), Labels: st.Labels(), Settings: st.Settings()}, nil
 	})
 	if err != nil {
 		return nil, err
@@ -290,13 +341,22 @@ type History struct {
 }
 
 // History returns a ticket's events after the given cursor, oldest first.
-func (s *Service) History(ctx context.Context, a model.Actor, n uint32, after uint64, limit int) (*History, error) {
+func (s *Service) History(ctx context.Context, a model.Actor, id string, after uint64, limit int) (*History, error) {
 	h, err := s.handle(ctx, a, model.ScopeRead)
 	if err != nil {
 		return nil, err
 	}
 	if limit <= 0 || limit > 1000 {
 		limit = 200
+	}
+	// Resolve first: a deleted ticket's id no longer names a number.
+	var n uint32
+	if err := h.Tenant.Read(func(st *engine.State) error {
+		var err error
+		n, err = st.Resolve(id)
+		return err
+	}); err != nil {
+		return nil, err
 	}
 	evs, err := h.DB.TicketEvents(ctx, n, after, limit+1)
 	if err != nil {
@@ -311,7 +371,7 @@ func (s *Service) History(ctx context.Context, a model.Actor, n uint32, after ui
 	// comment.deleted event stays); the change feed still carries it.
 	if err := h.Tenant.Read(func(st *engine.State) error {
 		if !st.Exists(n) {
-			return model.NotFound("ticket %s not found", model.FormatID(n))
+			return model.NotFound("ticket %s not found", id)
 		}
 		kept := out.Events[:0:0]
 		for _, ev := range out.Events {

@@ -120,20 +120,9 @@ func ParseFields(s string) (Fields, error) {
 	return f, nil
 }
 
-func ids(ns []uint32) []string {
-	if len(ns) == 0 {
-		return nil
-	}
-	out := make([]string, len(ns))
-	for i, n := range ns {
-		out[i] = model.FormatID(n)
-	}
-	return out
-}
-
 // view renders t with the requested fields. Caller holds at least RLock.
 func (s *State) view(t *model.Ticket, f Fields) View {
-	v := View{ID: model.FormatID(t.N)}
+	v := View{ID: s.id(t.N)}
 	if f&FTitle != 0 {
 		v.Title = t.Title
 	}
@@ -163,24 +152,24 @@ func (s *State) view(t *model.Ticket, f Fields) View {
 		v.Body = t.Body
 	}
 	if f&FParent != 0 {
-		v.Parent = model.FormatID(t.Parent)
+		v.Parent = s.id(t.Parent)
 	}
 	if f&FDependsOn != 0 {
-		v.DependsOn = ids(t.DependsOn)
+		v.DependsOn = s.ids(t.DependsOn)
 	}
 	if f&FBlockedBy != 0 {
-		v.BlockedBy = ids(s.openDepIDs(t.N))
+		v.BlockedBy = s.ids(s.openDepIDs(t.N))
 	}
 	if f&FUnblocks != 0 {
-		v.Unblocks = ids(s.unblocks[t.N])
+		v.Unblocks = s.ids(s.unblocks[t.N])
 	}
 	if f&FChildren != 0 {
-		v.Children = ids(s.children[t.N])
+		v.Children = s.ids(s.children[t.N])
 	}
 	if f&FLinks != 0 && len(t.Links) > 0 {
 		v.Links = make([]LinkView, len(t.Links))
 		for i, l := range t.Links {
-			v.Links[i] = LinkView{Type: l.Type, Target: model.FormatID(l.Target)}
+			v.Links[i] = LinkView{Type: l.Type, Target: s.id(l.Target)}
 		}
 	}
 	if f&FMeta != 0 {
@@ -219,13 +208,13 @@ func (s *State) fieldMap(t *model.Ticket) map[string]any {
 		m["labels"] = s.labelSet(t.Labels)
 	}
 	if t.Parent != 0 {
-		m["parent"] = model.FormatID(t.Parent)
+		m["parent"] = s.id(t.Parent)
 	}
 	if len(t.DependsOn) > 0 {
-		m["depends_on"] = ids(t.DependsOn)
+		m["depends_on"] = s.ids(t.DependsOn)
 	}
 	if len(t.Links) > 0 {
-		m["links"] = linkViews(t.Links)
+		m["links"] = s.linkViews(t.Links)
 	}
 	if len(t.Meta) > 0 {
 		m["meta"] = t.Meta
@@ -233,10 +222,10 @@ func (s *State) fieldMap(t *model.Ticket) map[string]any {
 	return m
 }
 
-func linkViews(ls []model.Link) []LinkView {
+func (s *State) linkViews(ls []model.Link) []LinkView {
 	out := make([]LinkView, len(ls))
 	for i, l := range ls {
-		out[i] = LinkView{Type: l.Type, Target: model.FormatID(l.Target)}
+		out[i] = LinkView{Type: l.Type, Target: s.id(l.Target)}
 	}
 	return out
 }
@@ -265,13 +254,13 @@ func (s *State) diffMap(a, b *model.Ticket) map[string]any {
 		m["labels"] = nonNil(s.labelSet(b.Labels))
 	}
 	if a.Parent != b.Parent {
-		m["parent"] = model.FormatID(b.Parent)
+		m["parent"] = s.id(b.Parent)
 	}
 	if !slices.Equal(a.DependsOn, b.DependsOn) {
-		m["depends_on"] = nonNil(ids(b.DependsOn))
+		m["depends_on"] = nonNil(s.ids(b.DependsOn))
 	}
 	if !slices.Equal(a.Links, b.Links) {
-		m["links"] = linkViews(b.Links)
+		m["links"] = s.linkViews(b.Links)
 	}
 	if !bytes.Equal(a.Meta, b.Meta) {
 		if len(b.Meta) == 0 {

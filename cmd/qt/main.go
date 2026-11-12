@@ -92,8 +92,9 @@ func main() {
 		transitionCmd("done", "Complete a ticket; prints what it unblocked"),
 		releaseCmd(), heartbeatCmd(), commentCmd(), rmCmd(), planCmd(), watchCmd(), batchCmd(),
 		simpleGet("labels", "/v1/labels", "List labels with usage counts"),
+		projectsCmd(),
 		simpleGet("statuses", "/v1/statuses", "List statuses"),
-		simpleGet("vocab", "/v1/vocabulary", "Statuses, labels and settings"),
+		simpleGet("vocab", "/v1/vocabulary", "Projects, statuses, labels and settings"),
 		simpleGet("stats", "/v1/stats", "Workspace counts: by status, ready, blocked, leased"),
 		historyCmd(),
 		syncCmd(), skillCmd())
@@ -135,19 +136,29 @@ func simpleGet(use, path, short string) *cobra.Command {
 	}}
 }
 
+func projectsCmd() *cobra.Command {
+	cmd := simpleGet("projects", "/v1/projects", "List projects (each owns a ticket id prefix)")
+	cmd.AddCommand(&cobra.Command{Use: "add <PREFIX> <name>", Short: "Create a project (admin): its prefix starts every ticket id, e.g. AUTH-12",
+		Args: cobra.ExactArgs(2), RunE: func(_ *cobra.Command, a []string) error {
+			return call(server(), "POST", "/v1/projects", map[string]string{"prefix": a[0], "name": a[1]})
+		}})
+	return cmd
+}
+
 func claimCmd() *cobra.Command {
 	var r client.ClaimRequest
 	cmd := &cobra.Command{Use: "claim [id...]", Short: "Atomically lease the next claimable ticket, or every given id (all or none)", RunE: func(cmd *cobra.Command, a []string) error {
 		if len(a) == 0 {
 			return call(server(), "POST", "/v1/claim", r)
 		}
-		for _, f := range []string{"status", "label", "assignee", "parent"} {
+		for _, f := range []string{"project", "status", "label", "assignee", "parent"} {
 			if cmd.Flags().Changed(f) {
 				return fmt.Errorf("--%s applies only to qt claim without ids", f)
 			}
 		}
 		return call(server(), "POST", "/v1/tickets/claim", client.ClaimIDsRequest{IDs: a, TTL: r.TTL})
 	}}
+	cmd.Flags().StringVar(&r.Project, "project", "", "only this project's tickets (its prefix)")
 	cmd.Flags().StringVar(&r.Status, "status", "", "stage queue (default: ready status)")
 	cmd.Flags().StringSliceVarP(&r.Labels, "label", "l", nil, "required labels (key:* allowed)")
 	cmd.Flags().StringVar(&r.Assignee, "assignee", "", "me, - (unassigned) or a name")
@@ -169,7 +180,7 @@ func lsCmd() *cobra.Command {
 	v := url.Values{}
 	var statuses, labels, categories []string
 	var ready, blocked bool
-	var assignee, parent, text, order, fields, cursor string
+	var project, assignee, parent, text, order, fields, cursor string
 	var limit int
 	cmd := &cobra.Command{Use: "ls", Short: "List tickets", RunE: func(cmd *cobra.Command, _ []string) error {
 		for _, s := range statuses {
@@ -192,6 +203,7 @@ func lsCmd() *cobra.Command {
 				v.Set(k, val)
 			}
 		}
+		set("project", project)
 		set("assignee", assignee)
 		set("parent", parent)
 		set("q", text)
@@ -233,6 +245,7 @@ func lsCmd() *cobra.Command {
 		return nil
 	}}
 	f := cmd.Flags()
+	f.StringVar(&project, "project", "", "only this project's tickets (its prefix)")
 	f.StringSliceVarP(&statuses, "status", "s", nil, "status names")
 	f.StringSliceVarP(&labels, "label", "l", nil, "labels (all must match; key:* allowed)")
 	f.StringSliceVar(&categories, "category", nil, "todo, active, done, cancelled")
@@ -263,7 +276,7 @@ func readBody(body, file string) (string, error) {
 }
 
 func newCmd() *cobra.Command {
-	var body, bodyFile, status, assignee, parent string
+	var project, body, bodyFile, status, assignee, parent string
 	var labels, deps []string
 	var priority int
 	cmd := &cobra.Command{Use: "new <title>", Short: "Create a ticket", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, a []string) error {
@@ -277,6 +290,7 @@ func newCmd() *cobra.Command {
 				in[k] = v
 			}
 		}
+		put("project", project, project != "")
 		put("body", b, b != "")
 		put("status", status, status != "")
 		put("assignee", assignee, assignee != "")
@@ -287,6 +301,7 @@ func newCmd() *cobra.Command {
 		return call(server(), "POST", "/v1/tickets", in)
 	}}
 	f := cmd.Flags()
+	f.StringVar(&project, "project", "", "project prefix (required when there are several)")
 	f.StringVarP(&body, "body", "b", "", "body (markdown)")
 	f.StringVar(&bodyFile, "body-file", "", "read body from file (- for stdin)")
 	f.StringVar(&status, "status", "", "initial status")
@@ -481,7 +496,7 @@ func planCmd() *cobra.Command {
 }
 
 func watchCmd() *cobra.Command {
-	var since string
+	var since, project string
 	var types, ids []string
 	cmd := &cobra.Command{Use: "watch", Short: "Stream changes (SSE)", RunE: func(*cobra.Command, []string) error {
 		q := url.Values{}
@@ -493,6 +508,9 @@ func watchCmd() *cobra.Command {
 		}
 		if len(ids) > 0 {
 			q.Set("ids", strings.Join(ids, ","))
+		}
+		if project != "" {
+			q.Set("project", project)
 		}
 		c, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
@@ -509,6 +527,7 @@ func watchCmd() *cobra.Command {
 	cmd.Flags().StringVar(&since, "since", "", "resume after this cursor")
 	cmd.Flags().StringSliceVar(&types, "types", nil, "event types or prefixes (ticket, lease, comment.added...)")
 	cmd.Flags().StringSliceVar(&ids, "ids", nil, "only these tickets")
+	cmd.Flags().StringVar(&project, "project", "", "only this project's tickets (its prefix)")
 	return cmd
 }
 

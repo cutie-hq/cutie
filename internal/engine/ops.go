@@ -31,6 +31,7 @@ const (
 
 type CreateInput struct {
 	Ref       string          `json:"ref,omitempty" jsonschema:"batch only: a temp id like $a that later ops can use"`
+	Project   string          `json:"project,omitempty" jsonschema:"project prefix, e.g. AUTH; required when the workspace has several projects"`
 	Title     string          `json:"title"`
 	Body      string          `json:"body,omitempty"`
 	Status    string          `json:"status,omitempty"`
@@ -62,6 +63,7 @@ type UpdateInput struct {
 }
 
 type ClaimInput struct {
+	Project  string        `json:"project,omitempty" jsonschema:"only this project's tickets (prefix, e.g. AUTH); default: the whole workspace"`
 	Status   string        `json:"status,omitempty" jsonschema:"status queue to claim from (default: the ready status)"`
 	Labels   []string      `json:"labels,omitempty" jsonschema:"all must match; key:* matches any value"`
 	Assignee string        `json:"assignee,omitempty" jsonschema:"me, - (unassigned) or a principal name"` // "me", "-" (unassigned) or a name
@@ -130,20 +132,16 @@ func (tx *Tx) resolve(r refs, s string) (uint32, error) {
 		}
 		return n, nil
 	}
-	n, err := model.ParseID(s)
-	if err != nil {
-		return 0, err
-	}
-	if tx.s.ticket(n) == nil {
-		return 0, model.NotFound("ticket %s not found", model.FormatID(n))
-	}
-	return n, nil
+	return tx.s.Resolve(s)
 }
+
+// Resolve maps an external ticket id to its internal number (State.Resolve).
+func (tx *Tx) Resolve(id string) (uint32, error) { return tx.s.Resolve(id) }
 
 func (tx *Tx) mustTicket(n uint32) (*model.Ticket, error) {
 	t := tx.s.ticket(n)
 	if t == nil {
-		return nil, model.NotFound("ticket %s not found", model.FormatID(n))
+		return nil, model.NotFound("ticket not found")
 	}
 	return t, nil
 }
@@ -262,7 +260,7 @@ func (tx *Tx) depList(r refs, n uint32, in []string) ([]uint32, error) {
 			return nil, err
 		}
 		if d == n {
-			return nil, model.Invalid("%s cannot depend on itself", model.FormatID(n))
+			return nil, model.Invalid("%s cannot depend on itself", tx.s.id(n))
 		}
 		out = append(out, d)
 	}
@@ -277,8 +275,8 @@ func (tx *Tx) checkNewDeps(n uint32, old, deps []uint32) error {
 		}
 		if path := tx.s.pathTo(d, n); path != nil {
 			cyc := append([]uint32{n}, path...)
-			return model.Errf(model.CodeCycle, "dependency would create a cycle: %s", strings.Join(ids(cyc), " → ")).
-				With("cycle", ids(cyc))
+			return model.Errf(model.CodeCycle, "dependency would create a cycle: %s", strings.Join(tx.s.ids(cyc), " → ")).
+				With("cycle", tx.s.ids(cyc))
 		}
 	}
 	return nil
@@ -289,11 +287,11 @@ func (tx *Tx) checkParent(n, p uint32) error {
 		return nil
 	}
 	if p == n {
-		return model.Invalid("%s cannot be its own parent", model.FormatID(n))
+		return model.Invalid("%s cannot be its own parent", tx.s.id(n))
 	}
 	for cur, hops := p, 0; cur != 0; hops++ {
 		if cur == n {
-			return model.Errf(model.CodeCycle, "parent chain would loop through %s", model.FormatID(n))
+			return model.Errf(model.CodeCycle, "parent chain would loop through %s", tx.s.id(n))
 		}
 		t := tx.s.ticket(cur)
 		if t == nil || hops > 10000 {
@@ -314,9 +312,13 @@ func (tx *Tx) create(r refs, in *CreateInput) (*model.Ticket, error) {
 	if len(in.Body) > MaxBody {
 		return nil, model.Invalid("body larger than %d bytes", MaxBody)
 	}
+	proj, err := s.createProject(in.Project)
+	if err != nil {
+		return nil, err
+	}
 	n := s.nextN()
 	t := &model.Ticket{
-		N: n, Title: in.Title, Body: in.Body,
+		N: n, Project: proj.ID, Num: proj.NextNum, Title: in.Title, Body: in.Body,
 		Assignee: strings.TrimSpace(in.Assignee), Version: 1,
 		CreatedAt: tx.now, UpdatedAt: tx.now,
 	}
@@ -329,7 +331,6 @@ func (tx *Tx) create(r refs, in *CreateInput) (*model.Ticket, error) {
 	} else {
 		t.StatusID = s.settings.ReadyStatusID
 	}
-	var err error
 	if t.Priority, err = validPriority(in.Priority, model.DefaultPriority); err != nil {
 		return nil, err
 	}
@@ -369,8 +370,27 @@ func (tx *Tx) create(r refs, in *CreateInput) (*model.Ticket, error) {
 	prevNext := s.nextTicket
 	s.nextTicket = n + 1
 	tx.undo = append(tx.undo, func() { s.nextTicket = prevNext })
+	np := *proj
+	np.NextNum = t.Num + 1
+	tx.setProject(proj.ID, &np)
 	tx.emit(model.EvTicketCreated, n, s.fieldMap(t))
 	return t, nil
+}
+
+// createProject picks a new ticket's project: the one named, else the
+// workspace's only project. With several, the caller must say which: a
+// default would put tickets on the wrong project silently.
+func (s *State) createProject(prefix string) (*model.Project, error) {
+	if strings.TrimSpace(prefix) != "" {
+		return s.lookupProject(prefix)
+	}
+	if p, ok := s.onlyProject(); ok {
+		return p, nil
+	}
+	if len(s.projectList()) == 0 {
+		return nil, model.Invalid("the workspace has no projects yet; a ticket needs one").WithHint(NoProjectsHint)
+	}
+	return nil, model.Invalid("project is required: this workspace has several").WithHint(s.projectsHint())
 }
 
 // Create is a single-ticket create.
@@ -379,7 +399,7 @@ func (tx *Tx) Create(in *CreateInput) (*WriteResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &WriteResult{ID: model.FormatID(t.N), Version: t.Version}, nil
+	return &WriteResult{ID: tx.s.id(t.N), Version: t.Version}, nil
 }
 
 // --- update ---------------------------------------------------------------
@@ -392,7 +412,7 @@ func (tx *Tx) update(r refs, n uint32, in *UpdateInput) (*WriteResult, error) {
 	}
 	if in.IfVersion != nil && *in.IfVersion != old.Version {
 		cur := s.view(old, DefaultFields)
-		return nil, model.Conflict("%s is at version %d, not %d", model.FormatID(n), old.Version, *in.IfVersion).
+		return nil, model.Conflict("%s is at version %d, not %d", tx.s.id(n), old.Version, *in.IfVersion).
 			With("current_version", old.Version).With("current", cur).
 			WithHint("re-apply your change against the current version")
 	}
@@ -454,7 +474,7 @@ func (tx *Tx) update(r refs, n uint32, in *UpdateInput) (*WriteResult, error) {
 		}
 	}
 	if in.DependsOn != nil || len(in.AddDeps) > 0 || len(in.RemoveDeps) > 0 {
-		cur := ids(t.DependsOn)
+		cur := tx.s.ids(t.DependsOn)
 		if in.DependsOn != nil {
 			cur = *in.DependsOn
 		}
@@ -495,7 +515,7 @@ func (tx *Tx) commitTicket(old, t *model.Ticket) (*WriteResult, error) {
 	n := t.N
 	diff := s.diffMap(old, t)
 	if len(diff) == 1 { // only "version": no-op
-		return &WriteResult{ID: model.FormatID(n), Version: old.Version}, nil
+		return &WriteResult{ID: tx.s.id(n), Version: old.Version}, nil
 	}
 	t.Version = old.Version + 1
 	diff["version"] = t.Version
@@ -508,7 +528,7 @@ func (tx *Tx) commitTicket(old, t *model.Ticket) (*WriteResult, error) {
 	// The event above is already marshalled; from here diff is the response.
 	// Title, body and meta are stored as sent (meta only compacted), so they
 	// are named, not echoed: the client already has the value (design §12).
-	res := &WriteResult{ID: model.FormatID(n), Version: t.Version, Changed: diff}
+	res := &WriteResult{ID: tx.s.id(n), Version: t.Version, Changed: diff}
 	delete(diff, "status_id")
 	delete(diff, "version")
 	for _, k := range [...]string{"title", "body", "meta"} {
@@ -524,7 +544,7 @@ func (tx *Tx) commitTicket(old, t *model.Ticket) (*WriteResult, error) {
 		if !wasSat && s.statuses[t.StatusID].Satisfies() {
 			for _, x := range s.unblocks[n] {
 				if s.openDeps[x] == 0 && !s.satisfied(x) {
-					res.Unblocked = append(res.Unblocked, model.FormatID(x))
+					res.Unblocked = append(res.Unblocked, tx.s.id(x))
 				}
 			}
 		}
@@ -545,7 +565,7 @@ func (tx *Tx) moveTo(n uint32, st model.Status, ifVersion *uint64) (*WriteResult
 		return nil, err
 	}
 	if ifVersion != nil && *ifVersion != old.Version {
-		return nil, model.Conflict("%s is at version %d, not %d", model.FormatID(n), old.Version, *ifVersion).
+		return nil, model.Conflict("%s is at version %d, not %d", tx.s.id(n), old.Version, *ifVersion).
 			With("current_version", old.Version)
 	}
 	t := old.Clone()
@@ -585,7 +605,7 @@ func (tx *Tx) Advance(n uint32, to string, ifVersion *uint64) (*WriteResult, err
 			return tx.moveTo(n, st, ifVersion)
 		}
 	}
-	return nil, model.Invalid("%s is already in its final status (%s)", model.FormatID(n), s.statusName(t.StatusID)).
+	return nil, model.Invalid("%s is already in its final status (%s)", tx.s.id(n), s.statusName(t.StatusID)).
 		WithHint("name a target status with to")
 }
 
@@ -616,7 +636,7 @@ func (tx *Tx) Claim(in *ClaimInput) (*ClaimResult, error) {
 		}
 		statusID = st.ID
 	}
-	q := &Query{Statuses: []string{s.statusName(statusID)}, Labels: in.Labels, Parent: in.Parent}
+	q := &Query{Project: in.Project, Statuses: []string{s.statusName(statusID)}, Labels: in.Labels, Parent: in.Parent}
 	switch in.Assignee {
 	case "":
 	case "me":
@@ -660,22 +680,33 @@ func (tx *Tx) ClaimIDs(in *ClaimIDsInput) (*ClaimIDsResult, error) {
 		return nil, model.Invalid("at most %d ids per claim", MaxClaimIDs)
 	}
 	var picked []uint32
+	var why map[string]string
 	for _, raw := range in.IDs {
-		n, err := model.ParseID(raw)
+		n, err := s.Resolve(raw)
 		if err != nil {
-			return nil, err
+			if !isNotFound(err) {
+				return nil, err
+			}
+			id, cerr := s.CanonicalID(raw)
+			if cerr != nil {
+				id = strings.TrimSpace(raw)
+			}
+			if why == nil {
+				why = map[string]string{}
+			}
+			why[id] = "not found"
+			continue
 		}
 		if !slices.Contains(picked, n) {
 			picked = append(picked, n)
 		}
 	}
-	var why map[string]string
 	for _, n := range picked {
 		if r := s.whyNotClaimable(n); r != "" {
 			if why == nil {
 				why = map[string]string{}
 			}
-			why[model.FormatID(n)] = r
+			why[s.id(n)] = r
 		}
 	}
 	if why != nil {
@@ -716,7 +747,7 @@ func (s *State) whyNotClaimable(n uint32) string {
 		l := s.leases[n]
 		return fmt.Sprintf("leased by %s until %s", l.Holder, l.ExpiresAt.UTC().Format(time.RFC3339))
 	case s.depsOpen.Contains(n):
-		return "blocked by " + strings.Join(ids(s.openDepIDs(n)), ", ")
+		return "blocked by " + strings.Join(s.ids(s.openDepIDs(n)), ", ")
 	case s.kidsOpen.Contains(n):
 		return "has open children"
 	}
@@ -729,10 +760,10 @@ func (tx *Tx) leaseFor(n uint32) (*model.Lease, error) {
 	}
 	l := tx.s.leases[n]
 	if l == nil {
-		return nil, model.Errf(model.CodeInvalid, "%s has no active lease", model.FormatID(n)).WithHint("claim it first")
+		return nil, model.Errf(model.CodeInvalid, "%s has no active lease", tx.s.id(n)).WithHint("claim it first")
 	}
 	if l.Holder != tx.actor.Name && !tx.actor.Can(model.ScopeAdmin) {
-		return nil, model.Errf(model.CodeLeaseHeld, "%s is leased by %s", model.FormatID(n), l.Holder).
+		return nil, model.Errf(model.CodeLeaseHeld, "%s is leased by %s", tx.s.id(n), l.Holder).
 			With("holder", l.Holder).With("expires_at", l.ExpiresAt)
 	}
 	return l, nil
@@ -759,7 +790,7 @@ func (tx *Tx) Heartbeat(n uint32) (*LeaseResult, error) {
 	nl.ExpiresAt = tx.now.Add(ttl)
 	tx.setLease(n, &nl)
 	tx.emit(model.EvLeaseRenewed, n, map[string]any{"holder": nl.Holder, "expires_at": nl.ExpiresAt})
-	return &LeaseResult{ID: model.FormatID(n), Holder: nl.Holder, ExpiresAt: nl.ExpiresAt}, nil
+	return &LeaseResult{ID: tx.s.id(n), Holder: nl.Holder, ExpiresAt: nl.ExpiresAt}, nil
 }
 
 // Release gives up a lease without changing status.
@@ -770,7 +801,7 @@ func (tx *Tx) Release(n uint32) (*WriteResult, error) {
 	}
 	tx.setLease(n, nil)
 	tx.emit(model.EvLeaseReleased, n, map[string]any{"holder": l.Holder, "reason": "released"})
-	return &WriteResult{ID: model.FormatID(n), Version: tx.s.tickets[n].Version}, nil
+	return &WriteResult{ID: tx.s.id(n), Version: tx.s.tickets[n].Version}, nil
 }
 
 // ExpireLeases removes every lease that expired at or before now.
@@ -811,7 +842,7 @@ func (tx *Tx) Comment(n uint32, body string) (*CommentResult, error) {
 	tx.comments = append(tx.comments, model.Comment{
 		ID: id, N: n, Author: tx.actor.Name, Body: body, Seq: tx.seq(), CreatedAt: tx.now,
 	})
-	return &CommentResult{ID: model.FormatID(n), Comment: id}, nil
+	return &CommentResult{ID: tx.s.id(n), Comment: id}, nil
 }
 
 // --- deletes (admin) -------------------------------------------------------
@@ -838,7 +869,7 @@ func (tx *Tx) Delete(n uint32, ifVersion *uint64) (*DeleteResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	id := model.FormatID(n)
+	id := tx.s.id(n)
 	if ifVersion == nil {
 		return nil, model.Invalid("if_version is required to delete %s", id).
 			WithHint("pass the version you read, so a ticket that changed since is not deleted")
@@ -855,8 +886,8 @@ func (tx *Tx) Delete(n uint32, ifVersion *uint64) (*DeleteResult, error) {
 			WithHint("wait until the lease is released or expires")
 	}
 	if kids := s.children[n]; len(kids) > 0 {
-		return nil, model.Errf(model.CodeInUse, "%s has children: %s", id, strings.Join(ids(kids), ", ")).
-			With("children", ids(kids)).
+		return nil, model.Errf(model.CodeInUse, "%s has children: %s", id, strings.Join(tx.s.ids(kids), ", ")).
+			With("children", tx.s.ids(kids)).
 			WithHint("re-parent or delete them first, or " + CancelInsteadHint)
 	}
 	var open []uint32
@@ -866,8 +897,8 @@ func (tx *Tx) Delete(n uint32, ifVersion *uint64) (*DeleteResult, error) {
 		}
 	}
 	if len(open) > 0 {
-		return nil, model.Errf(model.CodeInUse, "open tickets depend on %s: %s", id, strings.Join(ids(open), ", ")).
-			With("dependents", ids(open)).
+		return nil, model.Errf(model.CodeInUse, "open tickets depend on %s: %s", id, strings.Join(tx.s.ids(open), ", ")).
+			With("dependents", tx.s.ids(open)).
 			WithHint("remove the dependency or finish them first, or " + CancelInsteadHint)
 	}
 	// Every remaining dependent is done or cancelled; drop those edges and
@@ -894,8 +925,9 @@ func (tx *Tx) Delete(n uint32, ifVersion *uint64) (*DeleteResult, error) {
 		tx.setLease(n, nil)
 		tx.emit(model.EvLeaseReleased, n, map[string]any{"holder": l.Holder, "reason": "deleted"})
 	}
-	tx.remove(old)
+	// Emitted before the removal, while the ticket's id still renders.
 	tx.emit(model.EvTicketDeleted, n, map[string]any{"version": old.Version})
+	tx.remove(old)
 	return &DeleteResult{ID: id, Deleted: true}, nil
 }
 
@@ -911,15 +943,15 @@ func (tx *Tx) DeleteComment(n uint32, id uint64) (*DeleteResult, error) {
 		return nil, err
 	}
 	if !s.commentOn(n, id) {
-		return nil, model.NotFound("comment %d not found on %s", id, model.FormatID(n))
+		return nil, model.NotFound("comment %d not found on %s", id, tx.s.id(n))
 	}
 	if !tx.actor.Can(model.ScopeAdmin) && !s.commentBy(id, tx.actor.Name) {
-		return nil, model.Forbidden("comment %d on %s is %s's", id, model.FormatID(n), s.commentAuthor(id)).WithHint(OwnCommentHint)
+		return nil, model.Forbidden("comment %d on %s is %s's", id, tx.s.id(n), s.commentAuthor(id)).WithHint(OwnCommentHint)
 	}
 	tx.setCommentOwner(id, 0, "")
 	tx.delComs = append(tx.delComs, id)
 	tx.emit(model.EvCommentDeleted, n, map[string]any{"comment": id})
-	return &DeleteResult{ID: model.FormatID(n), Comment: id, Deleted: true}, nil
+	return &DeleteResult{ID: tx.s.id(n), Comment: id, Deleted: true}, nil
 }
 
 // --- workspace configuration (admin) --------------------------------------
@@ -1034,6 +1066,155 @@ func (s *State) statusList() []model.Status {
 		out[i] = s.statuses[id]
 	}
 	return out
+}
+
+// --- projects (admin) -------------------------------------------------------
+
+// MaxProjects bounds a workspace's projects; MaxProjectName a name's length.
+const (
+	MaxProjects    = 100
+	MaxProjectName = 64
+)
+
+// ProjectInput creates a project.
+type ProjectInput struct {
+	Prefix string `json:"prefix" jsonschema:"ticket id prefix: a letter, then letters or digits, at most 10 (e.g. AUTH); case-insensitive"`
+	Name   string `json:"name"`
+}
+
+// ProjectPatch changes a project. The prefix can change only while the
+// project has issued no ticket ids.
+type ProjectPatch struct {
+	Prefix *string `json:"prefix,omitempty"`
+	Name   *string `json:"name,omitempty"`
+}
+
+// ProjectView is a project on the wire.
+type ProjectView struct {
+	ID     uint16 `json:"id"`
+	Prefix string `json:"prefix"`
+	Name   string `json:"name"`
+}
+
+func projectView(p *model.Project) ProjectView {
+	return ProjectView{ID: p.ID, Prefix: p.Prefix, Name: p.Name}
+}
+
+func validPrefix(p string) error {
+	if !model.ValidPrefix(p) {
+		return model.Invalid("prefix %q must be a letter then letters or digits, at most %d", p, model.MaxPrefix).
+			WithHint("e.g. AUTH, OPS, WEB2")
+	}
+	return nil
+}
+
+func validProjectName(n string) (string, error) {
+	n = strings.TrimSpace(n)
+	if n == "" || utf8.RuneCountInString(n) > MaxProjectName {
+		return "", model.Invalid("project name must be 1-%d characters", MaxProjectName)
+	}
+	return n, nil
+}
+
+func (tx *Tx) prefixFree(prefix string) error {
+	if id, ok := tx.s.projectByPrefix[prefix]; ok {
+		return model.Invalid("prefix %s is taken by project %q", prefix, tx.s.projects[id].Name)
+	}
+	return nil
+}
+
+// issued reports whether p has ever issued a ticket id. Ids are never
+// reused, so such a project's prefix is fixed and it can't be deleted.
+func issued(p *model.Project) bool { return p.NextNum > 1 }
+
+// CreateProject adds a project. Its id is one past the highest live id.
+func (tx *Tx) CreateProject(in *ProjectInput) (*ProjectView, error) {
+	s := tx.s
+	prefix := model.NormalizePrefix(in.Prefix)
+	if err := validPrefix(prefix); err != nil {
+		return nil, err
+	}
+	name, err := validProjectName(in.Name)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.prefixFree(prefix); err != nil {
+		return nil, err
+	}
+	if len(s.projectList()) >= MaxProjects {
+		return nil, model.Invalid("a workspace has at most %d projects", MaxProjects)
+	}
+	p := &model.Project{ID: uint16(len(s.projects)), Name: name, Prefix: prefix, NextNum: 1}
+	if p.ID == 0 {
+		p.ID = 1
+	}
+	tx.setProject(p.ID, p)
+	tx.emit(model.EvProjectCreated, 0, map[string]any{"id": p.ID, "name": p.Name, "prefix": p.Prefix})
+	v := projectView(p)
+	return &v, nil
+}
+
+// UpdateProject renames a project, or changes its prefix while it has issued
+// no ids. An unchanged patch is a no-op with no event.
+func (tx *Tx) UpdateProject(prefix string, in *ProjectPatch) (*ProjectView, error) {
+	s := tx.s
+	p, err := s.lookupProject(prefix)
+	if err != nil {
+		return nil, err
+	}
+	np := *p
+	changed := map[string]any{"id": p.ID}
+	if in.Name != nil {
+		if np.Name, err = validProjectName(*in.Name); err != nil {
+			return nil, err
+		}
+		if np.Name != p.Name {
+			changed["name"] = np.Name
+		}
+	}
+	if in.Prefix != nil {
+		np.Prefix = model.NormalizePrefix(*in.Prefix)
+		if err := validPrefix(np.Prefix); err != nil {
+			return nil, err
+		}
+		if np.Prefix != p.Prefix {
+			if issued(p) {
+				return nil, model.Invalid("%s has issued ticket ids, so its prefix is fixed", p.Prefix).
+					WithHint("ids are never reused or renamed; the project's name can change")
+			}
+			if err := tx.prefixFree(np.Prefix); err != nil {
+				return nil, err
+			}
+			changed["prefix"] = np.Prefix
+		}
+	}
+	if len(changed) > 1 {
+		tx.setProject(p.ID, &np)
+		tx.emit(model.EvProjectUpdated, 0, changed)
+	}
+	v := projectView(s.project(p.ID))
+	return &v, nil
+}
+
+// DeleteProject removes a project created by mistake: one that has issued no
+// ticket ids, and not the workspace's last. A project with history stays.
+func (tx *Tx) DeleteProject(prefix string) error {
+	s := tx.s
+	p, err := s.lookupProject(prefix)
+	if err != nil {
+		return err
+	}
+	if issued(p) {
+		return model.Errf(model.CodeInUse, "%s has issued ticket ids", p.Prefix).
+			WithHint("a project with history stays; cancel its tickets instead")
+	}
+	if len(s.projectList()) == 1 {
+		return model.Errf(model.CodeInUse, "%s is the workspace's only project", p.Prefix).
+			WithHint("change its prefix or name instead")
+	}
+	tx.setProject(p.ID, nil)
+	tx.emit(model.EvProjectDeleted, 0, map[string]any{"id": p.ID, "prefix": p.Prefix})
+	return nil
 }
 
 // CreateLabels pre-registers labels (needed under strict mode).

@@ -23,19 +23,31 @@ bin/qt admin create-token acme root --scope admin      # prints the token once
 bin/qt serve --addr :8080                               # metrics on 127.0.0.1:9090 (--pprof adds /debug/pprof)
 ```
 
+A ticket belongs to a project, which owns its id prefix (AUTH in AUTH-12)
+and numbers its tickets. A new workspace has none and there is no default
+prefix, so an admin creates the first project (or several), here or in the
+web UI's Settings:
+
 ```sh
 export QT_URL=http://localhost:8080 QT_TOKEN=qt_...
-qt new "Token store" -l area:auth
-qt new "Session API" -l area:auth -d T-1
-qt claim                 # leases T-1; it stays in todo (the lease shows it's taken)
-qt claim T-2             # hand-pick: leases every id named, or none and says why ("blocked by T-1")
-qt done T-1              # → "unblocked": ["T-2"]
-qt claim T-2             # ...work it, then:
-qt advance T-2 --to in_review   # hand off to a named stage (default: the next one)
-qt rm T-9                # admin: permanently delete (prompts; prefer cancelling); --comment N deletes a comment (yours, or any as admin)
-qt plan T-1 ; qt ls --ready ; qt watch
+qt projects add AUTH "Auth service"   # admin; qt projects lists them
+qt new "Token store" -l area:auth     # AUTH-1 (with several projects: --project AUTH)
+qt new "Session API" -l area:auth -d AUTH-1
+qt claim                 # leases AUTH-1; it stays in todo (the lease shows it's taken)
+qt claim AUTH-2          # hand-pick: leases every id named, or none and says why ("blocked by AUTH-1")
+qt done AUTH-1           # → "unblocked": ["AUTH-2"]
+qt claim AUTH-2          # ...work it, then:
+qt advance AUTH-2 --to in_review   # hand off to a named stage (default: the next one)
+qt rm AUTH-9             # admin: permanently delete (prompts; prefer cancelling); --comment N deletes a comment (yours, or any as admin)
+qt plan AUTH-1 ; qt ls --ready ; qt watch
+qt claim --project OPS ; qt ls --project OPS ; qt watch --project OPS   # one project's tickets
 qt sync &                # local replica: get/ls/plan skip the network
 ```
+
+With one project a bare number (`qt get 12`) is enough; with several, ids
+need their prefix. Dependencies, parents and links may cross projects, and
+`claim_next` waits on them like any other. Workspaces that issued ids before
+projects existed keep them: they become project `T`.
 
 MCP (streamable HTTP) is served at `/mcp` with the same bearer token:
 
@@ -118,7 +130,10 @@ Over MCP, `list_labels(in, not_in)` does the same.
 
 ## Web UI
 
-A board, list and graph view of a workspace, live over a WebSocket. Epics
+A board, list and graph view of a workspace, live over a WebSocket. The
+left rail picks the project in view (or all of them); the graph draws
+another project's tickets that one depends on, or that depend on it, as
+dashed stub cards. Epics
 (tickets with children) show their progress on the board, and the ticket
 panel shows the parent chain and an epic's plan in `get_plan`'s waves. The
 graph draws tickets as cards, dependencies as arrows and epics as nested
@@ -126,14 +141,14 @@ trays; hover a card to trace what it waits on and what waits on it. `qt serve`
 hosts it at `/` when the binary was built with `make web` (or `make release`;
 the Docker image always includes it). Open it, paste a token on the sign-in
 page, and the server swaps it for an HttpOnly session cookie. A `read` token
-gives a view-only board; changing statuses, and deleting tickets or
+gives a view-only board; changing projects and statuses, and deleting tickets or
 other people's comments (each behind a confirm), needs `admin`. A `write`
 token can delete its own comments.
 
 Development, with hot reload against a real server:
 
 ```sh
-make dev          # qt serve + bin/qtsim (5,000 tickets, six paced agents) + Vite on :5180
+make dev          # qt serve + bin/qtsim (5,000 tickets on projects PLAT and OPS, six paced agents) + Vite on :5180
                   # QT_DEV_SPEED=5 speeds the agents up; data lives in data/dev
 cd web && npm run dev:mock   # the UI alone, on an in-browser simulator (no server)
 ```
@@ -182,6 +197,7 @@ mkdir -p data && cp .env.example .env    # QT_DATA_DIR=data/
 docker compose up -d --build
 docker compose run --rm qt admin create-workspace acme
 docker compose run --rm qt admin create-token acme root --scope admin
+QT_URL=http://localhost:8080 QT_TOKEN=qt_... qt projects add AUTH "Auth service"   # or in Settings
 ```
 
 Compose publishes the API, MCP and UI on `127.0.0.1:8080` (`QT_BIND`,

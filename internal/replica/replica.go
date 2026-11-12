@@ -86,7 +86,6 @@ func Open(c *client.Client, cachePath string, log *slog.Logger) (*Replica, error
 		if json.Unmarshal(line, &e) != nil {
 			break
 		}
-		e.Ticket, _ = model.ParseID(e.ID)
 		if err := r.rp.Apply(e); err != nil {
 			// Cache is inconsistent with itself; start over from the server.
 			r.log.Warn("replica cache invalid, resyncing", "err", err)
@@ -184,8 +183,8 @@ func (r *Replica) apply(evs []client.Event, w *bufio.Writer) error {
 		if ce.Seq <= r.cursor {
 			continue
 		}
+		// The feed carries ids only; the replayer resolves them to numbers.
 		e := model.Event{Seq: ce.Seq, TS: ce.TS, Actor: ce.Actor, Type: ce.Type, ID: ce.ID, Payload: ce.Data}
-		e.Ticket, _ = model.ParseID(ce.ID)
 		if err := r.rp.Apply(e); err != nil {
 			return fmt.Errorf("replica apply: %w (delete %s to resync)", err, r.cache)
 		}
@@ -250,17 +249,16 @@ func (r *Replica) Handler() http.Handler {
 		write(w, v, err)
 	})
 	mux.HandleFunc("GET /v1/tickets/{id}", func(w http.ResponseWriter, req *http.Request) {
-		n, err := model.ParseID(req.PathValue("id"))
-		if err != nil {
-			write(w, nil, err)
-			return
-		}
 		f, err := engine.ParseFields(req.URL.Query().Get("fields"))
 		if err != nil {
 			write(w, nil, err)
 			return
 		}
 		v, err := r.read(func(s *engine.State) (any, error) {
+			n, err := s.Resolve(req.PathValue("id"))
+			if err != nil {
+				return nil, err
+			}
 			v, err := s.Get(n, f)
 			if err == nil && f&engine.FComments != 0 {
 				for _, c := range r.rp.Comments {
@@ -274,17 +272,18 @@ func (r *Replica) Handler() http.Handler {
 		write(w, v, err)
 	})
 	mux.HandleFunc("GET /v1/plan/{id}", func(w http.ResponseWriter, req *http.Request) {
-		n, err := model.ParseID(req.PathValue("id"))
-		if err != nil {
-			write(w, nil, err)
-			return
-		}
-		v, err := r.read(func(s *engine.State) (any, error) { return s.Plan(n) })
+		v, err := r.read(func(s *engine.State) (any, error) {
+			n, err := s.Resolve(req.PathValue("id"))
+			if err != nil {
+				return nil, err
+			}
+			return s.Plan(n)
+		})
 		write(w, v, err)
 	})
 	mux.HandleFunc("GET /v1/vocabulary", func(w http.ResponseWriter, _ *http.Request) {
 		v, err := r.read(func(s *engine.State) (any, error) {
-			return map[string]any{"statuses": s.Statuses(), "labels": s.Labels(), "settings": s.Settings()}, nil
+			return map[string]any{"projects": s.Projects(), "statuses": s.Statuses(), "labels": s.Labels(), "settings": s.Settings()}, nil
 		})
 		write(w, v, err)
 	})

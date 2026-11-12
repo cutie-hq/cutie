@@ -1,9 +1,12 @@
 import {
 	ApiError,
+	fmtId,
+	internId,
 	type Change,
 	type Comment,
 	type Label,
 	type Priority,
+	type Project,
 	type Scope,
 	type Snapshot,
 	type Status,
@@ -102,13 +105,18 @@ export class MockBackend implements Backend {
 	private rnd = mulberry32(20261106);
 
 	private statuses: Status[] = DEFAULT_STATUSES.map((s) => ({ ...s }));
+	private projects: Project[] = [
+		{ id: 1, prefix: 'PLAT', name: 'Platform' },
+		{ id: 2, prefix: 'OPS', name: 'Operations' }
+	];
+	/** Each project's next ticket number; numbers are never reused. */
+	private nextNum = new Map<number, number>();
 	private labels: Label[] = [];
 	private labelId = new Map<string, number>();
 	private tickets = new Map<number, Ticket>();
 	private comments_ = new Map<number, Comment[]>();
 	private hist = new Map<number, Change[]>();
 	private seq = 0;
-	private nextN = 1;
 	private nextComment = 1;
 
 	private listeners = new Set<Subscriber>();
@@ -145,6 +153,7 @@ export class MockBackend implements Backend {
 			scope: this.scope,
 			workspace: this.workspace,
 			version: 'dev',
+			projects: this.projects.map((p) => ({ ...p })),
 			statuses: this.statuses.map((s) => ({ ...s })),
 			labels: [...this.labels],
 			tickets: [...this.tickets.values()],
@@ -221,13 +230,13 @@ export class MockBackend implements Backend {
 	async deleteTicket(n: number, ifVersion: number): Promise<void> {
 		await this.latency();
 		const t = this.must(n);
-		const id = `T-${n}`;
+		const id = fmtId(n);
 		if (t.version !== ifVersion) throw new ApiError('version_conflict', `${id} is at version ${t.version}, not ${ifVersion}`, 're-read it and confirm it should still be deleted');
 		if (t.lease && t.lease.holder !== this.me) throw new ApiError('lease_held', `${id} is leased by ${t.lease.holder}`, 'wait until the lease is released or expires');
 		const all = [...this.tickets.values()];
-		const kids = all.filter((x) => x.parent === n).map((x) => `T-${x.n}`);
+		const kids = all.filter((x) => x.parent === n).map((x) => fmtId(x.n));
 		if (kids.length) throw new ApiError('in_use', `${id} has children: ${kids.join(', ')}`, 're-parent or delete them first, or cancel it instead');
-		const open = all.filter((x) => x.depends_on?.includes(n) && !this.satisfies(x.status_id)).map((x) => `T-${x.n}`);
+		const open = all.filter((x) => x.depends_on?.includes(n) && !this.satisfies(x.status_id)).map((x) => fmtId(x.n));
 		if (open.length) throw new ApiError('in_use', `open tickets depend on ${id}: ${open.join(', ')}`, 'remove the dependency or finish them first, or cancel it instead');
 		for (const x of all) {
 			if (!x.depends_on?.includes(n)) continue;
@@ -245,9 +254,9 @@ export class MockBackend implements Backend {
 		this.must(n);
 		const list = this.comments_.get(n) ?? [];
 		const c = list.find((c) => c.id === id);
-		if (!c) throw new ApiError('not_found', `comment ${id} not found on T-${n}`);
+		if (!c) throw new ApiError('not_found', `comment ${id} not found on ${fmtId(n)}`);
 		if (this.scope !== 'admin' && c.author !== this.me) {
-			throw new ApiError('forbidden', `comment ${id} on T-${n} is ${c.author}'s`, "only the comment's author or an admin can delete it");
+			throw new ApiError('forbidden', `comment ${id} on ${fmtId(n)} is ${c.author}'s`, "only the comment's author or an admin can delete it");
 		}
 		this.comments_.set(n, list.filter((c) => c.id !== id));
 		this.emit({ actor: this.me, type: 'comment.deleted', deletedComment: { id, n }, summary: 'deleted a comment' });
@@ -283,6 +292,61 @@ export class MockBackend implements Backend {
 		this.statuses = next.map((s) => ({ ...s, id: s.id || ++maxId }));
 		this.emit({ actor: this.me, type: 'statuses.set', statuses: this.statuses.map((s) => ({ ...s })) });
 		return this.statuses;
+	}
+
+	// ── projects (the engine's rules, internal/engine ops.go) ───────────────
+
+	async createProject(prefix: string, name: string): Promise<Project[]> {
+		await this.latency();
+		const p = prefix.trim().toUpperCase();
+		if (!/^[A-Z][A-Z0-9]{0,9}$/.test(p)) throw new ApiError('invalid', `prefix "${p}" must be a letter then letters or digits, at most 10`, 'e.g. AUTH, OPS, WEB2');
+		if (!name.trim()) throw new ApiError('invalid', 'project name must be 1-64 characters');
+		const taken = this.projects.find((x) => x.prefix === p);
+		if (taken) throw new ApiError('invalid', `prefix ${p} is taken by project "${taken.name}"`);
+		const id = Math.max(0, ...this.projects.map((x) => x.id)) + 1;
+		this.projects = [...this.projects, { id, prefix: p, name: name.trim() }];
+		this.emit({ actor: this.me, type: 'project.created', projects: this.projects.map((x) => ({ ...x })) });
+		return this.projects;
+	}
+
+	async updateProject(id: number, patch: { prefix?: string; name?: string }): Promise<Project[]> {
+		await this.latency();
+		const cur = this.projects.find((x) => x.id === id);
+		if (!cur) throw new ApiError('invalid', 'unknown project');
+		const next = { ...cur };
+		if (patch.name !== undefined) {
+			if (!patch.name.trim()) throw new ApiError('invalid', 'project name must be 1-64 characters');
+			next.name = patch.name.trim();
+		}
+		if (patch.prefix !== undefined && patch.prefix.trim().toUpperCase() !== cur.prefix) {
+			const p = patch.prefix.trim().toUpperCase();
+			if ((this.nextNum.get(id) ?? 1) > 1) throw new ApiError('invalid', `${cur.prefix} has issued ticket ids, so its prefix is fixed`, "ids are never reused or renamed; the project's name can change");
+			if (!/^[A-Z][A-Z0-9]{0,9}$/.test(p)) throw new ApiError('invalid', `prefix "${p}" must be a letter then letters or digits, at most 10`);
+			if (this.projects.some((x) => x.prefix === p)) throw new ApiError('invalid', `prefix ${p} is taken`);
+			next.prefix = p;
+		}
+		this.projects = this.projects.map((x) => (x.id === id ? next : x));
+		this.emit({ actor: this.me, type: 'project.updated', projects: this.projects.map((x) => ({ ...x })) });
+		return this.projects;
+	}
+
+	async deleteProject(id: number): Promise<Project[]> {
+		await this.latency();
+		const cur = this.projects.find((x) => x.id === id);
+		if (!cur) return this.projects;
+		if ((this.nextNum.get(id) ?? 1) > 1) throw new ApiError('in_use', `${cur.prefix} has issued ticket ids`, 'a project with history stays; cancel its tickets instead');
+		if (this.projects.length === 1) throw new ApiError('in_use', `${cur.prefix} is the workspace's only project`, 'change its prefix or name instead');
+		this.projects = this.projects.filter((x) => x.id !== id);
+		this.emit({ actor: this.me, type: 'project.deleted', projects: this.projects.map((x) => ({ ...x })) });
+		return this.projects;
+	}
+
+	/** The next id on project p: its prefix and number, interned to the UI's number. */
+	private issue(p: number): number {
+		const prefix = this.projects.find((x) => x.id === p)!.prefix;
+		const num = this.nextNum.get(p) ?? 1;
+		this.nextNum.set(p, num + 1);
+		return internId(`${prefix}-${num}`);
 	}
 
 	// ── simulator controls (mock only) ─────────────────────────────────────
@@ -353,7 +417,7 @@ export class MockBackend implements Backend {
 
 	private must(n: number) {
 		const t = this.tickets.get(n);
-		if (!t) throw new ApiError('not_found', `T-${n} does not exist.`);
+		if (!t) throw new ApiError('not_found', `${fmtId(n) || 'That ticket'} does not exist.`);
 		return t;
 	}
 
@@ -383,10 +447,10 @@ export class MockBackend implements Backend {
 	/** The engine's checkParent: no self-parent, no loop through n. */
 	private checkParent(n: number, p: number) {
 		if (!p) return;
-		if (p === n) throw new ApiError('invalid', `T-${n} cannot be its own parent`);
-		if (!this.tickets.has(p)) throw new ApiError('not_found', `T-${p} does not exist.`);
+		if (p === n) throw new ApiError('invalid', `${fmtId(n)} cannot be its own parent`);
+		if (!this.tickets.has(p)) throw new ApiError('not_found', `${fmtId(p)} does not exist.`);
 		for (let cur: number | undefined = p, hops = 0; cur && hops < 10_000; hops++) {
-			if (cur === n) throw new ApiError('cycle', `parent chain would loop through T-${n}`);
+			if (cur === n) throw new ApiError('cycle', `parent chain would loop through ${fmtId(n)}`);
 			cur = this.tickets.get(cur)?.parent;
 		}
 	}
@@ -412,14 +476,14 @@ export class MockBackend implements Backend {
 	private checkDeps(n: number, deps: number[]) {
 		for (const d of deps) {
 			if (d === n) throw new ApiError('invalid', 'A ticket cannot depend on itself.');
-			if (!this.tickets.has(d)) throw new ApiError('not_found', `T-${d} does not exist.`);
+			if (!this.tickets.has(d)) throw new ApiError('not_found', `${fmtId(d)} does not exist.`);
 		}
 		// Adding n → d makes a cycle if n is reachable from d.
 		const seen = new Set<number>();
 		const stack = [...deps];
 		while (stack.length) {
 			const cur = stack.pop()!;
-			if (cur === n) throw new ApiError('cycle', `That dependency would make a cycle through T-${n}.`);
+			if (cur === n) throw new ApiError('cycle', `That dependency would make a cycle through ${fmtId(n)}.`);
 			if (seen.has(cur)) continue;
 			seen.add(cur);
 			stack.push(...(this.tickets.get(cur)?.depends_on ?? []));
@@ -458,12 +522,18 @@ export class MockBackend implements Backend {
 	private createTicket(actor: string, f: TicketPatch & { title: string }): Ticket {
 		const title = f.title.trim();
 		if (!title) throw new ApiError('invalid', 'A ticket needs a title.');
-		const n = this.nextN++;
-		if (f.depends_on?.length) this.checkDeps(n, f.depends_on);
-		if (f.parent) this.checkParent(n, f.parent);
+		const project = f.project ?? (this.projects.length === 1 ? this.projects[0].id : undefined);
+		if (!this.projects.length) throw new ApiError('invalid', 'the workspace has no projects yet; a ticket needs one', 'an admin must create a project first');
+		if (project === undefined) throw new ApiError('invalid', 'project is required: this workspace has several', `projects: ${this.projects.map((p) => p.prefix).join(', ')}`);
+		if (!this.projects.some((p) => p.id === project)) throw new ApiError('invalid', 'unknown project');
+		// A new ticket has no dependents and no children, so these checks can't see it.
+		if (f.depends_on?.length) this.checkDeps(0, f.depends_on);
+		if (f.parent) this.checkParent(0, f.parent);
+		const n = this.issue(project);
 		const now = iso();
 		const t: Ticket = {
 			n,
+			project,
 			title,
 			body: f.body || undefined,
 			status_id: f.status_id ?? 1,
@@ -482,7 +552,7 @@ export class MockBackend implements Backend {
 	private applyUpdate(actor: string, n: number, p: TicketPatch, ifVersion?: number): Ticket {
 		const cur = this.must(n);
 		if (ifVersion !== undefined && ifVersion !== cur.version) {
-			throw new ApiError('version_conflict', `T-${n} changed since you loaded it.`, 'The latest version is now shown.');
+			throw new ApiError('version_conflict', `${fmtId(n)} changed since you loaded it.`, 'The latest version is now shown.');
 		}
 		const next: Ticket = { ...cur };
 		const bits: string[] = [];
@@ -651,7 +721,7 @@ export class MockBackend implements Backend {
 				if (t.status_id === 1 && !containers.has(t.n) && (!pick || t.priority < pick.priority || (t.priority === pick.priority && t.n < pick.n))) pick = t;
 			}
 			if (todo < 60 && pick) this.applyUpdate('triage-bot', pick.n, { status_id: 2 });
-			if (this.rnd() < 0.35) this.createTicket('triage-bot', this.makeTicket());
+			if (this.rnd() < 0.35) this.createTicket('triage-bot', { ...this.makeTicket(), project: this.rnd() < 0.85 ? 1 : 2 });
 		}
 	}
 
@@ -685,7 +755,12 @@ export class MockBackend implements Backend {
 		// so a child can't end up depending on its own epic.
 		const epics = new Set<number>();
 		for (let n = 21; n <= count - 4; n++) if (this.rnd() < 1 / 40) epics.add(n);
-		for (let n = 1; n <= count; n++) {
+		for (let i = 1; i <= count; i++) {
+			// Operations work comes in runs (an epic's children mostly share its
+			// project); the edges between runs cross projects.
+			const n = this.issue(Math.floor(i / 50) % 7 === 3 ? 2 : 1);
+			// The registry is fresh when the mock seeds, so numbers follow creation order.
+			if (n !== i) throw new Error(`mock seed: ticket ${i} interned as ${n}`);
 			const f = this.makeTicket();
 			const r = n / count;
 			const x = this.rnd();
@@ -698,6 +773,7 @@ export class MockBackend implements Backend {
 			const updated = status >= 5 ? created + this.rnd() * 3 * DAY : created;
 			const t: Ticket = {
 				n,
+				project: Math.floor(i / 50) % 7 === 3 ? 2 : 1,
 				title: f.title,
 				body: f.body,
 				status_id: status,
@@ -721,8 +797,7 @@ export class MockBackend implements Backend {
 			this.tickets.set(n, t);
 			this.seq += t.version;
 		}
-		this.nextN = count + 1;
-		this.seedEpics(epics);
+		this.seedEpics(epics, count);
 
 		// A handful of tickets people are holding by hand, and some awaiting review.
 		const containers = this.containers();
@@ -738,7 +813,7 @@ export class MockBackend implements Backend {
 	 * under the previous epic (three levels at most), and some children wait
 	 * on an earlier sibling. An epic is todo while any child is open.
 	 */
-	private seedEpics(epics: Set<number>) {
+	private seedEpics(epics: Set<number>, count: number) {
 		const epicLabel = this.labelId.get('kind:epic')!;
 		const depth = new Map<number, number>();
 		let prev: number | undefined;
@@ -756,7 +831,7 @@ export class MockBackend implements Backend {
 			depth.set(e, d);
 			this.tickets.set(e, epic);
 			const kids: Ticket[] = [];
-			for (let n = e + 1, want = 4 + Math.floor(this.rnd() * 9); n < this.nextN && kids.length < want; n++) {
+			for (let n = e + 1, want = 4 + Math.floor(this.rnd() * 9); n <= count && kids.length < want; n++) {
 				const c = this.tickets.get(n)!;
 				if (epics.has(n) || c.parent) continue;
 				const sib = kids[kids.length - 1];

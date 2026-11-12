@@ -7,9 +7,11 @@ import {
 	ApiError,
 	CATEGORY_ORDER,
 	fmtId,
+	idMatcher,
 	type Change,
 	type Label,
 	type LinkState,
+	type Project,
 	type Scope,
 	type Snapshot,
 	type Status,
@@ -172,10 +174,17 @@ export class Keyed<V> {
 }
 
 
-/** The ticket number in a query shaped like an id (`39`, `T-39`): those match by id only. */
-const idQuery = (q: string) => /^t?-?(\d+)$/i.exec(q)?.[1];
-
 const LAST_VIEW = 'qt.lastView';
+/** The project the views show (its id), remembered in this browser; absent = all. */
+const CURRENT_PROJECT = 'qt.project';
+function storedProject(): number | null {
+	try {
+		const v = Number(localStorage.getItem(CURRENT_PROJECT));
+		return v > 0 ? v : null;
+	} catch {
+		return null;
+	}
+}
 type View = 'board' | 'list' | 'graph';
 function storedView(): View {
 	try {
@@ -199,6 +208,10 @@ class BoardStore {
 	/** The server's build (the version shown), and this UI bundle's. */
 	serverVersion = $state('dev');
 	readonly uiVersion = __QT_VERSION__;
+	/** In id order. A new workspace has none until an admin creates one. */
+	projects = $state.raw<Project[]>([]);
+	/** The project the board, list and graph show (null = every project). */
+	currentProject = $state<number | null>(storedProject());
 	statuses = $state.raw<Status[]>([]);
 	/** The workspace's ready status (id, so a rename keeps it), loaded with the snapshot. */
 	readyStatusId = $state(0);
@@ -237,7 +250,7 @@ class BoardStore {
 	open = $state<number | null>(null);
 	/** How the open ticket shows: the side panel, or the full view over the board. */
 	view = $state<'panel' | 'full'>('panel');
-	/** Board, list or graph, whichever was shown last: drawn behind a fresh /tickets/T-n. */
+	/** Board, list or graph, whichever was shown last: drawn behind a fresh /tickets/AUTH-n. */
 	lastView = $state<View>(storedView());
 	creating = $state(false);
 	palette = $state(false);
@@ -261,6 +274,11 @@ class BoardStore {
 	private searchFailed = false;
 
 	canWrite = $derived(this.scope !== 'read');
+	/** A ticket needs a project: none yet means nothing can be created. */
+	canCreate = $derived(this.scope !== 'read' && this.projects.length > 0);
+	projectById = $derived(new Map(this.projects.map((p) => [p.id, p])));
+	/** Every project's prefix: what makes a query look like a ticket id. */
+	prefixes = $derived(this.projects.map((p) => p.prefix));
 	isAdmin = $derived(this.scope === 'admin');
 	/** Comment delete: your own with write scope, anyone's as admin (the server decides; this hides the button). */
 	canDeleteComment(author: string) {
@@ -298,7 +316,8 @@ class BoardStore {
 	columns = $derived.by(() => {
 		void this.rev;
 		const q = this.q.trim().toLowerCase();
-		const idQ = idQuery(q);
+		const idQ = idMatcher(q, this.prefixes);
+		const project = this.currentProject;
 		// Server hits apply only to the query they answered.
 		const hits = this.searchHits?.q === q ? this.searchHits.ids : null;
 		const labels = this.labelFilter;
@@ -311,7 +330,8 @@ class BoardStore {
 		for (const s of this.statuses) buckets.set(s.id, []);
 		const all = untrack(() => [...this.tickets.values()]);
 		for (const t of all) {
-			if (idQ ? !String(t.n).startsWith(idQ) : q && !t.title.toLowerCase().includes(q) && !hits?.has(t.n)) continue;
+			if (project !== null && t.project !== project) continue;
+			if (idQ ? !idQ(t.n) : q && !t.title.toLowerCase().includes(q) && !hits?.has(t.n)) continue;
 			if (labels.length && !labels.every((l) => t.labels?.includes(l))) continue;
 			if (who !== null && (who === '' ? !!t.assignee : t.assignee !== who && t.lease?.holder !== who)) continue;
 			if (prio !== null && t.priority !== prio) continue;
@@ -329,11 +349,14 @@ class BoardStore {
 		return out;
 	});
 
+	/** Per status: the project in view's tickets (all of them with every project shown), leased and claimable. */
 	totals = $derived.by(() => {
 		void this.rev;
+		const project = this.currentProject;
 		const out = new Map<number, { all: number; leased: number; ready: number }>();
 		for (const s of this.statuses) out.set(s.id, { all: 0, leased: 0, ready: 0 });
 		for (const t of untrack(() => [...this.tickets.values()])) {
+			if (project !== null && t.project !== project) continue;
 			const c = out.get(t.status_id);
 			if (!c) continue;
 			c.all++;
@@ -410,6 +433,7 @@ class BoardStore {
 		this.me = snap.me;
 		this.scope = snap.scope;
 		this.serverVersion = snap.version || 'dev';
+		this.setProjects(snap.projects);
 		this.statuses = snap.statuses;
 		this.labels = snap.labels;
 		this.readyStatusId = snap.readyStatusId;
@@ -500,6 +524,7 @@ class BoardStore {
 		if (c.deletedComment) this.bump(c.deletedComment.n);
 		if (c.deleted !== undefined) this.forget(c.deleted, c.actor !== this.me);
 		if (c.statuses) this.statuses = c.statuses;
+		if (c.projects) this.setProjects(c.projects);
 		if (c.readyStatusId !== undefined) this.readyStatusId = c.readyStatusId;
 		if (c.labels) {
 			const have = new Set(this.labels.map((l) => l.id));
@@ -517,8 +542,8 @@ class BoardStore {
 	 */
 	private search(refresh: boolean) {
 		const q = this.#q.trim().toLowerCase();
-		// Id-shaped queries, including `T-` on the way to one, match by id only.
-		const server = q.length >= 2 && !/^t?-?\d*$/i.test(q);
+		// Id-shaped queries, including `AUTH-` on the way to one, match by id only.
+		const server = q.length >= 2 && !idMatcher(q, this.prefixes);
 		if (refresh) {
 			if (!server || this.searchTimer !== undefined) return;
 			if (this.searchAbort) {
@@ -892,6 +917,62 @@ class BoardStore {
 			return true;
 		} catch (e) {
 			this.fail(e, n);
+			return false;
+		}
+	}
+
+	// ── projects ───────────────────────────────────────────────────────────
+
+	/** Take the workspace's projects; a remembered project that is gone falls back to all. */
+	private setProjects(ps: Project[]) {
+		this.projects = ps;
+		if (this.currentProject !== null && !ps.some((p) => p.id === this.currentProject)) this.showProject(null);
+	}
+
+	/** Show one project's tickets (null: every project), remembered in this browser. */
+	showProject(id: number | null) {
+		this.currentProject = id;
+		// An epic from another project would leave the views empty.
+		const epic = this.epicFilter !== null ? this.tickets.get(this.epicFilter) : undefined;
+		if (id !== null && epic && epic.project !== id) this.epicFilter = null;
+		try {
+			if (id === null) localStorage.removeItem(CURRENT_PROJECT);
+			else localStorage.setItem(CURRENT_PROJECT, String(id));
+		} catch {
+			// storage unavailable: every project is the default
+		}
+	}
+
+	async createProject(prefix: string, name: string) {
+		try {
+			this.setProjects(await this.backend.createProject(prefix, name));
+			const p = this.projects.find((x) => x.prefix === prefix.trim().toUpperCase());
+			toast.success(`Created ${p?.prefix ?? prefix}`, { description: 'Its tickets will be numbered ' + (p?.prefix ?? prefix) + '-1, -2, ...' });
+			return p ?? null;
+		} catch (e) {
+			this.fail(e);
+			return null;
+		}
+	}
+
+	async updateProject(id: number, patch: { prefix?: string; name?: string }) {
+		try {
+			this.setProjects(await this.backend.updateProject(id, patch));
+			return true;
+		} catch (e) {
+			this.fail(e);
+			return false;
+		}
+	}
+
+	async deleteProject(id: number) {
+		const p = this.projectById.get(id);
+		try {
+			this.setProjects(await this.backend.deleteProject(id));
+			toast.success(`Deleted ${p?.prefix ?? 'the project'}`);
+			return true;
+		} catch (e) {
+			this.fail(e);
 			return false;
 		}
 	}

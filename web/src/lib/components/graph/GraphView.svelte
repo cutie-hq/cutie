@@ -23,6 +23,8 @@
 	// ── the visible set, handed to the worker ──────────────────────────────
 
 	let rows: Row[] = [];
+	/** Other projects' tickets drawn as stub cards (see buildRows). */
+	let stubs = $state.raw(new Set<number>());
 	let total = $state(0);
 	let drawn = $state(0);
 	let laidOut = $state(false);
@@ -85,17 +87,37 @@
 		}
 		drawn = ids.length;
 		// Epics above a visible ticket are drawn as its trays, filtered or not.
-		const set = new Set(ids);
-		for (const n of ids) for (const a of board.ancestors(n)) set.add(a);
-		return [...set].map((n) => {
+		const shown = new Set(ids);
+		for (const n of ids) for (const a of board.ancestors(n)) shown.add(a);
+		// With one project in view, a dependency on another project's ticket
+		// would vanish with the filter: draw that ticket as a stub card, one
+		// hop out (its own edges and children stay off the canvas). Done work
+		// follows "show done", as it does in the project.
+		const out = new Set<number>();
+		const project = board.currentProject;
+		if (project !== null) {
+			const stub = (x: number) => {
+				const t = board.tickets.get(x);
+				if (!t || t.project === project || shown.has(x)) return false;
+				const cat = board.statusById.get(t.status_id)?.category;
+				return graph.showDone || (cat !== 'done' && cat !== 'cancelled');
+			};
+			for (const n of ids) {
+				for (const d of board.tickets.get(n)!.depends_on ?? []) if (stub(d)) out.add(d);
+				for (const x of board.dependents(n)) if (stub(x)) out.add(x);
+			}
+		}
+		stubs = out;
+		return [...shown, ...out].map((n) => {
 			const t = board.tickets.get(n)!;
+			const isStub = out.has(n);
 			return {
 				n,
-				parent: t.parent && set.has(t.parent) ? t.parent : 0,
-				deps: (t.depends_on ?? []).filter((d) => set.has(d)),
+				parent: !isStub && t.parent && shown.has(t.parent) ? t.parent : 0,
+				deps: (t.depends_on ?? []).filter((d) => (isStub ? shown.has(d) : shown.has(d) || out.has(d))),
 				open: !board.satisfies(t.status_id),
 				prio: t.priority,
-				epic: board.isEpic(n)
+				epic: !isStub && board.isEpic(n)
 			};
 		});
 	}
@@ -134,6 +156,7 @@
 		void graph.focus;
 		void graph.depth;
 		void graph.override;
+		void board.currentProject;
 		schedule();
 	});
 	// A new subset (an epic chosen, a chain focused) is framed afresh.
@@ -493,7 +516,7 @@
 
 				{#each nodes as r (r.n)}
 					{@const tr = nodeTrace(r.n)}
-					<GraphNode {r} trace={tr} dim={trace !== null && tr === null} onhover={(n) => (hovered = n)} ontoggle={(n) => graph.toggle(n)} />
+					<GraphNode {r} stub={stubs.has(r.n)} trace={tr} dim={trace !== null && tr === null} onhover={(n) => (hovered = n)} ontoggle={(n) => graph.toggle(n)} />
 				{/each}
 
 				<!-- The traced chain lifts above dimmed cards (lit cards sit above it) so it never vanishes behind one. -->

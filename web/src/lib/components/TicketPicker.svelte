@@ -3,7 +3,7 @@
 	import * as Popover from '$lib/components/ui/popover';
 	import * as Command from '$lib/components/ui/command';
 	import { board } from '$lib/store.svelte';
-	import { fmtId, type Ticket } from '$lib/types';
+	import { fmtId, idMatcher, type Ticket } from '$lib/types';
 
 	let {
 		exclude = [],
@@ -18,12 +18,12 @@
 	/** Hand-rolled search: the command list never sees more than 30 rows. */
 	const results = $derived.by(() => {
 		const s = q.trim().toLowerCase();
-		const id = /^t?-?(\d+)$/.exec(s)?.[1];
+		const id = idMatcher(s, board.prefixes);
 		const out: Ticket[] = [];
 		const skip = new Set(exclude);
 		for (const t of untrack(() => [...board.tickets.values()]).reverse()) {
 			if (skip.has(t.n)) continue;
-			if (id ? String(t.n).startsWith(id) : t.title.toLowerCase().includes(s)) out.push(t);
+			if (id ? id(t.n) : t.title.toLowerCase().includes(s)) out.push(t);
 			if (out.length >= 30) break;
 		}
 		return out;

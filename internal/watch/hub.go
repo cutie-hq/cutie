@@ -180,10 +180,14 @@ func (h *Hub) Watching(delta int64) { h.watchers.Add(delta) }
 
 func (h *Hub) Watchers() int64 { return h.watchers.Load() }
 
-// Filter selects events by type and ticket.
+// Filter selects events by type, ticket and project.
 type Filter struct {
-	Types   map[string]bool
-	Tickets map[uint32]bool
+	Types map[string]bool
+	// IDs are canonical ticket ids (AUTH-3), matched against Event.ID, so a
+	// filter can name a ticket that doesn't exist yet.
+	IDs map[string]bool
+	// Project is a prefix: only that project's ticket events match.
+	Project string
 }
 
 func (f *Filter) Match(e *model.Event) bool {
@@ -200,7 +204,10 @@ func (f *Filter) Match(e *model.Event) bool {
 			return false
 		}
 	}
-	if len(f.Tickets) > 0 && !f.Tickets[e.Ticket] {
+	if len(f.IDs) > 0 && !f.IDs[e.ID] {
+		return false
+	}
+	if f.Project != "" && !(len(e.ID) > len(f.Project) && e.ID[:len(f.Project)] == f.Project && e.ID[len(f.Project)] == '-') {
 		return false
 	}
 	return true

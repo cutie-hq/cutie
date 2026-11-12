@@ -140,6 +140,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List projects
+         * @description Each project owns a ticket id prefix (AUTH in AUTH-12) and numbers its tickets independently. A new workspace has none until an admin creates one.
+         *
+         *     Requires `read` scope.
+         */
+        get: operations["listProjects"];
+        put?: never;
+        /**
+         * Create a project
+         * @description The prefix is a letter then letters or digits, at most 10, case-insensitive and unique. Creating a ticket needs a project; with several, a create must name one.
+         *
+         *     Requires `admin` scope.
+         */
+        post: operations["createProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{prefix}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a project created by mistake
+         * @description Only a project that has issued no ticket ids, and not the workspace's last, can be deleted (in_use otherwise). A project with history stays.
+         *
+         *     Requires `admin` scope.
+         */
+        delete: operations["deleteProject"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename a project
+         * @description The name can always change. The prefix can change only while the project has issued no ticket ids: ids are never reused or renamed.
+         *
+         *     Requires `admin` scope.
+         */
+        patch: operations["updateProject"];
+        trace?: never;
+    };
     "/v1/session": {
         parameters: {
             query?: never;
@@ -682,6 +738,8 @@ export interface components {
             op: "create";
             /** @description batch only: a temp id like $a that later ops can use */
             ref?: string;
+            /** @description project prefix, e.g. AUTH; required when the workspace has several projects */
+            project?: string;
             title: string;
             body?: string;
             status?: string;
@@ -756,6 +814,8 @@ export interface components {
         };
         BoardRow: {
             n: number;
+            /** @description external id, e.g. AUTH-12; parent and depends_on refer to rows by n */
+            id: string;
             title: string;
             status_id: number;
             /** @enum {integer} */
@@ -793,6 +853,8 @@ export interface components {
             };
         };
         ClaimRequest: {
+            /** @description only this project's tickets (prefix, e.g. AUTH); default: the whole workspace */
+            project?: string;
             /** @description status queue to claim from (default: the ready status) */
             status?: string;
             /** @description all must match; key:* matches any value */
@@ -826,6 +888,8 @@ export interface components {
         CreateInput: {
             /** @description batch only: a temp id like $a that later ops can use */
             ref?: string;
+            /** @description project prefix, e.g. AUTH; required when the workspace has several projects */
+            project?: string;
             title: string;
             body?: string;
             status?: string;
@@ -863,7 +927,7 @@ export interface components {
             ts: string;
             actor: string;
             /** @enum {string} */
-            type: "ticket.created" | "ticket.updated" | "ticket.deleted" | "lease.acquired" | "lease.renewed" | "lease.released" | "lease.expired" | "comment.added" | "comment.deleted" | "statuses.set" | "labels.created" | "settings.updated";
+            type: "ticket.created" | "ticket.updated" | "ticket.deleted" | "lease.acquired" | "lease.renewed" | "lease.released" | "lease.expired" | "comment.added" | "comment.deleted" | "statuses.set" | "labels.created" | "settings.updated" | "project.created" | "project.updated" | "project.deleted";
             id?: string;
             /** @description event payload; ticket.updated carries only the changed fields plus version */
             data?: {
@@ -927,6 +991,23 @@ export interface components {
             leased_by?: string;
             blocked_by?: string[];
         };
+        ProjectInput: {
+            /** @description ticket id prefix: a letter, then letters or digits, at most 10 (e.g. AUTH); case-insensitive */
+            prefix: string;
+            name: string;
+        };
+        ProjectPatch: {
+            prefix?: string;
+            name?: string;
+        };
+        ProjectView: {
+            id: number;
+            prefix: string;
+            name: string;
+        };
+        ProjectsResponse: {
+            projects: components["schemas"]["ProjectView"][];
+        };
         QueryResult: {
             items: components["schemas"]["Ticket"][];
             total: number;
@@ -957,6 +1038,7 @@ export interface components {
         };
         SnapshotResponse: {
             seq: number;
+            projects: components["schemas"]["ProjectView"][];
             statuses: components["schemas"]["Status"][];
             labels: string[];
             settings: components["schemas"]["SettingsView"];
@@ -1083,6 +1165,7 @@ export interface components {
             meta?: unknown;
         };
         Vocabulary: {
+            projects: components["schemas"]["ProjectView"][];
             statuses: components["schemas"]["Status"][];
             labels: components["schemas"]["LabelInfo"][];
             settings: components["schemas"]["SettingsView"];
@@ -1170,6 +1253,8 @@ export interface operations {
                 types?: string[];
                 /** @description only events for these tickets */
                 ids?: string[];
+                /** @description only events for this project's tickets (its prefix, e.g. AUTH) */
+                project?: string;
                 limit?: number;
             };
             header?: never;
@@ -1302,7 +1387,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Ticket id, e.g. T-12 (the T- prefix is optional) */
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
                 id: string;
             };
             cookie?: never;
@@ -1316,6 +1401,115 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Plan"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listProjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectsResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createProject: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Retrying with the same key (same method and path) replays the stored response instead of applying the write twice */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    /** @description true when this is the stored response to a repeated Idempotency-Key */
+                    "Idempotent-Replay"?: "true";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteProject: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Retrying with the same key (same method and path) replays the stored response instead of applying the write twice */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Project prefix, e.g. AUTH (case-insensitive) */
+                prefix: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateProject: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Retrying with the same key (same method and path) replays the stored response instead of applying the write twice */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Project prefix, e.g. AUTH (case-insensitive) */
+                prefix: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ProjectPatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description true when this is the stored response to a repeated Idempotency-Key */
+                    "Idempotent-Replay"?: "true";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectView"];
                 };
             };
             default: components["responses"]["Error"];
@@ -1557,6 +1751,8 @@ export interface operations {
     queryTickets: {
         parameters: {
             query?: {
+                /** @description only this project's tickets (its prefix, e.g. AUTH) */
+                project?: string;
                 /** @description status names (repeat or comma list) */
                 status?: string[];
                 category?: ("todo" | "active" | "done" | "cancelled")[];
@@ -1667,7 +1863,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description Ticket id, e.g. T-12 (the T- prefix is optional) */
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
                 id: string;
             };
             cookie?: never;
@@ -1701,7 +1897,7 @@ export interface operations {
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
-                /** @description Ticket id, e.g. T-12 (the T- prefix is optional) */
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
                 id: string;
             };
             cookie?: never;
@@ -1732,7 +1928,7 @@ export interface operations {
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
-                /** @description Ticket id, e.g. T-12 (the T- prefix is optional) */
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
                 id: string;
             };
             cookie?: never;
@@ -1767,7 +1963,7 @@ export interface operations {
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
-                /** @description Ticket id, e.g. T-12 (the T- prefix is optional) */
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
                 id: string;
             };
             cookie?: never;
@@ -1797,7 +1993,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Ticket id, e.g. T-12 (the T- prefix is optional) */
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
                 id: string;
             };
             cookie?: never;
@@ -1824,7 +2020,7 @@ export interface operations {
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
-                /** @description Ticket id, e.g. T-12 (the T- prefix is optional) */
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
                 id: string;
             };
             cookie?: never;
@@ -1857,7 +2053,7 @@ export interface operations {
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
-                /** @description Ticket id, e.g. T-12 (the T- prefix is optional) */
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
                 id: string;
                 /** @description Comment id, from the ticket's comments */
                 comment: string;
@@ -1890,7 +2086,7 @@ export interface operations {
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
-                /** @description Ticket id, e.g. T-12 (the T- prefix is optional) */
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
                 id: string;
             };
             cookie?: never;
@@ -1923,7 +2119,7 @@ export interface operations {
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
-                /** @description Ticket id, e.g. T-12 (the T- prefix is optional) */
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
                 id: string;
             };
             cookie?: never;
@@ -1953,7 +2149,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description Ticket id, e.g. T-12 (the T- prefix is optional) */
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
                 id: string;
             };
             cookie?: never;
@@ -1980,7 +2176,7 @@ export interface operations {
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
-                /** @description Ticket id, e.g. T-12 (the T- prefix is optional) */
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
                 id: string;
             };
             cookie?: never;
@@ -2101,6 +2297,8 @@ export interface operations {
                 types?: string[];
                 /** @description only events for these tickets */
                 ids?: string[];
+                /** @description only events for this project's tickets (its prefix, e.g. AUTH) */
+                project?: string;
             };
             header?: {
                 /** @description Resume after this cursor (browsers send it on reconnect); same as since */

@@ -77,7 +77,7 @@ Deliberately small. Extensibility comes from labels and `meta`, not schema.
 
 | Field        | Type                          | Notes |
 |--------------|-------------------------------|-------|
-| `id`         | string                        | Short, human-readable, per-workspace, e.g. `T-1234` **(proposed)** |
+| `id`         | string                        | The project's prefix and the ticket's number in it, e.g. `AUTH-12` (§12, Projects) |
 | `title`      | string                        | |
 | `body`       | string (markdown)             | The full task. For agent work, this is the spec. |
 | `status`     | status ref                    | See §3. Carries a category + team-defined name. |
@@ -357,9 +357,11 @@ The browser holds the whole board in memory and follows the log, so every
 view (board, list, filters) is local and changes render within a frame.
 The one exception is the search box, since bodies are not in the snapshot.
 
-- `GET /v1/snapshot` returns every ticket (without bodies), statuses,
-  labels and settings under one read lock, at cursor `seq`; gzipped it is
-  ~0.5 MB for 20k tickets. Bodies are fetched when a ticket is opened.
+- `GET /v1/snapshot` returns every ticket (without bodies), projects,
+  statuses, labels and settings under one read lock, at cursor `seq`;
+  gzipped it is ~0.5 MB for 20k tickets. Bodies are fetched when a ticket
+  is opened. Rows carry their `id` and refer to each other by the internal
+  `n`; the browser interns ids to numbers of its own, as it does labels.
 - `GET /v1/ws?since=<seq>&since_ts=<ts>` streams JSON frames: `hello`
   (with the starting cursor), then `events` batches of the same events SSE
   sends. The browser folds each diff into its copy, as the replica does.
@@ -538,7 +540,7 @@ draft above. Where they conflict, this section wins.
 | # | Question | Decision |
 |---|----------|----------|
 | 1 | Priority scale | `0–3`, **0 = most urgent**, default `2`. |
-| 2 | Ticket ids | Per-workspace `T-<n>`; `n` is also the dense internal index. |
+| 2 | Ticket ids | Per-project `<PREFIX>-<n>` (T-50, see Projects below): a project owns the prefix and numbers its tickets. The internal `n` is a workspace-wide dense index that is never shown. Before T-50 it was per-workspace `T-<n>`. |
 | 3 | Does `cancelled` satisfy a dependency? | **Yes** — cancelled unblocks dependents, same as done. |
 | 4 | `claim_next` ordering | Priority ascending, then creation order (oldest first). No critical-path boost yet. |
 | 5 | Comments | First-class records (`comments` table), also emitted as `comment.added` events. Read with `fields=+comments`. Immutable; the author (write scope) or an admin can delete one (`comment.deleted`, see below). |
@@ -727,6 +729,62 @@ draft above. Where they conflict, this section wins.
   label filter still takes exact names and `key:*` only. The read-only MCP
   tool `list_labels(in, not_in)` (T-48) takes the same patterns through the
   same service path (`Service.Labels`); the CLI doesn't expose them yet.
+- **Projects (T-50).** An epic is the time-boxed unit of work; a project is
+  the permanent container that owns a ticket id prefix. A workspace has any
+  number of projects, flat. Each owns a prefix (a letter, then letters or
+  digits, at most 10; case-insensitive, stored upper case) and numbers its
+  tickets independently (`AUTH-1`, `OPS-1`, ...). A ticket's project is fixed
+  at creation; moving one means recreating it. Statuses, labels and
+  permissions stay workspace-level, and `parent`, `depends_on` and `links`
+  may cross projects (same workspace only): scheduling treats them like any
+  other edge, so a dependency on another project's open ticket blocks
+  `claim_next`.
+  - **Model.** The internal number `n` stays the workspace-wide dense handle
+    behind every bitmap, slice and table key; each ticket also has
+    `(project, num)`, and its id is `prefix-num`. Because the prefix names
+    the project, payloads, views and `WriteResult` carry no project field.
+    Ids resolve through the state in O(1) (prefix → project → num → `n`).
+    `events` has an `id` column, since the number alone no longer names a
+    ticket and a deleted ticket's id must still read back.
+  - **No default prefix; migrated workspaces with ids keep `T`.** A new
+    workspace has no projects, and a create is refused (`invalid`, hint: an
+    admin creates one in Settings, with `POST /v1/projects` or `qt projects
+    add PREFIX name`). Migration 0004 makes project 1 (prefix `T`, name
+    "Main") only for a workspace that had issued ids, numbered as before, so
+    no id changes. Its log has ticket events and no project events, so
+    replay recreates that project the same way: a `ticket.created` while
+    there are no projects first creates project 1 "Main" with the id's
+    prefix. Nothing later can take that path (creates need a project, and
+    the last project can't be deleted).
+  - **Rules.** With exactly one project, `project` is optional on create;
+    with several every create (each batch create op too) must name one, or
+    it is `invalid` with the prefixes listed. There is no inheritance from
+    the parent. A bare number (`12`) resolves only when there is one
+    project; otherwise it is `invalid`. A prefix can change only while the
+    project has issued no ids (ids are never reused or renamed); the name
+    can always change. Only a project that has issued no ids, and not the
+    last one, can be deleted (`in_use` otherwise); nothing cascades.
+  - **API.** `GET /v1/projects`; admin `POST /v1/projects`, `PATCH` and
+    `DELETE /v1/projects/{prefix}`; events `project.created` / `.updated` /
+    `.deleted` (by id, with prefix and name). The `project` filter (a
+    prefix; absent = every project) is on `claim_next`, `query_tickets`
+    (`ready` included) and the change feeds (`/v1/changes`, `/v1/watch`,
+    `wait_for_changes`), where it matches the event id's prefix. `get_plan`
+    has none: the root already scopes a plan. There are no MCP tools for
+    project admin, as for statuses; MCP instructions list the projects only
+    when there are several (and say so when there are none). CLI: `qt
+    projects`, `qt projects add`, `--project` on `claim`, `ls`, `new` and
+    `watch`.
+  - **Web UI.** The left rail is the project navigator (all projects, then
+    one badge per prefix; "+" for admins) and the Board/List/Graph switcher
+    stays in the TopBar. The project in view is remembered per browser and
+    scopes the views and column counts. An empty workspace shows admins a
+    "Create your first project" form and others that an admin must. Settings
+    adds, renames and deletes projects. In the graph, with one project in
+    view, another project's direct prerequisites and dependents are drawn as
+    dashed stub cards (one hop, no trays) with real edges, so a
+    cross-project dependency doesn't vanish with the filter.
+
 - **Reads may run up to one group commit ahead of durability.** Readers see
   memory, which is updated just before the batch commits. Anything an agent
   acts on (claim, CAS write, complete) is only returned after commit, and

@@ -3,6 +3,7 @@ package replica_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/brendanstennett/quick-ticket/internal/engine"
 	"log/slog"
 	"net/http/httptest"
 	"os"
@@ -26,7 +27,9 @@ func TestReplicaTracksDerivedState(t *testing.T) {
 	defer reg.Close()
 	w, _ := ctl.CreateWorkspace("acme")
 	tok, _, _ := ctl.CreateToken(w.ID, "dev", model.ScopeWrite)
-	srv := httptest.NewServer((&api.Server{Svc: &api.Service{Ctl: ctl, Reg: reg}}).Handler())
+	svc := &api.Service{Ctl: ctl, Reg: reg}
+	addProject(t, svc, w.ID, "T")
+	srv := httptest.NewServer((&api.Server{Svc: svc}).Handler())
 	defer srv.Close()
 	c := client.New(srv.URL, tok)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -61,7 +64,7 @@ func TestReplicaTracksDerivedState(t *testing.T) {
 		t.Fatal("timed out")
 	}
 	var local *client.Client
-	waitFor(func() bool { local = replica.LocalClient(sock, time.Minute); return local != nil && r.Cursor() >= 3 })
+	waitFor(func() bool { local = replica.LocalClient(sock, time.Minute); return local != nil && r.Cursor() >= 4 })
 
 	b, err := local.Get(ctx, "T-2", "all")
 	must(err)
@@ -143,7 +146,9 @@ func TestReplicaResyncsAfterHistoryReset(t *testing.T) {
 		reg, _ := tenant.NewRegistry(d, tenant.Options{})
 		w, _ := ctl.CreateWorkspace("acme")
 		tok, _, _ := ctl.CreateToken(w.ID, "dev", model.ScopeWrite)
-		srv := httptest.NewServer((&api.Server{Svc: &api.Service{Ctl: ctl, Reg: reg}}).Handler())
+		svc := &api.Service{Ctl: ctl, Reg: reg}
+		addProject(t, svc, w.ID, "T")
+		srv := httptest.NewServer((&api.Server{Svc: svc}).Handler())
 		t.Cleanup(func() { srv.Close(); reg.Close(); ctl.Close() })
 		c := client.New(srv.URL, tok)
 		for _, title := range titles {
@@ -181,14 +186,76 @@ func TestReplicaResyncsAfterHistoryReset(t *testing.T) {
 		}
 		return r
 	}
-	run(3)
+	run(4) // project.created + 3 tickets
 	c.BaseURL, c.Token = restored.URL, newTok
-	r := run(4)
+	r := run(5)
 	rec := httptest.NewRecorder()
 	r.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/v1/tickets/T-1", nil))
 	var v struct{ Title string }
 	json.Unmarshal(rec.Body.Bytes(), &v)
 	if v.Title != "new-1" {
 		t.Fatalf("T-1 is %q after the reset, want new-1 (stale cache served)", v.Title)
+	}
+}
+
+// addProject creates a project in workspace ws: there is no default, so a
+// test names its own.
+func addProject(t *testing.T, svc *api.Service, ws, prefix string) {
+	t.Helper()
+	a := model.Actor{Workspace: ws, Name: "root", Scope: model.ScopeAdmin}
+	if _, err := svc.Write(context.Background(), a, model.ScopeAdmin, "", func(tx *engine.Tx) (any, error) {
+		return tx.CreateProject(&engine.ProjectInput{Prefix: prefix, Name: prefix})
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The replica replays a feed that carries ids only, across projects.
+func TestReplicaAcrossProjects(t *testing.T) {
+	dir := t.TempDir()
+	ctl, _ := control.Open(filepath.Join(dir, "system.db"))
+	defer ctl.Close()
+	reg, _ := tenant.NewRegistry(dir, tenant.Options{})
+	defer reg.Close()
+	w, _ := ctl.CreateWorkspace("acme")
+	tok, _, _ := ctl.CreateToken(w.ID, "dev", model.ScopeWrite)
+	svc := &api.Service{Ctl: ctl, Reg: reg}
+	addProject(t, svc, w.ID, "AUTH")
+	addProject(t, svc, w.ID, "OPS")
+	srv := httptest.NewServer((&api.Server{Svc: svc}).Handler())
+	defer srv.Close()
+	c := client.New(srv.URL, tok)
+	ctx := context.Background()
+	if err := c.Do(ctx, "POST", "/v1/batch", json.RawMessage(`{"ops":[
+		{"op":"create","ref":"$a","project":"AUTH","title":"A"},
+		{"op":"create","ref":"$o","project":"OPS","title":"O","depends_on":["$a"]},
+		{"op":"create","project":"OPS","title":"O2","parent":"$o"}]}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	r, err := replica.Open(c, filepath.Join(dir, "r.jsonl"), slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rctx, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- r.Run(rctx) }()
+	for i := 0; r.Cursor() < 5; i++ {
+		if i > 300 {
+			t.Fatalf("replica cursor %d", r.Cursor())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	rec := httptest.NewRecorder()
+	r.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/v1/tickets/ops-1?fields=all", nil))
+	var v struct {
+		ID        string   `json:"id"`
+		BlockedBy []string `json:"blocked_by"`
+		Children  []string `json:"children"`
+	}
+	json.Unmarshal(rec.Body.Bytes(), &v)
+	if v.ID != "OPS-1" || len(v.BlockedBy) != 1 || v.BlockedBy[0] != "AUTH-1" || len(v.Children) != 1 || v.Children[0] != "OPS-2" {
+		t.Fatalf("replica OPS-1 = %s", rec.Body.String())
 	}
 }

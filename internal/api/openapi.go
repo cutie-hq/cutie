@@ -296,8 +296,10 @@ func (g *gen) operation(rt *route) *operation {
 	}
 
 	for _, m := range pathParam.FindAllStringSubmatch(rt.Path, -1) {
-		desc := "Ticket id, e.g. T-12 (the T- prefix is optional)"
+		desc := "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)"
 		switch {
+		case m[1] == "prefix":
+			desc = "Project prefix, e.g. AUTH (case-insensitive)"
 		case m[1] == "comment":
 			desc = "Comment id, from the ticket's comments"
 		case strings.HasPrefix(rt.Path, "/v1/tokens"):

@@ -12,12 +12,15 @@
 
 	let {
 		r,
+		stub = false,
 		trace,
 		dim,
 		onhover,
 		ontoggle
 	}: {
 		r: LNode;
+		/** Another project's ticket, drawn so a dependency across projects stays visible. */
+		stub?: boolean;
 		trace: 'up' | 'down' | 'self' | null;
 		dim: boolean;
 		onhover: (n: number | null) => void;
@@ -33,6 +36,7 @@
 	const touch = $derived(board.touched.get(r.n));
 	const leaseAt = $derived(t?.lease ? board.leaseStart(t.lease) : 0);
 	const leaseD = $derived(t?.lease ? Date.parse(t.lease.expires_at) - leaseAt : 0);
+	const project = $derived(stub && t ? board.projectById.get(t.project) : undefined);
 </script>
 
 {#if t}
@@ -40,6 +44,7 @@
 		type="button"
 		class="node absolute top-0 left-0 text-left"
 		class:epic={r.kind === 'epic'}
+		class:stub
 		class:blocked={blocked > 0}
 		class:closed={cat === 'done' || cat === 'cancelled'}
 		class:dim
@@ -49,7 +54,8 @@
 		style:transform="translate({r.x}px, {r.y}px)"
 		style:width="{r.w}px"
 		style:height="{r.h}px"
-		aria-label="{fmtId(r.n)} {t.title}"
+		aria-label="{fmtId(r.n)} {t.title}{stub ? ` (in ${project?.name ?? 'another project'})` : ''}"
+		title={stub ? `In ${project?.name ?? 'another project'}` : undefined}
 		onclick={(e) => (e.stopPropagation(), board.openTicket(r.n))}
 		onpointerenter={() => onhover(r.n)}
 		onpointerleave={() => onhover(null)}
@@ -69,7 +75,9 @@
 				{#if r.kind === 'epic'}<Layers class="size-3.5 shrink-0 text-ink" />{:else}<PriorityGlyph p={t.priority} />{/if}
 				<span class="tnum">{fmtId(r.n)}</span>
 				<span class="ml-auto flex min-w-0 items-center gap-1 text-[11.5px]">
-					{#if t.lease}
+					{#if stub}
+						<span class="truncate">{project?.name ?? ''}</span>
+					{:else if t.lease}
 						<span class="truncate font-medium text-signal">{t.lease.holder}</span>
 					{:else if pr}
 						<span class="tnum text-ink">{pr.done}/{pr.total - pr.cancelled}</span>
@@ -159,6 +167,15 @@
 	}
 	.closed .face {
 		opacity: 0.7;
+	}
+	/* Another project's ticket: a placeholder, not part of this project's work. */
+	.stub .face {
+		border-style: dashed;
+		border-color: color-mix(in srgb, var(--muted-ink) 60%, transparent);
+		background: transparent;
+	}
+	.stub .face > :not(:first-child) {
+		opacity: 0.75;
 	}
 	.dim {
 		opacity: 0.22;

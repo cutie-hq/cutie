@@ -22,7 +22,8 @@ type Tx struct {
 	delComs  []uint64 // comment ids deleted
 	dirtyT   map[uint32]struct{}
 	dirtyL   map[uint32]struct{}
-	labels   []uint32 // newly interned label ids
+	dirtyP   map[uint16]struct{} // projects created, changed or deleted
+	labels   []uint32            // newly interned label ids
 	statuses bool
 	settings bool
 }
@@ -102,6 +103,19 @@ func (tx *Tx) setLease(n uint32, l *model.Lease) {
 	tx.dirtyL[n] = struct{}{}
 }
 
+// setProject installs (or, with p nil, removes) project id, journaling the
+// previous entry. Entries are replaced, never mutated.
+func (tx *Tx) setProject(id uint16, p *model.Project) {
+	s := tx.s
+	prev := s.project(id)
+	s.setProject(id, p)
+	tx.undo = append(tx.undo, func() { s.setProject(id, prev) })
+	if tx.dirtyP == nil {
+		tx.dirtyP = map[uint16]struct{}{}
+	}
+	tx.dirtyP[id] = struct{}{}
+}
+
 func (tx *Tx) intern(name string) uint32 {
 	s := tx.s
 	if id, ok := s.labelByName[name]; ok {
@@ -127,7 +141,7 @@ func (tx *Tx) emit(typ string, n uint32, payload any) {
 	tx.undo = append(tx.undo, func() { s.seq-- })
 	tx.events = append(tx.events, model.Event{
 		Seq: s.seq, TS: tx.now, Actor: tx.actor.Name, Type: typ,
-		Ticket: n, ID: model.FormatID(n), Payload: raw,
+		Ticket: n, ID: s.id(n), Payload: raw,
 	})
 }
 
@@ -143,6 +157,9 @@ func (tx *Tx) mergeInto(b *Batch) {
 	}
 	for n := range tx.dirtyL {
 		b.dirtyL[n] = struct{}{}
+	}
+	for id := range tx.dirtyP {
+		b.dirtyP[id] = struct{}{}
 	}
 	b.newLabels = append(b.newLabels, tx.labels...)
 	b.Statuses = b.Statuses || tx.statuses

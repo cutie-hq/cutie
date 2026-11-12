@@ -12,12 +12,16 @@
 		{ href: '/graph', label: 'Graph', key: 'g' }
 	];
 	const onTickets = $derived(page.url.pathname !== '/settings');
-	// A fresh /tickets/T-n draws the last view behind the full view.
+	// A fresh /tickets/AUTH-n draws the last view behind the full view.
 	const current = $derived(page.url.pathname.startsWith('/tickets/') ? `/${board.lastView}` : page.url.pathname);
+	// The project in view (the rail picks it); with one project there is nothing to say.
+	const project = $derived(board.projects.length > 1 && board.currentProject !== null ? board.projectById.get(board.currentProject) : undefined);
 </script>
 
 <header class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-3 pb-2">
-	<h1 class="text-[15px] font-semibold">{board.workspace}</h1>
+	<h1 class="text-[15px] font-semibold">
+		{board.workspace}{#if project && onTickets}<span class="font-normal text-muted-ink"> / </span><span title="Tickets {project.prefix}-n">{project.name}</span>{/if}
+	</h1>
 	{#if onTickets}
 		<nav class="inline-flex h-8 items-center rounded-md bg-muted p-0.5" aria-label="View">
 			{#each views as v (v.href)}
@@ -38,11 +42,11 @@
 	{/if}
 	<div class="ml-auto flex items-center gap-2">
 		<LiveIndicator />
-		{#if board.canWrite}
+		{#if board.canCreate}
 			<Button size="sm" onclick={() => (board.creating = true)} title="New ticket (c)">
 				<Plus class="size-4" /> New ticket
 			</Button>
-		{:else if board.ready}
+		{:else if board.ready && !board.canWrite}
 			<span class="rounded-md bg-muted px-2 py-1 text-[12px] text-muted-ink" title="Your token can read but not change tickets">View only</span>
 		{/if}
 	</div>

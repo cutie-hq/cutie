@@ -1,4 +1,4 @@
-import type { Change, Comment, LinkState, Snapshot, Status, Ticket, TicketPatch } from '$lib/types';
+import type { Change, Comment, LinkState, Project, Snapshot, Status, Ticket, TicketPatch } from '$lib/types';
 
 /** Receives the live stream. */
 export interface Subscriber {
@@ -37,5 +37,11 @@ export interface Backend {
 	deleteComment(n: number, id: number): Promise<void>;
 	history(n: number): Promise<Change[]>;
 	putStatuses(statuses: Status[]): Promise<Status[]>;
+	/** Admin. Each resolves to the workspace's projects after the change. */
+	createProject(prefix: string, name: string): Promise<Project[]>;
+	/** The prefix can change only while the project has issued no ids. */
+	updateProject(id: number, patch: { prefix?: string; name?: string }): Promise<Project[]>;
+	/** Only a project that has issued no ids, and not the last one. */
+	deleteProject(id: number): Promise<Project[]>;
 	signOut(): Promise<void>;
 }

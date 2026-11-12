@@ -50,6 +50,7 @@ func TestMCPAgentLoop(t *testing.T) {
 	w, _ := ctl.CreateWorkspace("acme")
 	tok, _, _ := ctl.CreateToken(w.ID, "agent-7", model.ScopeWrite)
 	svc := &api.Service{Ctl: ctl, Reg: reg}
+	addProject(t, svc, w.ID, "T")
 	srv := httptest.NewServer((&api.Server{Svc: svc, MCP: mcp.Handler(svc, nil)}).Handler())
 	defer srv.Close()
 
@@ -199,6 +200,8 @@ func TestMCPSessionBoundToToken(t *testing.T) {
 	vt, _, _ := ctl.CreateToken(victim.ID, "root", model.ScopeAdmin)
 	ot, _, _ := ctl.CreateToken(other.ID, "mallory", model.ScopeRead)
 	svc := &api.Service{Ctl: ctl, Reg: reg}
+	addProject(t, svc, victim.ID, "T")
+	addProject(t, svc, other.ID, "T")
 	srv := httptest.NewServer((&api.Server{Svc: svc, MCP: mcp.Handler(svc, nil)}).Handler())
 	defer srv.Close()
 
@@ -267,6 +270,7 @@ func TestMCPBodyCap(t *testing.T) {
 	w, _ := ctl.CreateWorkspace("acme")
 	tok, _, _ := ctl.CreateToken(w.ID, "agent-7", model.ScopeWrite)
 	svc := &api.Service{Ctl: ctl, Reg: reg}
+	addProject(t, svc, w.ID, "T")
 	h := (&api.Server{Svc: svc, MCP: mcp.Handler(svc, nil)}).Handler()
 
 	const maxBody = 4 << 20
@@ -333,6 +337,7 @@ func TestMCPDeleteToolsAdminOnly(t *testing.T) {
 	adminTok, _, _ := ctl.CreateToken(w.ID, "root", model.ScopeAdmin)
 	writeTok, _, _ := ctl.CreateToken(w.ID, "agent-7", model.ScopeWrite)
 	svc := &api.Service{Ctl: ctl, Reg: reg}
+	addProject(t, svc, w.ID, "T")
 	srv := httptest.NewServer((&api.Server{Svc: svc, MCP: mcp.Handler(svc, nil)}).Handler())
 	defer srv.Close() // runs after the sessions close: Close waits for open streams
 	var sessions []*sdk.ClientSession
@@ -432,6 +437,7 @@ func TestMCPListLabels(t *testing.T) {
 	writeTok, _, _ := ctl.CreateToken(w.ID, "agent-7", model.ScopeWrite)
 	readTok, _, _ := ctl.CreateToken(w.ID, "viewer", model.ScopeRead)
 	svc := &api.Service{Ctl: ctl, Reg: reg}
+	addProject(t, svc, w.ID, "T")
 	srv := httptest.NewServer((&api.Server{Svc: svc, MCP: mcp.Handler(svc, nil)}).Handler())
 	defer srv.Close() // runs after the sessions close: Close waits for open streams
 	var sessions []*sdk.ClientSession
@@ -508,5 +514,17 @@ func TestMCPListLabels(t *testing.T) {
 		if out, isErr := callAs(reader, "list_labels", args); !isErr || !strings.Contains(out, `"code":"invalid"`) {
 			t.Errorf("list_labels(%v) = %s, want invalid", args, out)
 		}
+	}
+}
+
+// addProject creates a project in workspace ws: there is no default, so a
+// test names its own.
+func addProject(t *testing.T, svc *api.Service, ws, prefix string) {
+	t.Helper()
+	a := model.Actor{Workspace: ws, Name: "root", Scope: model.ScopeAdmin}
+	if _, err := svc.Write(context.Background(), a, model.ScopeAdmin, "", func(tx *engine.Tx) (any, error) {
+		return tx.CreateProject(&engine.ProjectInput{Prefix: prefix, Name: prefix})
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -73,21 +73,31 @@ func TestWaitWakesOnPublish(t *testing.T) {
 	}
 }
 
+func TestFilterProject(t *testing.T) {
+	f := &Filter{Project: "AUTH"}
+	for id, want := range map[string]bool{"AUTH-3": true, "AUTHX-3": false, "AU-3": false, "T-3": false, "": false} {
+		if got := f.Match(&model.Event{Type: "ticket.updated", ID: id}); got != want {
+			t.Errorf("%q = %v, want %v", id, got, want)
+		}
+	}
+}
+
 func TestFilterPrefix(t *testing.T) {
-	f := &Filter{Types: map[string]bool{"lease": true}, Tickets: map[uint32]bool{3: true}}
+	f := &Filter{Types: map[string]bool{"lease": true}, IDs: map[string]bool{"T-3": true}}
 	for _, c := range []struct {
 		typ  string
-		n    uint32
+		id   string
 		want bool
 	}{
-		{"lease.acquired", 3, true},
-		{"lease", 3, true},
-		{"leases.x", 3, false},
-		{"ticket.updated", 3, false},
-		{"lease.expired", 4, false},
+		{"lease.acquired", "T-3", true},
+		{"lease", "T-3", true},
+		{"leases.x", "T-3", false},
+		{"ticket.updated", "T-3", false},
+		{"lease.expired", "T-4", false},
+		{"lease.expired", "AUTH-3", false},
 	} {
-		if got := f.Match(&model.Event{Type: c.typ, Ticket: c.n}); got != c.want {
-			t.Errorf("%s/%d = %v", c.typ, c.n, got)
+		if got := f.Match(&model.Event{Type: c.typ, ID: c.id}); got != c.want {
+			t.Errorf("%s/%s = %v", c.typ, c.id, got)
 		}
 	}
 }

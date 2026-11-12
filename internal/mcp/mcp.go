@@ -107,7 +107,7 @@ func newServer(ctx context.Context, svc *api.Service, a model.Actor) *sdk.Server
 	add(server, &sdk.Tool{Name: "wait_for_changes", Description: "Block until events after cursor happen (or wait_seconds pass, max 60). Call without since to get the current cursor.", Annotations: ro}, s.changes)
 	add(server, &sdk.Tool{Name: "ticket_history", Description: "Everything that happened to one ticket (edits, status changes, leases, comments), oldest first.", Annotations: ro}, s.history)
 	add(server, &sdk.Tool{Name: "workspace_stats", Description: "Counts by status and category, plus ready, blocked and leased totals.", Annotations: ro}, s.stats)
-	add(server, &sdk.Tool{Name: "describe_workspace", Description: "Statuses (with categories), known labels with counts, and settings.", Annotations: ro}, s.describe)
+	add(server, &sdk.Tool{Name: "describe_workspace", Description: "Projects (ticket id prefixes), statuses (with categories), known labels with counts, and settings.", Annotations: ro}, s.describe)
 	add(server, &sdk.Tool{Name: "list_labels", Description: "Labels with counts. Patterns: name, key:*, or prefix*.", Annotations: ro}, s.labels)
 	// delete_ticket is listed only to admin sessions: write-scope agents
 	// never see it (or pay for its description). The HTTP API still answers
@@ -123,7 +123,7 @@ func newServer(ctx context.Context, svc *api.Service, a model.Actor) *sdk.Server
 
 const batchDesc = `Apply several operations atomically (all or nothing). ops is an array of objects:
   {"op":"create","ref":"$a","title":"...", ...create fields...}
-  {"op":"update","id":"T-12" or "$a", ...update fields...}
+  {"op":"update","id":"AUTH-12" or "$a", ...update fields...}
   {"op":"comment","id":"...","body":"..."}
   {"op":"complete"|"release","id":"..."}
   {"op":"advance","id":"...","to":"in_review"}   (to is optional; default: the next status)
@@ -142,7 +142,21 @@ func describe(v *api.Vocabulary) string {
 		}
 		labels = append(labels, l.Name)
 	}
-	out := "\nStatuses in order: " + strings.Join(sts, ", ") + ". Ready status: " + v.Settings.ReadyStatus + "."
+	out := ""
+	// One project needs no mention: ids carry its prefix and creates default
+	// to it.
+	switch len(v.Projects) {
+	case 0:
+		out += "\nNo projects yet: an admin must create one (a ticket id prefix) before tickets can be created."
+	case 1:
+	default:
+		var ps []string
+		for _, p := range v.Projects {
+			ps = append(ps, p.Prefix+" ("+p.Name+")")
+		}
+		out += "\nProjects (ticket id prefixes): " + strings.Join(ps, ", ") + ". Name one when creating a ticket."
+	}
+	out += "\nStatuses in order: " + strings.Join(sts, ", ") + ". Ready status: " + v.Settings.ReadyStatus + "."
 	if len(labels) > 0 {
 		out += "\nKnown labels (reuse these): " + strings.Join(labels, ", ") + "."
 	}
@@ -189,11 +203,22 @@ func (s *srv) write(ctx context.Context, idem string, need model.Scope, fn func(
 	return json.RawMessage(b), err
 }
 
-func id(s string) (uint32, error) { return model.ParseID(s) }
+// byID runs a write on the ticket id names, resolved inside the command so
+// the lookup and the write see the same state.
+func byID(id string, fn func(tx *engine.Tx, n uint32) (any, error)) func(tx *engine.Tx) (any, error) {
+	return func(tx *engine.Tx) (any, error) {
+		n, err := tx.Resolve(id)
+		if err != nil {
+			return nil, err
+		}
+		return fn(tx, n)
+	}
+}
 
 // --- tool inputs ----------------------------------------------------------
 
 type claimIn struct {
+	Project    string   `json:"project,omitempty" jsonschema:"only this project's tickets (its prefix, e.g. AUTH); default: the whole workspace"`
 	Status     string   `json:"status,omitempty" jsonschema:"stage queue to claim from (default: the ready status)"`
 	Labels     []string `json:"labels,omitempty" jsonschema:"all must match; key:* matches any value"`
 	Assignee   string   `json:"assignee,omitempty" jsonschema:"me, - (unassigned) or a principal name"`
@@ -202,13 +227,13 @@ type claimIn struct {
 }
 
 func (s *srv) claim(ctx context.Context, in claimIn) (any, error) {
-	ci := engine.ClaimInput{Status: in.Status, Labels: in.Labels, Assignee: in.Assignee, Parent: in.Parent,
+	ci := engine.ClaimInput{Project: in.Project, Status: in.Status, Labels: in.Labels, Assignee: in.Assignee, Parent: in.Parent,
 		TTL: time.Duration(in.TTLSeconds) * time.Second}
 	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.Claim(&ci) })
 }
 
 type claimIDsIn struct {
-	IDs        []string `json:"ids" jsonschema:"the tickets to lease, e.g. T-12; all or none (at most 100)"`
+	IDs        []string `json:"ids" jsonschema:"the tickets to lease, e.g. AUTH-12; all or none (at most 100)"`
 	TTLSeconds int      `json:"ttl_seconds,omitempty" jsonschema:"lease length, 5-3600 (default 300); heartbeats renew by it"`
 }
 
@@ -218,7 +243,7 @@ func (s *srv) claimIDs(ctx context.Context, in claimIDsIn) (any, error) {
 }
 
 type idIn struct {
-	ID string `json:"id" jsonschema:"ticket id, e.g. T-12"`
+	ID string `json:"id" jsonschema:"ticket id, e.g. AUTH-12"`
 }
 
 type heartbeatIn struct {
@@ -226,21 +251,13 @@ type heartbeatIn struct {
 }
 
 func (s *srv) heartbeat(ctx context.Context, in heartbeatIn) (any, error) {
-	n, err := id(in.ID)
-	if err != nil {
-		return nil, err
-	}
-	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) {
+	return s.write(ctx, "", model.ScopeWrite, byID(in.ID, func(tx *engine.Tx, n uint32) (any, error) {
 		return tx.Heartbeat(n)
-	})
+	}))
 }
 
 func (s *srv) release(ctx context.Context, in idIn) (any, error) {
-	n, err := id(in.ID)
-	if err != nil {
-		return nil, err
-	}
-	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.Release(n) })
+	return s.write(ctx, "", model.ScopeWrite, byID(in.ID, func(tx *engine.Tx, n uint32) (any, error) { return tx.Release(n) }))
 }
 
 type transitionIn struct {
@@ -249,11 +266,7 @@ type transitionIn struct {
 }
 
 func (s *srv) complete(ctx context.Context, in transitionIn) (any, error) {
-	n, err := id(in.ID)
-	if err != nil {
-		return nil, err
-	}
-	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.Complete(n, in.IfVersion) })
+	return s.write(ctx, "", model.ScopeWrite, byID(in.ID, func(tx *engine.Tx, n uint32) (any, error) { return tx.Complete(n, in.IfVersion) }))
 }
 
 type advanceIn struct {
@@ -263,11 +276,7 @@ type advanceIn struct {
 }
 
 func (s *srv) advance(ctx context.Context, in advanceIn) (any, error) {
-	n, err := id(in.ID)
-	if err != nil {
-		return nil, err
-	}
-	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.Advance(n, in.To, in.IfVersion) })
+	return s.write(ctx, "", model.ScopeWrite, byID(in.ID, func(tx *engine.Tx, n uint32) (any, error) { return tx.Advance(n, in.To, in.IfVersion) }))
 }
 
 type getIn struct {
@@ -276,18 +285,15 @@ type getIn struct {
 }
 
 func (s *srv) get(ctx context.Context, in getIn) (any, error) {
-	n, err := id(in.ID)
-	if err != nil {
-		return nil, err
-	}
 	f, err := engine.ParseFields(in.Fields)
 	if err != nil {
 		return nil, err
 	}
-	return s.svc.Get(ctx, s.actor, n, f)
+	return s.svc.Get(ctx, s.actor, in.ID, f)
 }
 
 type queryIn struct {
+	Project  string   `json:"project,omitempty" jsonschema:"only this project's tickets (its prefix, e.g. AUTH); default: the whole workspace"`
 	Status   []string `json:"status,omitempty" jsonschema:"any of these statuses"`
 	Category []string `json:"category,omitempty" jsonschema:"any of todo, active, done, cancelled"`
 	Labels   []string `json:"labels,omitempty" jsonschema:"all must match; key:* matches any value"`
@@ -308,7 +314,7 @@ func (s *srv) query(ctx context.Context, in queryIn) (any, error) {
 		return nil, err
 	}
 	q := &api.QueryParams{Text: in.Text, Query: engine.Query{
-		Statuses: in.Status, Categories: in.Category, Labels: in.Labels, Assignee: in.Assignee,
+		Project: in.Project, Statuses: in.Status, Categories: in.Category, Labels: in.Labels, Assignee: in.Assignee,
 		Parent: in.Parent, Ready: in.Ready, Blocked: in.Blocked, Fields: f &^ engine.FComments,
 		Order: in.Order, Cursor: in.Cursor, Limit: in.Limit,
 	}}
@@ -321,6 +327,7 @@ type linkIn struct {
 }
 
 type createIn struct {
+	Project   string         `json:"project,omitempty" jsonschema:"project prefix, e.g. AUTH; required when the workspace has several projects"`
 	Title     string         `json:"title"`
 	Body      string         `json:"body,omitempty" jsonschema:"the full task spec (markdown)"`
 	Status    string         `json:"status,omitempty"`
@@ -334,7 +341,7 @@ type createIn struct {
 }
 
 func (c *createIn) toEngine() (*engine.CreateInput, error) {
-	ci := &engine.CreateInput{Title: c.Title, Body: c.Body, Status: c.Status, Assignee: c.Assignee,
+	ci := &engine.CreateInput{Project: c.Project, Title: c.Title, Body: c.Body, Status: c.Status, Assignee: c.Assignee,
 		Priority: c.Priority, Labels: c.Labels, Parent: c.Parent, DependsOn: c.DependsOn}
 	for _, l := range c.Links {
 		ci.Links = append(ci.Links, engine.LinkView{Type: l.Type, Target: l.ID})
@@ -376,10 +383,6 @@ type updateIn struct {
 }
 
 func (s *srv) update(ctx context.Context, in updateIn) (any, error) {
-	n, err := id(in.ID)
-	if err != nil {
-		return nil, err
-	}
 	ui := &engine.UpdateInput{IfVersion: in.IfVersion, Title: in.Title, Body: in.Body, Status: in.Status,
 		Assignee: in.Assignee, Priority: in.Priority, AddLabels: in.AddLabels, RemoveLabels: in.RemoveLabels,
 		Parent: in.Parent, AddDeps: in.AddDeps, RemoveDeps: in.RemoveDeps}
@@ -390,11 +393,12 @@ func (s *srv) update(ctx context.Context, in updateIn) (any, error) {
 		ui.DependsOn = &in.DependsOn
 	}
 	if in.Meta != nil {
+		var err error
 		if ui.Meta, err = json.Marshal(in.Meta); err != nil {
 			return nil, model.Invalid("meta: %v", err)
 		}
 	}
-	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.Update(n, ui) })
+	return s.write(ctx, "", model.ScopeWrite, byID(in.ID, func(tx *engine.Tx, n uint32) (any, error) { return tx.Update(n, ui) }))
 }
 
 type batchIn struct {
@@ -419,11 +423,7 @@ type commentIn struct {
 }
 
 func (s *srv) comment(ctx context.Context, in commentIn) (any, error) {
-	n, err := id(in.ID)
-	if err != nil {
-		return nil, err
-	}
-	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.Comment(n, in.Body) })
+	return s.write(ctx, "", model.ScopeWrite, byID(in.ID, func(tx *engine.Tx, n uint32) (any, error) { return tx.Comment(n, in.Body) }))
 }
 
 type deleteTicketIn struct {
@@ -432,11 +432,7 @@ type deleteTicketIn struct {
 }
 
 func (s *srv) deleteTicket(ctx context.Context, in deleteTicketIn) (any, error) {
-	n, err := id(in.ID)
-	if err != nil {
-		return nil, err
-	}
-	return s.write(ctx, "", model.ScopeAdmin, func(tx *engine.Tx) (any, error) { return tx.Delete(n, &in.IfVersion) })
+	return s.write(ctx, "", model.ScopeAdmin, byID(in.ID, func(tx *engine.Tx, n uint32) (any, error) { return tx.Delete(n, &in.IfVersion) }))
 }
 
 type deleteCommentIn struct {
@@ -445,19 +441,17 @@ type deleteCommentIn struct {
 }
 
 func (s *srv) deleteComment(ctx context.Context, in deleteCommentIn) (any, error) {
-	n, err := id(in.ID)
-	if err != nil {
-		return nil, err
-	}
-	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.DeleteComment(n, in.Comment) })
+	return s.write(ctx, "", model.ScopeWrite, byID(in.ID, func(tx *engine.Tx, n uint32) (any, error) { return tx.DeleteComment(n, in.Comment) }))
 }
 
 func (s *srv) plan(ctx context.Context, in idIn) (any, error) {
-	n, err := id(in.ID)
-	if err != nil {
-		return nil, err
-	}
-	return s.svc.Read(ctx, s.actor, func(st *engine.State) (any, error) { return st.Plan(n) })
+	return s.svc.Read(ctx, s.actor, func(st *engine.State) (any, error) {
+		n, err := st.Resolve(in.ID)
+		if err != nil {
+			return nil, err
+		}
+		return st.Plan(n)
+	})
 }
 
 type changesIn struct {
@@ -466,10 +460,11 @@ type changesIn struct {
 	WaitSeconds int        `json:"wait_seconds,omitempty" jsonschema:"max 60; default 30"`
 	Types       []string   `json:"types,omitempty" jsonschema:"event types or prefixes, e.g. ticket.updated, lease"`
 	IDs         []string   `json:"ids,omitempty" jsonschema:"only these tickets"`
+	Project     string     `json:"project,omitempty" jsonschema:"only this project's tickets (its prefix, e.g. AUTH); default: the whole workspace"`
 }
 
 func (s *srv) changes(ctx context.Context, in changesIn) (any, error) {
-	f, err := api.ParseFilter(map[string][]string{"types": in.Types, "ids": in.IDs})
+	f, err := s.svc.WatchFilter(ctx, s.actor, map[string][]string{"types": in.Types, "ids": in.IDs, "project": {in.Project}})
 	if err != nil {
 		return nil, err
 	}
@@ -514,11 +509,7 @@ type historyIn struct {
 }
 
 func (s *srv) history(ctx context.Context, in historyIn) (any, error) {
-	n, err := id(in.ID)
-	if err != nil {
-		return nil, err
-	}
-	return s.svc.History(ctx, s.actor, n, in.Since, in.Limit)
+	return s.svc.History(ctx, s.actor, in.ID, in.Since, in.Limit)
 }
 
 func (s *srv) stats(ctx context.Context, _ emptyIn) (any, error) {

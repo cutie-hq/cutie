@@ -421,11 +421,12 @@ export function criticalPairs(rows: Row[]): Set<string> {
 
 /** SVG path through an edge's points, with horizontal tangents at each. */
 export function edgePath(pts: number[]): string {
-	let d = `M${pts[0]},${pts[1]}`;
+	// The head sits on the start (the prerequisite): leave it a few px of room.
+	let d = `M${pts[0] + 3},${pts[1]}`;
 	for (let i = 2; i < pts.length; i += 2) {
-		const x0 = pts[i - 2];
+		const x0 = i === 2 ? pts[0] + 3 : pts[i - 2];
 		const y0 = pts[i - 1];
-		const x1 = i === pts.length - 2 ? pts[i] - 3 : pts[i];
+		const x1 = pts[i];
 		const y1 = pts[i + 1];
 		const c = x1 - x0 > 24 ? (x1 - x0) / 2 : 80; // a backward hop loops out and in
 		d += ` C${x0 + c},${y0} ${x1 - c},${y1} ${x1},${y1}`;

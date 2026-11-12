@@ -676,8 +676,8 @@ draft above. Where they conflict, this section wins.
   claimable in that column's own status. The board and list filter to one
   epic's subtree, and can hide the epics themselves.
 - **The graph view is a read-only picture of the same store** (T-19,
-  `/graph`). Tickets are cards, `depends_on` arrows run from prerequisite
-  to dependent, and `parent` is containment: an open epic is a tray around
+  `/graph`). Tickets are cards, `depends_on` arrows point from a dependent
+  at its prerequisite (prerequisites sit to the left), and `parent` is containment: an open epic is a tray around
   its children, nested trays for nested epics, and a collapsed epic is one
   card that keeps every arrow into or out of its subtree. Arrows always join
   cards, never a tray's border; a dependency of an open epic itself joins

@@ -150,6 +150,14 @@
             }
           },
           {
+            "name": "project",
+            "in": "query",
+            "description": "only events for this project's tickets (its prefix, e.g. AUTH)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "schema": {
@@ -366,7 +374,7 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "Ticket id, e.g. T-12 (the T- prefix is optional)",
+            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
             "schema": {
               "type": "string"
             }
@@ -388,6 +396,174 @@
           }
         },
         "x-required-scope": "read"
+      }
+    },
+    "/v1/projects": {
+      "get": {
+        "operationId": "listProjects",
+        "summary": "List projects",
+        "description": "Each project owns a ticket id prefix (AUTH in AUTH-12) and numbers its tickets independently. A new workspace has none until an admin creates one.\n\nRequires `read` scope.",
+        "tags": [
+          "workspace"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "read"
+      },
+      "post": {
+        "operationId": "createProject",
+        "summary": "Create a project",
+        "description": "The prefix is a letter then letters or digits, at most 10, case-insensitive and unique. Creating a ticket needs a project; with several, a create must name one.\n\nRequires `admin` scope.",
+        "tags": [
+          "workspace"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replay": {
+                "description": "true when this is the stored response to a repeated Idempotency-Key",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "admin"
+      }
+    },
+    "/v1/projects/{prefix}": {
+      "delete": {
+        "operationId": "deleteProject",
+        "summary": "Delete a project created by mistake",
+        "description": "Only a project that has issued no ticket ids, and not the workspace's last, can be deleted (in_use otherwise). A project with history stays.\n\nRequires `admin` scope.",
+        "tags": [
+          "workspace"
+        ],
+        "parameters": [
+          {
+            "name": "prefix",
+            "in": "path",
+            "required": true,
+            "description": "Project prefix, e.g. AUTH (case-insensitive)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "admin"
+      },
+      "patch": {
+        "operationId": "updateProject",
+        "summary": "Rename a project",
+        "description": "The name can always change. The prefix can change only while the project has issued no ticket ids: ids are never reused or renamed.\n\nRequires `admin` scope.",
+        "tags": [
+          "workspace"
+        ],
+        "parameters": [
+          {
+            "name": "prefix",
+            "in": "path",
+            "required": true,
+            "description": "Project prefix, e.g. AUTH (case-insensitive)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replay": {
+                "description": "true when this is the stored response to a repeated Idempotency-Key",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "admin"
       }
     },
     "/v1/session": {
@@ -719,6 +895,14 @@
         ],
         "parameters": [
           {
+            "name": "project",
+            "in": "query",
+            "description": "only this project's tickets (its prefix, e.g. AUTH)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "status",
             "in": "query",
             "description": "status names (repeat or comma list)",
@@ -973,7 +1157,7 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "Ticket id, e.g. T-12 (the T- prefix is optional)",
+            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
             "schema": {
               "type": "string"
             }
@@ -1034,7 +1218,7 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "Ticket id, e.g. T-12 (the T- prefix is optional)",
+            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
             "schema": {
               "type": "string"
             }
@@ -1085,7 +1269,7 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "Ticket id, e.g. T-12 (the T- prefix is optional)",
+            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
             "schema": {
               "type": "string"
             }
@@ -1149,7 +1333,7 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "Ticket id, e.g. T-12 (the T- prefix is optional)",
+            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
             "schema": {
               "type": "string"
             }
@@ -1213,7 +1397,7 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "Ticket id, e.g. T-12 (the T- prefix is optional)",
+            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
             "schema": {
               "type": "string"
             }
@@ -1248,7 +1432,7 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "Ticket id, e.g. T-12 (the T- prefix is optional)",
+            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
             "schema": {
               "type": "string"
             }
@@ -1309,7 +1493,7 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "Ticket id, e.g. T-12 (the T- prefix is optional)",
+            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
             "schema": {
               "type": "string"
             }
@@ -1369,7 +1553,7 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "Ticket id, e.g. T-12 (the T- prefix is optional)",
+            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
             "schema": {
               "type": "string"
             }
@@ -1433,7 +1617,7 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "Ticket id, e.g. T-12 (the T- prefix is optional)",
+            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
             "schema": {
               "type": "string"
             }
@@ -1484,7 +1668,7 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "Ticket id, e.g. T-12 (the T- prefix is optional)",
+            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
             "schema": {
               "type": "string"
             }
@@ -1537,7 +1721,7 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "Ticket id, e.g. T-12 (the T- prefix is optional)",
+            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
             "schema": {
               "type": "string"
             }
@@ -1737,6 +1921,14 @@
               "items": {
                 "type": "string"
               }
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "description": "only events for this project's tickets (its prefix, e.g. AUTH)",
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -2856,6 +3048,35 @@
         ],
         "additionalProperties": false
       },
+      "ProjectInput": {
+        "type": "object",
+        "properties": {
+          "prefix": {
+            "type": "string",
+            "description": "ticket id prefix: a letter, then letters or digits, at most 10 (e.g. AUTH); case-insensitive"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "prefix",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "ProjectPatch": {
+        "type": "object",
+        "properties": {
+          "prefix": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "ProjectView": {
         "type": "object",
         "properties": {
@@ -2874,6 +3095,21 @@
           "id",
           "prefix",
           "name"
+        ],
+        "additionalProperties": false
+      },
+      "ProjectsResponse": {
+        "type": "object",
+        "properties": {
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectView"
+            }
+          }
+        },
+        "required": [
+          "projects"
         ],
         "additionalProperties": false
       },

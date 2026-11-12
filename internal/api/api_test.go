@@ -37,7 +37,16 @@ type env struct {
 	ws    string
 }
 
+// newEnv is a workspace with one project, T.
 func newEnv(t *testing.T) *env {
+	t.Helper()
+	e := newBareEnv(t)
+	addProject(t, e.svc, e.ws, "T")
+	return e
+}
+
+// newBareEnv is a workspace as created: no projects.
+func newBareEnv(t *testing.T) *env {
 	t.Helper()
 	dir := t.TempDir()
 	ctl, err := control.Open(filepath.Join(dir, "system.db"))
@@ -57,7 +66,6 @@ func newEnv(t *testing.T) *env {
 	e.agent, _, _ = ctl.CreateToken(w.ID, "agent-1", model.ScopeWrite)
 	e.read, _, _ = ctl.CreateToken(w.ID, "viewer", model.ScopeRead)
 	e.svc = &api.Service{Ctl: ctl, Reg: reg}
-	addProject(t, e.svc, w.ID, "T")
 	s := &api.Server{Svc: e.svc}
 	e.srv = httptest.NewServer(s.Handler())
 	t.Cleanup(func() { e.srv.Close(); reg.Close(); ctl.Close() })

@@ -890,6 +890,59 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request) error {
 	}
 }
 
+func (s *Server) getProjects(w http.ResponseWriter, r *http.Request) error {
+	v, err := s.Svc.Read(r.Context(), actor(r), func(st *engine.State) (any, error) {
+		return projectsResp{Projects: st.Projects()}, nil
+	})
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, v)
+	return nil
+}
+
+func (s *Server) createProject(w http.ResponseWriter, r *http.Request) error {
+	var in engine.ProjectInput
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeAdmin, idem(r), func(tx *engine.Tx) (any, error) {
+		return tx.CreateProject(&in)
+	})
+	if err != nil {
+		return err
+	}
+	writeResult(w, 201, res)
+	return nil
+}
+
+func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) error {
+	var in engine.ProjectPatch
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	prefix := r.PathValue("prefix")
+	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeAdmin, idem(r), func(tx *engine.Tx) (any, error) {
+		return tx.UpdateProject(prefix, &in)
+	})
+	if err != nil {
+		return err
+	}
+	writeResult(w, 200, res)
+	return nil
+}
+
+func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) error {
+	prefix := r.PathValue("prefix")
+	if _, err := s.Svc.Write(r.Context(), actor(r), model.ScopeAdmin, idem(r), func(tx *engine.Tx) (any, error) {
+		return nil, tx.DeleteProject(prefix)
+	}); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
 func (s *Server) getStatuses(w http.ResponseWriter, r *http.Request) error {
 	v, err := s.Svc.Read(r.Context(), actor(r), func(st *engine.State) (any, error) {
 		return statusesResp{Statuses: st.Statuses()}, nil

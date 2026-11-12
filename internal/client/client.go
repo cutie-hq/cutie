@@ -168,6 +168,7 @@ type WriteResult struct {
 }
 
 type ClaimRequest struct {
+	Project  string   `json:"project,omitempty"`
 	Status   string   `json:"status,omitempty"`
 	Labels   []string `json:"labels,omitempty"`
 	Assignee string   `json:"assignee,omitempty"`

@@ -201,6 +201,27 @@ func TestOpenAPIConformance(t *testing.T) {
 	call("GET /v1/tokens", e.admin, "/v1/tokens", "", 200)
 	call("DELETE /v1/tokens/{id}", e.admin, "/v1/tokens/"+r.body["info"].(map[string]any)["id"].(string), "", 204)
 
+	// Projects. A second one makes project required on create.
+	call("GET /v1/projects", e.read, "/v1/projects", "", 200)
+	call("POST /v1/projects", e.agent, "/v1/projects", `{"prefix":"OPS","name":"Ops"}`, 403)
+	call("POST /v1/projects", e.admin, "/v1/projects", `{"prefix":"ops","name":"Ops"}`, 201)
+	call("POST /v1/projects", e.admin, "/v1/projects", `{"prefix":"OPS","name":"again"}`, 400)
+	call("POST /v1/projects", e.admin, "/v1/projects", `{"prefix":"tmp","name":"Typo"}`, 201)
+	call("POST /v1/tickets", e.agent, "/v1/tickets", `{"title":"where?"}`, 400)
+	call("POST /v1/tickets", e.agent, "/v1/tickets", `{"project":"OPS","title":"Deploy","depends_on":["T-1"]}`, 201)
+	call("GET /v1/tickets", e.read, "/v1/tickets?project=ops&fields=all", "", 200)
+	call("GET /v1/tickets/{id}", e.read, "/v1/tickets/ops-1", "", 200)
+	call("GET /v1/tickets/{id}", e.read, "/v1/tickets/1", "", 400) // bare id, several projects
+	call("GET /v1/changes", e.read, "/v1/changes?since=0&project=OPS", "", 200)
+	call("POST /v1/claim", e.agent, "/v1/claim", `{"project":"OPS"}`, 200)
+	call("PATCH /v1/projects/{prefix}", e.admin, "/v1/projects/ops", `{"name":"Operations"}`, 200)
+	call("PATCH /v1/projects/{prefix}", e.admin, "/v1/projects/OPS", `{"prefix":"OP"}`, 400) // has issued ids
+	call("PATCH /v1/projects/{prefix}", e.admin, "/v1/projects/TMP", `{"prefix":"WEB"}`, 200)
+	call("DELETE /v1/projects/{prefix}", e.admin, "/v1/projects/OPS", "", 409)
+	call("DELETE /v1/projects/{prefix}", e.admin, "/v1/projects/WEB", "", 204)
+	call("DELETE /v1/projects/{prefix}", e.admin, "/v1/projects/WEB", "", 400)
+	call("GET /v1/snapshot", e.read, "/v1/snapshot", "", 200)
+
 	// Streams have their own tests (TestSSEWatch, TestWebSocket*).
 	covered["GET /v1/watch"], covered["GET /v1/ws"] = true, true
 	var missing []string
@@ -358,9 +379,9 @@ func TestOpenAPIScopes(t *testing.T) {
 	// Pinned independently of the route table: dropping Scope from one of
 	// these routes must fail here, not just change the golden file.
 	admin := []string{
-		"DELETE /v1/tickets/{id}",
-		"DELETE /v1/tokens/{id}", "GET /v1/tokens", "PATCH /v1/settings",
-		"POST /v1/labels", "POST /v1/tokens", "PUT /v1/statuses",
+		"DELETE /v1/projects/{prefix}", "DELETE /v1/tickets/{id}",
+		"DELETE /v1/tokens/{id}", "GET /v1/tokens", "PATCH /v1/projects/{prefix}", "PATCH /v1/settings",
+		"POST /v1/labels", "POST /v1/projects", "POST /v1/tokens", "PUT /v1/statuses",
 	}
 	var gotAdmin []string
 	below := map[string][]string{"write": {e.read}, "admin": {e.read, e.agent}}
@@ -372,7 +393,7 @@ func TestOpenAPIScopes(t *testing.T) {
 				gotAdmin = append(gotAdmin, strings.ToUpper(m)+" "+p)
 			}
 			for _, tok := range below[need] {
-				path := strings.ReplaceAll(p, "{id}", "T-1")
+				path := strings.ReplaceAll(strings.ReplaceAll(p, "{id}", "T-1"), "{prefix}", "T")
 				if r := e.do(tok, strings.ToUpper(m), path, "{}"); r.code != 403 || r.errCode() != "forbidden" {
 					t.Errorf("%s %s with a lower scope than %s: %d %s", strings.ToUpper(m), p, need, r.code, r.raw)
 				}

@@ -184,3 +184,53 @@ func addProject(t *testing.T, svc *api.Service, ws, prefix string) {
 		t.Fatal(err)
 	}
 }
+
+// The replica replays a feed that carries ids only, across projects.
+func TestReplicaAcrossProjects(t *testing.T) {
+	dir := t.TempDir()
+	ctl, _ := control.Open(filepath.Join(dir, "system.db"))
+	defer ctl.Close()
+	reg, _ := tenant.NewRegistry(dir, tenant.Options{})
+	defer reg.Close()
+	w, _ := ctl.CreateWorkspace("acme")
+	tok, _, _ := ctl.CreateToken(w.ID, "dev", model.ScopeWrite)
+	svc := &api.Service{Ctl: ctl, Reg: reg}
+	addProject(t, svc, w.ID, "AUTH")
+	addProject(t, svc, w.ID, "OPS")
+	srv := httptest.NewServer((&api.Server{Svc: svc}).Handler())
+	defer srv.Close()
+	c := client.New(srv.URL, tok)
+	ctx := context.Background()
+	if err := c.Do(ctx, "POST", "/v1/batch", json.RawMessage(`{"ops":[
+		{"op":"create","ref":"$a","project":"AUTH","title":"A"},
+		{"op":"create","ref":"$o","project":"OPS","title":"O","depends_on":["$a"]},
+		{"op":"create","project":"OPS","title":"O2","parent":"$o"}]}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	r, err := replica.Open(c, filepath.Join(dir, "r.jsonl"), slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rctx, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- r.Run(rctx) }()
+	for i := 0; r.Cursor() < 5; i++ {
+		if i > 300 {
+			t.Fatalf("replica cursor %d", r.Cursor())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	rec := httptest.NewRecorder()
+	r.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/v1/tickets/ops-1?fields=all", nil))
+	var v struct {
+		ID        string   `json:"id"`
+		BlockedBy []string `json:"blocked_by"`
+		Children  []string `json:"children"`
+	}
+	json.Unmarshal(rec.Body.Bytes(), &v)
+	if v.ID != "OPS-1" || len(v.BlockedBy) != 1 || v.BlockedBy[0] != "AUTH-1" || len(v.Children) != 1 || v.Children[0] != "OPS-2" {
+		t.Fatalf("replica OPS-1 = %s", rec.Body.String())
+	}
+}

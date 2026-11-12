@@ -225,6 +225,30 @@ func (s *Server) routes() []route {
 
 		// --- workspace ------------------------------------------------------
 		{
+			Method: "GET", Path: "/v1/projects", Handler: s.getProjects,
+			Tag: "workspace", ID: "listProjects", Summary: "List projects",
+			Desc: "Each project owns a ticket id prefix (AUTH in AUTH-12) and numbers its tickets independently. A new workspace has none until an admin creates one.",
+			Resp: projectsResp{},
+		},
+		{
+			Method: "POST", Path: "/v1/projects", Handler: s.createProject, Scope: model.ScopeAdmin, Idempotent: true,
+			Tag: "workspace", ID: "createProject", Summary: "Create a project",
+			Desc: "The prefix is a letter then letters or digits, at most 10, case-insensitive and unique. Creating a ticket needs a project; with several, a create must name one.",
+			Body: engine.ProjectInput{}, Resp: engine.ProjectView{}, Status: http.StatusCreated,
+		},
+		{
+			Method: "PATCH", Path: "/v1/projects/{prefix}", Handler: s.updateProject, Scope: model.ScopeAdmin, Idempotent: true,
+			Tag: "workspace", ID: "updateProject", Summary: "Rename a project",
+			Desc: "The name can always change. The prefix can change only while the project has issued no ticket ids: ids are never reused or renamed.",
+			Body: engine.ProjectPatch{}, Resp: engine.ProjectView{},
+		},
+		{
+			Method: "DELETE", Path: "/v1/projects/{prefix}", Handler: s.deleteProject, Scope: model.ScopeAdmin, Idempotent: true,
+			Tag: "workspace", ID: "deleteProject", Summary: "Delete a project created by mistake",
+			Desc:   "Only a project that has issued no ticket ids, and not the workspace's last, can be deleted (in_use otherwise). A project with history stays.",
+			Status: http.StatusNoContent,
+		},
+		{
 			Method: "GET", Path: "/v1/statuses", Handler: s.getStatuses,
 			Tag: "workspace", ID: "listStatuses", Summary: "List statuses",
 			Resp: statusesResp{},
@@ -334,6 +358,10 @@ type snapshotResp struct {
 	Version       string `json:"version" jsonschema:"the server's build (short git commit), or dev"`
 }
 
+type projectsResp struct {
+	Projects []engine.ProjectView `json:"projects"`
+}
+
 type statusesReq struct {
 	Statuses []engine.StatusInput `json:"statuses"`
 }
@@ -376,6 +404,7 @@ type fieldsQuery struct {
 }
 
 type ticketQuery struct {
+	Project  string   `query:"project" jsonschema:"only this project's tickets (its prefix, e.g. AUTH)"`
 	Status   []string `query:"status" jsonschema:"status names (repeat or comma list)"`
 	Category []string `query:"category" enum:"todo,active,done,cancelled"`
 	Label    []string `query:"label" jsonschema:"all must match; key:* matches any value"`
@@ -411,6 +440,7 @@ type changesQuery struct {
 	Wait    string   `query:"wait" jsonschema:"long-poll up to this long when nothing is new: seconds or a duration like 30s"`
 	Types   []string `query:"types" jsonschema:"event types to include"`
 	IDs     []string `query:"ids" jsonschema:"only events for these tickets"`
+	Project string   `query:"project" jsonschema:"only events for this project's tickets (its prefix, e.g. AUTH)"`
 	Limit   int      `query:"limit"`
 }
 
@@ -419,6 +449,7 @@ type watchQuery struct {
 	SinceTS string   `query:"since_ts" jsonschema:"cursor_ts paired with since; detects history resets"`
 	Types   []string `query:"types" jsonschema:"event types to include"`
 	IDs     []string `query:"ids" jsonschema:"only events for these tickets"`
+	Project string   `query:"project" jsonschema:"only events for this project's tickets (its prefix, e.g. AUTH)"`
 }
 
 type wsQuery struct {

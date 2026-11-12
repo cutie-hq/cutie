@@ -424,7 +424,7 @@ func (s *State) nextN() uint32 { return s.nextTicket }
 // --- projects and ticket ids -----------------------------------------------
 
 // NoProjectsHint tells a caller how to get past an empty workspace.
-const NoProjectsHint = "an admin must create a project first (Settings, POST /v1/projects, or qt projects add PREFIX name)"
+const NoProjectsHint = "an admin must create a project first: in Settings, with POST /v1/projects, or with qt projects add PREFIX name"
 
 func (s *State) project(id uint16) *model.Project {
 	if int(id) >= len(s.projects) {

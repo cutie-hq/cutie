@@ -102,6 +102,11 @@ func main() {
 	srv := &server{bin: bin, data: data, addr: freeAddr(), log: filepath.Join(*dir, "server.log")}
 	srv.start()
 	defer srv.stop()
+	// Two projects (there is no default): creates alternate between them and
+	// batches depend across them, so recovery covers per-project numbering.
+	for _, p := range projects {
+		must(client.New("http://"+srv.addr, tok.Token).Do(context.Background(), "POST", "/v1/projects", map[string]string{"prefix": p, "name": "chaos " + p}, nil))
+	}
 
 	switch *scenario {
 	case "restore":
@@ -497,6 +502,9 @@ func (w *writer) do(ctx context.Context, c *client.Client, method, path string, 
 
 var labels = []string{"area:api", "area:ui", "area:db", "kind:bug", "kind:feat", "p:hot"}
 
+// projects are the workspace's, created at bootstrap.
+var projects = []string{"CA", "CB"}
+
 func (w *writer) loop(ctx context.Context) {
 	for ctx.Err() == nil {
 		id := w.led.pick(w.rnd)
@@ -504,7 +512,7 @@ func (w *writer) loop(ctx context.Context) {
 		case k < 25 || id == "":
 			title := fmt.Sprintf("%s create %d %x", w.name, w.n, w.rnd.Uint32())
 			w.led.titles.Store(title, true)
-			in := map[string]any{"title": title, "body": "chaos", "labels": []string{labels[w.rnd.IntN(len(labels))]}, "priority": w.rnd.IntN(4)}
+			in := map[string]any{"project": projects[w.rnd.IntN(len(projects))], "title": title, "body": "chaos", "labels": []string{labels[w.rnd.IntN(len(labels))]}, "priority": w.rnd.IntN(4)}
 			if id != "" && w.rnd.IntN(3) == 0 {
 				in["depends_on"] = []string{id}
 			}
@@ -565,8 +573,8 @@ func (w *writer) loop(ctx context.Context) {
 			w.led.titles.Store(a, true)
 			w.led.titles.Store(b, true)
 			ops := []map[string]any{
-				{"op": "create", "ref": "$a", "title": a},
-				{"op": "create", "ref": "$b", "title": b, "depends_on": []string{"$a"}},
+				{"op": "create", "ref": "$a", "project": projects[0], "title": a},
+				{"op": "create", "ref": "$b", "project": projects[1], "title": b, "depends_on": []string{"$a"}},
 				{"op": "update", "id": id, "add_depends_on": []string{"$b"}},
 			}
 			var res struct {
@@ -908,7 +916,7 @@ func cursorOf(c *client.Client) uint64 {
 
 func creates(c *client.Client, n int, tag string) {
 	for i := 0; i < n; i++ {
-		_, err := c.Create(context.Background(), map[string]any{"title": fmt.Sprintf("%s %d", tag, i)})
+		_, err := c.Create(context.Background(), map[string]any{"project": projects[i%len(projects)], "title": fmt.Sprintf("%s %d", tag, i)})
 		must(err)
 	}
 }

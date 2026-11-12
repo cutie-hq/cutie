@@ -56,12 +56,28 @@ func main() {
 	readEvery := flag.Int("read-every", 1, "agents GET the ticket after claiming every Nth claim (0 = never)")
 	verify := flag.Bool("verify", true, "verify invariants from the event log afterwards")
 	ackLog := flag.String("ack-log", "", "append the id of every acknowledged complete to this file (crash testing)")
+	project := flag.String("project", "LOAD", "project to create tickets on (created if missing)")
 	flag.Parse()
 	if *token == "" {
 		fatal(errors.New("need -token (admin) or QT_TOKEN"))
 	}
 	ctx := context.Background()
 	admin := client.New(*url, *token)
+	// A ticket needs a project and there is no default; make ours before the
+	// cursor below, so the verified log holds only the run's events.
+	var ps struct {
+		Projects []struct {
+			Prefix string `json:"prefix"`
+		} `json:"projects"`
+	}
+	fatal(admin.Do(ctx, "GET", "/v1/projects", nil, &ps))
+	if !slices.ContainsFunc(ps.Projects, func(p struct {
+		Prefix string `json:"prefix"`
+	}) bool {
+		return strings.EqualFold(p.Prefix, *project)
+	}) {
+		fatal(admin.Do(ctx, "POST", "/v1/projects", map[string]string{"prefix": *project, "name": "load test"}, nil))
+	}
 
 	var since uint64
 	{
@@ -100,7 +116,7 @@ func main() {
 	areas := []string{"area:api", "area:ui", "area:db", "area:infra"}
 	for i := 0; i < *tickets; i++ {
 		ref := fmt.Sprintf("$t%d", i)
-		o := op{"op": "create", "ref": ref, "title": fmt.Sprintf("load ticket %d", i),
+		o := op{"op": "create", "ref": ref, "project": *project, "title": fmt.Sprintf("load ticket %d", i),
 			"body": strings.Repeat("spec ", 20), "labels": []string{areas[i%len(areas)]}, "priority": rand.Intn(4)}
 		// Chains never cross a batch boundary, so refs always resolve.
 		if *chain > 1 && i%*chain != 0 && len(ops) > 0 {

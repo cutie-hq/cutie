@@ -123,10 +123,12 @@ func main() {
 	defer stop()
 	admin := client.New(*url, *token)
 	r := rand.New(rand.NewPCG(*seed, 1))
+	projects, err := ensureProjects(ctx, admin)
+	fatal(err)
 
 	if *tickets > 0 {
 		start := time.Now()
-		fatal(seedTickets(ctx, admin, r, *tickets))
+		fatal(seedTickets(ctx, admin, r, *tickets, projects))
 		fmt.Printf("seeded %d tickets in %s\n", *tickets, time.Since(start).Round(time.Millisecond))
 	}
 	if *seedOnly || *agents == 0 {
@@ -154,17 +156,53 @@ func main() {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		runTriage(ctx, triage, *speed, rand.New(rand.NewPCG(*seed, 3)))
+		runTriage(ctx, triage, *speed, rand.New(rand.NewPCG(*seed, 3)), projects)
 	}()
 	fmt.Printf("%d agents and a triage bot are working at %g× (ctrl-c to stop)\n", *agents, *speed)
 	wg.Wait()
 }
 
+// ensureProjects returns the workspace's project prefixes, first creating
+// PLAT and OPS when it has none (a new workspace has no default project).
+func ensureProjects(ctx context.Context, c *client.Client) ([]string, error) {
+	var res struct {
+		Projects []struct {
+			Prefix string `json:"prefix"`
+		} `json:"projects"`
+	}
+	if err := c.Do(ctx, "GET", "/v1/projects", nil, &res); err != nil {
+		return nil, err
+	}
+	if len(res.Projects) == 0 {
+		for _, p := range [][2]string{{"PLAT", "Platform"}, {"OPS", "Operations"}} {
+			if err := c.Do(ctx, "POST", "/v1/projects", map[string]string{"prefix": p[0], "name": p[1]}, nil); err != nil {
+				return nil, fmt.Errorf("create project %s: %w", p[0], err)
+			}
+		}
+		return []string{"PLAT", "OPS"}, nil
+	}
+	out := make([]string, len(res.Projects))
+	for i, p := range res.Projects {
+		out[i] = p.Prefix
+	}
+	return out, nil
+}
+
+// seedProject is ticket i's project: the first, with runs of 50 on the
+// second, so an epic's children mostly share its project and the
+// dependencies between runs cross projects.
+func seedProject(projects []string, i int) string {
+	if len(projects) > 1 && (i/50)%7 == 3 {
+		return projects[1]
+	}
+	return projects[0]
+}
+
 // seedTickets creates n tickets in batches. Older tickets are mostly done;
 // newer ones fill the backlog and todo, with dependency chains on earlier work.
 // About 1 in 40 becomes an epic over the tickets that follow it.
-func seedTickets(ctx context.Context, c *client.Client, r *rand.Rand, n int) error {
-	ids := make([]string, n) // index → T-id once its batch has committed
+func seedTickets(ctx context.Context, c *client.Client, r *rand.Rand, n int, projects []string) error {
+	ids := make([]string, n) // index → ticket id once its batch has committed
 	for lo := 0; lo < n; lo += 500 {
 		hi := min(lo+500, n)
 		ops := make([]map[string]any, hi-lo)
@@ -176,7 +214,7 @@ func seedTickets(ctx context.Context, c *client.Client, r *rand.Rand, n int) err
 		epic, sibling := seedEpics(r, ops, status, lo)
 		for i := lo; i < hi; i++ {
 			op, st := ops[i-lo], status[i-lo]
-			op["op"], op["status"] = "create", st
+			op["op"], op["status"], op["project"] = "create", st, seedProject(projects, i)
 			if epic[i] {
 				// Epics have their own refs, so the dependency rule below never targets one.
 				op["ref"] = fmt.Sprintf("$e%d", i)
@@ -427,7 +465,7 @@ func (a *agent) finish(ctx context.Context, t *client.Ticket) {
 
 // runTriage keeps the todo queue fed from the backlog (most urgent first, via
 // claim) and files the occasional new ticket.
-func runTriage(ctx context.Context, c *client.Client, speed float64, r *rand.Rand) {
+func runTriage(ctx context.Context, c *client.Client, speed float64, r *rand.Rand, projects []string) {
 	for sleep(ctx, time.Duration((3+r.Float64()*3)*float64(time.Second)/speed)) {
 		var stats struct {
 			ByStatus map[string]int `json:"by_status"`
@@ -438,7 +476,12 @@ func runTriage(ctx context.Context, c *client.Client, speed float64, r *rand.Ran
 			}
 		}
 		if r.Float64() < 0.35 {
-			_, _ = c.Create(ctx, newTicket(r))
+			t := newTicket(r)
+			t["project"] = projects[0]
+			if len(projects) > 1 && r.Float64() < 0.15 {
+				t["project"] = pick(r, projects[1:])
+			}
+			_, _ = c.Create(ctx, t)
 		}
 	}
 }

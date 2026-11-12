@@ -12,6 +12,7 @@
 	import TicketFull from '$lib/components/TicketFull.svelte';
 	import CreateDialog from '$lib/components/CreateDialog.svelte';
 	import CommandPalette from '$lib/components/CommandPalette.svelte';
+	import FirstProject from '$lib/components/FirstProject.svelte';
 
 	let { children } = $props();
 
@@ -29,7 +30,7 @@
 	});
 
 	$effect(() => {
-		// Sign-in returns here (a shared /tickets/T-n link, say). `location`,
+		// Sign-in returns here (a shared /tickets/AUTH-n link, say). `location`,
 		// not `page.url`: the full view is a shallow route (pushState), which
 		// page.url does not follow.
 		if (board.link === 'signed-out') goto('/signin?next=' + encodeURIComponent(location.pathname + location.search));
@@ -40,7 +41,7 @@
 	});
 
 	/*
-	 * The full view has its own URL, /tickets/T-n. Opened from the board or
+	 * The full view has its own URL, /tickets/AUTH-n. Opened from the board or
 	 * list it is a shallow route (pushState): the view behind stays mounted
 	 * and Back closes it. Loaded fresh, /tickets/[id] is a real route that
 	 * draws the last board/list view behind it, and closing goes to that
@@ -50,7 +51,7 @@
 	const onTicketRoute = $derived(page.route.id === '/(app)/tickets/[id]');
 	const nav = { keepFocus: true, noScroll: true } as const;
 
-	// URL → store: a fresh load of /tickets/T-n, Back and Forward.
+	// URL → store: a fresh load of /tickets/AUTH-n, Back and Forward.
 	let urlRead = $state(false);
 	$effect(() => {
 		if (!board.ready) return;
@@ -99,7 +100,9 @@
 	<main class="flex min-w-0 flex-1 flex-col">
 		<TopBar />
 		<div class="min-h-0 flex-1">
-			{#if board.ready}
+			{#if board.ready && !board.projects.length && page.url.pathname !== '/settings'}
+				<FirstProject />
+			{:else if board.ready}
 				{@render children()}
 			{:else if board.loadError}
 				<div class="px-4 pt-6">

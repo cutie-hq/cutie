@@ -33,6 +33,11 @@ export type ServerEvent = S['Event'];
 export type WsFrame = S['WsFrame'];
 
 // Workspace and auth
+/** A project: it owns a ticket id prefix (AUTH in AUTH-12). */
+export type Project = S['ProjectView'];
+export type ProjectInput = S['ProjectInput'];
+export type ProjectPatch = S['ProjectPatch'];
+export type ProjectsResponse = S['ProjectsResponse'];
 export type StatusInput = S['StatusInput'];
 export type StatusesRequest = S['StatusesRequest'];
 export type StatusesResponse = S['StatusesResponse'];

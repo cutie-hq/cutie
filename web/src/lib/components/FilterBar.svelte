@@ -21,9 +21,13 @@
 			out.push({ n, depth });
 			for (const k of kids.get(n) ?? []) if (kids.has(k) && depth < 8) visit(k, depth + 1);
 		};
+		// The project in view's epics (with every project shown, all of them).
+		const project = board.currentProject;
 		const roots = [...kids.keys()].filter((n) => {
-			const p = board.tickets.get(n)?.parent;
-			return !p || !kids.has(p);
+			const t = board.tickets.get(n);
+			if (project !== null && t?.project !== project) return false;
+			const p = t?.parent;
+			return !p || !kids.has(p) || (project !== null && board.tickets.get(p)?.project !== project);
 		});
 		for (const n of roots.sort((a, b) => a - b)) visit(n, 0);
 		return out;

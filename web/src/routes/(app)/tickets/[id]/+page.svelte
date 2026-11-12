@@ -5,7 +5,7 @@
 	import GraphView from '$lib/components/graph/GraphView.svelte';
 	import { board } from '$lib/store.svelte';
 
-	// A fresh load of /tickets/T-n: the full view (opened by the layout)
+	// A fresh load of /tickets/AUTH-n: the full view (opened by the layout)
 	// over whichever of board, list or graph was shown last.
 </script>
 

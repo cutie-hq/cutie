@@ -3,20 +3,25 @@
 
 import { Marked, type TokenizerAndRendererExtension } from 'marked';
 import DOMPurify from 'dompurify';
+import { fmtId, parseId } from '$lib/ids';
 
-/** `T-123` → a link to that ticket (not inside code, and not inside another link). */
+/**
+ * `AUTH-123` → a link to that ticket, when it is one the board knows (so
+ * "COVID-19" stays text). Not inside code, and not inside another link.
+ */
 const ticketRef: TokenizerAndRendererExtension = {
 	name: 'ticketRef',
 	level: 'inline',
-	start: (src) => src.match(/(?<![\w-])T-\d/)?.index,
+	start: (src) => src.match(/(?<![\w-])[A-Za-z][A-Za-z0-9]*-\d/)?.index,
 	tokenizer(src, tokens) {
 		if (this.lexer.state.inLink) return;
-		// start() can't see the character before a run of text ("QT-5"): check the previous token.
+		// start() can't see the character before a run of text ("XAUTH-5"): check the previous token.
 		if (/[\w-]$/.test(tokens.at(-1)?.raw ?? '')) return;
-		const m = /^T-(\d+)(?![\w-])/.exec(src);
-		if (m && Number(m[1]) > 0) return { type: 'ticketRef', raw: m[0], n: Number(m[1]) };
+		const m = /^[A-Za-z][A-Za-z0-9]*-\d+(?![\w-])/.exec(src);
+		const n = m ? parseId(m[0]) : undefined;
+		if (m && n) return { type: 'ticketRef', raw: m[0], n };
 	},
-	renderer: (tok) => `<a href="/tickets/T-${tok.n}" data-ticket="${tok.n}">T-${tok.n}</a>`
+	renderer: (tok) => `<a href="/tickets/${fmtId(tok.n)}" data-ticket="${tok.n}">${fmtId(tok.n)}</a>`
 };
 
 const md = new Marked({ gfm: true, breaks: false, extensions: [ticketRef] });
@@ -40,8 +45,9 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
 	if (node.tagName !== 'A') return;
 	const href = node.getAttribute('href') ?? '';
 	// data-* is stripped above; a ticket link gets its data-ticket back from its own href.
-	const ref = /^\/tickets\/T-([1-9]\d*)$/.exec(href);
-	if (ref) node.setAttribute('data-ticket', ref[1]);
+	const ref = /^\/tickets\/([A-Za-z][A-Za-z0-9]*-[1-9]\d*)$/.exec(href);
+	const n = ref ? parseId(ref[1]) : undefined;
+	if (n) node.setAttribute('data-ticket', String(n));
 	// External links open in a new tab without handing it this window.
 	if (/^https?:\/\//i.test(href)) {
 		let external = true;

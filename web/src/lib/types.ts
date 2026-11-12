@@ -1,9 +1,10 @@
 // UI-owned shapes. Wire types come from $lib/api/types (the generated
 // OpenAPI schema); the ones the UI uses as-is are re-exported here.
 
-import type { BoardRow, Category, Comment, EventType, Priority, Scope, Status } from '$lib/api/types';
+import type { BoardRow, Category, Comment, EventType, Priority, Project, Scope, Status } from '$lib/api/types';
 
-export type { BoardLease as Lease, Category, Comment, EventType, Priority, Scope, Status } from '$lib/api/types';
+export type { BoardLease as Lease, Category, Comment, EventType, Priority, Project, Scope, Status } from '$lib/api/types';
+export { fmtId, idMatcher, internId, parseId, prefixOf } from '$lib/ids';
 
 export const CATEGORY_ORDER: Category[] = ['todo', 'active', 'done', 'cancelled'];
 export const PRIORITIES: Priority[] = [0, 1, 2, 3];
@@ -14,8 +15,13 @@ export interface Label {
 	name: string;
 }
 
-/** A board row with labels interned to ids, plus the lazily fetched body. */
+/**
+ * A board row keyed by the UI's number for its id (see $lib/ids), with
+ * labels interned to ids, its project's id, and the lazily fetched body.
+ */
 export type Ticket = Omit<BoardRow, 'labels' | 'id'> & {
+	/** The project's id: the one whose prefix starts the ticket's id. */
+	project: number;
 	labels?: number[];
 	body?: string;
 };
@@ -36,6 +42,8 @@ export interface Change {
 	/** comment.deleted: comment `id` on ticket `n` is gone. */
 	deletedComment?: { id: number; n: number };
 	statuses?: Status[];
+	/** project.*: the workspace's projects after the change. */
+	projects?: Project[];
 	/** settings.updated: the workspace's ready status changed. */
 	readyStatusId?: number;
 	labels?: Label[];
@@ -52,6 +60,8 @@ export interface Snapshot {
 	workspace: string;
 	/** The server's build: short git commit, or "dev". */
 	version: string;
+	/** In id order; a new workspace has none until an admin creates one. */
+	projects: Project[];
 	statuses: Status[];
 	labels: Label[];
 	tickets: Ticket[];
@@ -60,6 +70,8 @@ export interface Snapshot {
 }
 
 export interface TicketPatch {
+	/** Create only: the project's id (a ticket never moves between projects). */
+	project?: number;
 	title?: string;
 	body?: string;
 	status_id?: number;
@@ -82,12 +94,6 @@ export class ApiError extends Error {
 	}
 }
 
-export const fmtId = (n: number) => `T-${n}`;
-/** "T-12" → 12; anything else (including "T-0", "no parent") → undefined. */
-export const parseId = (id: string | undefined | null) => {
-	const n = id ? Number(/^T-(\d+)$/.exec(id)?.[1]) : NaN;
-	return n > 0 ? n : undefined;
-};
 export const statusLabel = (s: Pick<Status, 'name'>) => {
 	const t = s.name.replace(/_/g, ' ');
 	return t.charAt(0).toUpperCase() + t.slice(1);

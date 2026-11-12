@@ -4,7 +4,7 @@
 	import { toggleMode } from 'mode-watcher';
 	import * as Command from '$lib/components/ui/command';
 	import { board } from '$lib/store.svelte';
-	import { fmtId, statusLabel, type Ticket } from '$lib/types';
+	import { fmtId, idMatcher, statusLabel, type Ticket } from '$lib/types';
 
 	let q = $state('');
 
@@ -21,7 +21,14 @@
 					{ label: `Close ${fmtId(open)}`, key: 'Esc', run: () => board.closeTicket() }
 				]
 			: []),
-		...(board.canWrite ? [{ label: 'New ticket', key: 'C', run: () => (board.creating = true) }] : []),
+		...(board.canCreate ? [{ label: 'New ticket', key: 'C', run: () => (board.creating = true) }] : []),
+		// The rail switches projects too, but it isn't shown on narrow screens.
+		...(board.projects.length > 1
+			? [
+					...board.projects.map((p) => ({ label: `Project: ${p.prefix} · ${p.name}`, key: '', run: () => board.showProject(p.id) })),
+					{ label: 'All projects', key: '', run: () => board.showProject(null) }
+				]
+			: []),
 		{ label: 'Go to board', key: 'B', run: () => goto('/board') },
 		{ label: 'Go to list', key: 'L', run: () => goto('/list') },
 		{ label: 'Go to graph', key: 'G', run: () => goto('/graph') },
@@ -36,10 +43,10 @@
 	const tickets = $derived.by(() => {
 		const s = q.trim().toLowerCase();
 		if (!s) return [];
-		const id = /^t?-?(\d+)$/.exec(s)?.[1];
+		const id = idMatcher(s, board.prefixes);
 		const out: Ticket[] = [];
 		for (const t of untrack(() => [...board.tickets.values()]).reverse()) {
-			if (id ? String(t.n).startsWith(id) : t.title.toLowerCase().includes(s)) out.push(t);
+			if (id ? id(t.n) : t.title.toLowerCase().includes(s)) out.push(t);
 			if (out.length >= 40) break;
 		}
 		return out;

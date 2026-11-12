@@ -1,11 +1,14 @@
 import {
 	ApiError,
 	fmtId,
+	internId,
 	parseId,
+	prefixOf,
 	type Change,
 	type Comment,
 	type Label,
 	type Priority,
+	type Project,
 	type Snapshot,
 	type Status,
 	type Ticket,
@@ -20,6 +23,8 @@ import type {
 	ErrorEnvelope,
 	History,
 	Me,
+	ProjectInput,
+	ProjectPatch,
 	QueryResult,
 	ServerEvent,
 	SessionRequest,
@@ -49,6 +54,7 @@ const UNAUTHORIZED_CLOSE = 4401;
 
 export class HttpBackend implements Backend {
 	private tickets = new Map<number, Ticket>();
+	private projects: Project[] = [];
 	private statuses: Status[] = [];
 	private labelIds = new Map<string, number>();
 	private freshLabels: Label[] = [];
@@ -89,6 +95,12 @@ export class HttpBackend implements Backend {
 		return this.statuses.find((s) => s.name === name)?.id;
 	}
 
+	/** The project a ticket id names, by its prefix (fixed once it has issued ids). */
+	private projectOf(id: string): number {
+		const p = prefixOf(id);
+		return this.projects.find((x) => x.prefix === p)?.id ?? 0;
+	}
+
 	// ── snapshot ───────────────────────────────────────────────────────────
 
 	async load(): Promise<Snapshot> {
@@ -101,21 +113,28 @@ export class HttpBackend implements Backend {
 		const readyStatusId = vocab.statuses.find((st) => st.name === vocab.settings.ready_status)?.id ?? 0;
 		this.tickets.clear();
 		this.freshLabels = [];
+		this.projects = s.projects;
 		this.statuses = s.statuses;
 		this.me = s.me.principal;
 		// labelIds survives reloads: a name keeps its id, so ids the store
 		// holds (an active label filter) still mean the same label after a reset.
 		const labels = s.labels.map((name) => ({ id: this.label(name), name }));
+		// Rows refer to each other by the server's internal number; the UI keys
+		// tickets by its own number for the id (see $lib/ids).
+		const ns = new Map(s.tickets.map((r) => [r.n, internId(r.id)]));
+		const n = (x: number | undefined) => (x ? ns.get(x) : undefined);
 		for (const r of s.tickets) {
-			this.tickets.set(r.n, {
-				n: r.n,
+			const deps = r.depends_on?.map(n).filter((x): x is number => !!x);
+			this.tickets.set(n(r.n)!, {
+				n: n(r.n)!,
+				project: this.projectOf(r.id),
 				title: r.title,
 				status_id: r.status_id,
 				priority: r.priority,
 				assignee: r.assignee || undefined,
 				labels: this.labelList(r.labels),
-				parent: r.parent || undefined,
-				depends_on: r.depends_on?.length ? r.depends_on : undefined,
+				parent: n(r.parent),
+				depends_on: deps?.length ? deps : undefined,
 				version: r.version,
 				created_at: r.created_at,
 				updated_at: r.updated_at,
@@ -133,6 +152,7 @@ export class HttpBackend implements Backend {
 			scope: s.me.scope,
 			workspace: s.workspace_name,
 			version: s.version,
+			projects: s.projects,
 			statuses: s.statuses,
 			labels,
 			tickets: [...this.tickets.values()],
@@ -235,13 +255,14 @@ export class HttpBackend implements Backend {
 	/** Fold one server event into the shadow state; return the change for the store. */
 	private fold(e: ServerEvent): Change | null {
 		const d = e.data ?? {};
-		const n = parseId(e.id);
+		const n = e.type === 'ticket.created' && e.id ? internId(e.id) : parseId(e.id);
 		const base = { seq: e.seq, ts: e.ts, actor: e.actor, type: e.type };
 		const cur = n ? this.tickets.get(n) : undefined;
 
 		switch (e.type) {
 			case 'ticket.created': {
-				const t = this.patchTicket({ n: n!, title: '', status_id: 0, priority: 2, version: 0, created_at: e.ts, updated_at: e.ts }, d, e.ts);
+				const blank = { n: n!, project: this.projectOf(e.id ?? ''), title: '', status_id: 0, priority: 2 as Priority, version: 0, created_at: e.ts, updated_at: e.ts };
+				const t = this.patchTicket(blank, d, e.ts);
 				this.tickets.set(t.n, t);
 				return { ...base, ticket: t, summary: 'created', text: true };
 			}
@@ -291,6 +312,16 @@ export class HttpBackend implements Backend {
 			case 'labels.created':
 				for (const name of (d.labels as string[]) ?? []) this.label(name);
 				return null; // announced with the batch (freshLabels)
+			case 'project.created':
+			case 'project.updated':
+			case 'project.deleted': {
+				const id = Number(d.id);
+				const cur = this.projects.find((p) => p.id === id);
+				if (e.type === 'project.deleted') this.projects = this.projects.filter((p) => p.id !== id);
+				else if (cur) this.projects = this.projects.map((p) => (p.id === id ? { ...p, ...(d as Partial<Project>), id } : p));
+				else this.projects = [...this.projects, { id, prefix: String(d.prefix), name: String(d.name) }].sort((a, b) => a.id - b.id);
+				return { ...base, projects: this.projects, summary: e.type.replace('project.', '') + ' a project' };
+			}
 			default:
 				return null;
 		}
@@ -376,7 +407,7 @@ export class HttpBackend implements Backend {
 	/** A ticket's events, newest first, with summaries rebuilt by replaying them. */
 	async history(n: number): Promise<Change[]> {
 		const r = await this.req<History>('GET', `/v1/tickets/${fmtId(n)}/history?limit=500`);
-		let t: Ticket = { n, title: '', status_id: 0, priority: 2, version: 0, created_at: '', updated_at: '' };
+		let t: Ticket = { n, project: this.projectOf(fmtId(n)), title: '', status_id: 0, priority: 2, version: 0, created_at: '', updated_at: '' };
 		const out: Change[] = [];
 		for (const e of r.events ?? []) {
 			const d = e.data ?? {};
@@ -417,7 +448,7 @@ export class HttpBackend implements Backend {
 
 	// ── writes ─────────────────────────────────────────────────────────────
 
-	/** UI patch → wire fields shared by create and update (ids as T-n, status by name). */
+	/** UI patch → wire fields shared by create and update (ids as PREFIX-n, status by name). */
 	private wire(p: TicketPatch): UpdateInput {
 		const out: UpdateInput = {};
 		if (p.title !== undefined) out.title = p.title;
@@ -432,11 +463,13 @@ export class HttpBackend implements Backend {
 	}
 
 	async create(fields: TicketPatch & { title: string }): Promise<Ticket> {
-		const r = await this.req<WriteResult, CreateInput>('POST', '/v1/tickets', { ...this.wire(fields), title: fields.title });
-		const n = parseId(r.id)!;
+		const project = this.projects.find((p) => p.id === fields.project)?.prefix;
+		const r = await this.req<WriteResult, CreateInput>('POST', '/v1/tickets', { ...this.wire(fields), title: fields.title, project });
+		const n = internId(r.id);
 		const now = new Date().toISOString();
 		const t = this.tickets.get(n) ?? {
 			n,
+			project: this.projectOf(r.id),
 			title: fields.title.trim(),
 			body: fields.body || undefined,
 			status_id: fields.status_id ?? this.statuses[0]?.id ?? 1,
@@ -494,6 +527,30 @@ export class HttpBackend implements Backend {
 		});
 		this.statuses = r.statuses;
 		return r.statuses;
+	}
+
+	// ── projects (admin) ───────────────────────────────────────────────────
+
+	async createProject(prefix: string, name: string): Promise<Project[]> {
+		const p = await this.req<Project, ProjectInput>('POST', '/v1/projects', { prefix, name });
+		if (!this.projects.some((x) => x.id === p.id)) this.projects = [...this.projects, p].sort((a, b) => a.id - b.id);
+		return this.projects;
+	}
+
+	async updateProject(id: number, patch: ProjectPatch): Promise<Project[]> {
+		const cur = this.projects.find((p) => p.id === id);
+		if (!cur) throw new ApiError('not_found', 'That project no longer exists.');
+		const p = await this.req<Project, ProjectPatch>('PATCH', `/v1/projects/${cur.prefix}`, patch);
+		this.projects = this.projects.map((x) => (x.id === id ? p : x));
+		return this.projects;
+	}
+
+	async deleteProject(id: number): Promise<Project[]> {
+		const cur = this.projects.find((p) => p.id === id);
+		if (!cur) return this.projects;
+		await this.req<void>('DELETE', `/v1/projects/${cur.prefix}`);
+		this.projects = this.projects.filter((x) => x.id !== id);
+		return this.projects;
 	}
 
 	async signOut() {

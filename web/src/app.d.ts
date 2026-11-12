@@ -1,7 +1,7 @@
 declare global {
 	namespace App {
 		interface PageState {
-			/** The ticket shown in the full view, on a shallow /tickets/T-n entry. */
+			/** The ticket shown in the full view, on a shallow /tickets/AUTH-n entry. */
 			ticket?: number;
 		}
 	}

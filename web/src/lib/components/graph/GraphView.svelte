@@ -486,7 +486,7 @@
 							class:sat={p.sat}
 							class:crit={p.crit}
 							class:dim={trace !== null && p.tr === null}
-							marker-end="url(#{p.crit ? 'm-down' : p.sat ? 'm-sat' : 'm-open'})"
+							marker-start="url(#{p.crit ? 'm-down' : p.sat ? 'm-sat' : 'm-open'})"
 						/>
 					{/each}
 				</svg>
@@ -501,7 +501,7 @@
 					<svg class="pointer-events-none absolute top-0 left-0 z-[1] overflow-visible" width="1" height="1" aria-hidden="true">
 						{#each paths.filter((p) => p.tr) as p (p.key)}
 							<path d={p.d} class="halo" />
-							<path d={p.d} class="edge" data-trace={p.tr} marker-end="url(#{p.tr === 'up' ? 'm-up' : 'm-down'})" />
+							<path d={p.d} class="edge" data-trace={p.tr} marker-start="url(#{p.tr === 'up' ? 'm-up' : 'm-down'})" />
 						{/each}
 					</svg>
 				{/if}
@@ -526,8 +526,8 @@
 		</div>
 
 		<div class="pointer-events-none absolute bottom-3 left-3 hidden flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-hairline bg-surface/90 px-3 py-2 text-[11.5px] text-muted-ink backdrop-blur sm:flex">
-			<span class="flex items-center gap-1.5"><svg width="26" height="8" aria-hidden="true"><path d="M0,4 H20" stroke="var(--muted-ink)" stroke-width="1.4" /><path d="M19,0.5 L26,4 L19,7.5z" fill="var(--muted-ink)" /></svg>waits on</span>
-			{#if graph.showDone || shown.edges.some((e) => e.satisfied)}<span class="flex items-center gap-1.5" title="The prerequisite is done, or in a status that unblocks dependents"><svg width="26" height="8" aria-hidden="true"><path d="M0,4 H20" stroke="var(--muted-ink)" stroke-width="1.2" stroke-dasharray="3 3" opacity=".6" /><path d="M19,0.5 L26,4 L19,7.5z" fill="var(--hairline)" /></svg>met</span>{/if}
+			<span class="flex items-center gap-1.5"><svg width="26" height="8" aria-hidden="true"><path d="M6,4 H26" stroke="var(--muted-ink)" stroke-width="1.4" /><path d="M7,0.5 L0,4 L7,7.5z" fill="var(--muted-ink)" /></svg>waits on</span>
+			{#if graph.showDone || shown.edges.some((e) => e.satisfied)}<span class="flex items-center gap-1.5" title="The prerequisite is done, or in a status that unblocks dependents"><svg width="26" height="8" aria-hidden="true"><path d="M6,4 H26" stroke="var(--muted-ink)" stroke-width="1.2" stroke-dasharray="3 3" opacity=".6" /><path d="M7,0.5 L0,4 L7,7.5z" fill="var(--hairline)" /></svg>met</span>{/if}
 			<span class="flex items-center gap-1.5"><span class="h-3 w-5 rounded-[3px] border border-dashed border-muted-ink/60"></span>waiting</span>
 			<span class="flex items-center gap-1.5"><span class="tray-swatch h-3 w-5 rounded-[3px]"></span>epic</span>
 			<span class="text-muted-ink/80">Hover a card to trace its chain. Drag to pan, ctrl+scroll to zoom.</span>

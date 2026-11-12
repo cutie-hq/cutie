@@ -126,7 +126,7 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   (`engine/replay.go`), and the web reducer updated.
 - **Event payloads:** `ticket.created` carries the full field map;
   `ticket.updated` carries only changed fields plus `version`, with cleared
-  values explicit (`""`, `[]`, `T-0` for no parent). Labels travel by name,
+  values explicit (`""` for no parent or assignee, `[]`). Labels travel by name,
   statuses by name *and* `status_id`. `lease.*` carry holder, `status_id`,
   `expires_at`. Lease events do not bump `version`.
 - **Reads can be one group commit ahead of durability.** A snapshot's `seq`

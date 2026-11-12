@@ -8,7 +8,11 @@ import (
 
 // keyWildcard reports whether l (normalised) is a "key:*" pattern and
 // returns its key. query_tickets' label filter and LabelPattern share it.
-func keyWildcard(l string) (key string, ok bool) { return strings.CutSuffix(l, ":*") }
+// The key is never empty: ":*" is not a wildcard and matches nothing.
+func keyWildcard(l string) (key string, ok bool) {
+	key, ok = strings.CutSuffix(l, ":*")
+	return key, ok && key != ""
+}
 
 type patternKind uint8
 

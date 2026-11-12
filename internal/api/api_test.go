@@ -539,6 +539,7 @@ func TestLabelFilters(t *testing.T) {
 		"?not_in=kind:*&not_in=sprint:*":       "spring=1 area:api=1 found-in:qa=1",
 		"?in=nope":                             "",
 		"?in=kind:&not_in=found-in:qa":         "",
+		"?in=:*":                               "", // like query_tickets: an empty key matches nothing
 		"?in=sprint:*&not_in=found-in:*&in=k*": "kind:bug=2 sprint:1=1 sprint:2=1 kind:feature=1",
 	} {
 		if got := list(q); got != want {
@@ -549,7 +550,10 @@ func TestLabelFilters(t *testing.T) {
 	if r := e.do(e.read, "GET", "/v1/labels?in=nope", nil); strings.TrimSpace(r.raw) != `{"labels":[]}` {
 		t.Errorf("no match: %s", r.raw)
 	}
-	for _, q := range []string{"?in=", "?in=a,,b", "?not_in=", "?in=a*b", "?in=*:*", "?label=x", "?in=a&fields=all"} {
+	// Malformed pairs (a bad escape, a ; separator) are rejected, not
+	// silently dropped into a wider list.
+	for _, q := range []string{"?in=", "?in=a,,b", "?not_in=", "?in=a*b", "?in=*:*", "?label=x", "?in=a&fields=all",
+		"?in=kind:*&not_in=kind:bug%", "?in=sprint:*;area:*"} {
 		if r := e.do(e.read, "GET", "/v1/labels"+q, nil); r.code != 400 || r.errCode() != model.CodeInvalid {
 			t.Errorf("%q: got %d %s, want 400 invalid", q, r.code, r.raw)
 		}

@@ -717,8 +717,10 @@ draft above. Where they conflict, this section wins.
   `*` is everything). Patterns are normalised like labels. `in` keeps labels
   matching any pattern (absent: all); `not_in` then drops any match, so it
   wins on overlap. Counts and the response shape are unchanged, and no match
-  is `{"labels":[]}`. An empty pattern, a `*` anywhere but the end, or any
-  other query parameter is `invalid`. `query_tickets` is unchanged: its
+  is `{"labels":[]}`. An empty pattern, a `*` anywhere but the end, a
+  malformed query string (a bad `%` escape or a `;`) or any other query
+  parameter is `invalid`; the filtering runs outside the workspace read
+  lock. `query_tickets` is unchanged: its
   label filter still takes exact names and `key:*` only. The MCP tool and
   the CLI don't expose the filters yet.
 - **Reads may run up to one group commit ahead of durability.** Readers see

@@ -981,23 +981,11 @@ func (s *Server) getLabels(w http.ResponseWriter, r *http.Request) error {
 			return model.Invalid("unknown parameter %q", k).WithHint("filter with in and not_in, e.g. ?in=sprint:*&not_in=sprint:old")
 		}
 	}
-	in, err := engine.ParseLabelPatterns(q["in"])
+	ls, err := s.Svc.Labels(r.Context(), actor(r), q["in"], q["not_in"])
 	if err != nil {
 		return err
 	}
-	notIn, err := engine.ParseLabelPatterns(q["not_in"])
-	if err != nil {
-		return err
-	}
-	// Labels() is a copy: filter it after the read lock is released, so the
-	// client-sized pattern work never holds up the writer.
-	v, err := s.Svc.Read(r.Context(), actor(r), func(st *engine.State) (any, error) {
-		return st.Labels(), nil
-	})
-	if err != nil {
-		return err
-	}
-	writeJSON(w, 200, labelsResp{Labels: engine.FilterLabels(v.([]engine.LabelInfo), in, notIn)})
+	writeJSON(w, 200, labelsResp{Labels: ls})
 	return nil
 }
 

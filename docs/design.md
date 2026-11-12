@@ -721,8 +721,9 @@ draft above. Where they conflict, this section wins.
   malformed query string (a bad `%` escape or a `;`) or any other query
   parameter is `invalid`; the filtering runs outside the workspace read
   lock. `query_tickets` is unchanged: its
-  label filter still takes exact names and `key:*` only. The MCP tool and
-  the CLI don't expose the filters yet.
+  label filter still takes exact names and `key:*` only. The read-only MCP
+  tool `list_labels(in, not_in)` (T-48) takes the same patterns through the
+  same service path (`Service.Labels`); the CLI doesn't expose them yet.
 - **Reads may run up to one group commit ahead of durability.** Readers see
   memory, which is updated just before the batch commits. Anything an agent
   acts on (claim, CAS write, complete) is only returned after commit, and

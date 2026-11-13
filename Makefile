@@ -40,7 +40,8 @@ openapi-check:
 	git diff --exit-code -- web/src/lib/api/schema.d.ts
 
 # release is a qt binary with the web UI inside.
-release: web build
+release: web
+	$(MAKE) --no-print-directory build
 
 # docker builds the deployable image (UI embedded), tagged with the git version.
 docker:

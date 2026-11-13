@@ -75,6 +75,7 @@ human-first product.
 ```sh
 make build        # bin/qt, bin/qtload, bin/qtchaos, bin/qtsim
 make test         # go test -race ./...   — always via make (see below)
+make test-web     # Playwright UI smoke suite (web/e2e): builds, serves a temp workspace; < ~30 s
 make vet          # go vet ./...
 gofmt -l internal cmd
 make web          # build web/ into internal/ui/dist (embedded by qt)
@@ -203,6 +204,11 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   `bin/qt serve` + `bin/qtsim -speed 20` against a production build) in
   Playwright. Check frame times, not just correctness; compare the browser's
   board to a fresh `/v1/snapshot` after reconnects.
+- UI smoke suite: `make test-web` (CI runs it with `npm run check`). It is
+  a **smoke** suite: happy paths plus the odd special failure (read-only),
+  and it must stay under ~30 s. Don't add a spec per feature or bug; deeper
+  UI checks (frame times, reconnect vs snapshot) stay manual Playwright-MCP
+  passes.
 - Keep scratch data out of the repo: `data/` and `bin/` are gitignored; put
   throwaway workspaces in a temp dir.
 

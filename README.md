@@ -12,6 +12,7 @@ enabled with the `sqlite_fts5` build tag, which the Makefile sets).
 ```sh
 make build     # bin/qt (CLI + server + admin), bin/qtload, bin/qtchaos, bin/qtsim
 make test      # go test -race ./...
+make test-web  # Playwright smoke suite for the web UI (web/e2e; needs Node 22 and Chromium)
 make release   # make web + make build: a qt binary with the web UI inside (needs Node 22)
 ```
 

@@ -623,7 +623,8 @@ draft above. Where they conflict, this section wins.
   at 200 runes); with `--once` or `--timeout` it exits 0 and prints `(next:
   --since N)` on stderr (with `--once`, N is the delivered event, so a
   second one in the same batch isn't lost). It reconnects from the last
-  cursor after a drop, and exits non-zero on `cursor_reset`.
+  cursor after a drop, and exits non-zero on `cursor_reset` or when it
+  never reached the server (so a dead server isn't a quiet one).
 - **Skills install over MCP, and upgrades are merged by the agent.** Most
   hosted users have only an MCP URL and a token, so the server serves the
   embedded skills (`get_skills`, the `install-skills` prompt, `GET

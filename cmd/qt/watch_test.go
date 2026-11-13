@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -115,6 +116,20 @@ func TestWatchCursorReset(t *testing.T) {
 	_, _, err := runWatch("--since", "99", "--once", "--timeout", "5s")
 	if err == nil || !strings.Contains(err.Error(), "cursor_reset") || !strings.Contains(err.Error(), "without --since") {
 		t.Fatalf("want cursor_reset, got %v", err)
+	}
+}
+
+// A watch that never reached the server fails with the cause instead of
+// printing a cursor, as if the window had been quiet.
+func TestWatchUnreachable(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	srv.Close()
+	prev := cfg
+	cfg = config{URL: srv.URL, Token: "qt_x"}
+	t.Cleanup(func() { cfg = prev })
+	_, errOut, err := runWatch("--since", "5", "--once", "--timeout", "500ms")
+	if err == nil || strings.Contains(errOut, "next:") {
+		t.Fatalf("want an error and no cursor, got %q %v", errOut, err)
 	}
 }
 

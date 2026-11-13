@@ -335,9 +335,10 @@ func (c *Client) stream(ctx context.Context, query url.Values, at func(uint64), 
 // cursor the server starts from, each keepalive's, each event's seq) and
 // reconnects from it after a closed stream, a network error or a 5xx,
 // backing off from 250 ms to 5 s. Any other refusal ends it, cursor_reset
-// included. It returns when ctx ends (err nil) or fn fails (fn's error),
-// with the cursor to resume from; known is false when there was no since
-// and the server never answered.
+// included. It returns when ctx ends (err nil, or the last connection error
+// if no connection ever succeeded) or fn fails (fn's error), with the
+// cursor to resume from; known is false when there was no since and the
+// server never answered.
 func (c *Client) Follow(ctx context.Context, query url.Values, fn func(Event) error) (cursor uint64, known bool, err error) {
 	q := url.Values{}
 	for k, v := range query {
@@ -351,6 +352,7 @@ func (c *Client) Follow(ctx context.Context, query url.Values, fn func(Event) er
 	}
 	const maxBackoff = 5 * time.Second
 	backoff := 250 * time.Millisecond
+	reached := false // some connection got a 200
 	for {
 		var fnErr error
 		connected, err := c.stream(ctx, q, func(n uint64) {
@@ -366,11 +368,16 @@ func (c *Client) Follow(ctx context.Context, query url.Values, fn func(Event) er
 			fnErr = fn(e)
 			return fnErr
 		})
+		reached = reached || connected
+		var endErr error // what ctx ending now returns
+		if !reached {
+			endErr = err // an unreachable server isn't a quiet stream
+		}
 		switch {
 		case fnErr != nil:
 			return cursor, known, fnErr
 		case ctx.Err() != nil:
-			return cursor, known, nil
+			return cursor, known, endErr
 		}
 		if e, ok := err.(*Error); ok && e.Status < 500 {
 			return cursor, known, err
@@ -380,7 +387,7 @@ func (c *Client) Follow(ctx context.Context, query url.Values, fn func(Event) er
 		}
 		select {
 		case <-ctx.Done():
-			return cursor, known, nil
+			return cursor, known, endErr
 		case <-time.After(backoff):
 		}
 		backoff = min(2*backoff, maxBackoff)

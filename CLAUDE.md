@@ -191,6 +191,10 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 - Go: `make test` (race), `make vet`, gofmt. After changing a route or a
   wire type: `make openapi`, then `make openapi-check` once committed. API tests run against real
   SQLite in temp dirs — never mock the store.
+- MCP tests are a smoke suite. `TestMCPSmoke` calls every registered tool at
+  least once, and its guard fails on any tool it doesn't call, so a new tool
+  needs one happy-path call there. Add a failure case only when the response
+  shape matters. Edge-case semantics belong in `internal/engine` tests.
 - The chaos harness is for crash/recovery code, not everyday changes. Run it
   (and require `PASS`) only when touching `internal/store`, the `Tenant`
   commit/ack path, `internal/watch`, `internal/replica`, or cursor/resume

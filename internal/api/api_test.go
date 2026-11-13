@@ -315,6 +315,57 @@ func TestSSEWatch(t *testing.T) {
 	t.Fatalf("stream ended: %v", sc.Err())
 }
 
+// exclude_actors drops events by the named principals (me is the caller) on
+// both change feeds, so a commander can ignore its own workers' comments.
+func TestChangesExcludeActors(t *testing.T) {
+	e := newEnv(t)
+	if r := e.do(e.agent, "POST", "/v1/tickets", `{"title":"t"}`); r.code != 201 {
+		t.Fatal(r.raw)
+	}
+	e.do(e.agent, "POST", "/v1/tickets/T-1/comments", `{"body":"mine"}`)
+	e.do(e.admin, "POST", "/v1/tickets/T-1/comments", `{"body":"outside"}`)
+	actors := func(r resp) string {
+		var out []string
+		for _, ev := range r.body["events"].([]any) {
+			m := ev.(map[string]any)
+			out = append(out, m["actor"].(string)+":"+m["data"].(map[string]any)["body"].(string))
+		}
+		return strings.Join(out, ",")
+	}
+	for q, want := range map[string]string{
+		"":                                       "agent-1:mine,root:outside",
+		"&exclude_actors=me":                     "root:outside",
+		"&exclude_actors=agent-1":                "root:outside",
+		"&exclude_actors=agent-1,root":           "",
+		"&exclude_actors=me&exclude_actors=root": "",
+	} {
+		r := e.do(e.agent, "GET", "/v1/changes?since=1&types=comment.added"+q, nil)
+		if r.code != 200 || actors(r) != want {
+			t.Errorf("changes%s: want %q, got %d %s", q, want, r.code, r.raw)
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", e.srv.URL+"/v1/watch?since=1&types=comment.added&exclude_actors=me", nil)
+	req.Header.Set("Authorization", "Bearer "+e.agent)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	sc := bufio.NewScanner(res.Body)
+	for sc.Scan() {
+		if line, ok := strings.CutPrefix(sc.Text(), "data: "); ok {
+			if !strings.Contains(line, `"actor":"root"`) || !strings.Contains(line, `"outside"`) {
+				t.Fatalf("watch: want root's comment first, got %s", line)
+			}
+			return
+		}
+	}
+	t.Fatalf("watch ended: %v", sc.Err())
+}
+
 func itoa(i int) string { b, _ := json.Marshal(i); return string(b) }
 
 // A cursor that is not part of the server's history (restored from a

@@ -180,12 +180,21 @@ func CheckCursor(ctx context.Context, h *watch.Hub, since uint64, at time.Time) 
 
 const MaxWait = 60 * time.Second
 
-// WatchFilter builds a watch filter from types=, ids= and project= (each
-// repeatable or a comma list). Ids are canonicalised against the workspace
-// (a bare number needs a single project) but needn't exist yet; the project
-// must.
+// WatchFilter builds a watch filter from types=, ids=, project= and
+// exclude_actors= (each repeatable or a comma list; me is the caller). Ids
+// are canonicalised against the workspace (a bare number needs a single
+// project) but needn't exist yet; the project must.
 func (s *Service) WatchFilter(ctx context.Context, a model.Actor, v map[string][]string) (*watch.Filter, error) {
 	f := &watch.Filter{}
+	for _, name := range list(v["exclude_actors"]) {
+		if name == "me" {
+			name = a.Name
+		}
+		if f.NotActors == nil {
+			f.NotActors = map[string]bool{}
+		}
+		f.NotActors[name] = true
+	}
 	for _, t := range list(v["types"]) {
 		if f.Types == nil {
 			f.Types = map[string]bool{}

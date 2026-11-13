@@ -350,6 +350,9 @@ them. Cycle checks run over the whole batch before commit.
 - Unloading an idle workspace wakes its long-pollers, so they re-poll the
   reopened workspace instead of sleeping on the old one.
 - Long-poll form for MCP: "block until something matching changes, or 30 s".
+- Filters, on all three feeds (`/v1/watch`, `/v1/changes`,
+  `wait_for_changes`): `types` (or prefixes), `ids`, `project`, and
+  `exclude_actors` (principals whose events to drop; `me` is the caller).
 
 ### 6.6 Web UI transport
 
@@ -600,6 +603,28 @@ draft above. Where they conflict, this section wins.
   workflow. The backend is a personal choice, so it is **detected per session**
   from each backend's preconditions (Herdr: `HERDR_ENV=1`), never set in the
   team's repo; team rules are edited in place in the repo-scoped skill copy.
+- **Outside comments reach the worker through its commander** (T-38). The
+  case: Brendan and Fred each run a commander on their own token, and their
+  workers share it. Brendan's agent spots that its ticket overlaps Fred's and
+  comments on Fred's ticket instead of messaging Fred. Fred's commander keeps
+  one bounded background job on the tickets it orchestrates, `qt watch --ids
+  <live> --types comment.added --exclude-actor me --once --timeout 14m`, so
+  it wakes on Brendan's comment but not on its own or its workers' (one
+  token, one principal). It judges whether the comment changes the spec: if
+  so it relays it to the live worker, where it takes precedence over the
+  body; a "+1" is dropped. A comment that contradicts work already done goes
+  to the operator as a gate; the worker never silently reworks. Workers also
+  re-read the ticket's comments at checkpoints. The actor filter
+  (`exclude_actors`) is a deny-list on the server's watch filter, so MCP-only
+  commanders poll `wait_for_changes` with it on every wake. On a board where
+  everyone shares one principal, excluding `me` would drop the humans'
+  comments too, so the team rule there is to exclude nothing and judge every
+  comment. `qt watch` prints a comment as `T-12 alice: <body>` (one line, cut
+  at 200 runes); with `--once` or `--timeout` it exits 0 and prints `(next:
+  --since N)` on stderr (with `--once`, N is the delivered event, so a
+  second one in the same batch isn't lost). It reconnects from the last
+  cursor after a drop, and exits non-zero on `cursor_reset` or when it
+  never reached the server (so a dead server isn't a quiet one).
 - **Skills install over MCP, and upgrades are merged by the agent.** Most
   hosted users have only an MCP URL and a token, so the server serves the
   embedded skills (`get_skills`, the `install-skills` prompt, `GET

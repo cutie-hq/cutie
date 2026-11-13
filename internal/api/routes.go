@@ -435,21 +435,23 @@ type historyQuery struct {
 }
 
 type changesQuery struct {
-	Since   uint64   `query:"since" jsonschema:"cursor from the previous response or the snapshot seq"`
-	SinceTS string   `query:"since_ts" jsonschema:"cursor_ts from the previous response; detects history resets"`
-	Wait    string   `query:"wait" jsonschema:"long-poll up to this long when nothing is new: seconds or a duration like 30s"`
-	Types   []string `query:"types" jsonschema:"event types to include"`
-	IDs     []string `query:"ids" jsonschema:"only events for these tickets"`
-	Project string   `query:"project" jsonschema:"only events for this project's tickets (its prefix, e.g. AUTH)"`
-	Limit   int      `query:"limit"`
+	Since         uint64   `query:"since" jsonschema:"cursor from the previous response or the snapshot seq"`
+	SinceTS       string   `query:"since_ts" jsonschema:"cursor_ts from the previous response; detects history resets"`
+	Wait          string   `query:"wait" jsonschema:"long-poll up to this long when nothing is new: seconds or a duration like 30s"`
+	Types         []string `query:"types" jsonschema:"event types to include"`
+	IDs           []string `query:"ids" jsonschema:"only events for these tickets"`
+	Project       string   `query:"project" jsonschema:"only events for this project's tickets (its prefix, e.g. AUTH)"`
+	ExcludeActors []string `query:"exclude_actors" jsonschema:"drop events by these principals; me is you"`
+	Limit         int      `query:"limit"`
 }
 
 type watchQuery struct {
-	Since   uint64   `query:"since" jsonschema:"resume after this cursor"`
-	SinceTS string   `query:"since_ts" jsonschema:"cursor_ts paired with since; detects history resets"`
-	Types   []string `query:"types" jsonschema:"event types to include"`
-	IDs     []string `query:"ids" jsonschema:"only events for these tickets"`
-	Project string   `query:"project" jsonschema:"only events for this project's tickets (its prefix, e.g. AUTH)"`
+	Since         uint64   `query:"since" jsonschema:"resume after this cursor"`
+	SinceTS       string   `query:"since_ts" jsonschema:"cursor_ts paired with since; detects history resets"`
+	Types         []string `query:"types" jsonschema:"event types to include"`
+	IDs           []string `query:"ids" jsonschema:"only events for these tickets"`
+	Project       string   `query:"project" jsonschema:"only events for this project's tickets (its prefix, e.g. AUTH)"`
+	ExcludeActors []string `query:"exclude_actors" jsonschema:"drop events by these principals; me is you"`
 }
 
 type wsQuery struct {

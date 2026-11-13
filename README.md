@@ -41,6 +41,8 @@ qt advance AUTH-2 --to in_review   # hand off to a named stage (default: the nex
 qt rm AUTH-9             # admin: permanently delete (prompts; prefer cancelling); --comment N deletes a comment (yours, or any as admin)
 qt plan AUTH-1 ; qt ls --ready ; qt watch
 qt claim --project OPS ; qt ls --project OPS ; qt watch --project OPS   # one project's tickets
+qt watch --ids AUTH-2 --types comment.added --exclude-actor me --once --timeout 14m
+                         # wait for someone else's comment; prints "(next: --since N)" to resume
 qt sync &                # local replica: get/ls/plan skip the network
 ```
 

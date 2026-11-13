@@ -61,6 +61,18 @@ func Code(err error) string {
 	return ""
 }
 
+// apiError decodes an error response body ({"error":{...}}), falling back
+// to http_<status> with the raw body as the message.
+func apiError(status int, raw []byte) *Error {
+	var env struct {
+		Error model.Error `json:"error"`
+	}
+	if json.Unmarshal(raw, &env) != nil || env.Error.Code == "" {
+		return &Error{Status: status, API: model.Error{Code: "http_" + strconv.Itoa(status), Message: strings.TrimSpace(string(raw))}}
+	}
+	return &Error{Status: status, API: env.Error}
+}
+
 // Req is a request option.
 type Req struct {
 	Idem    string
@@ -113,13 +125,7 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any, opt .
 		return err
 	}
 	if res.StatusCode >= 400 {
-		var env struct {
-			Error model.Error `json:"error"`
-		}
-		if json.Unmarshal(raw, &env) != nil || env.Error.Code == "" {
-			return &Error{Status: res.StatusCode, API: model.Error{Code: "http_" + strconv.Itoa(res.StatusCode), Message: strings.TrimSpace(string(raw))}}
-		}
-		return &Error{Status: res.StatusCode, API: env.Error}
+		return apiError(res.StatusCode, raw)
 	}
 	switch o := out.(type) {
 	case nil:
@@ -269,40 +275,121 @@ func (c *Client) ChangesAt(ctx context.Context, since *uint64, sinceTS time.Time
 	return &out, c.Do(ctx, "GET", "/v1/changes?"+v.Encode(), nil, &out)
 }
 
-// Watch streams SSE events to fn until ctx ends or fn returns an error.
+// Watch streams SSE events to fn until ctx ends, the server closes the
+// stream or fn returns an error. A refused request comes back as *Error
+// (Code(err) == "cursor_reset" when since isn't in the server's history).
 func (c *Client) Watch(ctx context.Context, query url.Values, fn func(Event) error) error {
+	_, err := c.stream(ctx, query, func(uint64) {}, fn)
+	return err
+}
+
+// stream is one SSE connection. at gets the stream position from the
+// server's ": cursor N" and ": keepalive N" comments, which advance past
+// events the filter dropped. connected reports a 200 response.
+func (c *Client) stream(ctx context.Context, query url.Values, at func(uint64), fn func(Event) error) (connected bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", c.BaseURL+"/v1/watch?"+query.Encode(), nil)
 	if err != nil {
-		return err
+		return false, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	res, err := c.HTTP.Do(req)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
 		raw, _ := io.ReadAll(res.Body)
-		return fmt.Errorf("watch: %d %s", res.StatusCode, raw)
+		return false, apiError(res.StatusCode, raw)
 	}
 	sc := bufio.NewScanner(res.Body)
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
 	for sc.Scan() {
 		line := sc.Text()
+		if rest, ok := strings.CutPrefix(line, ": "); ok {
+			if _, n, ok := strings.Cut(rest, " "); ok && (strings.HasPrefix(rest, "cursor ") || strings.HasPrefix(rest, "keepalive ")) {
+				if v, err := strconv.ParseUint(n, 10, 64); err == nil {
+					at(v)
+				}
+			}
+			continue
+		}
 		data, ok := strings.CutPrefix(line, "data: ")
 		if !ok {
 			continue
 		}
 		var e Event
 		if err := json.Unmarshal([]byte(data), &e); err != nil {
-			return err
+			return true, err
 		}
 		if err := fn(e); err != nil {
-			return err
+			return true, err
 		}
 	}
 	if ctx.Err() != nil {
-		return nil
+		return true, nil
 	}
-	return sc.Err()
+	return true, sc.Err()
+}
+
+// Follow is Watch that survives drops: it tracks the stream position (the
+// cursor the server starts from, each keepalive's, each event's seq) and
+// reconnects from it after a closed stream, a network error or a 5xx,
+// backing off from 250 ms to 5 s. Any other refusal ends it, cursor_reset
+// included. It returns when ctx ends (err nil, or the last connection error
+// if no connection ever succeeded) or fn fails (fn's error), with the
+// cursor to resume from; known is false when there was no since and the
+// server never answered.
+func (c *Client) Follow(ctx context.Context, query url.Values, fn func(Event) error) (cursor uint64, known bool, err error) {
+	q := url.Values{}
+	for k, v := range query {
+		q[k] = v
+	}
+	if s := q.Get("since"); s != "" {
+		if cursor, err = strconv.ParseUint(s, 10, 64); err != nil {
+			return 0, false, fmt.Errorf("since must be a cursor number: %q", s)
+		}
+		known = true
+	}
+	const maxBackoff = 5 * time.Second
+	backoff := 250 * time.Millisecond
+	reached := false // some connection got a 200
+	for {
+		var fnErr error
+		connected, err := c.stream(ctx, q, func(n uint64) {
+			if !known || n > cursor {
+				cursor, known = n, true
+				q.Set("since", strconv.FormatUint(n, 10))
+				q.Del("since_ts") // no timestamp for a bare position
+			}
+		}, func(e Event) error {
+			cursor, known = e.Seq, true
+			q.Set("since", strconv.FormatUint(e.Seq, 10))
+			q.Set("since_ts", e.TS.UTC().Format(time.RFC3339Nano))
+			fnErr = fn(e)
+			return fnErr
+		})
+		reached = reached || connected
+		var endErr error // what ctx ending now returns
+		if !reached {
+			endErr = err // an unreachable server isn't a quiet stream
+		}
+		switch {
+		case fnErr != nil:
+			return cursor, known, fnErr
+		case ctx.Err() != nil:
+			return cursor, known, endErr
+		}
+		if e, ok := err.(*Error); ok && e.Status < 500 {
+			return cursor, known, err
+		}
+		if connected {
+			backoff = 250 * time.Millisecond
+		}
+		select {
+		case <-ctx.Done():
+			return cursor, known, endErr
+		case <-time.After(backoff):
+		}
+		backoff = min(2*backoff, maxBackoff)
+	}
 }

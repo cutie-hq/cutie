@@ -497,8 +497,10 @@ func planCmd() *cobra.Command {
 
 func watchCmd() *cobra.Command {
 	var since, project string
-	var types, ids []string
-	cmd := &cobra.Command{Use: "watch", Short: "Stream changes (SSE)", RunE: func(*cobra.Command, []string) error {
+	var types, ids, notActors []string
+	var once bool
+	var timeout time.Duration
+	cmd := &cobra.Command{Use: "watch", Short: "Stream changes (SSE); reconnects on drop", RunE: func(cmd *cobra.Command, _ []string) error {
 		q := url.Values{}
 		if since != "" {
 			q.Set("since", since)
@@ -512,23 +514,74 @@ func watchCmd() *cobra.Command {
 		if project != "" {
 			q.Set("project", project)
 		}
+		if len(notActors) > 0 {
+			q.Set("exclude_actors", strings.Join(notActors, ","))
+		}
 		c, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
-		return server().Watch(c, q, func(e client.Event) error {
+		if timeout > 0 {
+			var cancelT context.CancelFunc
+			c, cancelT = context.WithTimeout(c, timeout)
+			defer cancelT()
+		}
+		out := cmd.OutOrStdout()
+		cur, known, err := server().Follow(c, q, func(e client.Event) error {
 			if asJSON {
 				b, _ := json.Marshal(e)
-				fmt.Println(string(b))
-				return nil
+				fmt.Fprintln(out, string(b))
+			} else {
+				fmt.Fprintln(out, watchLine(e))
 			}
-			fmt.Printf("%d %s %-16s %-6s %s %s\n", e.Seq, e.TS.Local().Format("15:04:05"), e.Type, e.ID, e.Actor, e.Data)
+			if once {
+				return errWatchOnce
+			}
 			return nil
 		})
+		if client.Code(err) == "cursor_reset" {
+			return fmt.Errorf("%w: re-read the tickets you follow, then watch again without --since", err)
+		}
+		if err != nil && !errors.Is(err, errWatchOnce) {
+			return err
+		}
+		if once || timeout > 0 {
+			if !known {
+				return errors.New("timed out before the server answered")
+			}
+			fmt.Fprintf(cmd.ErrOrStderr(), "(next: --since %d)\n", cur)
+		}
+		return nil
 	}}
-	cmd.Flags().StringVar(&since, "since", "", "resume after this cursor")
-	cmd.Flags().StringSliceVar(&types, "types", nil, "event types or prefixes (ticket, lease, comment.added...)")
-	cmd.Flags().StringSliceVar(&ids, "ids", nil, "only these tickets")
-	cmd.Flags().StringVar(&project, "project", "", "only this project's tickets (its prefix)")
+	f := cmd.Flags()
+	f.StringVar(&since, "since", "", "resume after this cursor")
+	f.StringSliceVar(&types, "types", nil, "event types or prefixes (ticket, lease, comment.added...)")
+	f.StringSliceVar(&ids, "ids", nil, "only these tickets")
+	f.StringVar(&project, "project", "", "only this project's tickets (its prefix)")
+	f.StringSliceVar(&notActors, "exclude-actor", nil, "drop events by this principal (repeatable; me = this token's)")
+	f.BoolVar(&once, "once", false, "exit after the first matching event, printing the cursor to resume from")
+	f.DurationVar(&timeout, "timeout", 0, "exit after this long (e.g. 14m), printing the cursor to resume from")
 	return cmd
+}
+
+// errWatchOnce stops qt watch --once after its first event.
+var errWatchOnce = errors.New("once")
+
+// watchLine is one event as qt watch prints it: a comment as "T-12 alice:
+// <body on one line, cut at 200 runes>", anything else as seq, time, type,
+// id, actor and data.
+func watchLine(e client.Event) string {
+	if e.Type == "comment.added" {
+		var d struct {
+			Body string `json:"body"`
+		}
+		if json.Unmarshal(e.Data, &d) == nil {
+			body := strings.Join(strings.Fields(d.Body), " ")
+			if r := []rune(body); len(r) > 200 {
+				body = string(r[:200]) + "…"
+			}
+			return e.ID + " " + e.Actor + ": " + body
+		}
+	}
+	return fmt.Sprintf("%d %s %-16s %-6s %s %s", e.Seq, e.TS.Local().Format("15:04:05"), e.Type, e.ID, e.Actor, e.Data)
 }
 
 func batchCmd() *cobra.Command {

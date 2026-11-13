@@ -746,16 +746,14 @@ draft above. Where they conflict, this section wins.
     Ids resolve through the state in O(1) (prefix → project → num → `n`).
     `events` has an `id` column, since the number alone no longer names a
     ticket and a deleted ticket's id must still read back.
-  - **No default prefix; migrated workspaces with ids keep `T`.** A new
-    workspace has no projects, and a create is refused (`invalid`, hint: an
-    admin creates one in Settings, with `POST /v1/projects` or `qt projects
-    add PREFIX name`). Migration 0004 makes project 1 (prefix `T`, name
-    "Main") only for a workspace that had issued ids, numbered as before, so
-    no id changes. Its log has ticket events and no project events, so
-    replay recreates that project the same way: a `ticket.created` while
-    there are no projects first creates project 1 "Main" with the id's
-    prefix. Nothing later can take that path (creates need a project, and
-    the last project can't be deleted).
+  - **No default prefix.** A new workspace has no projects, and a create is
+    refused (`invalid`, hint: an admin creates one in Settings, with `POST
+    /v1/projects` or `qt projects add PREFIX name`). Every project comes from
+    a `project.created` event; replay never makes one, so a `ticket.created`
+    whose prefix names no project is an error. Migrations 0003 and 0004 are
+    schema only (T-55): data from before projects is not migrated, so wipe
+    such a workspace rather than upgrade it. Prod's one pre-projects log was
+    rewritten to start with a real `project.created` (T-54).
   - **Rules.** With exactly one project, `project` is optional on create;
     with several every create (each batch create op too) must name one, or
     it is `invalid` with the prefixes listed. There is no inheritance from

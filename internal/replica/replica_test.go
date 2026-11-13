@@ -93,16 +93,17 @@ func TestReplicaTracksDerivedState(t *testing.T) {
 func TestReplicaCacheTornTail(t *testing.T) {
 	dir := t.TempDir()
 	cache := filepath.Join(dir, "r.jsonl")
-	good := `{"seq":1,"ts":"2026-11-06T00:00:00Z","actor":"a","type":"ticket.created","id":"T-1","data":{"title":"A","status":"todo","status_id":2,"priority":2,"version":1}}` + "\n"
-	if err := os.WriteFile(cache, []byte(good+`{"seq":2,"ts":"2026-11-0`), 0o600); err != nil {
+	good := `{"seq":1,"ts":"2026-11-06T00:00:00Z","actor":"a","type":"project.created","data":{"id":1,"name":"Main","prefix":"T"}}` + "\n" +
+		`{"seq":2,"ts":"2026-11-06T00:00:00Z","actor":"a","type":"ticket.created","id":"T-1","data":{"title":"A","status":"todo","status_id":2,"priority":2,"version":1}}` + "\n"
+	if err := os.WriteFile(cache, []byte(good+`{"seq":3,"ts":"2026-11-0`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	r, err := replica.Open(nil, cache, slog.Default())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Cursor() != 1 {
-		t.Fatalf("cursor = %d, want 1", r.Cursor())
+	if r.Cursor() != 2 {
+		t.Fatalf("cursor = %d, want 2", r.Cursor())
 	}
 	b, _ := os.ReadFile(cache)
 	if string(b) != good {
@@ -113,7 +114,8 @@ func TestReplicaCacheTornTail(t *testing.T) {
 // The local API refuses a query it would partly drop, like the server (T-51).
 func TestReplicaMalformedQuery(t *testing.T) {
 	cache := filepath.Join(t.TempDir(), "r.jsonl")
-	ev := `{"seq":1,"ts":"2026-11-06T00:00:00Z","actor":"a","type":"ticket.created","id":"T-1","data":{"title":"A","status":"todo","status_id":2,"priority":2,"version":1}}` + "\n"
+	ev := `{"seq":1,"ts":"2026-11-06T00:00:00Z","actor":"a","type":"project.created","data":{"id":1,"name":"Main","prefix":"T"}}` + "\n" +
+		`{"seq":2,"ts":"2026-11-06T00:00:00Z","actor":"a","type":"ticket.created","id":"T-1","data":{"title":"A","status":"todo","status_id":2,"priority":2,"version":1}}` + "\n"
 	if err := os.WriteFile(cache, []byte(ev), 0o600); err != nil {
 		t.Fatal(err)
 	}

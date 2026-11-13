@@ -175,50 +175,6 @@ func TestHeartbeatKeepsLeaseLengthAcrossRestart(t *testing.T) {
 	})
 }
 
-// A database from before renewed_at existed (schema 2) with a live renewed
-// lease: migration 0003 backfills renewed_at from the log, so the loaded
-// projection matches event replay (what `qt admin verify` checks).
-func TestLeaseRenewedAtMigration(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "w.db")
-	db, tn := open(t, path)
-	// Named as migration 0004 names a legacy project, so rolling 0004 back
-	// and re-running it below reproduces it exactly.
-	project(t, tn, "T", engine.LegacyProjectName)
-	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Create(&engine.CreateInput{Title: "A"}) })
-	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Claim(&engine.ClaimInput{TTL: time.Hour}) })
-	time.Sleep(2 * time.Millisecond)
-	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Heartbeat(1) })
-	tn.Close()
-	// Roll the schema back to 2, as an older qt left it.
-	if _, err := db.w.Exec(`DROP TABLE projects; ALTER TABLE tickets DROP COLUMN project; ALTER TABLE tickets DROP COLUMN num;
-		ALTER TABLE events DROP COLUMN id; ALTER TABLE leases DROP COLUMN renewed_at; PRAGMA user_version = 2`); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
-
-	db, tn = open(t, path)
-	defer db.Close()
-	defer tn.Close()
-	var loaded string
-	var renewed, acquired time.Time
-	_ = tn.Read(func(s *engine.State) error {
-		loaded = snapJSON(t, s)
-		l := s.Snapshot().Leases[1]
-		renewed, acquired = l.RenewedAt, l.AcquiredAt
-		return nil
-	})
-	if !renewed.After(acquired) {
-		t.Fatalf("backfill: renewed %v should be after acquired %v", renewed, acquired)
-	}
-	rp := engine.NewReplayer()
-	if err := db.AllEvents(context.Background(), rp.Apply); err != nil {
-		t.Fatal(err)
-	}
-	if got := snapJSON(t, rp.State()); got != loaded {
-		t.Fatalf("replay mismatch after migration:\n%s\n%s", loaded, got)
-	}
-}
-
 func BenchmarkCommit(b *testing.B) {
 	db, err := Open(filepath.Join(b.TempDir(), "b.db"))
 	if err != nil {

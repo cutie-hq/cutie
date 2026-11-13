@@ -109,11 +109,6 @@ func DefaultStatuses() []model.Status {
 	}
 }
 
-// LegacyProjectName names the project the 0004 migration makes for a
-// workspace that issued ids before projects existed (prefix T). Replay
-// recreates it from the log (see Replayer.Apply), so the two must agree.
-const LegacyProjectName = "Main"
-
 // NewSnapshot is the initial snapshot for a freshly created workspace. It has
 // no projects: an admin creates the first, choosing its prefix.
 func NewSnapshot() *Snapshot {

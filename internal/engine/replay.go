@@ -79,14 +79,6 @@ func (r *Replayer) Apply(e model.Event) error {
 		if err != nil || prefix == "" {
 			return fmt.Errorf("event %d: ticket.created with id %q", e.Seq, e.ID)
 		}
-		// A log from before projects has ticket events and no project
-		// events: the 0004 migration made its project 1 from the ids it had
-		// issued (all one prefix), and replay recreates it the same way. The
-		// server refuses creates while there are no projects, so nothing
-		// later can take this path.
-		if len(s.projectList()) == 0 {
-			s.setProject(1, &model.Project{ID: 1, Name: LegacyProjectName, Prefix: prefix, NextNum: 1})
-		}
 		pid, ok := s.projectByPrefix[prefix]
 		if !ok {
 			return fmt.Errorf("event %d: %s names no project", e.Seq, e.ID)

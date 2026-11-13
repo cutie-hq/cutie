@@ -1,0 +1,124 @@
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/**
+ * Build qt with the UI once, serve a fresh workspace from a temp dir on a
+ * free port, and seed it through the API. Workers get the URL and tokens
+ * from the environment. The returned function is the teardown: it stops the
+ * server it started (by its handle) and removes the temp dir.
+ */
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const qt = join(root, 'bin/qt');
+
+/** The tickets the specs rely on, in creation order (SMK-1, SMK-2, ...). */
+export const seed = [
+	{ title: 'Board shows this seeded ticket', status: 'todo', priority: 2 },
+	{ title: 'Drag me to in progress', status: 'todo', priority: 1 },
+	{ title: 'Read-only cannot move me', status: 'todo', priority: 2 }
+];
+
+function run(cmd: string, args: string[]): string {
+	try {
+		return execFileSync(cmd, args, { cwd: root, encoding: 'utf8', stdio: 'pipe' });
+	} catch (e) {
+		const err = e as { stdout?: string; stderr?: string };
+		console.error(err.stdout, err.stderr);
+		throw e;
+	}
+}
+
+function freePort(): Promise<number> {
+	return new Promise((resolve, reject) => {
+		const s = createServer();
+		s.once('error', reject);
+		s.listen(0, '127.0.0.1', () => {
+			const { port } = s.address() as { port: number };
+			s.close(() => resolve(port));
+		});
+	});
+}
+
+function stop(child: ChildProcess): Promise<void> {
+	if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+	return new Promise((resolve) => {
+		const kill = setTimeout(() => child.kill('SIGKILL'), 5_000);
+		child.once('exit', () => {
+			clearTimeout(kill);
+			resolve();
+		});
+		child.kill('SIGTERM');
+	});
+}
+
+export default async function globalSetup() {
+	run('make', ['--no-print-directory', 'web-build', 'build']);
+
+	const data = mkdtempSync(join(tmpdir(), 'qt-e2e-'));
+	run(qt, ['admin', '--data', data, 'create-workspace', 'smoke']);
+	const admin = JSON.parse(run(qt, ['admin', '--data', data, 'create-token', 'smoke', 'e2e-admin', '--scope', 'admin', '--json'])).token as string;
+
+	const url = `http://127.0.0.1:${await freePort()}`;
+	const log = join(data, 'serve.log');
+	const out = openSync(log, 'a');
+	const child = spawn(qt, ['serve', '--data', data, '--addr', url.slice('http://'.length), '--internal-addr', ''], {
+		cwd: root,
+		stdio: ['ignore', out, out]
+	});
+	const teardown = async () => {
+		await stop(child);
+		rmSync(data, { recursive: true, force: true });
+	};
+
+	try {
+		await waitHealthy(url, child);
+		const api = async (method: string, path: string, body: unknown) => {
+			const res = await fetch(url + path, {
+				method,
+				headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' },
+				body: JSON.stringify(body)
+			});
+			if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`);
+			return res.json();
+		};
+		await api('POST', '/v1/projects', { prefix: 'SMK', name: 'Smoke' });
+		const read = (await api('POST', '/v1/tokens', { principal: 'e2e-reader', scope: 'read' })).token as string;
+		for (const t of seed) await api('POST', '/v1/tickets', t);
+
+		process.env.QT_E2E_URL = url;
+		process.env.QT_E2E_ADMIN = admin;
+		process.env.QT_E2E_READ = read;
+	} catch (e) {
+		await stop(child);
+		console.error(`qt serve log:\n` + safeRead(log));
+		rmSync(data, { recursive: true, force: true });
+		throw e;
+	}
+	return teardown;
+}
+
+async function waitHealthy(url: string, child: ChildProcess) {
+	const deadline = Date.now() + 10_000;
+	while (Date.now() < deadline) {
+		if (child.exitCode !== null) throw new Error(`qt serve exited with ${child.exitCode}`);
+		try {
+			if ((await fetch(url + '/healthz')).ok) return;
+		} catch {
+			// not listening yet
+		}
+		await new Promise((r) => setTimeout(r, 100));
+	}
+	throw new Error('qt serve did not answer /healthz within 10 s');
+}
+
+function safeRead(path: string): string {
+	try {
+		return readFileSync(path, 'utf8');
+	} catch {
+		return '(no log)';
+	}
+}

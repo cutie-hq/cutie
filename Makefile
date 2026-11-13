@@ -3,7 +3,7 @@ export GOFLAGS := -tags=sqlite_fts5
 
 BIN := bin
 
-.PHONY: all build web release docker test test-short race bench lint vet clean dev openapi openapi-check
+.PHONY: all build web web-build release docker test test-web test-short race bench lint vet clean dev openapi openapi-check
 
 all: build
 
@@ -16,7 +16,13 @@ build:
 
 # web builds the admin UI into internal/ui/dist, which `qt` embeds.
 web:
-	cd web && npm ci && QT_VERSION=$(VERSION) npm run build
+	cd web && npm ci
+	$(MAKE) --no-print-directory web-build
+
+# web-build is web without `npm ci` (the smoke suite's global setup runs it,
+# from inside a running Playwright, whose node_modules npm ci would delete).
+web-build:
+	cd web && QT_VERSION=$(VERSION) npm run build
 	find internal/ui/dist -mindepth 1 ! -name .keep -delete
 	cp -R web/build/. internal/ui/dist/
 
@@ -46,6 +52,12 @@ dev: build
 
 test:
 	go test -race ./...
+
+# test-web runs the Playwright smoke suite (web/e2e). Its global setup builds
+# qt with the UI and serves a temp workspace on a free port.
+test-web:
+	[ -d web/node_modules ] || (cd web && npm ci)
+	cd web && npm run test:e2e
 
 test-short:
 	go test -short ./...

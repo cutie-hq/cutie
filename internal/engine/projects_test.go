@@ -255,7 +255,7 @@ func TestProjectRules(t *testing.T) {
 }
 
 // The log reproduces state through the change feed's path (ids only, no
-// internal numbers), and a log from before projects replays to project 1.
+// internal numbers), and a ticket.created naming no project is refused.
 func TestProjectReplay(t *testing.T) {
 	tn, p := newProjects(t, "AUTH", "OPS", "TMP")
 	a := create(t, tn, CreateInput{Project: "AUTH", Title: "a"})
@@ -287,22 +287,12 @@ func TestProjectReplay(t *testing.T) {
 		}
 	}
 
-	// A pre-projects log: ticket events with T- ids and no project events.
-	rp := NewReplayer()
-	ts := time.Now().UTC()
-	for i, e := range []model.Event{
-		{Type: model.EvTicketCreated, ID: "T-1", Payload: json.RawMessage(`{"title":"a","status_id":2,"priority":2,"version":1}`)},
-		{Type: model.EvTicketCreated, ID: "T-2", Payload: json.RawMessage(`{"title":"b","status_id":2,"priority":2,"version":1,"depends_on":["T-1"]}`)},
-	} {
-		e.Seq, e.TS = uint64(i+1), ts
-		must0(t, rp.Apply(e))
-	}
-	ps := rp.State().Snapshot().Projects
-	if len(ps) != 1 || ps[0] != (model.Project{ID: 1, Name: LegacyProjectName, Prefix: "T", NextNum: 3}) {
-		t.Fatalf("legacy projects = %+v", ps)
-	}
-	if n, err := rp.State().Resolve("T-2"); err != nil || n != 2 {
-		t.Fatalf("T-2 = %d, %v", n, err)
+	// Replay never makes a project: a ticket.created whose prefix names
+	// none is an error, even in a log with no projects at all.
+	err := NewReplayer().Apply(model.Event{Seq: 1, TS: time.Now().UTC(), Type: model.EvTicketCreated, ID: "T-1",
+		Payload: json.RawMessage(`{"title":"a","status_id":2,"priority":2,"version":1}`)})
+	if err == nil || !strings.Contains(err.Error(), "T-1 names no project") {
+		t.Fatalf("ticket.created with no projects = %v", err)
 	}
 }
 

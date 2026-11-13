@@ -56,7 +56,10 @@ function stop(child: ChildProcess): Promise<void> {
 }
 
 export default async function globalSetup() {
-	run('make', ['--no-print-directory', 'web-build', 'build']);
+	// Two runs, in order: one make with both goals would build them in
+	// parallel under an inherited -j, and qt could embed a half-copied UI.
+	run('make', ['--no-print-directory', 'web-build']);
+	run('make', ['--no-print-directory', 'build']);
 
 	const data = mkdtempSync(join(tmpdir(), 'qt-e2e-'));
 	run(qt, ['admin', '--data', data, 'create-workspace', 'smoke']);

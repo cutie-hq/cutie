@@ -56,7 +56,7 @@ test:
 # test-web runs the Playwright smoke suite (web/e2e). Its global setup builds
 # qt with the UI and serves a temp workspace on a free port.
 test-web:
-	[ -d web/node_modules ] || (cd web && npm ci)
+	[ -x web/node_modules/.bin/playwright ] || (cd web && npm ci)
 	cd web && npm run test:e2e
 
 test-short:

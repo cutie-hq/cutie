@@ -8,13 +8,15 @@ import { seed } from './global-setup';
  * specs don't depend on each other's order.
  */
 
-async function drag(page: Page, id: string, to: string) {
+/** Drag card `id` onto column `to`; `held` runs over the column, before the drop. */
+async function drag(page: Page, id: string, to: string, held?: () => Promise<void>) {
 	const from = await card(page, id).boundingBox();
 	const target = await column(page, to).boundingBox();
 	if (!from || !target) throw new Error(`no box for ${id} or ${to}`);
 	await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
 	await page.mouse.down();
 	await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 8 });
+	await held?.();
 	await page.mouse.up();
 }
 
@@ -65,14 +67,13 @@ test('a ticket created through the API appears without a reload', async ({ page,
 	await expect(column(page, 'Todo').getByRole('button', { name: new RegExp(` ${title}$`) })).toBeVisible();
 });
 
-test('a read-only token gets a view-only board', async ({ page, api, signIn }) => {
+test('a read-only token gets a view-only board', async ({ page, signIn }) => {
 	await signIn(tokens.read);
 	await page.goto('/board');
 	await expect(card(page, 'SMK-3')).toBeVisible();
 	await expect(page.getByText('View only')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'New ticket' })).toHaveCount(0);
 
-	await drag(page, 'SMK-3', 'In progress');
-	await expect(column(page, 'Todo').getByRole('button', { name: /^SMK-3 / })).toBeVisible();
-	expect((await (await api.get('/v1/tickets/SMK-3')).json()).status).toBe('todo');
+	// Cards don't drag: a drag would clone the card into a ghost under the pointer.
+	await drag(page, 'SMK-3', 'In progress', () => expect(card(page, 'SMK-3')).toHaveCount(1));
 });

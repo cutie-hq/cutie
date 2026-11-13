@@ -46,8 +46,8 @@ qt sync &                # local replica: get/ls/plan skip the network
 
 With one project a bare number (`qt get 12`) is enough; with several, ids
 need their prefix. Dependencies, parents and links may cross projects, and
-`claim_next` waits on them like any other. Workspaces that issued ids before
-projects existed keep them: they become project `T`.
+`claim_next` waits on them like any other. Data from before projects is not
+migrated: wipe such a workspace rather than upgrade it.
 
 MCP (streamable HTTP) is served at `/mcp` with the same bearer token:
 

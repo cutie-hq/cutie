@@ -255,7 +255,7 @@ func TestProjectRules(t *testing.T) {
 }
 
 // The log reproduces state through the change feed's path (ids only, no
-// internal numbers), and a log from before projects replays to project 1.
+// internal numbers), and a ticket.created naming no project is refused.
 func TestProjectReplay(t *testing.T) {
 	tn, p := newProjects(t, "AUTH", "OPS", "TMP")
 	a := create(t, tn, CreateInput{Project: "AUTH", Title: "a"})

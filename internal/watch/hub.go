@@ -188,6 +188,9 @@ type Filter struct {
 	IDs map[string]bool
 	// Project is a prefix: only that project's ticket events match.
 	Project string
+	// NotActors drops events by these principals (a team ignoring its own
+	// agents' comments).
+	NotActors map[string]bool
 }
 
 func (f *Filter) Match(e *model.Event) bool {
@@ -205,6 +208,9 @@ func (f *Filter) Match(e *model.Event) bool {
 		}
 	}
 	if len(f.IDs) > 0 && !f.IDs[e.ID] {
+		return false
+	}
+	if f.NotActors[e.Actor] {
 		return false
 	}
 	if f.Project != "" && !(len(e.ID) > len(f.Project) && e.ID[:len(f.Project)] == f.Project && e.ID[len(f.Project)] == '-') {

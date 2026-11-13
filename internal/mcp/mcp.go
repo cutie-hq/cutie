@@ -455,16 +455,17 @@ func (s *srv) plan(ctx context.Context, in idIn) (any, error) {
 }
 
 type changesIn struct {
-	Since       *uint64    `json:"since,omitempty" jsonschema:"cursor from a previous call"`
-	SinceTS     *time.Time `json:"since_ts,omitempty" jsonschema:"cursor_ts from the previous call; lets the server detect a history reset (cursor_reset error: start again without since)"`
-	WaitSeconds int        `json:"wait_seconds,omitempty" jsonschema:"max 60; default 30"`
-	Types       []string   `json:"types,omitempty" jsonschema:"event types or prefixes, e.g. ticket.updated, lease"`
-	IDs         []string   `json:"ids,omitempty" jsonschema:"only these tickets"`
-	Project     string     `json:"project,omitempty" jsonschema:"only this project's tickets (its prefix, e.g. AUTH); default: the whole workspace"`
+	Since         *uint64    `json:"since,omitempty" jsonschema:"cursor from a previous call"`
+	SinceTS       *time.Time `json:"since_ts,omitempty" jsonschema:"cursor_ts from the previous call; lets the server detect a history reset (cursor_reset error: start again without since)"`
+	WaitSeconds   int        `json:"wait_seconds,omitempty" jsonschema:"max 60; default 30"`
+	Types         []string   `json:"types,omitempty" jsonschema:"event types or prefixes, e.g. ticket.updated, lease"`
+	IDs           []string   `json:"ids,omitempty" jsonschema:"only these tickets"`
+	Project       string     `json:"project,omitempty" jsonschema:"only this project's tickets (its prefix, e.g. AUTH); default: the whole workspace"`
+	ExcludeActors []string   `json:"exclude_actors,omitempty" jsonschema:"drop events by these principals; me is you"`
 }
 
 func (s *srv) changes(ctx context.Context, in changesIn) (any, error) {
-	f, err := s.svc.WatchFilter(ctx, s.actor, map[string][]string{"types": in.Types, "ids": in.IDs, "project": {in.Project}})
+	f, err := s.svc.WatchFilter(ctx, s.actor, map[string][]string{"types": in.Types, "ids": in.IDs, "project": {in.Project}, "exclude_actors": in.ExcludeActors})
 	if err != nil {
 		return nil, err
 	}

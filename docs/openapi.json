@@ -158,6 +158,17 @@
             }
           },
           {
+            "name": "exclude_actors",
+            "in": "query",
+            "description": "drop events by these principals; me is you",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "schema": {
@@ -1929,6 +1940,17 @@
             "description": "only events for this project's tickets (its prefix, e.g. AUTH)",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "exclude_actors",
+            "in": "query",
+            "description": "drop events by these principals; me is you",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           },
           {

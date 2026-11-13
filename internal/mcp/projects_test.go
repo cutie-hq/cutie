@@ -108,6 +108,11 @@ func TestMCPProjects(t *testing.T) {
 	if out, _ := call(s, "wait_for_changes", map[string]any{"since": 0, "project": "OPS"}); !strings.Contains(out, `"id":"OPS-1"`) || strings.Contains(out, `"id":"T-1"`) {
 		t.Fatalf("changes in OPS: %s", out)
 	}
+	// exclude_actors me drops this session's own events (agent-7's tickets)
+	// and keeps everyone else's (root's projects).
+	if out, _ := call(s, "wait_for_changes", map[string]any{"since": 0, "exclude_actors": []string{"me"}}); !strings.Contains(out, `"type":"project.created"`) || strings.Contains(out, `"actor":"agent-7"`) {
+		t.Fatalf("changes without my own: %s", out)
+	}
 	if out, _ := call(s, "describe_workspace", map[string]any{}); !strings.Contains(out, `"projects":[{"id":1,"prefix":"T","name":"T"},{"id":2,"prefix":"OPS","name":"OPS"}]`) {
 		t.Fatalf("describe: %s", out)
 	}

@@ -1255,6 +1255,8 @@ export interface operations {
                 ids?: string[];
                 /** @description only events for this project's tickets (its prefix, e.g. AUTH) */
                 project?: string;
+                /** @description drop events by these principals; me is you */
+                exclude_actors?: string[];
                 limit?: number;
             };
             header?: never;
@@ -2299,6 +2301,8 @@ export interface operations {
                 ids?: string[];
                 /** @description only events for this project's tickets (its prefix, e.g. AUTH) */
                 project?: string;
+                /** @description drop events by these principals; me is you */
+                exclude_actors?: string[];
             };
             header?: {
                 /** @description Resume after this cursor (browsers send it on reconnect); same as since */

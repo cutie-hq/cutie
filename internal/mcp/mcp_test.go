@@ -528,3 +528,165 @@ func addProject(t *testing.T, svc *api.Service, ws, prefix string) {
 		t.Fatal(err)
 	}
 }
+
+// TestMCPSmoke calls every registered tool once on its happy path, plus the
+// few failures whose response shape agents rely on. Its guard lists the
+// tools the server registers and fails on any this test never called with
+// success, so a new tool needs one smoke call here and nothing more. Edge
+// cases belong in internal/engine tests.
+func TestMCPSmoke(t *testing.T) {
+	dir := t.TempDir()
+	ctl, err := control.Open(filepath.Join(dir, "system.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ctl.Close()
+	reg, err := tenant.NewRegistry(dir, tenant.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reg.Close()
+	w, _ := ctl.CreateWorkspace("acme")
+	writeTok, _, _ := ctl.CreateToken(w.ID, "agent-7", model.ScopeWrite)
+	adminTok, _, _ := ctl.CreateToken(w.ID, "root", model.ScopeAdmin)
+	readTok, _, _ := ctl.CreateToken(w.ID, "viewer", model.ScopeRead)
+	svc := &api.Service{Ctl: ctl, Reg: reg}
+	addProject(t, svc, w.ID, "T")
+	srv := httptest.NewServer((&api.Server{Svc: svc, MCP: mcp.Handler(svc, nil)}).Handler())
+	defer srv.Close() // runs after the sessions close: Close waits for open streams
+	var sessions []*sdk.ClientSession
+	defer func() {
+		for _, s := range sessions {
+			s.Close()
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	connect := func(tok string) *sdk.ClientSession {
+		t.Helper()
+		c := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "0"}, nil)
+		s, err := c.Connect(ctx, &sdk.StreamableClientTransport{
+			Endpoint:   srv.URL + "/mcp",
+			HTTPClient: &http.Client{Transport: bearer{tok, http.DefaultTransport}},
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sessions = append(sessions, s)
+		return s
+	}
+	agent, admin, reader := connect(writeTok), connect(adminTok), connect(readTok)
+
+	called := map[string]bool{} // tools that returned a non-error result
+	callAs := func(cs *sdk.ClientSession, name string, args any) (string, bool) {
+		t.Helper()
+		res, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: name, Arguments: args})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !res.IsError {
+			called[name] = true
+		}
+		return res.Content[0].(*sdk.TextContent).Text, res.IsError
+	}
+	call := func(name string, args any) string {
+		t.Helper()
+		out, isErr := callAs(agent, name, args)
+		if isErr {
+			t.Fatalf("%s: %s", name, out)
+		}
+		return out
+	}
+	want := func(name, out string, subs ...string) {
+		t.Helper()
+		for _, s := range subs {
+			if !strings.Contains(out, s) {
+				t.Fatalf("%s: want %s in %s", name, s, out)
+			}
+		}
+	}
+
+	var start struct {
+		Cursor uint64 `json:"cursor"`
+	}
+	if err := json.Unmarshal([]byte(call("wait_for_changes", map[string]any{})), &start); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create, read, find.
+	want("create_ticket", call("create_ticket", map[string]any{"title": "smoke", "body": "spec", "labels": []string{"area:smoke"}}), `"id":"T-1"`)
+	want("batch", call("batch", map[string]any{"ops": []map[string]any{
+		{"op": "create", "ref": "$a", "title": "a"},
+		{"op": "create", "ref": "$b", "title": "b", "depends_on": []string{"$a"}},
+	}}), `"$a":"T-2"`, `"$b":"T-3"`)
+	want("get_ticket", call("get_ticket", map[string]any{"id": "T-1", "fields": "+body"}), `"body":"spec"`)
+	want("query_tickets", call("query_tickets", map[string]any{"labels": []string{"area:smoke"}}), `"id":"T-1"`)
+
+	// Work it through two stages.
+	want("claim_next", call("claim_next", map[string]any{}), `"id":"T-1"`, `"holder":"agent-7"`)
+	want("heartbeat", call("heartbeat", map[string]any{"id": "T-1"}), `"expires_at"`)
+	want("add_comment", call("add_comment", map[string]any{"id": "T-1", "body": "note"}), `"comment":1`)
+	want("delete_comment", call("delete_comment", map[string]any{"id": "T-1", "comment": 1}), `"deleted":true`)
+	want("advance", call("advance", map[string]any{"id": "T-1", "to": "in_review"}), `"status":"in_review"`)
+	want("claim", call("claim", map[string]any{"ids": []string{"T-1"}}), `"holder":"agent-7"`)
+	want("release", call("release", map[string]any{"id": "T-1"}), `"id":"T-1"`)
+	call("claim", map[string]any{"ids": []string{"T-1"}})
+	want("complete", call("complete", map[string]any{"id": "T-1"}), `"status":"done"`)
+
+	// Reads over the workspace.
+	want("get_plan", call("get_plan", map[string]any{"id": "T-3"}), `"T-2"`)
+	want("ticket_history", call("ticket_history", map[string]any{"id": "T-1"}), `lease`)
+	want("workspace_stats", call("workspace_stats", map[string]any{}), `"ready"`)
+	want("describe_workspace", call("describe_workspace", map[string]any{}), `"ready_status":"todo"`)
+	want("list_labels", call("list_labels", map[string]any{}), `"area:smoke"`)
+	want("get_skills", call("get_skills", map[string]any{"names": []string{"quick-ticket"}}), `"quick-ticket"`)
+	want("wait_for_changes", call("wait_for_changes", map[string]any{"since": start.Cursor, "wait_seconds": 1}), `"ticket.created"`)
+
+	// A stale if_version carries the current state: no re-read needed.
+	out, isErr := callAs(agent, "update_ticket", map[string]any{"id": "T-1", "if_version": 1, "title": "x"})
+	if !isErr {
+		t.Fatalf("stale update_ticket: %s", out)
+	}
+	want("stale update_ticket", out, `"code":"version_conflict"`, `"current":{"id":"T-1"`, `"status":"done"`)
+	var conflict struct {
+		Error struct {
+			Extra struct {
+				CurrentVersion uint64 `json:"current_version"`
+			} `json:"extra"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(out), &conflict); err != nil || conflict.Error.Extra.CurrentVersion < 2 {
+		t.Fatalf("stale update_ticket: %s", out)
+	}
+	want("update_ticket", call("update_ticket", map[string]any{"id": "T-1", "if_version": conflict.Error.Extra.CurrentVersion, "title": "smoked"}), `"changed":{"title":true}`)
+
+	// A read token can't write; a cursor ahead of the log is a reset.
+	if out, isErr := callAs(reader, "create_ticket", map[string]any{"title": "nope"}); !isErr {
+		t.Fatalf("read-scope create_ticket: %s", out)
+	} else {
+		want("read-scope create_ticket", out, `"code":"forbidden"`)
+	}
+	if out, isErr := callAs(agent, "wait_for_changes", map[string]any{"since": 1 << 40}); !isErr {
+		t.Fatalf("bogus cursor: %s", out)
+	} else {
+		want("bogus cursor", out, `"code":"cursor_reset"`)
+	}
+
+	if out, isErr := callAs(admin, "delete_ticket", map[string]any{"id": "T-1", "if_version": conflict.Error.Extra.CurrentVersion + 1}); isErr || out != `{"id":"T-1","deleted":true}` {
+		t.Fatalf("delete_ticket: %s", out)
+	}
+
+	// Guard: every tool any session can see was called with success.
+	for _, cs := range []*sdk.ClientSession{reader, agent, admin} {
+		tools, err := cs.ListTools(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tl := range tools.Tools {
+			if !called[tl.Name] {
+				t.Errorf("tool %s has no smoke call: add one happy-path call to TestMCPSmoke", tl.Name)
+				called[tl.Name] = true // report once
+			}
+		}
+	}
+}

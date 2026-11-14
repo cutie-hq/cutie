@@ -46,15 +46,19 @@
 							{l.name}
 							{#if pinnable}
 								{@const pinned = pins.has(l.name)}
-								<!-- Inside the item so it filters with it; its click must not also toggle the label on the ticket. -->
+								<!-- Inside the item so it filters with it; neither its click nor its Enter (which the list
+								     would turn into a click on the highlighted item) may toggle the label on the ticket. -->
 								<button
 									type="button"
-									class="ml-auto -my-1 rounded p-1 text-muted-ink hover:bg-accent hover:text-ink {pinned
+									class="ml-auto -my-1 rounded p-1 hover:bg-accent hover:text-ink {pinned
 										? 'text-ink'
-										: 'opacity-0 group-hover/command-item:opacity-100 group-data-selected/command-item:opacity-100 focus-visible:opacity-100'}"
+										: 'text-muted-ink opacity-0 group-hover/command-item:opacity-100 group-data-selected/command-item:opacity-100 focus-visible:opacity-100'}"
 									aria-label="{pinned ? 'Unpin' : 'Pin'} {l.name}"
 									aria-pressed={pinned}
 									title={pinned ? 'Unpin: stop showing it as a quick filter' : 'Pin as a quick filter (yours, this browser)'}
+									onkeydown={(e) => {
+										if (e.key === 'Enter') e.stopPropagation();
+									}}
 									onclick={(e) => {
 										e.stopPropagation();
 										pins.toggle(l.name);

@@ -25,6 +25,6 @@
 				onclick={() => board.toggleLabel(l.id)}><span class="truncate">{l.name}</span></button
 			>
 		{/each}
-		<a href="/settings#pins" class="px-1 text-muted-ink hover:text-ink hover:underline">Edit</a>
+		<a href="/settings#labels" class="px-1 text-muted-ink hover:text-ink hover:underline">Edit</a>
 	</div>
 {/if}

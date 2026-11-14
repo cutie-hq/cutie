@@ -14,10 +14,9 @@ test('the list renders, and a label filter narrows it (menu or pinned chip)', as
 	await newTicket(api, { title: `Has none ${t}` });
 	const row = (title: string) => page.getByRole('button').filter({ hasText: title });
 
-	// Pin the label in Settings (kept in this browser, so it survives the reload below).
+	// Pin the label from its row in Settings → Labels (kept in this browser, so it survives the reload below).
 	await page.goto('/settings');
-	await page.getByRole('button', { name: 'Pin a label' }).click();
-	await page.getByRole('option', { name: 'smoke:list' }).click();
+	await page.getByRole('button', { name: 'Pin smoke:list', exact: true }).click();
 
 	await page.goto('/list');
 	await search(page, t);

@@ -796,8 +796,8 @@ draft above. Where they conflict, this section wins.
     labels belong to one, and by name because the UI's label ids are
     interned per page load. Tabs sync through the `storage` event.
   - **Where to pin:** a pin toggle on each row of the ticket view's label
-    picker, or Settings → Pinned labels ("yours, in this browser only"), which
-    lists, removes and adds pins. Read-only tokens can pin too.
+    picker, or on each row of Settings → Labels, which says pins are yours,
+    in this browser only. Read-only tokens can pin too.
   - **The row:** pins show as a row of chips under the header and filter bar
     on board, list, graph and `/tickets/<id>`. There is no row when nothing
     is pinned, and it wraps rather than hiding pins.
@@ -805,7 +805,8 @@ draft above. Where they conflict, this section wins.
     the same state as the Labels menu (which marks pinned labels with a pin
     and keeps its order), so the two always agree.
   - **A missing label:** a pin whose label isn't in the workspace is hidden
-    but kept, and Settings shows it struck through so it can be removed.
+    but kept, and Settings lists it greyed after the labels, pinned, so it
+    can be unpinned.
   - **Out of scope:** tagging tickets in one click from a card. Labels are
     still added in the ticket's picker. A workspace-wide pin set
     (`settings.pinned_labels`, which could also feed the MCP's "known labels")

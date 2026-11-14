@@ -689,6 +689,17 @@ draft above. Where they conflict, this section wins.
   `localStorage`) behind it, and closing goes to that view. The side panel
   has no URL; its width is a viewport fraction in `localStorage`
   (`qt.panelWidth`).
+- **Title and description edits save only on Save** (T-59). Blur neither
+  saves nor discards; Esc cancels, ⌘/Ctrl+Enter saves (Enter too for the
+  title). The draft lives in memory per ticket and field for the browser
+  session (`web/src/lib/drafts.svelte.ts`), so it survives switching tickets,
+  panel ↔ full view and closing, and is marked "Unsaved draft" in the field
+  and with a pencil on the ticket's card and list row. A save still goes
+  through the optimistic `patch` with the current version; if it fails
+  (`version_conflict`), the draft comes back, and a value changed elsewhere
+  while drafting is shown beside it, never clobbered. Leaving a ticket with
+  a draft toasts; reloading or closing the tab raises `beforeunload`; sign-out
+  asks before discarding drafts.
 - **Epics in the web UI are a convention, not a concept** (T-17). An epic is
   a ticket with children; a container is one with an unsatisfied child,
   which the engine refuses to claim. The board store derives a parent →

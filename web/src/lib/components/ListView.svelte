@@ -9,6 +9,8 @@
 	import LabelChip from './LabelChip.svelte';
 	import ParentChip from './ParentChip.svelte';
 	import Layers from '@lucide/svelte/icons/layers';
+	import PencilLine from '@lucide/svelte/icons/pencil-line';
+	import { drafts } from '$lib/drafts.svelte';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import Link2 from '@lucide/svelte/icons/link-2';
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
@@ -126,6 +128,7 @@
 										{#if pr}<span class="tnum shrink-0 text-[12px] text-muted-ink">{pr.done}/{pr.total - pr.cancelled} done</span>{/if}
 										{#if t.parent}<ParentChip n={t.parent} short />{/if}
 										{#if board.pending.has(t.n)}<span class="size-1.5 shrink-0 animate-pulse rounded-full bg-signal"></span>{/if}
+										{#if drafts.has(t.n)}<span class="inline-flex shrink-0 text-signal" title="Unsaved draft" aria-label="Unsaved draft"><PencilLine class="size-3" /></span>{/if}
 									</span>
 									<span class="flex items-center gap-1.5 truncate">
 										<span class="size-2 shrink-0 rounded-full" style:background="var(--cat-{st?.category})"></span>

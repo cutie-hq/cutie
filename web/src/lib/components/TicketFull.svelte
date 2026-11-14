@@ -13,7 +13,7 @@
 
 	const found = $derived(board.tickets.has(n));
 
-	// Esc in a field leaves the field (its blur commits), like the side panel; it doesn't close the view.
+	// Esc in a field belongs to the field (the title and description cancel their edit); it doesn't close the view.
 	function onEscapeKeydown(e: KeyboardEvent) {
 		// bits-ui hands over a cloned event with no target: look at focus instead.
 		const t = document.activeElement;

@@ -32,6 +32,47 @@ test:
       when: never
     - if: $CI_COMMIT_BRANCH
 
+# The web UI: svelte-check and the Playwright smoke suite (make test-web), whose
+# global setup builds qt with the UI and serves a temp workspace. The
+# Playwright image carries Node, the Chromium matching the pinned
+# @playwright/test and its system libraries, so no browser is downloaded; keep
+# its tag in step with web/package.json. qt needs Go and CGO: gcc from apt, and
+# Go from go.dev into .goroot, which is cached.
+test-web:
+  stage: test
+  image: mcr.microsoft.com/playwright:v1.63.0-noble
+  variables:
+    GO_VERSION: "1.25.0"
+    npm_config_cache: $CI_PROJECT_DIR/.npm
+  cache:
+    - key:
+        files: [go.sum]
+        prefix: web
+      paths: [.goroot, .go/pkg/mod, .go-build]
+    - key:
+        files: [web/package-lock.json]
+      paths: [.npm]
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends make gcc libc6-dev curl ca-certificates >/dev/null
+    - |
+      if [ "$(.goroot/bin/go env GOVERSION 2>/dev/null)" != "go$GO_VERSION" ]; then
+        rm -rf .goroot && mkdir .goroot
+        curl -fsSL "https://go.dev/dl/go$GO_VERSION.linux-$(dpkg --print-architecture).tar.gz" | tar -xz -C .goroot --strip-components=1
+      fi
+    - export PATH="$CI_PROJECT_DIR/.goroot/bin:$PATH"
+  script:
+    - (cd web && npm ci && npm run check)
+    - make test-web
+  artifacts:
+    when: on_failure
+    expire_in: 1 week
+    paths: [web/playwright-report/, web/test-results/]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+
 # Rootless BuildKit: no Docker daemon and no privileged container. The runner
 # must allow Unconfined seccomp and AppArmor on the build container (rootlesskit
 # needs mount() for its user namespace).

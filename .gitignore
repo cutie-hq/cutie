@@ -10,3 +10,5 @@ internal/ui/dist/*
 !internal/ui/dist/.keep
 .env
 .claude
+web/test-results/
+web/playwright-report/

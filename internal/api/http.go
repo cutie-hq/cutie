@@ -390,6 +390,10 @@ func decode(r *http.Request, v any) error {
 	if err := dec.Decode(v); err != nil {
 		return model.Invalid("invalid JSON body: %v", err)
 	}
+	// Decode stops after one value; a second one would otherwise be dropped.
+	if len(bytes.TrimSpace(body[dec.InputOffset():])) != 0 {
+		return model.Invalid("invalid JSON body: trailing data after the first value")
+	}
 	return nil
 }
 

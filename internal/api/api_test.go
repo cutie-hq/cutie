@@ -453,6 +453,27 @@ func TestMalformedQuery(t *testing.T) {
 	}
 }
 
+// A body is one JSON value: anything after it is rejected, not ignored.
+func TestTrailingJSONBody(t *testing.T) {
+	e := newEnv(t)
+	for _, body := range []string{`{"title":"x"} {"if_version":3}`, `{"title":"x"}garbage`} {
+		if r := e.do(e.agent, "POST", "/v1/tickets", body); r.code != 400 || r.errCode() != model.CodeInvalid || !strings.Contains(r.raw, "trailing data") {
+			t.Errorf("create with %s: got %d %s, want 400 trailing data", body, r.code, r.raw)
+		}
+	}
+	r := e.do(e.agent, "POST", "/v1/tickets", "{\"title\":\"x\"}\n")
+	if r.code != 201 {
+		t.Fatalf("create with a trailing newline: %d %s", r.code, r.raw)
+	}
+	id := r.body["id"].(string)
+	if r := e.do(e.agent, "PATCH", "/v1/tickets/"+id, `{"title":"y"} {"if_version":99}`); r.code != 400 || !strings.Contains(r.raw, "trailing data") {
+		t.Errorf("update with a second object: got %d %s, want 400 trailing data", r.code, r.raw)
+	}
+	if r := e.do(e.read, "GET", "/v1/tickets/"+id, nil); r.code != 200 || r.body["title"] != "x" {
+		t.Errorf("%s after a refused update: %d %s", id, r.code, r.raw)
+	}
+}
+
 // Served skills are byte-identical to `qt skill install` output (stamped
 // with the server's version), so edit detection works however they arrive.
 func TestSkillsServedAsInstalled(t *testing.T) {

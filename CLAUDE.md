@@ -76,6 +76,7 @@ human-first product.
 make build        # bin/qt, bin/qtload, bin/qtchaos, bin/qtsim
 make test         # go test -race ./...   — always via make (see below)
 make test-web     # Playwright UI smoke suite (web/e2e): builds, serves a temp workspace; < ~30 s
+make bench        # hot-path benchmarks, ON DEMAND ONLY (see Verifying changes); BENCH=Claim narrows
 make vet          # go vet ./...
 gofmt -l internal cmd
 make web          # build web/ into internal/ui/dist (embedded by qt)
@@ -221,6 +222,14 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   - fully parallel on one shared server: each spec makes its own tickets and
     asserts only on them, never on the shared board as a whole;
   - under ~30 s.
+- **Do not run benchmarks routinely**: not to verify ordinary changes, and
+  not in CI. Run `make bench` only when a change touches the hot path
+  (engine apply/commit, claim, the store commit path, or the HTTP/MCP
+  request path), or when asked. Compare before and after with benchstat:
+  `make bench BENCH=Claim BENCHFLAGS=-count=10 > old.txt` on the base
+  commit, the same into `new.txt` on the branch, then
+  `go run golang.org/x/perf/cmd/benchstat@v0.0.0-20260813145340-fd4a688df892 old.txt new.txt`.
+  The baseline is in `docs/design.md` §12 ("Benchmarks").
 - Keep scratch data out of the repo: `data/` and `bin/` are gitignored; put
   throwaway workspaces in a temp dir.
 

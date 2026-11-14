@@ -651,7 +651,8 @@ func (db *DB) Comments(ctx context.Context, n uint32, limit int) ([]model.Commen
 }
 
 // SearchCap is the most matches a full-text search returns; a search
-// matching more is refused rather than truncated.
+// matching more is refused rather than truncated. It also bounds the scan:
+// FTS5 stops after SearchCap+1 matches.
 const SearchCap = 10000
 
 // Search runs a full-text query over title, body and comments, returning
@@ -665,21 +666,10 @@ func (db *DB) Search(ctx context.Context, q string) (*roaring.Bitmap, error) {
 	if len(terms) == 0 {
 		return out, nil
 	}
-	// One set of tickets per term (title/body hits ∪ comment hits),
-	// intersected: a ticket matches when every term is somewhere in it.
-	// INTERSECT, not `n IN (...)`: SQLite pushes an IN down into the first
-	// term's FTS scan and re-runs its MATCH per candidate ticket (seconds
-	// for two prefix words on a large workspace).
-	const term = `SELECT n FROM (SELECT rowid AS n FROM tickets_fts WHERE tickets_fts MATCH ?
-		UNION SELECT c.n FROM comments_fts f JOIN comments c ON c.id = f.rowid WHERE comments_fts MATCH ?)`
-	parts := make([]string, len(terms))
-	args := make([]any, 0, 2*len(terms)+1)
-	for i, t := range terms {
-		parts[i] = term
-		args = append(args, t, t)
-	}
-	args = append(args, SearchCap+1)
-	rows, err := db.r.QueryContext(ctx, strings.Join(parts, ` INTERSECT `)+` LIMIT ?`, args...)
+	// One row per ticket holds its title, body and comments (migration
+	// 0006), so FTS5 ANDs the terms across the whole ticket itself.
+	rows, err := db.r.QueryContext(ctx, `SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH ? LIMIT ?`,
+		strings.Join(terms, " "), SearchCap+1)
 	if err != nil {
 		return nil, model.Invalid("search: %v", err)
 	}

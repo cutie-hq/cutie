@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -144,6 +145,11 @@ func TestRoundTripAndReplay(t *testing.T) {
 	}
 	if _, err := db.Search(context.Background(), `"OR NEAR(`); err != nil {
 		t.Fatalf("hostile query should be quoted, got %v", err)
+	}
+	// One MATCH, so no limit on the number of words (an INTERSECT per word
+	// stopped at SQLite's 500 compound terms).
+	if hits, err := db.Search(context.Background(), strings.Repeat("session ", 600)); err != nil || !hits.Contains(3) {
+		t.Fatalf("600-word search: %v %v", hits.ToArray(), err)
 	}
 	// Comments are searchable, and words AND across the whole ticket: a
 	// title word with a comment word finds it, as prefixes too. A word with
@@ -311,37 +317,104 @@ func TestDeleteRoundTrip(t *testing.T) {
 	}
 }
 
-// ftsIntact runs FTS5's integrity check on both indexes, against their
-// content tables.
+// ftsIntact runs FTS5's integrity check on the index, then checks it holds
+// exactly what the tables derive: a scratch index built from ticket_text
+// must have the same token instances (term, ticket, column, offset).
 func ftsIntact(t *testing.T, db *DB) {
 	t.Helper()
-	for _, tbl := range []string{"tickets_fts", "comments_fts"} {
-		if _, err := db.w.Exec(`INSERT INTO ` + tbl + `(` + tbl + `, rank) VALUES ('integrity-check', 1)`); err != nil {
-			t.Fatalf("%s: %v", tbl, err)
-		}
+	if _, err := db.w.Exec(`INSERT INTO tickets_fts(tickets_fts, rank) VALUES ('integrity-check', 1)`); err != nil {
+		t.Fatalf("integrity-check: %v", err)
+	}
+	if _, err := db.w.Exec(`
+		CREATE VIRTUAL TABLE fts_want USING fts5(title, body, comments, content='', contentless_delete=1, tokenize='porter unicode61');
+		INSERT INTO fts_want(rowid, title, body, comments) SELECT * FROM ticket_text;
+		CREATE VIRTUAL TABLE fts_want_v USING fts5vocab(fts_want, 'instance');
+		CREATE VIRTUAL TABLE fts_got_v USING fts5vocab(tickets_fts, 'instance')`); err != nil {
+		t.Fatal(err)
+	}
+	defer db.w.Exec(`DROP TABLE fts_got_v; DROP TABLE fts_want_v; DROP TABLE fts_want`)
+	var extra, missing, total int
+	if err := db.w.QueryRow(`SELECT
+		(SELECT count(*) FROM (SELECT * FROM fts_got_v EXCEPT SELECT * FROM fts_want_v)),
+		(SELECT count(*) FROM (SELECT * FROM fts_want_v EXCEPT SELECT * FROM fts_got_v)),
+		(SELECT count(*) FROM fts_want_v)`).Scan(&extra, &missing, &total); err != nil {
+		t.Fatal(err)
+	}
+	if extra != 0 || missing != 0 || total == 0 {
+		t.Fatalf("index vs tables: %d stale, %d missing of %d token instances", extra, missing, total)
 	}
 }
 
-// Migration 0005 indexes the comments a workspace already has.
-func TestCommentIndexBackfill(t *testing.T) {
+// Migration 0006 replaces 0005's two indexes (tickets_fts over title and
+// body, comments_fts over comments) with one row per ticket, and indexes
+// what the workspace already has.
+func TestSearchRowBackfill(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "w.db")
 	db, tn := open(t, path)
 	project(t, tn, "T", "Main")
-	r := do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Create(&engine.CreateInput{Title: "old"}) })
-	n := num(r.Value.(*engine.WriteResult).ID)
+	create := func(title, body string) uint32 {
+		r := do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Create(&engine.CreateInput{Title: title, Body: body}) })
+		return num(r.Value.(*engine.WriteResult).ID)
+	}
+	n := create("session keys", "rotate nightly")
+	m := create("other", "")
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Comment(n, "walrus sighting") })
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Comment(n, "careful with expiry") })
 	tn.Close()
-	// Back to a pre-T-40 database: no comment index, schema 4.
-	if _, err := db.w.Exec(`DROP TABLE comments_fts; DROP TRIGGER comments_fts_ai; DROP TRIGGER comments_fts_ad; PRAGMA user_version = 4`); err != nil {
+	// Back to a schema-5 database: 0001's tickets_fts and 0005's
+	// comments_fts with their triggers, both filled.
+	v5, err := migrations.ReadFile("migrations/0005_comments_fts.sql")
+	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := db.w.Exec(`
+		DROP TRIGGER tickets_fts_ai; DROP TRIGGER tickets_fts_au; DROP TRIGGER tickets_fts_ad;
+		DROP TRIGGER tickets_fts_comment_ai; DROP TRIGGER tickets_fts_comment_ad;
+		DROP TABLE tickets_fts; DROP VIEW ticket_text;
+		CREATE VIRTUAL TABLE tickets_fts USING fts5(
+		    title, body, content='tickets', content_rowid='n', tokenize='porter unicode61'
+		);
+		CREATE TRIGGER tickets_fts_ai AFTER INSERT ON tickets BEGIN
+		    INSERT INTO tickets_fts(rowid, title, body) VALUES (new.n, new.title, new.body);
+		END;
+		CREATE TRIGGER tickets_fts_ad AFTER DELETE ON tickets BEGIN
+		    INSERT INTO tickets_fts(tickets_fts, rowid, title, body) VALUES ('delete', old.n, old.title, old.body);
+		END;
+		CREATE TRIGGER tickets_fts_au AFTER UPDATE ON tickets
+		WHEN old.title IS NOT new.title OR old.body IS NOT new.body BEGIN
+		    INSERT INTO tickets_fts(tickets_fts, rowid, title, body) VALUES ('delete', old.n, old.title, old.body);
+		    INSERT INTO tickets_fts(rowid, title, body) VALUES (new.n, new.title, new.body);
+		END;
+		INSERT INTO tickets_fts(tickets_fts) VALUES ('rebuild');` + string(v5) + `
+		PRAGMA user_version = 5`); err != nil {
+		t.Fatal(err)
+	}
+	var c int
+	if err := db.w.QueryRow(`SELECT count(*) FROM comments_fts WHERE comments_fts MATCH 'walrus'`).Scan(&c); err != nil || c != 1 {
+		t.Fatalf("schema-5 setup: %d %v", c, err)
 	}
 	db.Close()
 
 	db, tn = open(t, path)
 	defer db.Close()
 	defer tn.Close()
-	if hits, err := db.Search(context.Background(), "walrus"); err != nil || !hits.Contains(n) || hits.GetCardinality() != 1 {
-		t.Fatalf("backfilled search: %v %v", hits.ToArray(), err)
+	for q, want := range map[string]uint32{"walrus": n, "session expiry": n, "sess* walr* nightly": n, "other": m} {
+		if hits, err := db.Search(context.Background(), q); err != nil || !hits.Contains(want) || hits.GetCardinality() != 1 {
+			t.Fatalf("backfilled search %q: %v %v", q, hits.ToArray(), err)
+		}
+	}
+	var left int
+	if err := db.w.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name LIKE 'comments_fts%'`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("comments_fts objects left: %d %v", left, err)
+	}
+	ftsIntact(t, db)
+	// A rename rebuilds the row with the comments still in it.
+	title := "renamed"
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Update(n, &engine.UpdateInput{Title: &title}) })
+	for q, want := range map[string]uint64{"renamed walrus": 1, "session": 0} {
+		if hits, err := db.Search(context.Background(), q); err != nil || hits.GetCardinality() != want {
+			t.Fatalf("after rename, %q: %v %v", q, hits.ToArray(), err)
+		}
 	}
 	ftsIntact(t, db)
 }

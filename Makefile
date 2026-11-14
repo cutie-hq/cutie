@@ -63,8 +63,12 @@ test-web:
 test-short:
 	go test -short ./...
 
+# bench runs the benchmarks: on demand only, never in `make test` or CI (see
+# CLAUDE.md). BENCH narrows them (BENCH=Claim); BENCHFLAGS=-count=10 gives
+# benchstat enough samples.
+BENCH ?= .
 bench:
-	go test -run '^$$' -bench . -benchmem ./internal/...
+	go test -run '^$$' -bench '$(BENCH)' -benchmem $(BENCHFLAGS) ./internal/...
 
 vet:
 	go vet ./...

@@ -27,7 +27,7 @@ import (
 )
 
 type env struct {
-	t     *testing.T
+	t     testing.TB
 	svc   *api.Service
 	srv   *httptest.Server
 	admin string
@@ -38,7 +38,7 @@ type env struct {
 }
 
 // newEnv is a workspace with one project, T.
-func newEnv(t *testing.T) *env {
+func newEnv(t testing.TB) *env {
 	t.Helper()
 	e := newBareEnv(t)
 	addProject(t, e.svc, e.ws, "T")
@@ -46,7 +46,7 @@ func newEnv(t *testing.T) *env {
 }
 
 // newBareEnv is a workspace as created: no projects.
-func newBareEnv(t *testing.T) *env {
+func newBareEnv(t testing.TB) *env {
 	t.Helper()
 	dir := t.TempDir()
 	ctl, err := control.Open(filepath.Join(dir, "system.db"))
@@ -668,7 +668,7 @@ func TestLabelFilters(t *testing.T) {
 
 // addProject creates a project in workspace ws: there is no default, so a
 // test names its own.
-func addProject(t *testing.T, svc *api.Service, ws, prefix string) {
+func addProject(t testing.TB, svc *api.Service, ws, prefix string) {
 	t.Helper()
 	a := model.Actor{Workspace: ws, Name: "root", Scope: model.ScopeAdmin}
 	if _, err := svc.Write(context.Background(), a, model.ScopeAdmin, "", func(tx *engine.Tx) (any, error) {

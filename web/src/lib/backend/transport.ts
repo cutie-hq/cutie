@@ -22,8 +22,9 @@ export interface Backend {
 	/**
 	 * Full-text search over title, body and comments: every ticket with a word
 	 * starting with each of the query's words (ANDed across the ticket). The
-	 * server's index is stemmed, so a half-typed word that runs past its stem
-	 * ("searchi") matches nothing.
+	 * server's index is stemmed: a prefix matches its stem's family, and one
+	 * that runs past its stem ("searchi") matches the family of the words it
+	 * starts ("searching", so also "search").
 	 */
 	search(text: string, signal?: AbortSignal): Promise<number[]>;
 	create(fields: TicketPatch & { title: string }): Promise<Ticket>;

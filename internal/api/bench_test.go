@@ -18,6 +18,7 @@ package api_test
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"io"
 	"log/slog"
@@ -341,11 +342,29 @@ func (g *textGen) maybe(dst []string, p float64, ws ...string) []string {
 //     two-word search matches ~10%;
 //   - a "ser…" word (server, service, serializer) in ~43%: the broad
 //     prefix matches ~8,500 tickets, under SearchCap;
-//   - "narwhal" only in comments, in ~1.5% of tickets.
+//   - "narwhal" only in comments, in ~1.5% of tickets;
+//   - a "search…" word (searching, searched, search) in ~6% and a
+//     "connect…" word (connection, connections, connected, connecting) in
+//     ~12%, for the mid-word and finished-word prefix cases. These come from
+//     their own random source, so the text above is the same as without
+//     them.
 func newSearchBench(b *testing.B) *bench {
 	b.Helper()
 	bn := newEmptyBench(b)
 	g := newTextGen()
+	extra := rand.New(rand.NewPCG(44, 1))
+	extraWords := []struct {
+		w string
+		p float64
+	}{
+		{"searching", 0.02}, {"searched", 0.02}, {"search", 0.02},
+		{"connection", 0.03}, {"connections", 0.03}, {"connected", 0.03}, {"connecting", 0.03},
+	}
+	// put inserts w at a position drawn from extra, not g.
+	put := func(ws []string, w string) []string {
+		i := extra.IntN(len(ws) + 1)
+		return append(ws[:i], append([]string{w}, ws[i:]...)...)
+	}
 	expir := []string{"expiry", "expired", "expires"}
 	ser := []string{"server", "service", "serializer"}
 	join := func(ws []string) string { return strings.Join(ws, " ") }
@@ -360,6 +379,20 @@ func newSearchBench(b *testing.B) *bench {
 				body = g.maybe(body, 0.05, "session")
 				body = g.maybe(body, 0.05, expir...)
 				body = g.maybe(body, 0.10, ser...)
+				// Where each extra word goes: 0 title, 1 body, 2+ a comment.
+				where := map[int][]string{}
+				for _, x := range extraWords {
+					if extra.Float64() < x.p {
+						k := extra.IntN(2 + searchComments)
+						where[k] = append(where[k], x.w)
+					}
+				}
+				for _, w := range where[0] {
+					title = put(title, w)
+				}
+				for _, w := range where[1] {
+					body = put(body, w)
+				}
 				p := i % 4
 				r, err := tx.Create(&engine.CreateInput{Title: join(title), Body: join(body), Priority: &p})
 				if err != nil {
@@ -390,6 +423,11 @@ func newSearchBench(b *testing.B) *bench {
 					c := pick()
 					comments[c] = g.plant(comments[c], "narwhal")
 				}
+				for c := range comments {
+					for _, w := range where[2+c] {
+						comments[c] = put(comments[c], w)
+					}
+				}
 				for _, c := range comments {
 					if _, err := tx.Comment(n, join(c)); err != nil {
 						return nil, err
@@ -404,15 +442,30 @@ func newSearchBench(b *testing.B) *bench {
 
 // BenchmarkSearch runs full-text queries (`q=`, as agents and the web
 // search box send them) on 20k tickets with 60k comments. hits is the
-// match count, so a comparison also shows both sides found the same.
+// match count, so a comparison also shows both sides found the same. The
+// size case reports the database's live bytes and the full-text index's
+// share of them.
 func BenchmarkSearch(b *testing.B) {
 	bn := newSearchBench(b)
 	ctx := context.Background()
-	for _, c := range []struct{ name, q string }{
-		{"two-word-prefix", "sess* expi*"}, // what the web search box sends
-		{"broad-prefix", "ser*"},
-		{"comment-only", "narwhal"},
-		{"mixed", "session expi*"}, // a whole word and a prefix
+	b.Run("size", func(b *testing.B) {
+		db, fts := searchBenchSize(b, bn)
+		for range b.N {
+		}
+		b.ReportMetric(float64(db), "db-bytes")
+		b.ReportMetric(float64(fts), "fts-bytes")
+	})
+	for _, c := range []struct {
+		name, q string
+		mayMiss bool // finds nothing while prefixes stop at the stem (T-44)
+	}{
+		{name: "two-word-prefix", q: "sess* expi*"}, // what the web search box sends
+		{name: "broad-prefix", q: "ser*"},
+		{name: "comment-only", q: "narwhal"},
+		{name: "mixed", q: "session expi*"}, // a whole word and a prefix
+		{name: "rare-plus-broad", q: "narwhal ser*"},
+		{name: "mid-word-prefix", q: "searchi*", mayMiss: true}, // past the stem "search"
+		{name: "finished-word-prefix", q: "connections*"},       // must still find "connected"
 	} {
 		b.Run(c.name, func(b *testing.B) {
 			q, err := api.ParseQuery(url.Values{"q": {c.q}})
@@ -427,12 +480,69 @@ func BenchmarkSearch(b *testing.B) {
 				}
 				hits = res.Total
 			})
-			if hits == 0 {
+			if hits == 0 && !c.mayMiss {
 				b.Fatalf("%q matched nothing", c.q)
 			}
 			b.ReportMetric(float64(hits), "hits")
 		})
 	}
+}
+
+// searchBenchSize returns the workspace database's live bytes (pages in
+// use, after a WAL truncate) and the bytes the full-text tables' shadow
+// tables hold (FTS5 blocks, segment index terms and doc sizes).
+func searchBenchSize(b *testing.B, bn *bench) (dbBytes, ftsBytes int64) {
+	b.Helper()
+	ctx := context.Background()
+	h, err := bn.reg.Get(ctx, bn.ws)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err := h.DB.Checkpoint(); err != nil {
+		b.Fatal(err)
+	}
+	db, err := sql.Open("sqlite3", "file:"+h.DB.Path()+"?mode=ro")
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer db.Close()
+	var pages, free, size int64
+	if err := db.QueryRow(`SELECT (SELECT page_count FROM pragma_page_count), (SELECT freelist_count FROM pragma_freelist_count), (SELECT page_size FROM pragma_page_size)`).Scan(&pages, &free, &size); err != nil {
+		b.Fatal(err)
+	}
+	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND sql LIKE 'CREATE VIRTUAL TABLE % USING fts5(%'`)
+	if err != nil {
+		b.Fatal(err)
+	}
+	var tables []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			b.Fatal(err)
+		}
+		tables = append(tables, name)
+	}
+	rows.Close()
+	for _, t := range tables {
+		var n int64
+		q := fmt.Sprintf(`SELECT (SELECT coalesce(sum(length(block)), 0) FROM "%[1]s_data")
+			+ (SELECT coalesce(sum(length(term) + 16), 0) FROM "%[1]s_idx")`, t)
+		if err := db.QueryRow(q).Scan(&n); err != nil {
+			b.Fatal(err)
+		}
+		ftsBytes += n
+		var docsize int
+		if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name = ?`, t+"_docsize").Scan(&docsize); err != nil {
+			b.Fatal(err)
+		}
+		if docsize > 0 {
+			if err := db.QueryRow(fmt.Sprintf(`SELECT coalesce(sum(length(sz) + 8), 0) FROM "%s_docsize"`, t)).Scan(&n); err != nil {
+				b.Fatal(err)
+			}
+			ftsBytes += n
+		}
+	}
+	return (pages - free) * size, ftsBytes
 }
 
 // BenchmarkCommentAdd adds a ~2 KB comment to a ticket that already has

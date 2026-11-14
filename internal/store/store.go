@@ -658,8 +658,10 @@ const SearchCap = 10000
 
 // Search runs a full-text query over title, body and comments, returning
 // every matching ticket number. Plain words are ANDed across the ticket: each
-// must appear in its title, body or any of its comments. FTS5 syntax is not
-// exposed. Over SearchCap matches it fails with too_broad: there is no useful
+// must appear in its title, body or any of its comments. A prefix (word*)
+// matches stems, plus what the workspace's words starting with it match
+// (expandPrefixes), so a half-typed word finds its tickets. FTS5 syntax is
+// not exposed. Over SearchCap matches it fails with too_broad: there is no useful
 // order to truncate by, so a partial set would be an arbitrary one.
 func (db *DB) Search(ctx context.Context, q string) (*roaring.Bitmap, error) {
 	terms := ftsTerms(q)
@@ -667,10 +669,16 @@ func (db *DB) Search(ctx context.Context, q string) (*roaring.Bitmap, error) {
 	if len(terms) == 0 {
 		return out, nil
 	}
+	terms, err := db.expandPrefixes(ctx, terms)
+	if err != nil {
+		return nil, err
+	}
 	// One row per ticket holds its title, body and comments (migration
-	// 0006), so FTS5 ANDs the terms across the whole ticket itself.
+	// 0006), so FTS5 ANDs the terms across the whole ticket itself. The AND
+	// is explicit: FTS5 rejects an implicit one beside an expanded
+	// prefix's parenthesised OR.
 	rows, err := db.r.QueryContext(ctx, `SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH ? LIMIT ?`,
-		strings.Join(terms, " "), SearchCap+1)
+		strings.Join(terms, " AND "), SearchCap+1)
 	if err != nil {
 		return nil, model.Invalid("search: %v", err)
 	}

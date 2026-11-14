@@ -181,7 +181,7 @@ export class MockBackend implements Backend {
 	/** The server's search cap: more matches than this is refused as too_broad. Lower it to exercise that path. */
 	searchCap = 10000;
 
-	/** The server's search, minus stemming: every query word prefixes a word of title, body or a comment (the server misses a half-typed word past its stem). */
+	/** The server's search, minus stemming: every query word prefixes a word of title, body or a comment (the server also matches each word's stem family). */
 	async search(text: string): Promise<number[]> {
 		await sleep(40);
 		const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];

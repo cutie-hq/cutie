@@ -317,31 +317,58 @@ func TestDeleteRoundTrip(t *testing.T) {
 	}
 }
 
-// ftsIntact runs FTS5's integrity check on the index, then checks it holds
-// exactly what the tables derive: a scratch index built from ticket_text
-// must have the same token instances (term, ticket, column, offset).
+// ftsIntact runs FTS5's integrity check on both full-text tables, then
+// checks each holds exactly what the tables derive: a scratch index built
+// from ticket_text must have the same token instances in tickets_fts
+// (term, ticket, column, offset), and one built from the tickets' title and
+// body and the comments the same words in search_words (term, row).
 func ftsIntact(t *testing.T, db *DB) {
 	t.Helper()
-	if _, err := db.w.Exec(`INSERT INTO tickets_fts(tickets_fts, rank) VALUES ('integrity-check', 1)`); err != nil {
-		t.Fatalf("integrity-check: %v", err)
+	for _, tbl := range []string{"tickets_fts", "search_words"} {
+		if _, err := db.w.Exec(`INSERT INTO ` + tbl + `(` + tbl + `, rank) VALUES ('integrity-check', 1)`); err != nil {
+			t.Fatalf("%s integrity-check: %v", tbl, err)
+		}
 	}
 	if _, err := db.w.Exec(`
 		CREATE VIRTUAL TABLE fts_want USING fts5(title, body, comments, content='', contentless_delete=1, tokenize='porter unicode61');
 		INSERT INTO fts_want(rowid, title, body, comments) SELECT * FROM ticket_text;
 		CREATE VIRTUAL TABLE fts_want_v USING fts5vocab(fts_want, 'instance');
-		CREATE VIRTUAL TABLE fts_got_v USING fts5vocab(tickets_fts, 'instance')`); err != nil {
+		CREATE VIRTUAL TABLE fts_got_v USING fts5vocab(tickets_fts, 'instance');
+		CREATE VIRTUAL TABLE words_want USING fts5(text, content='', contentless_delete=1, detail='none', tokenize='unicode61');
+		INSERT INTO words_want(rowid, text) SELECT -n, title || char(10) || body FROM tickets UNION ALL SELECT id, body FROM comments;
+		CREATE VIRTUAL TABLE words_want_v USING fts5vocab(words_want, 'instance');
+		CREATE VIRTUAL TABLE words_got_v USING fts5vocab(search_words, 'instance')`); err != nil {
 		t.Fatal(err)
 	}
-	defer db.w.Exec(`DROP TABLE fts_got_v; DROP TABLE fts_want_v; DROP TABLE fts_want`)
-	var extra, missing, total int
-	if err := db.w.QueryRow(`SELECT
-		(SELECT count(*) FROM (SELECT * FROM fts_got_v EXCEPT SELECT * FROM fts_want_v)),
-		(SELECT count(*) FROM (SELECT * FROM fts_want_v EXCEPT SELECT * FROM fts_got_v)),
-		(SELECT count(*) FROM fts_want_v)`).Scan(&extra, &missing, &total); err != nil {
-		t.Fatal(err)
+	defer db.w.Exec(`DROP TABLE fts_got_v; DROP TABLE fts_want_v; DROP TABLE fts_want;
+		DROP TABLE words_got_v; DROP TABLE words_want_v; DROP TABLE words_want`)
+	for _, v := range []struct{ got, want, what string }{
+		{"fts_got_v", "fts_want_v", "tickets_fts token instances"},
+		{"words_got_v", "words_want_v", "search_words (word, row) pairs"},
+	} {
+		var extra, missing, total int
+		if err := db.w.QueryRow(`SELECT
+			(SELECT count(*) FROM (SELECT * FROM `+v.got+` EXCEPT SELECT * FROM `+v.want+`)),
+			(SELECT count(*) FROM (SELECT * FROM `+v.want+` EXCEPT SELECT * FROM `+v.got+`)),
+			(SELECT count(*) FROM `+v.want+`)`).Scan(&extra, &missing, &total); err != nil {
+			t.Fatal(err)
+		}
+		if extra != 0 || missing != 0 || total == 0 {
+			t.Fatalf("index vs tables: %d stale, %d missing of %d %s", extra, missing, total, v.what)
+		}
 	}
-	if extra != 0 || missing != 0 || total == 0 {
-		t.Fatalf("index vs tables: %d stale, %d missing of %d token instances", extra, missing, total)
+}
+
+// dropSearchWords takes a database back to before migration 0007 (schema
+// 6): no search_words, its vocabulary view or its triggers.
+func dropSearchWords(t *testing.T, db *DB) {
+	t.Helper()
+	if _, err := db.w.Exec(`
+		DROP TRIGGER search_words_ai; DROP TRIGGER search_words_au; DROP TRIGGER search_words_ad;
+		DROP TRIGGER search_words_comment_ai; DROP TRIGGER search_words_comment_ad;
+		DROP TABLE search_words_v; DROP TABLE search_words;
+		PRAGMA user_version = 6`); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -367,6 +394,7 @@ func TestSearchRowBackfill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	dropSearchWords(t, db)
 	if _, err := db.w.Exec(`
 		DROP TRIGGER tickets_fts_ai; DROP TRIGGER tickets_fts_au; DROP TRIGGER tickets_fts_ad;
 		DROP TRIGGER tickets_fts_comment_ai; DROP TRIGGER tickets_fts_comment_ad;

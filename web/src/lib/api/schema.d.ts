@@ -576,7 +576,9 @@ export interface paths {
         put?: never;
         /**
          * Release your lease
-         * @description Requires `write` scope.
+         * @description Gives up the lease without changing status. Takes no body.
+         *
+         *     Requires `write` scope.
          */
         post: operations["release"];
         delete?: never;

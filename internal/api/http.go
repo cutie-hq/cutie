@@ -595,6 +595,11 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) release(w http.ResponseWriter, r *http.Request) error {
+	// A release takes no body: an unknown field such as if_version is rejected
+	// rather than silently ignored.
+	if err := decode(r, &struct{}{}); err != nil {
+		return err
+	}
 	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeWrite, idem(r), byID(r, func(tx *engine.Tx, n uint32) (any, error) {
 		return tx.Release(n)
 	}))

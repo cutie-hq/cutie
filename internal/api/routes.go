@@ -143,6 +143,7 @@ func (s *Server) routes() []route {
 		{
 			Method: "POST", Path: "/v1/tickets/{id}/release", Handler: s.release, Scope: model.ScopeWrite, Idempotent: true,
 			Tag: "tickets", ID: "release", Summary: "Release your lease",
+			Desc: "Gives up the lease without changing status. Takes no body.",
 			Resp: engine.WriteResult{},
 		},
 		{

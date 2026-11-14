@@ -114,13 +114,17 @@
 			get draft() {
 				return drafts.get(n, field);
 			},
-			/** Open in edit mode: a draft that isn't waiting on its comparison or parked behind the banner. */
+			/**
+			 * Open in edit mode: a draft that isn't waiting on its comparison or
+			 * parked behind the banner. Read-only shows neither (a principal can
+			 * hold a read token too); the draft stays stored for a write session.
+			 */
 			get editing() {
 				const d = this.draft;
-				return !!d && !d.restored && !d.parked;
+				return board.canWrite && !!d && !d.restored && !d.parked;
 			},
 			get parked() {
-				return !!this.draft?.parked;
+				return board.canWrite && !!this.draft?.parked;
 			},
 			get saved() {
 				return saved();
@@ -201,10 +205,10 @@
 				const el = e.currentTarget as HTMLElement;
 				if (e.key === 'Escape') {
 					// Esc cancels this field's edit only: it must not also close the panel or the full view.
-					// A parked draft is discarded only from its banner.
+					// Only an open edit: a parked draft is discarded from its banner, and read-only discards nothing.
 					e.preventDefault();
 					e.stopPropagation();
-					if (!this.parked) this.cancel();
+					if (this.editing) this.cancel();
 					el.blur();
 				} else if (e.key === 'Enter' && (field === 'title' || e.metaKey || e.ctrlKey)) {
 					// The title is one line: every Enter saves. The description takes ⌘/Ctrl.

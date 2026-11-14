@@ -6,8 +6,8 @@
 	import { Input } from '$lib/components/ui/input';
 	import { Textarea } from '$lib/components/ui/textarea';
 	import { board } from '$lib/store.svelte';
-	import { drafts } from '$lib/drafts.svelte';
-	import { when } from '$lib/stash';
+	import { drafts, NEW_TICKET } from '$lib/drafts.svelte';
+	import { unkept, when } from '$lib/stash';
 	import { PRIORITIES, statusLabel, type Priority } from '$lib/types';
 	import LabelPicker from './LabelPicker.svelte';
 	import PriorityGlyph from './PriorityGlyph.svelte';
@@ -175,7 +175,9 @@
 					<input type="checkbox" bind:checked={another} class="accent-[var(--signal)]" /> Create another
 				</label>
 				{#if hasText}
-					{#if restoredAt}<span class="text-[12px] text-muted-ink">Draft from {when(restoredAt)}</span>{/if}
+					{#if unkept.get(NEW_TICKET)}<span class="text-[12px] text-expiring"
+							>{unkept.get(NEW_TICKET) === 'too-big' ? 'Too large to keep across a reload' : 'Browser storage unavailable: lost on reload'}</span
+						>{:else if restoredAt}<span class="text-[12px] text-muted-ink">Draft from {when(restoredAt)}</span>{/if}
 					<Button type="button" variant="outline" onclick={discard}>Discard draft</Button>
 				{/if}
 				<Button type="submit" disabled={!title.trim() || saving}>Create ticket</Button>

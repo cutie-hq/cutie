@@ -146,8 +146,9 @@ func TestRoundTripAndReplay(t *testing.T) {
 		t.Fatalf("hostile query should be quoted, got %v", err)
 	}
 	// Comments are searchable, and words AND across the whole ticket: a
-	// title word with a comment word finds it.
-	for _, q := range []string{"expiry", "session expiry"} {
+	// title word with a comment word finds it, as prefixes too. A word with
+	// nothing to index ("—") is ignored, not a match for nothing.
+	for _, q := range []string{"expiry", "session expiry", "sess* expir*", "session — expiry"} {
 		if hits, err := db.Search(context.Background(), q); err != nil || hits.GetCardinality() != 1 || !hits.Contains(3) {
 			t.Fatalf("search %q = %v, %v", q, hits.ToArray(), err)
 		}

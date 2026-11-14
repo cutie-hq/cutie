@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/RoaringBitmap/roaring/v2"
 	_ "github.com/mattn/go-sqlite3" // registers "sqlite3"
@@ -649,8 +650,8 @@ func (db *DB) Comments(ctx context.Context, n uint32, limit int) ([]model.Commen
 	return out, rows.Err()
 }
 
-// SearchCap is the most matches a full-text search returns. It bounds the
-// FTS scan; a search matching more is refused rather than truncated.
+// SearchCap is the most matches a full-text search returns; a search
+// matching more is refused rather than truncated.
 const SearchCap = 10000
 
 // Search runs a full-text query over title, body and comments, returning
@@ -666,21 +667,19 @@ func (db *DB) Search(ctx context.Context, q string) (*roaring.Bitmap, error) {
 	}
 	// One set of tickets per term (title/body hits ∪ comment hits),
 	// intersected: a ticket matches when every term is somewhere in it.
-	const term = `SELECT rowid AS n FROM tickets_fts WHERE tickets_fts MATCH ?
-		UNION SELECT c.n FROM comments_fts f JOIN comments c ON c.id = f.rowid WHERE comments_fts MATCH ?`
-	var sb strings.Builder
+	// INTERSECT, not `n IN (...)`: SQLite pushes an IN down into the first
+	// term's FTS scan and re-runs its MATCH per candidate ticket (seconds
+	// for two prefix words on a large workspace).
+	const term = `SELECT n FROM (SELECT rowid AS n FROM tickets_fts WHERE tickets_fts MATCH ?
+		UNION SELECT c.n FROM comments_fts f JOIN comments c ON c.id = f.rowid WHERE comments_fts MATCH ?)`
+	parts := make([]string, len(terms))
 	args := make([]any, 0, 2*len(terms)+1)
-	sb.WriteString(`SELECT n FROM (` + term + `)`)
-	args = append(args, terms[0], terms[0])
-	sep := ` WHERE`
-	for _, t := range terms[1:] {
-		sb.WriteString(sep + ` n IN (` + term + `)`)
+	for i, t := range terms {
+		parts[i] = term
 		args = append(args, t, t)
-		sep = ` AND`
 	}
-	sb.WriteString(` LIMIT ?`)
 	args = append(args, SearchCap+1)
-	rows, err := db.r.QueryContext(ctx, sb.String(), args...)
+	rows, err := db.r.QueryContext(ctx, strings.Join(parts, ` INTERSECT `)+` LIMIT ?`, args...)
 	if err != nil {
 		return nil, model.Invalid("search: %v", err)
 	}
@@ -703,16 +702,18 @@ func (db *DB) Search(ctx context.Context, q string) (*roaring.Bitmap, error) {
 }
 
 // ftsTerms quotes each term so user input can't inject FTS5 operators; a
-// trailing * on a term is kept as a prefix match.
+// trailing * on a term is kept as a prefix match. A word with nothing the
+// tokenizer indexes ("-", "—") is dropped: on its own it would be an empty
+// phrase, which matches nothing.
 func ftsTerms(q string) []string {
 	var terms []string
 	for _, f := range strings.Fields(q) {
 		prefix := strings.HasSuffix(f, "*")
 		f = strings.Trim(f, "*")
-		f = strings.ReplaceAll(f, `"`, `""`)
-		if f == "" {
+		if !strings.ContainsFunc(f, isTokenRune) {
 			continue
 		}
+		f = strings.ReplaceAll(f, `"`, `""`)
 		t := `"` + f + `"`
 		if prefix {
 			t += "*"
@@ -720,6 +721,12 @@ func ftsTerms(q string) []string {
 		terms = append(terms, t)
 	}
 	return terms
+}
+
+// isTokenRune: the unicode61 tokenizer's word characters (categories L*, N*
+// and Co); everything else separates words.
+func isTokenRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.Is(unicode.Co, r)
 }
 
 // EventsSince returns up to limit events with seq > after, in order.

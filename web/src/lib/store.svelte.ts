@@ -503,7 +503,7 @@ class BoardStore {
 		}
 	}
 
-	/** Apply one change; true when it added a ticket or changed a title or body. */
+	/** Apply one change; true when it added a ticket, changed a title or body, or added or deleted a comment. */
 	private apply(c: Change): boolean {
 		let text = false;
 		if (c.ticket) {

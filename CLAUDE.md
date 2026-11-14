@@ -207,12 +207,20 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 - UI changes: `npm run check`, then drive the real stack (`make dev`, or
   `bin/qt serve` + `bin/qtsim -speed 20` against a production build) in
   Playwright. Check frame times, not just correctness; compare the browser's
-  board to a fresh `/v1/snapshot` after reconnects.
-- UI smoke suite: `make test-web` (CI runs it with `npm run check`). It is
-  a **smoke** suite: happy paths plus the odd special failure (read-only),
-  and it must stay under ~30 s. Don't add a spec per feature or bug; deeper
-  UI checks (frame times, reconnect vs snapshot) stay manual Playwright-MCP
-  passes.
+  board to a fresh `/v1/snapshot` after reconnects. Those two checks stay
+  manual Playwright-MCP passes.
+- UI smoke suite: `make test-web` (CI runs it with `npm run check`). It is a
+  release gate that must stay small (design.md §12):
+  - every main UI interaction once, on its happy path;
+  - failures only for conditions pinned on purpose (read-only, reconnect,
+    dependency cycle);
+  - a new UI interaction adds one step to the spec for its surface, not a new
+    spec;
+  - a bug fix adds no UI spec unless it is one of those pinned conditions;
+    otherwise its test belongs in Go or in the store logic;
+  - fully parallel on one shared server: each spec makes its own tickets and
+    asserts only on them, never on the shared board as a whole;
+  - under ~30 s.
 - Keep scratch data out of the repo: `data/` and `bin/` are gitignored; put
   throwaway workspaces in a temp dir.
 

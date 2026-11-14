@@ -891,6 +891,17 @@ draft above. Where they conflict, this section wins.
 - **Web UI:** SvelteKit + shadcn-svelte in `web/`, built into
   `internal/ui/dist` and embedded in `qt`. `cmd/qtsim` seeds realistic
   tickets and runs paced agents for development (`make dev`).
+- **The UI smoke suite is a release gate, not a test bed** (T-22, T-60).
+  `make test-web` (Playwright, `web/e2e/`, gated in CI) runs every main UI
+  interaction once on its happy path against a real `qt serve`, plus failures
+  only for conditions pinned on purpose: read-only, reconnect and a refused
+  dependency cycle. A new interaction adds one step to the spec for its
+  surface, not a new spec; a bug fix adds no UI spec unless it is one of those
+  pinned conditions, because its test belongs in Go (engine, API) or the store
+  logic. The suite runs fully parallel on one shared server and stays under
+  ~30 s, so every spec makes its own tickets and scopes its assertions to
+  them. Why: a gate that stays fast keeps being run; depth lives in the Go
+  tests, where it is cheap and exact.
 - **OpenAPI is generated, not written.** `internal/api/routes.go` is the one
   route table, a flat `[]route` literal: method, path, handler, scope, and
   the request/response types as zero values (`Body: claimReq{}`). The same

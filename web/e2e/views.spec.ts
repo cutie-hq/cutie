@@ -1,0 +1,60 @@
+import { expect, newTicket, panel, search, tag, test, tokens } from './fixtures';
+
+/*
+ * Views and navigation: list, graph, the /tickets/<id> deep link and the
+ * command palette, each once on its happy path. Policy: CLAUDE.md
+ * "Verifying changes". Every spec makes its own tickets and searches down to them.
+ */
+
+test.beforeEach(async ({ signIn }) => signIn(tokens.admin));
+
+test('the list renders, and a label filter narrows it', async ({ page, api }) => {
+	const t = tag();
+	await newTicket(api, { title: `Has the label ${t}`, labels: ['smoke:list'] });
+	await newTicket(api, { title: `Has none ${t}` });
+	const row = (title: string) => page.getByRole('button').filter({ hasText: title });
+
+	await page.goto('/list');
+	await search(page, t);
+	await expect(row(`Has the label ${t}`)).toBeVisible();
+	await expect(row(`Has none ${t}`)).toBeVisible();
+
+	await page.getByRole('button', { name: 'Labels' }).click();
+	await page.getByRole('option', { name: 'smoke:list' }).click();
+	await page.keyboard.press('Escape');
+	await expect(row(`Has none ${t}`)).toHaveCount(0);
+	await expect(row(`Has the label ${t}`)).toBeVisible();
+});
+
+test('the graph renders nodes and a dependency edge', async ({ page, api }) => {
+	const t = tag();
+	const b = await newTicket(api, { title: `Graph prerequisite ${t}` });
+	const a = await newTicket(api, { title: `Graph dependent ${t}`, depends_on: [b] });
+
+	await page.goto('/graph');
+	await search(page, t);
+	await expect(page.getByRole('button', { name: `${a} Graph dependent ${t}` })).toBeVisible();
+	await expect(page.getByRole('button', { name: `${b} Graph prerequisite ${t}` })).toBeVisible();
+	await expect(page.locator('path.edge').first()).toBeAttached();
+});
+
+test('a /tickets/<id> link opens the full ticket', async ({ page, api }) => {
+	const t = tag();
+	const id = await newTicket(api, { title: `Linked ${t}`, body: 'Reached by its link.' });
+
+	await page.goto(`/tickets/${id}`);
+	const full = page.getByRole('dialog', { name: id });
+	await expect(full.getByRole('textbox', { name: 'Title' })).toHaveValue(`Linked ${t}`);
+	await expect(full.getByText('Reached by its link.')).toBeVisible();
+});
+
+test('the command palette jumps to a ticket', async ({ page, api }) => {
+	const t = tag();
+	const id = await newTicket(api, { title: `Find me ${t}` });
+
+	await page.goto('/board');
+	await page.getByRole('button', { name: 'Command palette' }).click();
+	await page.getByPlaceholder('Jump to a ticket, or type a command').fill(id);
+	await page.getByRole('option', { name: new RegExp(`^${id} `) }).click();
+	await expect(panel(page, id)).toBeVisible();
+});

@@ -91,8 +91,15 @@
 	 * whatever the blurring click was aimed at.)
 	 */
 	function editor(field: DraftField) {
-		const saved = () => (field === 'title' ? t?.title : t?.body) ?? '';
+		const saved = (id = n) => {
+			const x = board.tickets.get(id);
+			return (field === 'title' ? x?.title : x?.body) ?? '';
+		};
 		const text = (v: string) => (field === 'title' ? v.trim() : v);
+		const closeIfClean = (id: number) => {
+			const d = drafts.get(id, field);
+			if (d && text(d.value) === saved(id)) drafts.close(id, field);
+		};
 		return {
 			get draft() {
 				return drafts.get(n, field);
@@ -127,7 +134,12 @@
 			},
 			/** Blur: a clean draft leaves edit mode; a dirty one stays until Save or Cancel. */
 			leave() {
-				if (this.draft && !this.dirty) drafts.close(n, field);
+				const id = n;
+				// A press elsewhere blurs the field at mousedown. Closing now would
+				// collapse the edit bar and move what that click is aimed at before
+				// it lands, so a clean draft waits for the button's release.
+				if (pointerHeld) addEventListener('pointerup', () => setTimeout(() => closeIfClean(id)), { once: true, capture: true });
+				else closeIfClean(id);
 			},
 			async save() {
 				const d = this.draft;
@@ -159,6 +171,20 @@
 		};
 	}
 	type Editor = ReturnType<typeof editor>;
+	// Capture phase: a target that stops propagation can't hide the press.
+	let pointerHeld = false;
+	$effect(() => {
+		const down = () => (pointerHeld = true);
+		const up = () => (pointerHeld = false);
+		addEventListener('pointerdown', down, true);
+		addEventListener('pointerup', up, true);
+		addEventListener('pointercancel', up, true);
+		return () => {
+			removeEventListener('pointerdown', down, true);
+			removeEventListener('pointerup', up, true);
+			removeEventListener('pointercancel', up, true);
+		};
+	});
 	const titleEd = editor('title');
 	const bodyEd = editor('body');
 

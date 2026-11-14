@@ -85,7 +85,10 @@
 	/**
 	 * Title and description edit with explicit Save / Cancel. The draft lives
 	 * in `drafts` (per ticket, for the session), so it survives blur, switching
-	 * tickets and the panel ↔ full toggle. Edit mode is "a draft exists".
+	 * tickets and the panel ↔ full toggle. Edit mode is "a draft exists": the
+	 * title's opens at its first keystroke, the description's at Edit. (Opened
+	 * on focus, the title's Save/Cancel bar would collapse on blur and move
+	 * whatever the blurring click was aimed at.)
 	 */
 	function editor(field: DraftField) {
 		const saved = () => (field === 'title' ? t?.title : t?.body) ?? '';
@@ -106,7 +109,8 @@
 				return !!d && text(d.value) !== saved();
 			},
 			get canSave() {
-				return this.dirty && !!text(this.value);
+				// A title can't be empty; a description can be cleared.
+				return this.dirty && (field === 'body' || !!text(this.value));
 			},
 			/** The saved value, when it changed elsewhere since editing began. */
 			get theirs() {
@@ -144,7 +148,8 @@
 					e.stopPropagation();
 					this.cancel();
 					el.blur();
-				} else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || (field === 'title' && !e.shiftKey))) {
+				} else if (e.key === 'Enter' && (field === 'title' || e.metaKey || e.ctrlKey)) {
+					// The title is one line: every Enter saves. The description takes ⌘/Ctrl.
 					e.preventDefault();
 					if (this.dirty && !this.canSave) return; // an empty title: stay and fix it
 					this.save();
@@ -258,7 +263,6 @@
 			readonly={!board.canWrite}
 			bind:value={() => titleEd.value, (v) => (titleEd.value = v)}
 			rows="1"
-			onfocus={() => titleEd.start()}
 			onblur={() => titleEd.leave()}
 			onkeydown={(e) => titleEd.keydown(e)}
 			class="w-full resize-none rounded-md border border-transparent bg-transparent px-1.5 py-1 [field-sizing:content] text-[19px] leading-snug font-semibold hover:border-hairline focus:border-signal focus:outline-none"

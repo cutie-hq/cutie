@@ -7,6 +7,8 @@ export type DraftField = 'title' | 'body';
 /** An unsaved edit: the text being typed and the saved value it started from. */
 export class Draft {
 	value = $state('');
+	/** It differs from where it started: an edit opened and left as it was is not unsaved work. */
+	changed = $derived.by(() => this.value !== this.base);
 	constructor(readonly base: string) {
 		this.value = base;
 	}
@@ -19,7 +21,7 @@ type Entry = Partial<Record<DraftField, Draft>>;
  * They outlive the ticket view (switching tickets, panel ↔ full view,
  * closing) and end only on Save or Cancel. Per-key signals: a card asking
  * "do I have a draft?" re-runs only when its own answer changes; typing
- * touches only `Draft.value`.
+ * touches only `Draft.value` (and `changed`, when it flips).
  */
 class Drafts {
 	#k = new Keyed<Entry>();
@@ -29,8 +31,10 @@ class Drafts {
 		return this.#k.get(n)?.[f];
 	}
 
+	/** The ticket holds a draft with changes typed into it. */
 	has(n: number) {
-		return this.#k.has(n);
+		const e = this.#k.get(n);
+		return !!(e?.title?.changed || e?.body?.changed);
 	}
 
 	/** Open a draft of `f` starting from its saved value (or return the open one). */
@@ -58,9 +62,9 @@ class Drafts {
 		}
 	}
 
-	/** Tickets still on the board that hold a draft. Not reactive: for the leave, sign-out and unload notices. */
+	/** Tickets still on the board that hold a changed draft. Not reactive: for the leave, sign-out and unload notices. */
 	tickets(): number[] {
-		return untrack(() => [...this.#open].filter((n) => board.tickets.has(n)));
+		return untrack(() => [...this.#open].filter((n) => board.tickets.has(n) && this.has(n)));
 	}
 
 	/** Discard every draft (signing out). */

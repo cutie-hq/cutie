@@ -105,6 +105,8 @@ test('after the connection drops, the board catches up without a reload', async 
 	await search(page, t);
 	await expect(card(page, id)).toBeVisible();
 	await expect(page.getByText('Live', { exact: true })).toBeVisible();
+	// A page reload would drop this marker, and would also show the new title.
+	await page.evaluate(() => ((window as { stayed?: boolean }).stayed = true));
 
 	down = true;
 	await context.setOffline(true);
@@ -117,4 +119,5 @@ test('after the connection drops, the board catches up without a reload', async 
 	await context.setOffline(false);
 	await expect(card(page, id)).toContainText(`After the drop ${t}`, { timeout: 10_000 });
 	await expect(page.getByText('Live', { exact: true })).toBeVisible();
+	expect(await page.evaluate(() => (window as { stayed?: boolean }).stayed)).toBe(true);
 });

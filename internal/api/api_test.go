@@ -239,6 +239,11 @@ func TestHTTPFlow(t *testing.T) {
 	if it := r.body["items"].([]any); len(it) != 1 || len(it[0].(map[string]any)) != 1 {
 		t.Fatalf("query fields=id: %s", r.raw)
 	}
+	// A word only in a comment finds its ticket.
+	r = e.do(e.agent, "GET", "/v1/tickets?q=keyed&fields=id", nil)
+	if it := r.body["items"].([]any); len(it) != 1 || it[0].(map[string]any)["id"] != "T-3" {
+		t.Fatalf("query comment text: %s", r.raw)
+	}
 
 	// Plan.
 	r = e.do(e.agent, "GET", "/v1/plan/T-1", nil)

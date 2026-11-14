@@ -181,7 +181,7 @@ export class MockBackend implements Backend {
 	/** The server's search cap: more matches than this is refused as too_broad. Lower it to exercise that path. */
 	searchCap = 10000;
 
-	/** The server's search, minus stemming: every query word prefixes a word of title or body (the server misses a half-typed word past its stem). */
+	/** The server's search, minus stemming: every query word prefixes a word of title, body or a comment (the server misses a half-typed word past its stem). */
 	async search(text: string): Promise<number[]> {
 		await sleep(40);
 		const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
@@ -189,7 +189,8 @@ export class MockBackend implements Backend {
 		if (!want.length) return [];
 		const out: number[] = [];
 		for (const t of this.tickets.values()) {
-			const have = words(`${t.title} ${t.body ?? ''}`);
+			const cs = this.comments_.get(t.n) ?? [];
+			const have = words(`${t.title} ${t.body ?? ''} ${cs.map((c) => c.body).join(' ')}`);
 			if (want.every((w) => have.some((h) => h.startsWith(w)))) out.push(t.n);
 		}
 		if (out.length > this.searchCap)

@@ -379,12 +379,12 @@ The one exception is the search box, since bodies are not in the snapshot.
 - Writes use the ordinary REST endpoints with `if_version` and are shown
   optimistically, rolled back if rejected.
 - The search box matches ids and titles locally as you type, and unions in
-  `GET /v1/tickets?q=` (full text over title and body, every word as a
+  `GET /v1/tickets?q=` (full text over title, body and comments, every word as a
   prefix, `fields=id`, all pages) 150 ms after typing stops. The index is
   porter-stemmed, so whole words and prefixes of their stem match, but a
   half-typed word that runs past its stem ("searchi") does not until it
   is finished. Typing aborts the request in flight; a change to a
-  ticket's text (live, or the user's own edit) re-runs the search, at
+  ticket's text or comments (live, or the user's own edit) re-runs the search, at
   most once a second per page of hits; a failing search is reported once
   per query. A search the server refuses as `too_broad` (over 10,000
   matches) shows "Too many matches — keep typing" at the end of the
@@ -550,7 +550,7 @@ draft above. Where they conflict, this section wins.
 | 6 | Body edits | Full replace. |
 | 7 | Leases | Claim TTL default 5 min, min 5 s, max 1 h; a heartbeat takes no TTL and renews by the lease's own length. Only the holder (or an admin) may heartbeat/release. Any writer may complete/advance; a status change releases the lease. |
 | 8 | Auth | Per-principal workspace API tokens (`qt_...`), sha256-hashed at rest, scopes read/write/admin. 30 s auth cache, so revocation takes up to 30 s. IdP later. |
-| 9 | Search | SQLite FTS5 (porter stemming), terms quoted so user input can't inject FTS syntax; `word*` for prefix. No semantic search. Capped at 10,000 matches (`store.SearchCap`, a constant): over the cap a search is refused with `too_broad` (422, hint: add words or a longer prefix), never answered with an arbitrary subset, so results and `total` are complete whenever they are returned. Status/label filters apply in memory after FTS, so a broad term with a narrow filter can still be refused; accepted, and filters are not pushed into SQL. |
+| 9 | Search | SQLite FTS5 (porter stemming), terms quoted so user input can't inject FTS syntax; `word*` for prefix. Indexes title, body and comments: `tickets_fts` and `comments_fts` (migration 0005, which backfills existing comments), external-content tables kept in step by triggers, so a deleted comment or ticket leaves the index with its row. Words AND across the whole ticket: each must appear in its title, body or any comment, and a comment hit returns the ticket. A hit doesn't say where it matched (that would cost a lookup per hit; read the ticket with `+comments`). The index derives from the `comments` table, not the log, so `qt admin verify` compares comment rows, not the index. No semantic search. Capped at 10,000 matches (`store.SearchCap`, a constant): over the cap a search is refused with `too_broad` (422, hint: add words or a longer prefix), never answered with an arbitrary subset, so results and `total` are complete whenever they are returned. Status/label filters apply in memory after FTS, so a broad term with a narrow filter can still be refused; accepted, and filters are not pushed into SQL. |
 | 10 | UI | None in v1; a web admin (board + list, live over WebSocket) was added afterwards — see §6.6. |
 
 ### Additional semantics

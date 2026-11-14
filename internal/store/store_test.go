@@ -145,6 +145,15 @@ func TestRoundTripAndReplay(t *testing.T) {
 	if _, err := db.Search(context.Background(), `"OR NEAR(`); err != nil {
 		t.Fatalf("hostile query should be quoted, got %v", err)
 	}
+	// Comments are searchable, and words AND across the whole ticket: a
+	// title word with a comment word finds it, as prefixes too. A word with
+	// nothing to index ("—") is ignored, not a match for nothing.
+	for _, q := range []string{"expiry", "session expiry", "sess* expir*", "session — expiry"} {
+		if hits, err := db.Search(context.Background(), q); err != nil || hits.GetCardinality() != 1 || !hits.Contains(3) {
+			t.Fatalf("search %q = %v, %v", q, hits.ToArray(), err)
+		}
+	}
+	ftsIntact(t, db)
 	evs, err := db.EventsSince(context.Background(), 3, 2)
 	if err != nil || len(evs) != 2 || evs[0].Seq != 4 {
 		t.Fatalf("EventsSince = %+v, %v", evs, err)
@@ -266,10 +275,17 @@ func TestDeleteRoundTrip(t *testing.T) {
 	if string(cj) != string(rj) || len(comments) != 1 || comments[0].ID != keep {
 		t.Fatalf("comments: stored %s, replayed %s", cj, rj)
 	}
-	hits, err := db.Search(context.Background(), "zebra")
-	if err != nil || !hits.IsEmpty() {
-		t.Fatalf("deleted ticket still searchable: %v %v", hits.ToArray(), err)
+	// Deleted comments, and a deleted ticket's, leave the index.
+	for _, q := range []string{"zebra", "goes", "dropped", "fleeting"} {
+		hits, err := db.Search(context.Background(), q)
+		if err != nil || !hits.IsEmpty() {
+			t.Fatalf("%q still searchable after delete: %v %v", q, hits.ToArray(), err)
+		}
 	}
+	if hits, err := db.Search(context.Background(), "stays"); err != nil || !hits.Contains(y) || hits.GetCardinality() != 1 {
+		t.Fatalf("kept comment: %v %v", hits.ToArray(), err)
+	}
+	ftsIntact(t, db)
 	// x was the newest ticket; after a reload its id is still not reused,
 	// and comment ids keep counting.
 	if n := create(engine.CreateInput{Title: "next"}); n != x+1 {
@@ -293,6 +309,41 @@ func TestDeleteRoundTrip(t *testing.T) {
 	if err := delAs(alice.Name); err != nil {
 		t.Fatalf("author after reload: %v", err)
 	}
+}
+
+// ftsIntact runs FTS5's integrity check on both indexes, against their
+// content tables.
+func ftsIntact(t *testing.T, db *DB) {
+	t.Helper()
+	for _, tbl := range []string{"tickets_fts", "comments_fts"} {
+		if _, err := db.w.Exec(`INSERT INTO ` + tbl + `(` + tbl + `, rank) VALUES ('integrity-check', 1)`); err != nil {
+			t.Fatalf("%s: %v", tbl, err)
+		}
+	}
+}
+
+// Migration 0005 indexes the comments a workspace already has.
+func TestCommentIndexBackfill(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "w.db")
+	db, tn := open(t, path)
+	project(t, tn, "T", "Main")
+	r := do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Create(&engine.CreateInput{Title: "old"}) })
+	n := num(r.Value.(*engine.WriteResult).ID)
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Comment(n, "walrus sighting") })
+	tn.Close()
+	// Back to a pre-T-40 database: no comment index, schema 4.
+	if _, err := db.w.Exec(`DROP TABLE comments_fts; DROP TRIGGER comments_fts_ai; DROP TRIGGER comments_fts_ad; PRAGMA user_version = 4`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	db, tn = open(t, path)
+	defer db.Close()
+	defer tn.Close()
+	if hits, err := db.Search(context.Background(), "walrus"); err != nil || !hits.Contains(n) || hits.GetCardinality() != 1 {
+		t.Fatalf("backfilled search: %v %v", hits.ToArray(), err)
+	}
+	ftsIntact(t, db)
 }
 
 // A search returns every match up to SearchCap; over it, it is refused with

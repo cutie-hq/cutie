@@ -301,7 +301,7 @@ type queryIn struct {
 	Parent   string   `json:"parent,omitempty" jsonschema:"direct children of this ticket"`
 	Ready    *bool    `json:"ready,omitempty" jsonschema:"claimable now"`
 	Blocked  *bool    `json:"blocked,omitempty" jsonschema:"has unfinished dependencies"`
-	Text     string   `json:"text,omitempty" jsonschema:"full-text search over title and body; word* for prefix; over 10,000 matches is too_broad"`
+	Text     string   `json:"text,omitempty" jsonschema:"full-text search over title, body and comments; word* for prefix; over 10,000 matches is too_broad"`
 	Fields   string   `json:"fields,omitempty"`
 	Order    string   `json:"order,omitempty" jsonschema:"n (oldest first, default), -n, or priority"`
 	Cursor   string   `json:"cursor,omitempty"`

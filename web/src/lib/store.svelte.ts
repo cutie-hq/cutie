@@ -225,7 +225,7 @@ class BoardStore {
 
 	// filters
 	#q = $state('');
-	/** The search box. Setting it schedules a server full-text search (title and body). */
+	/** The search box. Setting it schedules a server full-text search (title, body and comments). */
 	get q() {
 		return this.#q;
 	}
@@ -494,7 +494,7 @@ class BoardStore {
 		for (const c of cs) text = this.apply(c) || text;
 		this.seq = cs[cs.length - 1].seq;
 		this.rev++;
-		// A new ticket or an edited title/body may change what the search matches.
+		// A new ticket, an edited title/body or a comment may change what the search matches.
 		if (text) this.search(true);
 
 		if (from.size) {
@@ -503,7 +503,7 @@ class BoardStore {
 		}
 	}
 
-	/** Apply one change; true when it added a ticket or changed a title or body. */
+	/** Apply one change; true when it added a ticket, changed a title or body, or added or deleted a comment. */
 	private apply(c: Change): boolean {
 		let text = false;
 		if (c.ticket) {
@@ -522,6 +522,8 @@ class BoardStore {
 		}
 		if (c.comment) this.bump(c.comment.n);
 		if (c.deletedComment) this.bump(c.deletedComment.n);
+		// Comments are searched too.
+		if (c.comment || c.deletedComment) text = true;
 		if (c.deleted !== undefined) this.forget(c.deleted, c.actor !== this.me);
 		if (c.statuses) this.statuses = c.statuses;
 		if (c.projects) this.setProjects(c.projects);

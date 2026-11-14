@@ -651,8 +651,9 @@ func (db *DB) Comments(ctx context.Context, n uint32, limit int) ([]model.Commen
 }
 
 // SearchCap is the most matches a full-text search returns; a search
-// matching more is refused rather than truncated. It also bounds the scan:
-// FTS5 stops after SearchCap+1 matches.
+// matching more is refused rather than truncated. FTS5 stops returning
+// rows after SearchCap+1, though a prefix term's postings are read in full
+// first.
 const SearchCap = 10000
 
 // Search runs a full-text query over title, body and comments, returning

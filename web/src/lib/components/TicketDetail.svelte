@@ -1,10 +1,11 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import * as Select from '$lib/components/ui/select';
 	import { Button } from '$lib/components/ui/button';
 	import { Textarea } from '$lib/components/ui/textarea';
 	import { board } from '$lib/store.svelte';
-	import { drafts, type DraftField } from '$lib/drafts.svelte';
+	import { drafts, editForm, commentForm, type DraftField } from '$lib/drafts.svelte';
+	import { unkept, when } from '$lib/stash';
 	import { fmtId, PRIORITIES, statusLabel, type Change, type Comment } from '$lib/types';
 	import { ago } from '$lib/utils';
 	import LabelPicker from './LabelPicker.svelte';
@@ -13,6 +14,7 @@
 	import PriorityGlyph from './PriorityGlyph.svelte';
 	import Markdown from './Markdown.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
+	import DraftReview from './DraftReview.svelte';
 	import EpicProgress from './EpicProgress.svelte';
 	import { graph } from '$lib/graph/state.svelte';
 	import Crosshair from '@lucide/svelte/icons/crosshair';
@@ -84,32 +86,52 @@
 
 	/**
 	 * Title and description edit with explicit Save / Cancel. The draft lives
-	 * in `drafts` (per ticket, for the session), so it survives blur, switching
-	 * tickets and the panel ↔ full toggle. Edit mode is "a draft exists": the
-	 * title's opens at its first keystroke, the description's at Edit. (Opened
-	 * on focus, the title's Save/Cancel bar would collapse on blur and move
-	 * whatever the blurring click was aimed at.)
+	 * in `drafts` (per ticket, stored in this browser), so it survives blur,
+	 * switching tickets, the panel ↔ full toggle and a reload. Edit mode is "an
+	 * open draft": the title's opens at its first keystroke, the description's
+	 * at Edit. (Opened on focus, the title's Save/Cancel bar would collapse on
+	 * blur and move whatever the blurring click was aimed at.)
+	 *
+	 * A draft restored from storage is compared with the field, never the
+	 * ticket version (agents bump that constantly): unchanged, it reopens in
+	 * edit mode; changed, it is parked behind a banner. Save sends only while
+	 * the field still holds the draft's base; otherwise the user must choose
+	 * Replace.
 	 */
 	function editor(field: DraftField) {
 		const saved = (id = n) => {
 			const x = board.tickets.get(id);
 			return (field === 'title' ? x?.title : x?.body) ?? '';
 		};
+		const loaded = () => field === 'title' || bodyLoaded;
 		const text = (v: string) => (field === 'title' ? v.trim() : v);
 		const closeIfClean = (id: number) => {
 			const d = drafts.get(id, field);
-			if (d && text(d.value) === saved(id)) drafts.close(id, field);
+			if (d && !d.parked && !d.restored && text(d.value) === saved(id)) drafts.close(id, field);
 		};
 		return {
+			field,
 			get draft() {
 				return drafts.get(n, field);
 			},
+			/** Open in edit mode: a draft that isn't waiting on its comparison or parked behind the banner. */
+			get editing() {
+				const d = this.draft;
+				return !!d && !d.restored && !d.parked;
+			},
+			get parked() {
+				return !!this.draft?.parked;
+			},
+			get saved() {
+				return saved();
+			},
 			get value() {
-				return this.draft?.value ?? saved();
+				return this.editing ? this.draft!.value : saved();
 			},
 			set value(v: string) {
-				const d = this.draft ?? this.start();
-				if (d) d.value = v;
+				if (this.draft && !this.editing) return; // parked: Review or Discard first
+				if (!this.draft && !this.start()) return;
+				drafts.edit(n, field, v);
 			},
 			get dirty() {
 				const d = this.draft;
@@ -117,20 +139,40 @@
 			},
 			get canSave() {
 				// A title can't be empty; a description can be cleared.
-				return this.dirty && (field === 'body' || !!text(this.value));
+				return this.dirty && (field === 'body' || !!text(this.draft!.value));
 			},
-			/** The saved value, when it changed elsewhere since editing began. */
+			/** The saved value, when it changed elsewhere since editing began: Save becomes an explicit Replace. */
 			get theirs() {
 				const d = this.draft;
 				const s = saved();
 				return d && s !== d.base && s !== text(d.value) ? s : undefined;
 			},
+			/** Not kept across a reload (too big, or no storage), and why. */
+			get unkept() {
+				return this.draft ? unkept.get(editForm(n, field)) : undefined;
+			},
+			/** Compare a restored draft with the field, once its value is known. */
+			resolve() {
+				const d = this.draft;
+				if (!d?.restored || !loaded()) return;
+				const s = saved();
+				const id = n;
+				untrack(() => {
+					if (s === text(d.value)) return drafts.close(id, field); // already saved, here or elsewhere
+					d.restored = false;
+					d.parked = s !== d.base;
+				});
+			},
 			start() {
-				if (!board.canWrite || !t || (field === 'body' && !bodyLoaded)) return;
+				if (!board.canWrite || !t || !loaded()) return;
 				return drafts.open(n, field, saved());
 			},
 			cancel() {
 				drafts.close(n, field);
+			},
+			/** Carry on from the draft over the field's current value (Review → Edit my version). */
+			rebase() {
+				drafts.rebase(n, field, saved());
 			},
 			/** Blur: a clean draft leaves edit mode; a dirty one stays until Save or Cancel. */
 			leave() {
@@ -141,11 +183,14 @@
 				if (pointerHeld) addEventListener('pointerup', () => setTimeout(() => closeIfClean(id)), { once: true, capture: true });
 				else closeIfClean(id);
 			},
-			async save() {
+			/** Save; `replace` overwrites a field that changed since the draft began, and only then. */
+			async save(replace = false) {
 				const d = this.draft;
 				if (!d) return;
 				if (!this.dirty) return drafts.close(n, field);
 				if (!this.canSave) return;
+				// Re-check the base now: a stale draft never silently clobbers a newer edit.
+				if (saved() !== d.base && !replace) return;
 				const id = n;
 				drafts.close(id, field);
 				const ok = await board.patch(id, field === 'title' ? { title: text(d.value) } : { body: d.value });
@@ -156,14 +201,16 @@
 				const el = e.currentTarget as HTMLElement;
 				if (e.key === 'Escape') {
 					// Esc cancels this field's edit only: it must not also close the panel or the full view.
+					// A parked draft is discarded only from its banner.
 					e.preventDefault();
 					e.stopPropagation();
-					this.cancel();
+					if (!this.parked) this.cancel();
 					el.blur();
 				} else if (e.key === 'Enter' && (field === 'title' || e.metaKey || e.ctrlKey)) {
 					// The title is one line: every Enter saves. The description takes ⌘/Ctrl.
 					e.preventDefault();
 					if (this.dirty && !this.canSave) return; // an empty title: stay and fix it
+					if (this.theirs !== undefined) return; // changed elsewhere: only the Replace button overwrites
 					this.save();
 					el.blur();
 				}
@@ -187,6 +234,17 @@
 	});
 	const titleEd = editor('title');
 	const bodyEd = editor('body');
+	$effect(() => {
+		titleEd.resolve();
+		bodyEd.resolve();
+	});
+	let reviewing = $state<Editor | null>(null);
+	/** Close Review, then act on the editor it showed. */
+	function settle(act: (ed: Editor) => void) {
+		const ed = reviewing;
+		reviewing = null;
+		if (ed) act(ed);
+	}
 
 	// The description shows rendered markdown; writers switch to the raw text to edit it.
 	let bodyEl = $state<HTMLTextAreaElement | null>(null);
@@ -199,7 +257,8 @@
 	let tab = $state<'comments' | 'history'>('comments');
 	let comments = $state.raw<Comment[]>([]);
 	let history = $state.raw<Change[]>([]);
-	let draft = $state('');
+	// The comment being written: per ticket, kept across a reload until posted or discarded.
+	const draft = $derived(drafts.comment(n));
 	let posting = $state(false);
 
 	$effect(() => {
@@ -215,11 +274,14 @@
 	}
 
 	async function post() {
-		if (!draft.trim() || posting) return;
+		const id = n;
+		const text = draft;
+		if (!text.trim() || posting) return;
 		posting = true;
 		try {
-			await board.backend.addComment(n, draft);
-			draft = '';
+			await board.backend.addComment(id, text);
+			// Text typed while it posted is a new draft: keep it.
+			if (drafts.comment(id) === text) drafts.setComment(id, '');
 		} catch (e) {
 			board.fail(e, n);
 		} finally {
@@ -286,16 +348,16 @@
 			</nav>
 		{/if}
 		<textarea
-			readonly={!board.canWrite}
+			readonly={!board.canWrite || titleEd.parked}
 			bind:value={() => titleEd.value, (v) => (titleEd.value = v)}
 			rows="1"
 			onblur={() => titleEd.leave()}
 			onkeydown={(e) => titleEd.keydown(e)}
 			class="w-full resize-none rounded-md border border-transparent bg-transparent px-1.5 py-1 [field-sizing:content] text-[19px] leading-snug font-semibold hover:border-hairline focus:border-signal focus:outline-none"
-			class:!border-signal={titleEd.draft}
+			class:!border-signal={titleEd.editing}
 			aria-label="Title"
 		></textarea>
-		{#if titleEd.draft}<div class="px-1.5">{@render editBar(titleEd)}</div>{/if}
+		{#if titleEd.editing}<div class="px-1.5">{@render editBar(titleEd)}</div>{:else if titleEd.parked}<div class="px-1.5">{@render parkedBar(titleEd)}</div>{/if}
 
 		{#if graph.mounted}
 			<div class="mt-2 flex flex-wrap gap-1.5 px-1.5">
@@ -578,18 +640,41 @@
 		<!-- Shared by the title and the description while either holds a draft. -->
 		{#if ed.theirs !== undefined}
 			<div class="mt-1.5 rounded-md bg-muted px-3 py-2 text-[12.5px]">
-				<p class="text-muted-ink">Changed elsewhere since you started editing. Save replaces it; Cancel keeps it:</p>
+				<p class="text-muted-ink">Changed elsewhere since you started editing. Replace overwrites it; {ed.draft?.from ? 'Discard' : 'Cancel'} keeps it:</p>
 				<p class="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap">{ed.theirs}</p>
 			</div>
 		{/if}
 		<div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px]">
 			{#if ed.dirty}
-				<span class="inline-flex items-center gap-1 font-medium text-signal"><PencilLine class="size-3.5" />Unsaved draft</span>
+				<span class="inline-flex items-center gap-1 font-medium text-signal"
+					><PencilLine class="size-3.5" />Unsaved draft{#if ed.draft?.from}{` · from ${when(ed.draft.from)}`}{/if}</span
+				>
+			{/if}
+			{#if ed.unkept}
+				<span class="text-expiring">{ed.unkept === 'too-big' ? 'Too large to keep across a reload' : 'Browser storage unavailable: lost on reload'}</span>
 			{/if}
 			<span class="text-muted-ink">⌘↵ to save · Esc to cancel</span>
 			<div class="ml-auto flex gap-2">
-				<Button size="sm" variant="outline" onclick={() => ed.cancel()}>Cancel</Button>
-				<Button size="sm" disabled={!ed.canSave} onclick={() => ed.save()}>Save</Button>
+				<Button size="sm" variant="outline" onclick={() => ed.cancel()}>{ed.draft?.from ? 'Discard' : 'Cancel'}</Button>
+				{#if ed.theirs !== undefined}
+					<Button size="sm" disabled={!ed.canSave} onclick={() => ed.save(true)}>Replace</Button>
+				{:else}
+					<Button size="sm" disabled={!ed.canSave} onclick={() => ed.save()}>Save</Button>
+				{/if}
+			</div>
+		</div>
+	{/snippet}
+
+	{#snippet parkedBar(ed: Editor)}
+		<!-- A restored draft whose field changed since: never opened over the newer value. -->
+		<div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border border-signal/40 bg-muted px-3 py-2 text-[12.5px]" role="status">
+			<PencilLine class="size-3.5 shrink-0 text-signal" />
+			<span class="min-w-0 flex-1"
+				>You have an unsaved edit from {when(ed.draft?.from ?? 0)}, made before this {ed.field === 'title' ? 'title' : 'description'} changed.</span
+			>
+			<div class="flex gap-2">
+				<Button size="sm" variant="outline" onclick={() => ed.cancel()}>Discard</Button>
+				<Button size="sm" onclick={() => (reviewing = ed)}>Review</Button>
 			</div>
 		</div>
 	{/snippet}
@@ -601,7 +686,8 @@
 				<button class="ml-auto text-[12.5px] text-muted-ink hover:text-ink" onclick={editBody}>Edit</button>
 			{/if}
 		</div>
-		{#if bodyEd.draft}
+		{#if bodyEd.parked}{@render parkedBar(bodyEd)}<div class="mt-2"></div>{/if}
+		{#if bodyEd.editing}
 			<textarea
 				bind:this={bodyEl}
 				bind:value={() => bodyEd.value, (v) => (bodyEd.value = v)}
@@ -616,7 +702,7 @@
 			<p class="text-[13.5px] text-muted-ink">Loading...</p>
 		{:else if t.body}
 			<Markdown text={t.body} class="text-[13.5px] leading-relaxed" />
-		{:else if board.canWrite}
+		{:else if board.canWrite && !bodyEd.draft}
 			<button
 				class="w-full rounded-md border border-dashed border-hairline px-3 py-3 text-left text-[13.5px] text-muted-ink hover:border-muted-ink/40 hover:text-ink"
 				onclick={editBody}>Add the spec an agent needs to do this work.</button
@@ -659,7 +745,7 @@
 			{#if board.canWrite}
 			<div class="mt-4">
 				<Textarea
-					bind:value={draft}
+					bind:value={() => draft, (v) => drafts.setComment(n, v)}
 					rows={3}
 					placeholder="Leave a note for the next agent or person"
 					onkeydown={(e) => {
@@ -667,7 +753,11 @@
 					}}
 				/>
 				<div class="mt-2 flex items-center justify-end gap-3 text-[12px] text-muted-ink">
+					{#if unkept.get(commentForm(n))}<span class="mr-auto text-expiring"
+							>{unkept.get(commentForm(n)) === 'too-big' ? 'Too large to keep across a reload' : 'Browser storage unavailable: lost on reload'}</span
+						>{/if}
 					<span>⌘↵ to post</span>
+					{#if draft}<Button size="sm" variant="outline" onclick={() => drafts.setComment(n, '')}>Discard</Button>{/if}
 					<Button size="sm" disabled={!draft.trim() || posting} onclick={post}>Comment</Button>
 				</div>
 			</div>
@@ -723,4 +813,24 @@
 		confirmLabel="Delete comment"
 		onconfirm={deleteComment}
 	/>
+	{#if reviewing?.draft}
+		{@const ed = reviewing}
+		<DraftReview
+			open={true}
+			label={ed.field === 'title' ? 'title' : 'description'}
+			current={ed.saved}
+			draft={ed.draft!}
+			onclose={() => (reviewing = null)}
+			onreplace={() => settle((e) => e.save(true))}
+			onedit={() =>
+				settle(async (e) => {
+					e.rebase();
+					if (e.field === 'body') {
+						await tick();
+						bodyEl?.focus();
+					}
+				})}
+			ondiscard={() => settle((e) => e.cancel())}
+		/>
+	{/if}
 {/if}

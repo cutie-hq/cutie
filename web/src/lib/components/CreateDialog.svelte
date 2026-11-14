@@ -6,6 +6,8 @@
 	import { Input } from '$lib/components/ui/input';
 	import { Textarea } from '$lib/components/ui/textarea';
 	import { board } from '$lib/store.svelte';
+	import { drafts } from '$lib/drafts.svelte';
+	import { when } from '$lib/stash';
 	import { PRIORITIES, statusLabel, type Priority } from '$lib/types';
 	import LabelPicker from './LabelPicker.svelte';
 	import PriorityGlyph from './PriorityGlyph.svelte';
@@ -22,11 +24,64 @@
 
 	const st = $derived(board.statusById.get(Number(status)));
 	const proj = $derived(board.projectById.get(Number(project)));
-	// Each time it opens: the project in view, else the first. Only on open: a
-	// project change while it is open must not swap the one the user chose.
+	const hasText = $derived(!!(title.trim() || body.trim()));
+
+	/*
+	 * The form is a draft, kept in this browser while its title or body holds
+	 * text: it survives closing the dialog and a reload, until Create or
+	 * Discard. `last` is what was stored, so opening alone doesn't rewrite it.
+	 */
+	let restoredAt = $state(0);
+	let last = '';
+	const form = () => ({ project, title, body, status, priority, labels: [...labels] });
+
+	// Each time it opens: a draft's project, else the one in view, else the
+	// first. Only on open: a project change while it is open must not swap the
+	// one the user chose.
 	$effect(() => {
-		if (board.creating) untrack(() => (project = String(board.currentProject ?? board.projects[0]?.id ?? '')));
+		if (!board.creating) return;
+		untrack(() => {
+			if (!hasText) {
+				const r = drafts.takeNewTicket();
+				if (r && restore(r)) return;
+			}
+			if (!hasText || !board.projectById.has(Number(project))) project = String(board.currentProject ?? board.projects[0]?.id ?? '');
+		});
 	});
+
+	$effect(() => {
+		const data = form();
+		if (!board.creating) return;
+		const json = JSON.stringify(data);
+		if (json === last) return;
+		last = json;
+		untrack(() => drafts.setNewTicket(data));
+	});
+
+	/** Fill the form from a stored draft; whatever no longer exists falls back to the defaults. */
+	function restore(r: Record<string, unknown>): boolean {
+		if (typeof r.title !== 'string' || typeof r.body !== 'string') return false;
+		title = r.title;
+		body = r.body;
+		const p = String(r.project);
+		project = board.projectById.has(Number(p)) ? p : String(board.currentProject ?? board.projects[0]?.id ?? '');
+		if (board.statusById.has(Number(r.status))) status = String(r.status);
+		if (PRIORITIES.includes(r.priority as Priority)) priority = r.priority as Priority;
+		if (Array.isArray(r.labels)) labels = r.labels.filter((l): l is string => typeof l === 'string');
+		restoredAt = typeof r.at === 'number' ? r.at : 0;
+		last = JSON.stringify(form());
+		return true;
+	}
+
+	function discard() {
+		title = '';
+		body = '';
+		labels = [];
+		priority = 2;
+		status = '1';
+		restoredAt = 0;
+		drafts.setNewTicket(form());
+	}
 
 	async function submit(e: Event | null = null) {
 		e?.preventDefault();
@@ -37,6 +92,8 @@
 		if (!t) return;
 		title = '';
 		body = '';
+		restoredAt = 0;
+		drafts.setNewTicket(form());
 		if (!another) board.creating = false;
 	}
 </script>
@@ -117,6 +174,10 @@
 				<label class="mr-auto inline-flex items-center gap-2 text-[12.5px] text-muted-ink">
 					<input type="checkbox" bind:checked={another} class="accent-[var(--signal)]" /> Create another
 				</label>
+				{#if hasText}
+					{#if restoredAt}<span class="text-[12px] text-muted-ink">Draft from {when(restoredAt)}</span>{/if}
+					<Button type="button" variant="outline" onclick={discard}>Discard draft</Button>
+				{/if}
 				<Button type="submit" disabled={!title.trim() || saving}>Create ticket</Button>
 			</Dialog.Footer>
 		</form>

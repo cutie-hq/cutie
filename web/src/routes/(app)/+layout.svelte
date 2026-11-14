@@ -5,6 +5,7 @@
 	import { fmtId, linkedId, parseId } from '$lib/types';
 	import { board } from '$lib/store.svelte';
 	import { drafts } from '$lib/drafts.svelte';
+	import { unkept } from '$lib/stash';
 	import { toast } from 'svelte-sonner';
 	import { HttpBackend } from '$lib/backend/http';
 	import { onKey } from '$lib/keys';
@@ -43,10 +44,17 @@
 	});
 
 	/*
-	 * Unsaved title/description drafts live in memory for the session. Leaving
-	 * a ticket that holds one (opening another, closing it) keeps the draft and
-	 * says so; reloading or closing the tab would lose it, so the browser asks.
+	 * Unsaved drafts (title, description, comment, new ticket) are kept in this
+	 * browser and survive a reload: load them once the board (workspace and
+	 * principal) is known. Leaving a ticket that holds an edit draft (opening
+	 * another, closing it) keeps the draft and says so. Only a draft held in
+	 * memory (too big to store, or no storage) makes the browser ask before
+	 * unloading.
 	 */
+	$effect(() => {
+		if (board.ready) untrack(() => drafts.boot());
+	});
+
 	let lastOpen: number | null = null;
 	$effect(() => {
 		const cur = board.open;
@@ -61,7 +69,7 @@
 	});
 
 	function onBeforeUnload(e: BeforeUnloadEvent) {
-		if (!drafts.tickets().length) return;
+		if (!unkept.size) return;
 		e.preventDefault();
 		e.returnValue = '';
 	}

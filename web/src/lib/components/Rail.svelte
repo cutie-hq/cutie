@@ -10,7 +10,8 @@
 	import Sun from '@lucide/svelte/icons/sun';
 	import Command from '@lucide/svelte/icons/command';
 	import LogOut from '@lucide/svelte/icons/log-out';
-	import { drafts } from '$lib/drafts.svelte';
+	import { drafts, NEW_TICKET } from '$lib/drafts.svelte';
+	import { clearPrincipal } from '$lib/stash';
 	import { fmtId } from '$lib/types';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 
@@ -25,11 +26,21 @@
 		if (p === '/settings' || p.startsWith('/tickets/')) goto(`/${board.lastView}`);
 	}
 
-	// Drafts are in memory only: signing out would drop them, so ask first.
-	let unsaved = $state<number[]>([]);
+	/*
+	 * Signing out discards this principal's drafts, from this tab and from the
+	 * browser's storage (a shared machine must not keep them), so ask first
+	 * when there are any. A session that merely expires keeps them.
+	 */
+	let unsaved = $state<string[]>([]);
 	function signOut() {
-		unsaved = drafts.tickets();
-		if (!unsaved.length) board.signOut();
+		const ids = new Set([...drafts.tickets(), ...drafts.commented()]);
+		unsaved = [...[...ids].sort((a, b) => a - b).map(fmtId), ...(drafts.newTicket ? ['a new ticket'] : [])];
+		if (!unsaved.length) discardAndSignOut();
+	}
+	async function discardAndSignOut() {
+		drafts.clear();
+		clearPrincipal();
+		await board.signOut();
 	}
 </script>
 
@@ -104,11 +115,10 @@
 <ConfirmDialog
 	bind:open={() => unsaved.length > 0, (o) => !o && (unsaved = [])}
 	title="Sign out and discard unsaved drafts?"
-	description="{unsaved.map(fmtId).join(', ')} {unsaved.length === 1 ? 'has' : 'have'} unsaved changes. Signing out discards them."
+	description="{unsaved.join(', ')} {unsaved.length === 1 ? 'has' : 'have'} unsaved changes. Signing out discards them, here and in this browser's storage."
 	confirmLabel="Discard and sign out"
 	onconfirm={async () => {
-		drafts.clear();
-		await board.signOut();
+		await discardAndSignOut();
 		return true;
 	}}
 />

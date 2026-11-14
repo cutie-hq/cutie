@@ -295,6 +295,9 @@ func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) error {
 	if !sameOrigin(r) {
 		return errCrossSite
 	}
+	if err := decode(r, &struct{}{}); err != nil {
+		return err
+	}
 	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	w.WriteHeader(http.StatusNoContent)
 	return nil
@@ -653,6 +656,10 @@ func (s *Server) complete(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) deleteTicket(w http.ResponseWriter, r *http.Request) error {
+	// DELETEs take no body: a guard sent there is an unknown field, not missing.
+	if err := decode(r, &struct{}{}); err != nil {
+		return err
+	}
 	var v *uint64
 	var err error
 	if q := r.URL.Query().Get("if_version"); q != "" {
@@ -675,6 +682,9 @@ func (s *Server) deleteTicket(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) deleteComment(w http.ResponseWriter, r *http.Request) error {
+	if err := decode(r, &struct{}{}); err != nil {
+		return err
+	}
 	id, err := strconv.ParseUint(r.PathValue("comment"), 10, 64)
 	if err != nil || id == 0 {
 		return model.Invalid("comment must be a comment id (a positive number)")
@@ -950,6 +960,9 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) error {
+	if err := decode(r, &struct{}{}); err != nil {
+		return err
+	}
 	prefix := r.PathValue("prefix")
 	if _, err := s.Svc.Write(r.Context(), actor(r), model.ScopeAdmin, idem(r), func(tx *engine.Tx) (any, error) {
 		return nil, tx.DeleteProject(prefix)
@@ -1083,6 +1096,9 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request) error {
+	if err := decode(r, &struct{}{}); err != nil {
+		return err
+	}
 	a := actor(r)
 	if err := s.Svc.Ctl.RevokeToken(a.Workspace, r.PathValue("id")); err != nil {
 		return err

@@ -112,8 +112,18 @@ func TestOpenAPIConformance(t *testing.T) {
 		return r
 	}
 	same := []string{"Sec-Fetch-Site", "same-origin"}
+	// noBody checks that a body-less route rejects a body field rather than
+	// ignoring it (T-37, T-61).
+	noBody := func(tok, method, path, field string, hdr ...string) {
+		t.Helper()
+		r := e.do(tok, method, path, `{"`+field+`":1}`, hdr...)
+		if r.code != 400 || !strings.Contains(r.raw, `unknown field \"`+field+`\"`) {
+			t.Fatalf("%s %s with a %s body: got %d %s, want 400 unknown field", method, path, field, r.code, r.raw)
+		}
+	}
 
 	call("POST /v1/session", "", "/v1/session", fmt.Sprintf(`{"token":%q}`, e.agent), 200, same...)
+	noBody("", "DELETE", "/v1/session", "x", same...)
 	call("DELETE /v1/session", "", "/v1/session", "", 204, same...)
 	call("GET /v1/me", e.agent, "/v1/me", "", 200)
 	call("GET /v1/skills", e.read, "/v1/skills", "", 200)
@@ -179,6 +189,7 @@ func TestOpenAPIConformance(t *testing.T) {
 	cid := strconv.Itoa(int(r.body["comment"].(float64)))
 	call("DELETE /v1/tickets/{id}/comments/{comment}", e.read, "/v1/tickets/T-5/comments/"+cid, "", 403)
 	call("DELETE /v1/tickets/{id}/comments/{comment}", e.agent, "/v1/tickets/T-5/comments/"+cid, "", 403)
+	noBody(e.admin, "DELETE", "/v1/tickets/T-5/comments/"+cid, "x")
 	call("DELETE /v1/tickets/{id}/comments/{comment}", e.admin, "/v1/tickets/T-5/comments/"+cid, "", 200)
 	r = call("POST /v1/tickets/{id}/comments", e.agent, "/v1/tickets/T-5/comments", `{"body":"typo"}`, 201)
 	cid = strconv.Itoa(int(r.body["comment"].(float64)))
@@ -188,6 +199,8 @@ func TestOpenAPIConformance(t *testing.T) {
 	call("DELETE /v1/tickets/{id}", e.admin, "/v1/tickets/T-5", "", 400)
 	call("DELETE /v1/tickets/{id}", e.admin, "/v1/tickets/T-3?if_version=1", "", 409) // has a child
 	call("DELETE /v1/tickets/{id}", e.admin, "/v1/tickets/T-5?if_version=2", "", 409)
+	// The guard goes in the query (or If-Match); in the body it is an unknown field.
+	noBody(e.admin, "DELETE", "/v1/tickets/T-5", "if_version")
 	call("DELETE /v1/tickets/{id}", e.admin, "/v1/tickets/T-5?if_version=1", "", 200)
 
 	r = call("GET /v1/statuses", e.agent, "/v1/statuses", "", 200)
@@ -203,7 +216,9 @@ func TestOpenAPIConformance(t *testing.T) {
 
 	r = call("POST /v1/tokens", e.admin, "/v1/tokens", `{"principal":"bot","scope":"write"}`, 201)
 	call("GET /v1/tokens", e.admin, "/v1/tokens", "", 200)
-	call("DELETE /v1/tokens/{id}", e.admin, "/v1/tokens/"+r.body["info"].(map[string]any)["id"].(string), "", 204)
+	tokID := r.body["info"].(map[string]any)["id"].(string)
+	noBody(e.admin, "DELETE", "/v1/tokens/"+tokID, "x")
+	call("DELETE /v1/tokens/{id}", e.admin, "/v1/tokens/"+tokID, "", 204)
 
 	// Projects. A second one makes project required on create.
 	call("GET /v1/projects", e.read, "/v1/projects", "", 200)
@@ -222,6 +237,7 @@ func TestOpenAPIConformance(t *testing.T) {
 	call("PATCH /v1/projects/{prefix}", e.admin, "/v1/projects/OPS", `{"prefix":"OP"}`, 400) // has issued ids
 	call("PATCH /v1/projects/{prefix}", e.admin, "/v1/projects/TMP", `{"prefix":"WEB"}`, 200)
 	call("DELETE /v1/projects/{prefix}", e.admin, "/v1/projects/OPS", "", 409)
+	noBody(e.admin, "DELETE", "/v1/projects/WEB", "x")
 	call("DELETE /v1/projects/{prefix}", e.admin, "/v1/projects/WEB", "", 204)
 	call("DELETE /v1/projects/{prefix}", e.admin, "/v1/projects/WEB", "", 400)
 	call("GET /v1/snapshot", e.read, "/v1/snapshot", "", 200)

@@ -41,6 +41,15 @@ test('edit title, body, priority, status and labels in the panel', async ({ page
 	await expect(p.getByRole('textbox', { name: 'Title' })).toHaveValue(`Edited ${t}`);
 	expect((await got()).title).toBe(`Edited ${t}`);
 
+	// A draft survives a reload: the field reopens in edit mode, marked with its time.
+	await p.getByRole('textbox', { name: 'Title' }).fill(`Kept ${t}`);
+	await page.reload();
+	await open(page, t, id);
+	await expect(p.getByRole('textbox', { name: 'Title' })).toHaveValue(`Kept ${t}`);
+	await expect(p.getByText(/Unsaved draft · from /)).toBeVisible();
+	await p.getByRole('button', { name: 'Save' }).click();
+	await expect.poll(async () => (await got()).title).toBe(`Kept ${t}`);
+
 	await p.getByRole('button', { name: 'Add the spec an agent needs to do this work.' }).click();
 	await p.getByPlaceholder(/Add the spec/).fill('The smoke body.');
 	await p.getByRole('button', { name: 'Save' }).click();
@@ -69,8 +78,19 @@ test('add a comment, then delete it', async ({ page, api }) => {
 	const p = await open(page, t, id);
 	const comments = async () => (await api.get(`/v1/tickets/${id}/comments`)).text();
 
-	await p.getByPlaceholder('Leave a note for the next agent or person').fill(`Smoke note ${t}`);
+	const box = p.getByPlaceholder('Leave a note for the next agent or person');
+
+	// An unposted comment survives a reload; Discard clears it.
+	await box.fill(`Unsent ${t}`);
+	await page.reload();
+	await open(page, t, id);
+	await expect(box).toHaveValue(`Unsent ${t}`);
+	await p.getByRole('button', { name: 'Discard', exact: true }).click();
+	await expect(box).toHaveValue('');
+
+	await box.fill(`Smoke note ${t}`);
 	await p.getByRole('button', { name: 'Comment', exact: true }).click();
+	await expect(box).toHaveValue('');
 	await expect(p.getByText(`Smoke note ${t}`)).toBeVisible();
 	await expect.poll(comments).toContain(`Smoke note ${t}`);
 

@@ -715,8 +715,35 @@ draft above. Where they conflict, this section wins.
   through the optimistic `patch` with the current version; if it fails
   (`version_conflict`), the draft comes back, and a value changed elsewhere
   while drafting is shown beside it, never clobbered. Leaving a ticket with
-  a draft toasts; reloading or closing the tab raises `beforeunload`; sign-out
-  asks before discarding drafts.
+  a draft toasts; sign-out asks before discarding drafts. (T-67 made the
+  drafts persistent; see below.)
+- **Drafts survive a reload** (T-67). Title and description edits, the
+  comment being written (per ticket) and the New ticket form are kept in
+  `localStorage` (`web/src/lib/stash.ts`), one key per draft:
+  `qt.draft:<workspace>:<principal>:<form>`, with forms `new-ticket`,
+  `comment:<id>` and `edit:<id>:title|body`. They're keyed by ticket id,
+  because the UI's ticket numbers are interned per page load. Writes are
+  debounced 300 ms and flushed on `pagehide`. An edit draft stores its
+  **base** (the field's value when editing began) and is compared **by field,
+  never by version** (agents bump versions constantly):
+  - On return, an unchanged field reopens in edit mode, marked "Unsaved draft
+    · from <time>".
+  - A changed field shows the saved value with a banner (Review · Discard).
+    Review puts the draft beside the current value with a prefix/suffix line
+    diff of base → current, and offers Replace with my version, Edit my
+    version (re-bases) and Discard.
+  - Save sends only while the field still holds the base. If the field
+    changed during the session, the button becomes an explicit Replace, and
+    Enter doesn't overwrite.
+
+  Housekeeping:
+  - Edit drafts expire after 7 days, create and comment drafts after 30.
+    Drafts of deleted tickets are dropped at boot.
+  - A draft over 512 Ki characters, or one storage refuses, stays in memory
+    only and says so. `beforeunload` now fires only for such drafts.
+  - Sign-out clears the principal's stored drafts; an expired session keeps
+    them.
+  - Two tabs on one draft: the last write wins (no `storage`-event sync).
 - **Epics in the web UI are a convention, not a concept** (T-17). An epic is
   a ticket with children; a container is one with an unsatisfied child,
   which the engine refuses to claim. The board store derives a parent →

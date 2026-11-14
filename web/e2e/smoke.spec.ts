@@ -45,16 +45,26 @@ test('drag a card to another status; it persists, priority unchanged', async ({ 
 	expect((await (await api.get('/v1/tickets/SMK-2')).json()).priority).toBe(seed[1].priority);
 });
 
-test('create a ticket from the UI; the API has it', async ({ page, api, signIn }) => {
+test('create a ticket from the UI (its draft survives a reload); the API has it', async ({ page, api, signIn }) => {
 	const title = `Created in the UI ${Date.now()}`;
 	await signIn(tokens.admin);
 	await page.goto('/board');
 	await page.getByRole('button', { name: 'New ticket' }).click();
 	await page.getByRole('textbox', { name: 'Title' }).fill(title);
+
+	// The unsent form is a draft kept in the browser: a reload brings it back.
+	await page.reload();
+	await page.getByRole('button', { name: 'New ticket' }).click();
+	await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue(title);
+	await expect(page.getByText(/^Draft from /)).toBeVisible();
 	await page.getByRole('button', { name: 'Create ticket' }).click();
 
 	await expect(page.getByRole('button', { name: new RegExp(`^SMK-\\d+ ${title}$`) })).toBeVisible();
 	await expect.poll(async () => (await api.get('/v1/tickets')).text()).toContain(title);
+	// Creating it cleared the draft.
+	await page.reload();
+	await page.getByRole('button', { name: 'New ticket' }).click();
+	await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('');
 });
 
 test('a ticket created through the API appears without a reload', async ({ page, api, signIn }) => {

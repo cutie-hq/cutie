@@ -390,6 +390,11 @@ The one exception is the search box, since bodies are not in the snapshot.
   matches) shows "Too many matches — keep typing" at the end of the
   filter row instead, with no toast, and the board keeps the local
   id/title matches; the note stays up while typing until the next answer.
+  The query is one FTS5 `MATCH` over one row per ticket (§12 row 9), so
+  its cost follows the answer: on 20k tickets with 60k comments the
+  two-word prefix search the box sends takes 1.1 ms p50 / 1.7 ms p99 in
+  the server (it was ~10 / 12 ms with comments in a separate index; see
+  "Benchmarks").
   Id-shaped queries (including a bare `T-`) and one-character queries stay
   local. The ticket picker and the command palette stay title/id only.
 
@@ -554,7 +559,7 @@ draft above. Where they conflict, this section wins.
 | 6 | Body edits | Full replace. |
 | 7 | Leases | Claim TTL default 5 min, min 5 s, max 1 h; a heartbeat takes no TTL and renews by the lease's own length. Only the holder (or an admin) may heartbeat/release. Any writer may complete/advance; a status change releases the lease. |
 | 8 | Auth | Per-principal workspace API tokens (`qt_...`), sha256-hashed at rest, scopes read/write/admin. 30 s auth cache, so revocation takes up to 30 s. IdP later. |
-| 9 | Search | SQLite FTS5 (porter stemming), terms quoted so user input can't inject FTS syntax; `word*` for prefix. Indexes title, body and comments as **one row per ticket** in `tickets_fts` (rowid = ticket `n`; columns title, body and comments, the comments joined in id order; migration 0006, which replaced 0005's separate `comments_fts` and backfills on the first start). The table is contentless with `contentless_delete=1`: it holds postings only, no copy of the text, and a row is deleted by rowid without its old values. Triggers rebuild a ticket's row (delete, then re-insert from the `ticket_text` view) on ticket insert, title/body update and delete, and on comment insert and delete, so a deleted comment or ticket leaves the index. Words AND across the whole ticket inside one FTS5 `MATCH`: each must appear in its title, body or any comment, and a hit returns the ticket. The scan stops at the cap, so cost follows the answer rather than each word's own match count, and there is no limit on the number of words. The trade-off: adding or deleting a comment re-tokenizes that ticket's whole comment thread (see "Benchmarks": CommentAdd). A hit doesn't say where it matched (that would cost a lookup per hit; read the ticket with `+comments`). The index derives from the `comments` table, not the log, so `qt admin verify` compares comment rows, not the index. No semantic search. Capped at 10,000 matches (`store.SearchCap`, a constant): over the cap a search is refused with `too_broad` (422, hint: add words or a longer prefix), never answered with an arbitrary subset, so results and `total` are complete whenever they are returned. Status/label filters apply in memory after FTS, so a broad term with a narrow filter can still be refused; accepted, and filters are not pushed into SQL. |
+| 9 | Search | SQLite FTS5 (porter stemming), terms quoted so user input can't inject FTS syntax; `word*` for prefix. Indexes title, body and comments as **one row per ticket** in `tickets_fts` (rowid = ticket `n`; columns title, body and comments, the comments joined in id order; migration 0006, which replaced 0005's separate `comments_fts` and backfills on the first start). The table is contentless with `contentless_delete=1`: it holds postings only, no copy of the text, and a row is deleted by rowid without its old values. Triggers rebuild a ticket's row (delete, then re-insert from the `ticket_text` view) on ticket insert, title/body update and delete, and on comment insert and delete, so a deleted comment or ticket leaves the index. Words AND across the whole ticket inside one FTS5 `MATCH`: each must appear in its title, body or any comment, and a hit returns the ticket. Cost follows the answer rather than each word's own match count, and there is no limit on the number of words. The scan stops at the cap, so a search on 20k tickets / 60k comments takes 1–2 ms p50 (two-word prefix 1.1 ms, broad prefix 2.2 ms; 3–10× faster than 0005's two indexes). **Accepted trade-off** (Brendan, 2026-11-14): adding or deleting a comment re-tokenizes that ticket's whole comment thread, about 11 µs per KB of thread, so a comment on a ticket with 50 × 2 KB comments takes ~1.3 ms p50 / 2.1 ms p99 in memory instead of ~0.12 / 0.21 ms. In absolute terms that is noise next to the search win; if it ever matters, the route is a debounced background re-index outside the commit (see "Benchmarks": CommentAdd). A hit doesn't say where it matched (that would cost a lookup per hit; read the ticket with `+comments`). The index derives from the `comments` table, not the log, so `qt admin verify` compares comment rows, not the index. No semantic search. Capped at 10,000 matches (`store.SearchCap`, a constant): over the cap a search is refused with `too_broad` (422, hint: add words or a longer prefix), never answered with an arbitrary subset, so results and `total` are complete whenever they are returned. Status/label filters apply in memory after FTS, so a broad term with a narrow filter can still be refused; accepted, and filters are not pushed into SQL. |
 | 10 | UI | None in v1; a web admin (board + list, live over WebSocket) was added afterwards — see §6.6. |
 
 ### Additional semantics
@@ -1020,3 +1025,38 @@ own file, and diff them with the pinned benchstat:
 `go run golang.org/x/perf/cmd/benchstat@v0.0.0-20260813145340-fd4a688df892 old.txt new.txt`.
 benchstat is pinned so every comparison uses the same tool as this
 baseline. It is never a go.mod dependency.
+
+**Search and comments (T-63).** `BenchmarkSearch` seeds its own
+workspace, 20k tickets with 60k comments (3 per ticket, 150–400 bytes of
+made-up Zipf-distributed words), with words planted at known rates. It
+runs four `q=` searches through the service layer and reports the hit
+count, so a comparison shows both sides found the same tickets.
+`BenchmarkCommentAdd` adds a ~2 KB comment to a ticket that already has
+50 comments of ~2 KB, and to a plain ticket, on the standard 5,000-ticket
+seed. An untimed delete keeps the thread at 50, and every 256 iterations
+the untimed step also truncates the WAL: back-to-back writes never give
+the checkpoint loop the idle second it waits for, and the WAL otherwise
+grew ~140 KB per iteration until a run filled the tmpfs quota.
+
+Taken 2026-11-14 on the same machine (Ryzen 7 7840HS, NVMe, Go 1.25.0),
+`-count=10`, pinned benchstat medians, before (`bd1767c`: comments in
+0005's separate `comments_fts`) and after (`7853e89`: one row per
+ticket). In memory used `TMPDIR=/dev/shm` (tmpfs; `/tmp`'s per-user quota
+was full), and on disk used the home filesystem. Load average was 1.7–2.7
+at the start of each pass, rising to 3.4–4.1 by the end of the last
+(on-disk, after) pass. Every change shown is significant (p=0.000).
+Hits are identical before and after.
+
+| Benchmark | hits | p50 mem before → after | p99 mem before → after | p50 disk before → after | p99 disk before → after |
+|---|---|---|---|---|---|
+| Search `sess* expi*` (two-word prefix) | 1,883 | 9.95 → 1.10 ms | 12.2 → 1.66 ms | 9.80 → 1.57 ms | 10.7 → 1.94 ms |
+| Search `ser*` (broad prefix) | 8,478 | 6.94 → 2.22 ms | 9.02 → 3.06 ms | 6.72 → 2.51 ms | 7.70 → 3.49 ms |
+| Search `narwhal` (only in comments) | 296 | 198 → 107 µs | 505 → 329 µs | 192 → 115 µs | 486 → 349 µs |
+| Search `session expi*` (word + prefix) | 1,883 | 9.98 → 1.00 ms | 11.9 → 1.64 ms | 9.82 → 1.50 ms | 10.5 → 2.00 ms |
+| CommentAdd, 50 × 2 KB thread | — | 121 µs → 1.29 ms | 211 µs → 2.09 ms | 893 µs → 2.87 ms | 1.64 → 4.81 ms |
+| CommentAdd, no comments | — | 121 → 151 µs | 215 → 316 µs | 885 µs → 1.06 ms | 1.56 → 1.93 ms |
+
+Search is 3–10× faster at p50 and p99 (about 9× for the
+multi-word queries, 3× for the broad prefix, 2× for the comment-only word). Comment add now re-tokenizes the
+ticket's whole thread (~11 µs per KB), which Brendan accepted on
+2026-11-14 (§12 row 9). Allocations are unchanged.

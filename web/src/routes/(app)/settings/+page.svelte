@@ -8,6 +8,8 @@
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import Plus from '@lucide/svelte/icons/plus';
+	import Pin from '@lucide/svelte/icons/pin';
+	import { pins } from '$lib/pins.svelte';
 
 	const clone = () => board.ordered.map((s) => ({ ...s }));
 	let rows = $state<Status[]>(clone());
@@ -104,6 +106,9 @@
 		for (const t of board.tickets.values()) c.set(t.status_id, (c.get(t.status_id) ?? 0) + 1);
 		return c;
 	});
+
+	// Pins whose label isn't in this workspace: listed after the labels so they can be unpinned.
+	const missingPins = $derived(pins.names.filter((n) => !board.labelByName.has(n)));
 
 	const labelCounts = $derived.by(() => {
 		void board.rev;
@@ -273,16 +278,37 @@
 			</footer>
 		</section>
 
-		<section class="mt-4 rounded-lg border border-hairline bg-surface">
+		<section id="labels" class="mt-4 scroll-mt-4 rounded-lg border border-hairline bg-surface">
 			<header class="border-b border-hairline px-5 py-4">
 				<h2 class="text-[15px] font-semibold">Labels</h2>
 				<p class="mt-1 max-w-[62ch] text-muted-ink">Created on first use. Use <code>key:value</code> names so agents can filter by key.</p>
+				<p class="mt-1 max-w-[62ch] text-muted-ink">
+					Pin a label to show it as a one-click filter under the filter bar. Pins are yours, in this browser only.
+				</p>
 			</header>
 			<ul class="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-x-6 px-5 py-3">
+				{#snippet pin(name: string)}
+					{@const pinned = pins.has(name)}
+					<button
+						type="button"
+						class="-my-1 shrink-0 rounded p-1 hover:bg-accent hover:text-ink {pinned ? 'text-ink' : 'text-muted-ink/50'}"
+						aria-label="{pinned ? 'Unpin' : 'Pin'} {name}"
+						aria-pressed={pinned}
+						title={pinned ? 'Unpin: stop showing it as a quick filter' : 'Pin as a quick filter (this browser)'}
+						onclick={() => pins.toggle(name)}><Pin class="size-3.5 {pinned ? 'fill-current' : ''}" /></button
+					>
+				{/snippet}
 				{#each board.labels as l (l.id)}
-					<li class="flex items-center justify-between py-1">
-						<span>{l.name}</span>
+					<li class="flex items-center gap-1 py-1">
+						{@render pin(l.name)}
+						<span class="min-w-0 flex-1 truncate" title={l.name}>{l.name}</span>
 						<span class="tnum text-muted-ink">{(labelCounts.get(l.id) ?? 0).toLocaleString()}</span>
+					</li>
+				{/each}
+				{#each missingPins as name (name)}
+					<li class="flex items-center gap-1 py-1">
+						{@render pin(name)}
+						<span class="min-w-0 flex-1 truncate text-muted-ink" title="{name}: not a label in this workspace">{name}</span>
 					</li>
 				{/each}
 			</ul>

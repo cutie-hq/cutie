@@ -4,8 +4,11 @@
 	import { board } from '$lib/store.svelte';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Check from '@lucide/svelte/icons/check';
+	import Pin from '@lucide/svelte/icons/pin';
+	import { pins } from '$lib/pins.svelte';
 
-	let { value, onchange }: { value: string[]; onchange: (names: string[]) => void } = $props();
+	/** pinnable: each label gets a pin toggle (your quick filters, kept in this browser). */
+	let { value, onchange, pinnable = false }: { value: string[]; onchange: (names: string[]) => void; pinnable?: boolean } = $props();
 
 	let open = $state(false);
 	let q = $state('');
@@ -41,6 +44,27 @@
 						<Command.Item value={l.name} onSelect={() => toggle(l.name)}>
 							<Check class="size-3.5 {value.includes(l.name) ? '' : 'invisible'}" />
 							{l.name}
+							{#if pinnable}
+								{@const pinned = pins.has(l.name)}
+								<!-- Inside the item so it filters with it; neither its click nor its Enter (which the list
+								     would turn into a click on the highlighted item) may toggle the label on the ticket. -->
+								<button
+									type="button"
+									class="ml-auto -my-1 rounded p-1 hover:bg-accent hover:text-ink {pinned
+										? 'text-ink'
+										: 'text-muted-ink opacity-0 group-hover/command-item:opacity-100 group-data-selected/command-item:opacity-100 focus-visible:opacity-100'}"
+									aria-label="{pinned ? 'Unpin' : 'Pin'} {l.name}"
+									aria-pressed={pinned}
+									title={pinned ? 'Unpin: stop showing it as a quick filter' : 'Pin as a quick filter (yours, this browser)'}
+									onkeydown={(e) => {
+										if (e.key === 'Enter') e.stopPropagation();
+									}}
+									onclick={(e) => {
+										e.stopPropagation();
+										pins.toggle(l.name);
+									}}><Pin class="size-3.5 {pinned ? 'fill-current' : ''}" /></button
+								>
+							{/if}
 						</Command.Item>
 					{/each}
 				</Command.Group>

@@ -8,11 +8,15 @@ import { expect, newTicket, panel, search, tag, test, tokens } from './fixtures'
 
 test.beforeEach(async ({ signIn }) => signIn(tokens.admin));
 
-test('the list renders, and a label filter narrows it', async ({ page, api }) => {
+test('the list renders, and a label filter narrows it (menu or pinned chip)', async ({ page, api }) => {
 	const t = tag();
 	await newTicket(api, { title: `Has the label ${t}`, labels: ['smoke:list'] });
 	await newTicket(api, { title: `Has none ${t}` });
 	const row = (title: string) => page.getByRole('button').filter({ hasText: title });
+
+	// Pin the label from its row in Settings → Labels (kept in this browser, so it survives the reload below).
+	await page.goto('/settings');
+	await page.getByRole('button', { name: 'Pin smoke:list', exact: true }).click();
 
 	await page.goto('/list');
 	await search(page, t);
@@ -24,6 +28,14 @@ test('the list renders, and a label filter narrows it', async ({ page, api }) =>
 	await page.keyboard.press('Escape');
 	await expect(row(`Has none ${t}`)).toHaveCount(0);
 	await expect(row(`Has the label ${t}`)).toBeVisible();
+
+	// The pinned chip is the same filter: on from the menu, and one click turns it off.
+	const chip = page.getByRole('group', { name: 'Pinned labels' }).getByRole('button', { name: 'smoke:list' });
+	await expect(chip).toHaveAttribute('aria-pressed', 'true');
+	await chip.click();
+	await expect(chip).toHaveAttribute('aria-pressed', 'false');
+	await expect(row(`Has none ${t}`)).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Labels', exact: true })).toBeVisible();
 });
 
 test('the graph renders nodes and a dependency edge', async ({ page, api }) => {

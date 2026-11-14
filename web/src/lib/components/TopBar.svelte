@@ -4,6 +4,7 @@
 	import { board } from '$lib/store.svelte';
 	import FilterBar from './FilterBar.svelte';
 	import LiveIndicator from './LiveIndicator.svelte';
+	import PinnedLabels from './PinnedLabels.svelte';
 	import Plus from '@lucide/svelte/icons/plus';
 
 	const views = [
@@ -51,3 +52,6 @@
 		{/if}
 	</div>
 </header>
+{#if onTickets}
+	<PinnedLabels />
+{/if}

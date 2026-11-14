@@ -653,17 +653,34 @@ func (db *DB) Comments(ctx context.Context, n uint32, limit int) ([]model.Commen
 // FTS scan; a search matching more is refused rather than truncated.
 const SearchCap = 10000
 
-// Search runs a full-text query over title and body, returning every
-// matching ticket number. Plain words are ANDed; FTS5 syntax is not exposed.
-// Over SearchCap matches it fails with too_broad: there is no useful order to
-// truncate by, so a partial set would be an arbitrary one.
+// Search runs a full-text query over title, body and comments, returning
+// every matching ticket number. Plain words are ANDed across the ticket: each
+// must appear in its title, body or any of its comments. FTS5 syntax is not
+// exposed. Over SearchCap matches it fails with too_broad: there is no useful
+// order to truncate by, so a partial set would be an arbitrary one.
 func (db *DB) Search(ctx context.Context, q string) (*roaring.Bitmap, error) {
-	expr := ftsExpr(q)
+	terms := ftsTerms(q)
 	out := roaring.New()
-	if expr == "" {
+	if len(terms) == 0 {
 		return out, nil
 	}
-	rows, err := db.r.QueryContext(ctx, `SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH ? LIMIT ?`, expr, SearchCap+1)
+	// One set of tickets per term (title/body hits ∪ comment hits),
+	// intersected: a ticket matches when every term is somewhere in it.
+	const term = `SELECT rowid AS n FROM tickets_fts WHERE tickets_fts MATCH ?
+		UNION SELECT c.n FROM comments_fts f JOIN comments c ON c.id = f.rowid WHERE comments_fts MATCH ?`
+	var sb strings.Builder
+	args := make([]any, 0, 2*len(terms)+1)
+	sb.WriteString(`SELECT n FROM (` + term + `)`)
+	args = append(args, terms[0], terms[0])
+	sep := ` WHERE`
+	for _, t := range terms[1:] {
+		sb.WriteString(sep + ` n IN (` + term + `)`)
+		args = append(args, t, t)
+		sep = ` AND`
+	}
+	sb.WriteString(` LIMIT ?`)
+	args = append(args, SearchCap+1)
+	rows, err := db.r.QueryContext(ctx, sb.String(), args...)
 	if err != nil {
 		return nil, model.Invalid("search: %v", err)
 	}
@@ -685,9 +702,9 @@ func (db *DB) Search(ctx context.Context, q string) (*roaring.Bitmap, error) {
 	return out, nil
 }
 
-// ftsExpr quotes each term so user input can't inject FTS5 operators; a
+// ftsTerms quotes each term so user input can't inject FTS5 operators; a
 // trailing * on a term is kept as a prefix match.
-func ftsExpr(q string) string {
+func ftsTerms(q string) []string {
 	var terms []string
 	for _, f := range strings.Fields(q) {
 		prefix := strings.HasSuffix(f, "*")
@@ -702,7 +719,7 @@ func ftsExpr(q string) string {
 		}
 		terms = append(terms, t)
 	}
-	return strings.Join(terms, " ")
+	return terms
 }
 
 // EventsSince returns up to limit events with seq > after, in order.

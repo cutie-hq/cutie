@@ -13,8 +13,37 @@ export const tokens = {
 	},
 	get read() {
 		return env('QT_E2E_READ');
+	},
+	/** Admin of a second workspace with no projects (first-run onboarding). */
+	get fresh() {
+		return env('QT_E2E_FRESH');
 	}
 };
+
+/** A unique tag for a spec's ticket titles: typed into the board search, it scopes the board to them. */
+export const tag = () => `z${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+/**
+ * Create a ticket through the API and return its id. P3 by default, so it
+ * sorts below other specs' cards and never pushes them out of a column's
+ * rendered window (columns are virtualized).
+ */
+export async function newTicket(api: APIRequestContext, fields: Record<string, unknown>): Promise<string> {
+	const res = await api.post('/v1/tickets', { data: { status: 'todo', priority: 3, ...fields } });
+	expect(res.ok(), await res.text()).toBe(true);
+	return (await res.json()).id as string;
+}
+
+/** A ticket as the API has it, every field. */
+export async function ticketJson(api: APIRequestContext, id: string) {
+	return (await api.get(`/v1/tickets/${id}?fields=all`)).json();
+}
+
+/** The open ticket's side panel. */
+export const panel = (page: Page, id: string) => page.getByRole('complementary', { name: `${id} details` });
+
+/** Scope the board (or list, graph) to tickets whose title contains `q`. */
+export const search = (page: Page, q: string) => page.locator('#search').fill(q);
 
 /** A card on the board: its accessible name is "<id> <title>". */
 export const card = (page: Page, id: string) => page.getByRole('button', { name: new RegExp(`^${id} `) });

@@ -64,6 +64,9 @@ export default async function globalSetup() {
 	const data = mkdtempSync(join(tmpdir(), 'qt-e2e-'));
 	run(qt, ['admin', '--data', data, 'create-workspace', 'smoke']);
 	const admin = JSON.parse(run(qt, ['admin', '--data', data, 'create-token', 'smoke', 'e2e-admin', '--scope', 'admin', '--json'])).token as string;
+	// A second workspace, left without projects, for first-run onboarding.
+	run(qt, ['admin', '--data', data, 'create-workspace', 'fresh']);
+	const fresh = JSON.parse(run(qt, ['admin', '--data', data, 'create-token', 'fresh', 'e2e-fresh', '--scope', 'admin', '--json'])).token as string;
 
 	const url = `http://127.0.0.1:${await freePort()}`;
 	const log = join(data, 'serve.log');
@@ -95,6 +98,7 @@ export default async function globalSetup() {
 		process.env.QT_E2E_URL = url;
 		process.env.QT_E2E_ADMIN = admin;
 		process.env.QT_E2E_READ = read;
+		process.env.QT_E2E_FRESH = fresh;
 	} catch (e) {
 		await stop(child);
 		console.error(`qt serve log:\n` + safeRead(log));

@@ -1,11 +1,12 @@
-import type { Page } from '@playwright/test';
-import { card, column, expect, test, tokens } from './fixtures';
+import type { Page, WebSocketRoute } from '@playwright/test';
+import { card, column, expect, newTicket, panel, search, tag, test, tokens } from './fixtures';
 import { seed } from './global-setup';
 
 /*
- * The UI smoke suite: one happy path per spec, plus read-only. Each spec uses
- * its own seeded ticket (SMK-n is seed[n-1]) or creates its own, so the
- * specs don't depend on each other's order.
+ * Board and live updates, plus the pinned read-only and reconnect failures.
+ * Policy: CLAUDE.md "Verifying changes". Each spec uses its own seeded ticket
+ * (SMK-n is seed[n-1]) or creates its own, so specs run in parallel on the
+ * shared server in any order.
  */
 
 /** Drag card `id` onto column `to`; `held` runs over the column, before the drop. */
@@ -76,4 +77,44 @@ test('a read-only token gets a view-only board', async ({ page, signIn }) => {
 
 	// Cards don't drag: a drag would clone the card into a ghost under the pointer.
 	await drag(page, 'SMK-3', 'In progress', () => expect(card(page, 'SMK-3')).toHaveCount(1));
+
+	// No admin controls: the panel can't delete, settings can't change anything.
+	await card(page, 'SMK-3').click();
+	await expect(panel(page, 'SMK-3')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Delete ticket' })).toHaveCount(0);
+	await page.goto('/settings');
+	await expect(page.getByText('Only an admin token can change statuses.')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Add status' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Add project' })).toHaveCount(0);
+});
+
+test('after the connection drops, the board catches up without a reload', async ({ page, context, api, signIn }) => {
+	const t = tag();
+	const id = await newTicket(api, { title: `Before the drop ${t}` });
+	// Chromium's offline mode leaves an open WebSocket up, so the stream is
+	// routed: while `down`, the socket is closed and reconnects are refused.
+	let down = false;
+	const sockets: WebSocketRoute[] = [];
+	await page.routeWebSocket(/\/v1\/ws/, (ws) => {
+		if (down) return ws.close();
+		ws.connectToServer();
+		sockets.push(ws);
+	});
+	await signIn(tokens.admin);
+	await page.goto('/board');
+	await search(page, t);
+	await expect(card(page, id)).toBeVisible();
+	await expect(page.getByText('Live', { exact: true })).toBeVisible();
+
+	down = true;
+	await context.setOffline(true);
+	for (const ws of sockets) await ws.close();
+	await expect(page.getByText('Reconnecting...')).toBeVisible();
+	const res = await api.patch(`/v1/tickets/${id}`, { data: { title: `After the drop ${t}` } });
+	expect(res.ok(), await res.text()).toBe(true);
+
+	down = false;
+	await context.setOffline(false);
+	await expect(card(page, id)).toContainText(`After the drop ${t}`, { timeout: 10_000 });
+	await expect(page.getByText('Live', { exact: true })).toBeVisible();
 });

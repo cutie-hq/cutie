@@ -1,0 +1,131 @@
+import type { Page } from '@playwright/test';
+import { card, expect, newTicket, panel, search, tag, test, ticketJson, tokens } from './fixtures';
+
+/*
+ * The ticket detail panel: one happy path per interaction, plus the cycle
+ * rejection (a pinned failure). Policy: CLAUDE.md "Verifying changes".
+ * Every spec makes its own tickets and searches the board down to them.
+ */
+
+test.beforeEach(async ({ signIn }) => signIn(tokens.admin));
+
+/** Load the board scoped to `t`'s tickets and open `id` in the side panel. */
+async function open(page: Page, t: string, id: string) {
+	await page.goto('/board');
+	await search(page, t);
+	await card(page, id).click();
+	await expect(panel(page, id)).toBeVisible();
+	return panel(page, id);
+}
+
+/** Pick ticket `id` in an open ticket picker. */
+async function pick(page: Page, id: string) {
+	await page.getByPlaceholder(/by ID or title/).fill(id);
+	await page.getByRole('option', { name: new RegExp(`^${id} `) }).click();
+}
+
+test('edit title, body, priority, status and labels in the panel', async ({ page, api }) => {
+	const t = tag();
+	const id = await newTicket(api, { title: `Edit me ${t}` });
+	const p = await open(page, t, id);
+	const got = () => ticketJson(api, id);
+
+	await p.getByRole('textbox', { name: 'Title' }).fill(`Edited ${t}`);
+	await p.getByRole('textbox', { name: 'Title' }).press('Enter');
+	await expect.poll(async () => (await got()).title).toBe(`Edited ${t}`);
+
+	await p.getByRole('button', { name: 'Add the spec an agent needs to do this work.' }).click();
+	await p.getByPlaceholder(/Add the spec/).fill('The smoke body.');
+	await p.getByPlaceholder(/Add the spec/).blur();
+	await expect(p.getByText('The smoke body.')).toBeVisible();
+	await expect.poll(async () => (await got()).body).toBe('The smoke body.');
+
+	await p.getByRole('radio', { name: 'P0' }).click();
+	await expect.poll(async () => (await got()).priority ?? 0).toBe(0);
+
+	await p.getByRole('combobox').filter({ hasText: 'Todo' }).click();
+	await page.getByRole('option', { name: 'In review' }).click();
+	await expect.poll(async () => (await got()).status).toBe('in_review');
+
+	await p.getByRole('button', { name: 'Label' }).click();
+	await page.getByPlaceholder('Find or create a label').fill('smoke:edit');
+	await page.getByRole('option', { name: /Create .smoke:edit./ }).click();
+	await p.getByRole('button', { name: 'Label' }).click(); // close the picker (Esc would close the panel too)
+	await expect.poll(async () => (await got()).labels).toEqual(['smoke:edit']);
+	await p.getByRole('button', { name: 'Remove smoke:edit' }).click();
+	await expect.poll(async () => (await got()).labels ?? []).toEqual([]);
+});
+
+test('add a comment, then delete it', async ({ page, api }) => {
+	const t = tag();
+	const id = await newTicket(api, { title: `Comment on me ${t}` });
+	const p = await open(page, t, id);
+	const comments = async () => (await api.get(`/v1/tickets/${id}/comments`)).text();
+
+	await p.getByPlaceholder('Leave a note for the next agent or person').fill(`Smoke note ${t}`);
+	await p.getByRole('button', { name: 'Comment', exact: true }).click();
+	await expect(p.getByText(`Smoke note ${t}`)).toBeVisible();
+	await expect.poll(comments).toContain(`Smoke note ${t}`);
+
+	await p.getByRole('button', { name: 'Delete', exact: true }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Delete comment' }).click();
+	await expect(p.getByText(`Smoke note ${t}`)).toHaveCount(0);
+	await expect.poll(comments).not.toContain(`Smoke note ${t}`);
+});
+
+test('add a dependency (blocked), a cycle is refused, remove it (unblocked)', async ({ page, api }) => {
+	const t = tag();
+	const b = await newTicket(api, { title: `Prerequisite ${t}` });
+	const a = await newTicket(api, { title: `Dependent ${t}` });
+	const blocked = 'Blocked by 1 open ticket';
+
+	let p = await open(page, t, a);
+	await p.getByRole('button', { name: 'Add dependency' }).click();
+	await pick(page, b);
+	await expect(p.getByText(blocked)).toBeVisible();
+	await expect.poll(async () => (await ticketJson(api, a)).depends_on).toEqual([b]);
+
+	// The pinned failure: b depending on a would close a loop, and the toast names it.
+	await p.getByRole('button', { name: b, exact: true }).click();
+	p = panel(page, b);
+	await p.getByRole('button', { name: 'Add dependency' }).click();
+	await pick(page, a);
+	await expect(page.getByText(`dependency would create a cycle: ${b} → ${a} → ${b}`)).toBeVisible();
+	expect((await ticketJson(api, b)).depends_on).toBeUndefined();
+
+	await p.getByRole('button', { name: a, exact: true }).click();
+	p = panel(page, a);
+	await p.getByRole('button', { name: `Remove dependency on ${b}` }).click();
+	await expect(p.getByText(blocked)).toHaveCount(0);
+	await expect.poll(async () => (await ticketJson(api, a)).depends_on).toBeUndefined();
+});
+
+test('set and clear a parent; the epic shows its progress', async ({ page, api }) => {
+	const t = tag();
+	const epic = await newTicket(api, { title: `Epic ${t}` });
+	const child = await newTicket(api, { title: `Child ${t}` });
+
+	// The card by its own label: the child's parent chip and breadcrumb carry the epic's name too.
+	const epicCard = page.getByLabel(`${epic} Epic ${t}`, { exact: true });
+
+	const p = await open(page, t, child);
+	await p.getByRole('button', { name: 'Add to an epic' }).click();
+	await pick(page, epic);
+	await expect(epicCard).toContainText('0/1 done');
+	await expect.poll(async () => (await ticketJson(api, child)).parent).toBe(epic);
+
+	await p.getByRole('button', { name: `Remove from ${epic}` }).click();
+	await expect(epicCard).not.toContainText('done');
+	await expect.poll(async () => (await ticketJson(api, child)).parent).toBeUndefined();
+});
+
+test('an admin deletes a ticket', async ({ page, api }) => {
+	const t = tag();
+	const id = await newTicket(api, { title: `Delete me ${t}` });
+	const p = await open(page, t, id);
+
+	await p.getByRole('button', { name: 'Delete ticket' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Delete ticket' }).click();
+	await expect(card(page, id)).toHaveCount(0);
+	await expect.poll(async () => (await api.get(`/v1/tickets/${id}`)).status()).toBe(404);
+});

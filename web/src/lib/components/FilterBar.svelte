@@ -8,6 +8,8 @@
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import X from '@lucide/svelte/icons/x';
 	import Layers from '@lucide/svelte/icons/layers';
+	import Pin from '@lucide/svelte/icons/pin';
+	import { pins } from '$lib/pins.svelte';
 	import { fmtId } from '$lib/types';
 
 	const chip =
@@ -72,6 +74,7 @@
 						<Command.Item value={l.name} onSelect={() => board.toggleLabel(l.id)}>
 							<Check class="size-3.5 {board.labelFilter.includes(l.id) ? '' : 'invisible'}" />
 							{l.name}
+							{#if pins.has(l.name)}<Pin class="ml-auto size-3 text-muted-ink" aria-label="Pinned" />{/if}
 						</Command.Item>
 					{/each}
 				</Command.List>

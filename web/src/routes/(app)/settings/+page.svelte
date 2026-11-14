@@ -8,6 +8,10 @@
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import Plus from '@lucide/svelte/icons/plus';
+	import X from '@lucide/svelte/icons/x';
+	import * as Popover from '$lib/components/ui/popover';
+	import * as Command from '$lib/components/ui/command';
+	import { pins } from '$lib/pins.svelte';
 
 	const clone = () => board.ordered.map((s) => ({ ...s }));
 	let rows = $state<Status[]>(clone());
@@ -104,6 +108,8 @@
 		for (const t of board.tickets.values()) c.set(t.status_id, (c.get(t.status_id) ?? 0) + 1);
 		return c;
 	});
+
+	let pinOpen = $state(false);
 
 	const labelCounts = $derived.by(() => {
 		void board.rev;
@@ -271,6 +277,63 @@
 				{/if}
 				{/if}
 			</footer>
+		</section>
+
+		<section id="pins" class="mt-4 scroll-mt-4 rounded-lg border border-hairline bg-surface">
+			<header class="border-b border-hairline px-5 py-4">
+				<h2 class="text-[15px] font-semibold">Pinned labels</h2>
+				<p class="mt-1 max-w-[62ch] text-muted-ink">
+					Yours, in this browser only. Pinned labels show as one-click filters under the filter bar. Other people, and your other
+					browsers, don’t see them.
+				</p>
+			</header>
+			<div class="flex flex-wrap items-center gap-1.5 px-5 py-3">
+				{#each pins.names as name (name)}
+					{@const known = board.labelByName.has(name)}
+					<span
+						class="inline-flex h-7 max-w-[16rem] items-center gap-1 rounded-full border border-hairline pl-2.5 pr-1 text-[12.5px]"
+						class:text-muted-ink={!known}
+						class:line-through={!known}
+						title={known ? name : `${name}: not a label in this workspace`}
+					>
+						<span class="truncate">{name}</span>
+						<button
+							type="button"
+							class="rounded-full p-0.5 text-muted-ink hover:bg-accent hover:text-ink"
+							aria-label="Unpin {name}"
+							onclick={() => pins.unpin(name)}><X class="size-3" /></button
+						>
+					</span>
+				{:else}
+					<span class="text-muted-ink">No pinned labels yet. Pin one here or from a ticket’s label picker.</span>
+				{/each}
+				<Popover.Root bind:open={pinOpen}>
+					<Popover.Trigger
+						class="inline-flex h-7 items-center gap-1 rounded-full border border-dashed border-hairline px-2.5 text-[12.5px] text-muted-ink hover:border-muted-ink hover:text-ink"
+					>
+						<Plus class="size-3" /> Pin a label
+					</Popover.Trigger>
+					<Popover.Content class="w-64 p-0" align="start">
+						<Command.Root>
+							<Command.Input placeholder="Find a label" />
+							<Command.List>
+								<Command.Empty>No other labels.</Command.Empty>
+								{#each board.labels as l (l.id)}
+									{#if !pins.has(l.name)}
+										<Command.Item
+											value={l.name}
+											onSelect={() => {
+												pins.toggle(l.name);
+												pinOpen = false;
+											}}>{l.name}</Command.Item
+										>
+									{/if}
+								{/each}
+							</Command.List>
+						</Command.Root>
+					</Popover.Content>
+				</Popover.Root>
+			</div>
 		</section>
 
 		<section class="mt-4 rounded-lg border border-hairline bg-surface">

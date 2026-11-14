@@ -484,7 +484,7 @@
 						</span>
 					{/each}
 					{#if board.canWrite}
-						<LabelPicker value={labelNames} onchange={(names) => board.patch(n, { labels: names })} />
+						<LabelPicker pinnable value={labelNames} onchange={(names) => board.patch(n, { labels: names })} />
 					{:else if !labelNames.length}
 						<span class="pt-1 text-muted-ink">None</span>
 					{/if}

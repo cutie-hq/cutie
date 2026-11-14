@@ -787,6 +787,29 @@ draft above. Where they conflict, this section wins.
   filtered to one. Show done, show backlog, open levels and longest chain
   are remembered in the browser (localStorage); focus, scope and per-epic
   open/closed choices are not. Nothing is editable from the graph in v1.
+- **Pinned labels are one person's quick filters, kept in the browser**
+  (T-65). The label list is just the distinct label names, with no label
+  entity to carry a flag, and a pin is view state like the graph options, so
+  the server never sees it. That means no API, MCP or schema change.
+  - **Storage:** `localStorage['qt.pinnedLabels']` holds
+    `{workspace: [names]}`, in pin order. It is keyed by workspace because
+    labels belong to one, and by name because the UI's label ids are
+    interned per page load. Tabs sync through the `storage` event.
+  - **Where to pin:** a pin toggle on each row of the ticket view's label
+    picker, or Settings → Pinned labels ("yours, in this browser only"), which
+    lists, removes and adds pins. Read-only tokens can pin too.
+  - **The row:** pins show as a row of chips under the header and filter bar
+    on board, list, graph and `/tickets/<id>`. There is no row when nothing
+    is pinned, and it wraps rather than hiding pins.
+  - **What a chip does:** it toggles its label in the board's label filter,
+    the same state as the Labels menu (which marks pinned labels with a pin
+    and keeps its order), so the two always agree.
+  - **A missing label:** a pin whose label isn't in the workspace is hidden
+    but kept, and Settings shows it struck through so it can be removed.
+  - **Out of scope:** tagging tickets in one click from a card. Labels are
+    still added in the ticket's picker. A workspace-wide pin set
+    (`settings.pinned_labels`, which could also feed the MCP's "known labels")
+    was considered and not taken.
 - **The build is visible in the UI.** `qt` and the web bundle are both
   stamped with the short git commit at build time (`-ldflags -X
   main.version`, Vite `define __QT_VERSION__`; `dev` without git info).

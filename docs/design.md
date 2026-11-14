@@ -999,7 +999,9 @@ machine before relying on the p99 column.
 | HTTPGet | 53.8 µs | 49.6 µs | 131 µs | 8.6 KiB | 98 |
 | HTTPClaimNext | 172 µs | 159 µs | 440 µs | 56.0 KiB | 258 |
 
-Every op is well inside the 2 ms server p99 target. The HTTP pair is about
+Reads, and the CPU work of writes, are well inside the 2 ms server p99
+target. Durable writes add the disk's fsync on top, which this baseline
+leaves out: see "Measured" above. The HTTP pair is about
 50 µs (get) and 100 µs (claim) above the in-process number: routing, auth,
 JSON encode/decode and loopback. To compare a change, run the same `make
 bench` on the base commit and on the branch, each with `-count=10` into its

@@ -9,6 +9,8 @@
 	import ParentChip from './ParentChip.svelte';
 	import Link2 from '@lucide/svelte/icons/link-2';
 	import Layers from '@lucide/svelte/icons/layers';
+	import PencilLine from '@lucide/svelte/icons/pencil-line';
+	import { drafts } from '$lib/drafts.svelte';
 
 	let { n }: { n: number } = $props();
 
@@ -58,6 +60,9 @@
 			<span class="tnum">{fmtId(n)}</span>
 			{#if board.pending.has(n)}
 				<span class="size-1.5 animate-pulse rounded-full bg-signal" title="Saving"></span>
+			{/if}
+			{#if drafts.has(n)}
+				<span class="inline-flex text-signal" title="Unsaved draft" aria-label="Unsaved draft"><PencilLine class="size-3" /></span>
 			{/if}
 			{#if pr}
 				<span class="ml-auto inline-flex items-center gap-1 text-[11.5px]"><Layers class="size-3.5 text-ink" />Epic</span>

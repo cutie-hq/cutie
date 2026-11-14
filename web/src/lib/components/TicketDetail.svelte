@@ -4,6 +4,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Textarea } from '$lib/components/ui/textarea';
 	import { board } from '$lib/store.svelte';
+	import { drafts, type DraftField } from '$lib/drafts.svelte';
 	import { fmtId, PRIORITIES, statusLabel, type Change, type Comment } from '$lib/types';
 	import { ago } from '$lib/utils';
 	import LabelPicker from './LabelPicker.svelte';
@@ -23,6 +24,7 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Link2 from '@lucide/svelte/icons/link-2';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
+	import PencilLine from '@lucide/svelte/icons/pencil-line';
 
 	/**
 	 * Everything about one ticket: header, fields, description, comments and
@@ -64,17 +66,13 @@
 		return { text: st ? statusLabel(st) : '', cls: 'text-muted-ink' };
 	}
 
-	// Local drafts: re-seed when the ticket changes underneath, unless the
-	// field is being edited.
-	let title = $state('');
-	let body = $state('');
+	// The assignee's local draft: re-seed when the ticket changes underneath,
+	// unless the field is being edited. It saves on blur.
 	let assignee = $state('');
 	let editing = $state<string | null>(null);
 	$effect(() => {
 		const cur = t;
 		if (!cur) return;
-		if (editing !== 'title') title = cur.title;
-		if (editing !== 'body') body = cur.body ?? '';
 		if (editing !== 'assignee') assignee = cur.assignee ?? '';
 	});
 
@@ -84,12 +82,85 @@
 	});
 	const bodyLoaded = $derived(t?.body !== undefined);
 
-	// The description shows rendered markdown; writers switch to the raw text
-	// to edit it, and leaving the field saves and renders again.
+	/**
+	 * Title and description edit with explicit Save / Cancel. The draft lives
+	 * in `drafts` (per ticket, for the session), so it survives blur, switching
+	 * tickets and the panel ↔ full toggle. Edit mode is "a draft exists".
+	 */
+	function editor(field: DraftField) {
+		const saved = () => (field === 'title' ? t?.title : t?.body) ?? '';
+		const text = (v: string) => (field === 'title' ? v.trim() : v);
+		return {
+			get draft() {
+				return drafts.get(n, field);
+			},
+			get value() {
+				return this.draft?.value ?? saved();
+			},
+			set value(v: string) {
+				const d = this.draft ?? this.start();
+				if (d) d.value = v;
+			},
+			get dirty() {
+				const d = this.draft;
+				return !!d && text(d.value) !== saved();
+			},
+			get canSave() {
+				return this.dirty && !!text(this.value);
+			},
+			/** The saved value, when it changed elsewhere since editing began. */
+			get theirs() {
+				const d = this.draft;
+				const s = saved();
+				return d && s !== d.base && s !== text(d.value) ? s : undefined;
+			},
+			start() {
+				if (!board.canWrite || !t || (field === 'body' && !bodyLoaded)) return;
+				return drafts.open(n, field, saved());
+			},
+			cancel() {
+				drafts.close(n, field);
+			},
+			/** Blur: a clean draft leaves edit mode; a dirty one stays until Save or Cancel. */
+			leave() {
+				if (this.draft && !this.dirty) drafts.close(n, field);
+			},
+			async save() {
+				const d = this.draft;
+				if (!d) return;
+				if (!this.dirty) return drafts.close(n, field);
+				if (!this.canSave) return;
+				const id = n;
+				drafts.close(id, field);
+				const ok = await board.patch(id, field === 'title' ? { title: text(d.value) } : { body: d.value });
+				// A failed save (a version conflict, say) keeps the draft for the user to resolve.
+				if (!ok && !drafts.get(id, field)) drafts.restore(id, field, d);
+			},
+			keydown(e: KeyboardEvent) {
+				const el = e.currentTarget as HTMLElement;
+				if (e.key === 'Escape') {
+					// Esc cancels this field's edit only: it must not also close the panel or the full view.
+					e.preventDefault();
+					e.stopPropagation();
+					this.cancel();
+					el.blur();
+				} else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || (field === 'title' && !e.shiftKey))) {
+					e.preventDefault();
+					if (this.dirty && !this.canSave) return; // an empty title: stay and fix it
+					this.save();
+					el.blur();
+				}
+			}
+		};
+	}
+	type Editor = ReturnType<typeof editor>;
+	const titleEd = editor('title');
+	const bodyEd = editor('body');
+
+	// The description shows rendered markdown; writers switch to the raw text to edit it.
 	let bodyEl = $state<HTMLTextAreaElement | null>(null);
 	async function editBody() {
-		if (!board.canWrite || !bodyLoaded) return;
-		editing = 'body';
+		if (!bodyEd.start()) return;
 		await tick();
 		bodyEl?.focus();
 	}
@@ -107,12 +178,9 @@
 		board.backend.history(id).then((h) => id === n && (history = h));
 	});
 
-	function commit(field: 'title' | 'body' | 'assignee') {
+	function commitAssignee() {
 		editing = null;
-		if (!t) return;
-		if (field === 'title' && title.trim() && title.trim() !== t.title) board.patch(n, { title: title.trim() });
-		if (field === 'body' && t.body !== undefined && body !== t.body) board.patch(n, { body });
-		if (field === 'assignee' && assignee.trim() !== (t.assignee ?? '')) board.patch(n, { assignee: assignee.trim() });
+		if (t && assignee.trim() !== (t.assignee ?? '')) board.patch(n, { assignee: assignee.trim() });
 	}
 
 	async function post() {
@@ -188,19 +256,16 @@
 		{/if}
 		<textarea
 			readonly={!board.canWrite}
-			bind:value={title}
+			bind:value={() => titleEd.value, (v) => (titleEd.value = v)}
 			rows="1"
-			onfocus={() => (editing = 'title')}
-			onblur={() => commit('title')}
-			onkeydown={(e) => {
-				if (e.key === 'Enter') {
-					e.preventDefault();
-					(e.currentTarget as HTMLElement).blur();
-				}
-			}}
+			onfocus={() => titleEd.start()}
+			onblur={() => titleEd.leave()}
+			onkeydown={(e) => titleEd.keydown(e)}
 			class="w-full resize-none rounded-md border border-transparent bg-transparent px-1.5 py-1 [field-sizing:content] text-[19px] leading-snug font-semibold hover:border-hairline focus:border-signal focus:outline-none"
+			class:!border-signal={titleEd.draft}
 			aria-label="Title"
 		></textarea>
+		{#if titleEd.draft}<div class="px-1.5">{@render editBar(titleEd)}</div>{/if}
 
 		{#if graph.mounted}
 			<div class="mt-2 flex flex-wrap gap-1.5 px-1.5">
@@ -292,7 +357,7 @@
 					bind:value={assignee}
 					placeholder="Unassigned"
 					onfocus={() => (editing = 'assignee')}
-					onblur={() => commit('assignee')}
+					onblur={commitAssignee}
 					onkeydown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLElement).blur()}
 					class="h-8 w-48 rounded-md border border-transparent bg-transparent px-2 hover:border-hairline focus:border-signal focus:outline-none"
 				/>
@@ -479,22 +544,44 @@
 		{/if}
 	{/snippet}
 
+	{#snippet editBar(ed: Editor)}
+		<!-- Shared by the title and the description while either holds a draft. -->
+		{#if ed.theirs !== undefined}
+			<div class="mt-1.5 rounded-md bg-muted px-3 py-2 text-[12.5px]">
+				<p class="text-muted-ink">Changed elsewhere since you started editing. Save replaces it; Cancel keeps it:</p>
+				<p class="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap">{ed.theirs}</p>
+			</div>
+		{/if}
+		<div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px]">
+			{#if ed.dirty}
+				<span class="inline-flex items-center gap-1 font-medium text-signal"><PencilLine class="size-3.5" />Unsaved draft</span>
+			{/if}
+			<span class="text-muted-ink">⌘↵ to save · Esc to cancel</span>
+			<div class="ml-auto flex gap-2">
+				<Button size="sm" variant="outline" onclick={() => ed.cancel()}>Cancel</Button>
+				<Button size="sm" disabled={!ed.canSave} onclick={() => ed.save()}>Save</Button>
+			</div>
+		</div>
+	{/snippet}
+
 	{#snippet descriptionBlock()}
 		<div class="mt-5 mb-1.5 flex items-center">
 			<h3 class="text-[13px] font-semibold">Description</h3>
-			{#if board.canWrite && bodyLoaded && editing !== 'body' && t.body}
+			{#if board.canWrite && bodyLoaded && !bodyEd.draft && t.body}
 				<button class="ml-auto text-[12.5px] text-muted-ink hover:text-ink" onclick={editBody}>Edit</button>
 			{/if}
 		</div>
-		{#if editing === 'body'}
+		{#if bodyEd.draft}
 			<textarea
 				bind:this={bodyEl}
-				bind:value={body}
-				onblur={() => commit('body')}
+				bind:value={() => bodyEd.value, (v) => (bodyEd.value = v)}
+				onblur={() => bodyEd.leave()}
+				onkeydown={(e) => bodyEd.keydown(e)}
 				placeholder="Add the spec an agent needs to do this work. Markdown works."
 				rows="10"
-				class="w-full resize-y rounded-md border border-hairline bg-transparent px-3 py-2 font-mono text-[12.5px] leading-relaxed focus:border-signal focus:outline-none"
+				class="w-full resize-y rounded-md border border-signal bg-transparent px-3 py-2 font-mono text-[12.5px] leading-relaxed focus:outline-none"
 			></textarea>
+			{@render editBar(bodyEd)}
 		{:else if !bodyLoaded}
 			<p class="text-[13.5px] text-muted-ink">Loading...</p>
 		{:else if t.body}

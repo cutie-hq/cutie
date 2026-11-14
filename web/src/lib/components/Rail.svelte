@@ -10,6 +10,9 @@
 	import Sun from '@lucide/svelte/icons/sun';
 	import Command from '@lucide/svelte/icons/command';
 	import LogOut from '@lucide/svelte/icons/log-out';
+	import { drafts } from '$lib/drafts.svelte';
+	import { fmtId } from '$lib/types';
+	import ConfirmDialog from './ConfirmDialog.svelte';
 
 	// The rail navigates projects; the TopBar switches the view of the one shown.
 	const btn = 'flex size-9 shrink-0 items-center justify-center rounded-md text-muted-ink hover:bg-surface hover:text-ink';
@@ -20,6 +23,13 @@
 		board.showProject(id);
 		const p = page.url.pathname;
 		if (p === '/settings' || p.startsWith('/tickets/')) goto(`/${board.lastView}`);
+	}
+
+	// Drafts are in memory only: signing out would drop them, so ask first.
+	let unsaved = $state<number[]>([]);
+	function signOut() {
+		unsaved = drafts.tickets();
+		if (!unsaved.length) board.signOut();
 	}
 </script>
 
@@ -69,7 +79,7 @@
 			{#if mode.current === 'dark'}<Sun class="size-[18px]" />{:else}<Moon class="size-[18px]" />{/if}
 		</button>
 		{#if !board.mock}
-			<button class={btn} onclick={() => board.signOut()} title="Sign out" aria-label="Sign out">
+			<button class={btn} onclick={signOut} title="Sign out" aria-label="Sign out">
 				<LogOut class="size-[18px]" />
 			</button>
 		{/if}
@@ -91,3 +101,14 @@
 		</a>
 	</div>
 </nav>
+<ConfirmDialog
+	bind:open={() => unsaved.length > 0, (o) => !o && (unsaved = [])}
+	title="Sign out and discard unsaved drafts?"
+	description="{unsaved.map(fmtId).join(', ')} {unsaved.length === 1 ? 'has' : 'have'} unsaved changes. Signing out discards them."
+	confirmLabel="Discard and sign out"
+	onconfirm={async () => {
+		drafts.clear();
+		await board.signOut();
+		return true;
+	}}
+/>

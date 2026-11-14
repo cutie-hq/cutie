@@ -34,9 +34,16 @@ test('edit title, body, priority, status and labels in the panel', async ({ page
 	await p.getByRole('textbox', { name: 'Title' }).press('Enter');
 	await expect.poll(async () => (await got()).title).toBe(`Edited ${t}`);
 
+	// Cancel discards a draft; nothing is sent.
+	await p.getByRole('textbox', { name: 'Title' }).fill(`Discarded ${t}`);
+	await expect(p.getByText('Unsaved draft')).toBeVisible();
+	await p.getByRole('button', { name: 'Cancel' }).click();
+	await expect(p.getByRole('textbox', { name: 'Title' })).toHaveValue(`Edited ${t}`);
+	expect((await got()).title).toBe(`Edited ${t}`);
+
 	await p.getByRole('button', { name: 'Add the spec an agent needs to do this work.' }).click();
 	await p.getByPlaceholder(/Add the spec/).fill('The smoke body.');
-	await p.getByPlaceholder(/Add the spec/).blur();
+	await p.getByRole('button', { name: 'Save' }).click();
 	await expect(p.getByText('The smoke body.')).toBeVisible();
 	await expect.poll(async () => (await got()).body).toBe('The smoke body.');
 

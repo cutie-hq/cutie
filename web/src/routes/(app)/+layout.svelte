@@ -4,6 +4,8 @@
 	import { page } from '$app/state';
 	import { fmtId, linkedId, parseId } from '$lib/types';
 	import { board } from '$lib/store.svelte';
+	import { drafts } from '$lib/drafts.svelte';
+	import { toast } from 'svelte-sonner';
 	import { HttpBackend } from '$lib/backend/http';
 	import { onKey } from '$lib/keys';
 	import Rail from '$lib/components/Rail.svelte';
@@ -39,6 +41,30 @@
 	$effect(() => {
 		document.body.classList.toggle('sim-paused', board.sim.paused);
 	});
+
+	/*
+	 * Unsaved title/description drafts live in memory for the session. Leaving
+	 * a ticket that holds one (opening another, closing it) keeps the draft and
+	 * says so; reloading or closing the tab would lose it, so the browser asks.
+	 */
+	let lastOpen: number | null = null;
+	$effect(() => {
+		const cur = board.open;
+		const prev = lastOpen;
+		lastOpen = cur;
+		if (prev === null || prev === cur) return;
+		if (!drafts.tickets().includes(prev)) return;
+		toast(`${fmtId(prev)} has unsaved changes`, {
+			description: 'Your draft is kept. Reopen the ticket to save or cancel it.',
+			action: { label: 'Open', onClick: () => board.openTicket(prev) }
+		});
+	});
+
+	function onBeforeUnload(e: BeforeUnloadEvent) {
+		if (!drafts.tickets().length) return;
+		e.preventDefault();
+		e.returnValue = '';
+	}
 
 	/*
 	 * The full view has its own URL, /tickets/AUTH-n. Opened from the board or
@@ -93,7 +119,7 @@
 	});
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} onbeforeunload={onBeforeUnload} />
 
 <div class="flex h-dvh">
 	<Rail />

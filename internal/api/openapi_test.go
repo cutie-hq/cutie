@@ -144,6 +144,10 @@ func TestOpenAPIConformance(t *testing.T) {
 	if r := e.do(e.agent, "POST", "/v1/tickets/T-1/heartbeat", `{"ttl":600}`); r.code != 400 || !strings.Contains(r.raw, `unknown field \"ttl\"`) {
 		t.Fatalf("heartbeat with a ttl: got %d %s, want 400 unknown field", r.code, r.raw)
 	}
+	// A release takes no body: a version guard is an unknown field, not ignored.
+	if r := e.do(e.agent, "POST", "/v1/tickets/T-1/release", `{"if_version":1}`); r.code != 400 || !strings.Contains(r.raw, `unknown field \"if_version\"`) {
+		t.Fatalf("release with if_version: got %d %s, want 400 unknown field", r.code, r.raw)
+	}
 	call("POST /v1/tickets/{id}/release", e.agent, "/v1/tickets/T-1/release", "", 200)
 	call("PATCH /v1/tickets/{id}", e.agent, "/v1/tickets/T-1", `{"title":"Token store v2","add_labels":["type:feat"]}`, 200, "If-Match", "1")
 	call("PATCH /v1/tickets/{id}", e.agent, "/v1/tickets/T-1", `{"title":"stale","if_version":1}`, 409)

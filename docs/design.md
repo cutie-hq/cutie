@@ -475,6 +475,10 @@ Measure **p99**, not p50 — Jira's problem is the 2-second tail, not the median
 | Tokens per default ticket read | < 300 |
 | Durable writes per node (group commit, NVMe) | tens of thousands/s **(to validate)** |
 
+Measured numbers are in §12 "Measured": `qtload` under concurrent load,
+and the per-operation `make bench` baseline for spotting hot-path
+regressions.
+
 ---
 
 ## 9. Auth and tenancy
@@ -963,3 +967,43 @@ disk's fsync (~1.5 ms here; a write waits for the in-flight commit plus its
 own); NVMe with power-loss protection fsyncs in tens of microseconds and
 should bring `full` under target — to be measured on real hardware.
 Crash test (`kill -9` mid-load): 0 of 512 acknowledged writes lost.
+
+### Benchmarks (`make bench`)
+
+Per-operation baseline for spotting hot-path regressions. It runs on demand
+only, never in `make test` or CI (see CLAUDE.md). The benchmarks are in
+`internal/api/bench_test.go`. Each one seeds a 5,000-ticket workspace (60%
+done, 10% in_progress, 30% todo, chains of 5), then runs one op
+sequentially, so the numbers are single-request latency. The first six run
+in-process through the service layer; the `HTTP*` pair are full round trips
+over `httptest` loopback with keep-alive. The database is real SQLite in
+`b.TempDir()` with sync full. Here `/tmp` is tmpfs, so fsync is free and
+writes measure CPU work (engine apply, the SQLite commit, the event log)
+rather than the disk. Set `TMPDIR` to a directory on disk to include fsync.
+
+Baseline taken 2026-11-13 at commit `c00cfb1`. Machine: Ryzen 7 7840HS (16
+threads), Go 1.25.0, `make bench BENCHFLAGS=-count=10`, medians from
+benchstat. **Not a quiet machine:** other agents were building and testing
+at the same time (load average 7–9), so treat the tails as noisy. Query p99
+varied ±970% across runs, and Get ±85% on ns/op. Re-take this on an idle
+machine before relying on the p99 column.
+
+| Benchmark | ns/op | p50 | p99 | B/op | allocs/op |
+|---|---|---|---|---|---|
+| Create | 81.6 µs | 73.2 µs | 193 µs | 8.0 KiB | 161 |
+| Get (default fields) | 449 ns | 296 ns | 1.2 µs | 398 B | 4 |
+| Query (`status=todo&label=area:api`) | 37.8 µs | 27.1 µs | 229 µs | 75.8 KiB | 227 |
+| Update (title) | 107 µs | 95.0 µs | 272 µs | 5.7 KiB | 121 |
+| ClaimNext | 68.9 µs | 59.8 µs | 204 µs | 40.6 KiB | 145 |
+| Complete | 40.6 µs | 35.4 µs | 97 µs | 5.7 KiB | 117 |
+| HTTPGet | 53.8 µs | 49.6 µs | 131 µs | 8.6 KiB | 98 |
+| HTTPClaimNext | 172 µs | 159 µs | 440 µs | 56.0 KiB | 258 |
+
+Every op is well inside the 2 ms server p99 target. The HTTP pair is about
+50 µs (get) and 100 µs (claim) above the in-process number: routing, auth,
+JSON encode/decode and loopback. To compare a change, run the same `make
+bench` on the base commit and on the branch, each with `-count=10` into its
+own file, and diff them with the pinned benchstat:
+`go run golang.org/x/perf/cmd/benchstat@v0.0.0-20260813145340-fd4a688df892 old.txt new.txt`.
+benchstat is pinned so every comparison uses the same tool as this
+baseline. It is never a go.mod dependency.

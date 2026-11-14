@@ -475,9 +475,9 @@ Measure **p99**, not p50 — Jira's problem is the 2-second tail, not the median
 | Tokens per default ticket read | < 300 |
 | Durable writes per node (group commit, NVMe) | tens of thousands/s **(to validate)** |
 
-Measured numbers are in §12 "Measured": `qtload` under concurrent load,
-and the per-operation `make bench` baseline for spotting hot-path
-regressions.
+Measured numbers are in §12: `qtload` under concurrent load in
+"Measured", and the per-operation `make bench` baseline for spotting
+hot-path regressions in "Benchmarks".
 
 ---
 
@@ -974,36 +974,47 @@ Per-operation baseline for spotting hot-path regressions. It runs on demand
 only, never in `make test` or CI (see CLAUDE.md). The benchmarks are in
 `internal/api/bench_test.go`. Each one seeds a 5,000-ticket workspace (60%
 done, 10% in_progress, 30% todo, chains of 5), then runs one op
-sequentially, so the numbers are single-request latency. The first six run
-in-process through the service layer; the `HTTP*` pair are full round trips
-over `httptest` loopback with keep-alive. The database is real SQLite in
-`b.TempDir()` with sync full. Here `/tmp` is tmpfs, so fsync is free and
-writes measure CPU work (engine apply, the SQLite commit, the event log)
-rather than the disk. Set `TMPDIR` to a directory on disk to include fsync.
+sequentially, so the numbers are per-op, single-request latency with no
+group commit across writers: each write waits for its own commit. The
+first six run in-process through the service layer; the `HTTP*` pair are
+full round trips over `httptest` loopback with keep-alive. The database is
+real SQLite in `b.TempDir()` with sync full. By default that is `/tmp`,
+which is tmpfs here, so fsync is free and the in-memory numbers measure
+CPU work (engine apply, the SQLite commit, the event log) rather than the
+disk. Setting `TMPDIR` to a directory on disk gives the on-disk numbers,
+which include fsync.
 
-Baseline taken 2026-11-13 at commit `c00cfb1`. Machine: Ryzen 7 7840HS (16
-threads), Go 1.25.0, `make bench BENCHFLAGS=-count=10`, medians from
-benchstat. **Not a quiet machine:** other agents were building and testing
-at the same time (load average 7–9), so treat the tails as noisy. Query p99
-varied ±970% across runs, and Get ±85% on ns/op. Re-take this on an idle
-machine before relying on the p99 column.
+Baseline taken 2026-11-13 at commit `5972268` on a quiet machine (no other
+agents, builds or tests running; load average 1.7–2.7 during the runs,
+most of it the benchmark itself). Machine: Ryzen 7 7840HS (16 threads),
+consumer NVMe, Go 1.25.0. Method: `make bench BENCHFLAGS=-count=10` twice,
+once with the default `TMPDIR` (in memory: tmpfs) and once with
+`TMPDIR` on the home filesystem (on disk: btrfs on LUKS, NVMe), each
+summarised by the pinned benchstat (medians). In-memory spread is at most
+±5%; on-disk p99 spreads up to ±29%. B/op and allocs are from the
+in-memory run and match on disk to within 5% and 4 allocs.
 
-| Benchmark | ns/op | p50 | p99 | B/op | allocs/op |
-|---|---|---|---|---|---|
-| Create | 81.6 µs | 73.2 µs | 193 µs | 8.0 KiB | 161 |
-| Get (default fields) | 449 ns | 296 ns | 1.2 µs | 398 B | 4 |
-| Query (`status=todo&label=area:api`) | 37.8 µs | 27.1 µs | 229 µs | 75.8 KiB | 227 |
-| Update (title) | 107 µs | 95.0 µs | 272 µs | 5.7 KiB | 121 |
-| ClaimNext | 68.9 µs | 59.8 µs | 204 µs | 40.6 KiB | 145 |
-| Complete | 40.6 µs | 35.4 µs | 97 µs | 5.7 KiB | 117 |
-| HTTPGet | 53.8 µs | 49.6 µs | 131 µs | 8.6 KiB | 98 |
-| HTTPClaimNext | 172 µs | 159 µs | 440 µs | 56.0 KiB | 258 |
+| Benchmark | ns/op (mem) | p50 (mem) | p99 (mem) | p50 (disk) | p99 (disk) | B/op | allocs/op |
+|---|---|---|---|---|---|---|---|
+| Create | 75.7 µs | 68.3 µs | 180 µs | 979 µs | 1.81 ms † | 8.0 KiB | 161 |
+| Get (default fields) | 332 ns | 250 ns | 752 ns | 250 ns | 747 ns | 398 B | 4 |
+| Query (`status=todo&label=area:api`) | 27.1 µs | 17.5 µs | 143 µs | 17.3 µs | 143 µs | 75.8 KiB | 227 |
+| Update (title) | 73.7 µs | 65.0 µs | 201 µs | 1.01 ms | 1.87 ms † | 5.7 KiB | 121 |
+| ClaimNext | 47.4 µs | 41.7 µs | 161 µs | 836 µs | 1.54 ms † | 40.2 KiB | 145 |
+| Complete | 35.4 µs | 32.2 µs | 82 µs | 824 µs | 1.44 ms | 5.7 KiB | 117 |
+| HTTPGet | 43.1 µs | 37.0 µs | 123 µs | 36.4 µs | 119 µs | 8.6 KiB | 98 |
+| HTTPClaimNext | 139 µs | 124 µs | 387 µs | 1.01 ms | 1.67 ms | 55.1 KiB | 257 |
 
-Reads, and the CPU work of writes, are well inside the 2 ms server p99
-target. Durable writes add the disk's fsync on top, which this baseline
-leaves out: see "Measured" above. The HTTP pair is about
-50 µs (get) and 100 µs (claim) above the in-process number: routing, auth,
-JSON encode/decode and loopback. To compare a change, run the same `make
+No on-disk median p99 is over the 2 ms server p99 target, but the writes
+sit close to it. † marks ops where single runs went over: Create in 4 of
+10 runs (max 2.34 ms), Update in 2 (max 2.29 ms), ClaimNext in 1
+(max 2.13 ms). Reads, and the CPU work of writes, are well inside the
+target. On disk, each write costs about 0.8–0.95 ms more than in memory,
+which is the fsync; reads are unchanged. Under concurrent load the group
+commit shares that fsync across writers (see "Measured" above for
+`qtload`). The HTTP pair is about 40 µs (get) and 90 µs (claim) above the
+in-process number: routing, auth, JSON encode/decode and loopback. To
+compare a change, run the same `make
 bench` on the base commit and on the branch, each with `-count=10` into its
 own file, and diff them with the pinned benchstat:
 `go run golang.org/x/perf/cmd/benchstat@v0.0.0-20260813145340-fd4a688df892 old.txt new.txt`.

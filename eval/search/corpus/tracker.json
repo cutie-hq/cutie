@@ -1,0 +1,889 @@
+[
+ {
+  "key": "tracker-01",
+  "title": "WS client stuck in 'reconnecting' after laptop sleep",
+  "body": "Repro from maya's laptop:\n\n1. open the board, leave it connected\n2. close the lid for ~10 min, open it\n3. status pill says \"reconnecting...\" forever; no new events until hard refresh\n\nConsole:\n```\nWebSocket connection to 'ws://localhost:8080/v1/ws?since=48213' failed: \nUncaught (in promise) Error: ws closed 1006\n```\nHappens every time on Linux Firefox, not on Chrome. Expected: it comes back on its own within a few seconds.",
+  "labels": [
+   "kind:bug",
+   "area:web",
+   "area:ws"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Not the backoff. The retry timer is a setTimeout and Firefox throttles/freezes timers while the machine is suspended, so after wake the next attempt was scheduled ~minutes out because the delay had doubled each failed attempt during sleep. Fix: listen for `visibilitychange`/`online` and reset the backoff to 0 and retry immediately. See web/src/lib/backend/http.ts `scheduleReconnect`."
+   },
+   {
+    "body": "Verified with devtools 'offline' toggle too. Merged."
+   }
+  ]
+ },
+ {
+  "key": "tracker-02",
+  "title": "Server never sends close frame when token is revoked mid-stream",
+  "body": "When an admin revokes a token, `/v1/ws` connections using it should close with 4401. Right now the socket just dies with 1006 and the UI thinks it's a network blip and retries forever with a dead token (401 loop every 30s).\n\nAcceptance:\n- [ ] re-auth check before each batch writes a close frame 4401 with reason `token_revoked`\n- [ ] web client on 4401 goes to /signin instead of retrying\n- [ ] test: TestWSRevokedTokenCloses4401",
+  "labels": [
+   "kind:bug",
+   "area:ws",
+   "area:auth"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Found the reason it was 1006: we call conn.Close() directly in authLoop instead of conn.WriteControl(CloseMessage...). One-liner, but the client side needs the signin redirect too."
+   }
+  ]
+ },
+ {
+  "key": "tracker-03",
+  "title": "ws: duplicate events delivered after resume when since == last seq",
+  "body": "If the client reconnects with `since=N` where N is exactly the last event it applied, the server replays event N again. Reducer applies `ticket.updated` twice, which is harmless, but `comment.added` shows up twice in the thread.\n\nFix should be `seq > since`, not `>=`, in hub backfill (internal/watch/hub.go `Backfill`). Check SSE and long-poll paths too, they might share the bug.",
+  "labels": [
+   "kind:bug",
+   "area:watch",
+   "area:ws"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "SSE path was fine because it uses Last-Event-ID which is already exclusive by spec. Long-poll had the same off-by-one. Fixed both, added TestBackfillExclusive."
+   }
+  ]
+ },
+ {
+  "key": "tracker-04",
+  "title": "WS: coalesce bursts of events into one frame",
+  "body": "One frame per event is chatty when an agent runs applyBatch with 50 ops. Proposal: hub batches events within a 5ms window into a single JSON array frame. Client reducer already handles arrays. Need to keep cursor semantic: frame carries the last seq.",
+  "labels": [
+   "kind:perf",
+   "area:ws"
+  ],
+  "status": "backlog",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "tracker-05",
+  "title": "Lease expires while agent is mid-tool-call, work gets double-claimed",
+  "body": "impl-ada was running `go test ./...` (takes ~4 min) with a 120s lease. Lease lapsed, impl-bo called claim_next and got the same ticket. Both pushed branches.\n\nHeartbeat is manual so it's on the agent, but we should at least make the expiry visible. Idea: return `expires_in` on claim and mention in the MCP claim description that long steps need heartbeat.",
+  "labels": [
+   "kind:bug",
+   "area:lease",
+   "area:mcp"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Decision: default lease stays 120s, but claim response now includes `lease_s`. Also added a sentence to the claim tool description. We are NOT adding auto-heartbeat server side, that defeats the point of the lease."
+   }
+  ]
+ },
+ {
+  "key": "tracker-06",
+  "title": "Expired lease not released until next claim_next call",
+  "body": "`ticket.lease_expired` is only emitted lazily, when someone calls claim_next and the heap top is stale. So watchers never see expiry events for tickets nobody is looking for. Board keeps showing the ticket as 'held by impl-ada' for hours.\n\nNeed a timer in Tenant that pops the LeaseHeap at the earliest expires_at and emits `lease.expired`.",
+  "labels": [
+   "kind:bug",
+   "area:lease",
+   "area:engine"
+  ],
+  "status": "in_progress",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Careful: the timer goroutine must go through the command channel, not mutate directly (single writer invariant). I'm sending an `expireLeases` command from a time.AfterFunc."
+   },
+   {
+    "body": "Edge: after restart the heap is rebuilt from tickets table; need to arm the timer after replay too, otherwise leases from before the restart stay forever. TestLeaseExpiryAfterRestart is failing for this reason right now."
+   }
+  ]
+ },
+ {
+  "key": "tracker-07",
+  "title": "Heartbeat from wrong agent should 409 not silently extend",
+  "body": "`heartbeat` with ticket held by impl-ada but called by review-bo currently extends the lease. Should return 409 `not_holder` with the current holder in the body. Spec: internal/engine/claim.go Heartbeat().",
+  "labels": [
+   "kind:bug",
+   "area:lease"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "tracker-08",
+  "title": "Lease clock uses wall time, jumps on NTP step",
+  "body": "Saw a lease with expires_at 20 minutes in the past appear after the VM clock was stepped back by chronyd. We compare time.Now() to expires_at (wall). Use monotonic reading for the in-process heap and only persist wall time in the event.\n\n```\nlease.expired seq=90211 ticket=T-418 holder=impl-cy age=-1187s\n```\nnegative age lol",
+  "labels": [
+   "kind:bug",
+   "area:lease",
+   "area:engine"
+  ],
+  "status": "backlog",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Go's time.Now() already carries a monotonic reading, but we lose it when we round-trip through the event payload (Unix millis). After replay the heap only has wall times. So fix is limited: use monotonic for live leases, accept wall after restart."
+   }
+  ]
+ },
+ {
+  "key": "tracker-09",
+  "title": "Search for 'auth-token' returns nothing",
+  "body": "`qt find auth-token` returns 0 results although tracker-27 has the literal text \"auth-token\" in its body. Searching `auth token` works.\n\nFTS5 query: `SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH 'auth-token'`\n```\nsqlite3.OperationalError: no such column: token\n```\nThe hyphen is parsed as a column filter (NOT operator).",
+  "labels": [
+   "kind:bug",
+   "area:search"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Root cause: we pass raw user input to MATCH. Fixed by quoting each whitespace-separated term as a phrase: `\"auth-token\"`. Prefix search still needs the trailing * outside the quotes. internal/store/fts.go buildMatch()."
+   }
+  ]
+ },
+ {
+  "key": "tracker-10",
+  "title": "Rank title matches above body matches",
+  "body": "bm25() weights all columns equally so a ticket mentioning 'lease' 9 times in the body outranks the one titled 'Lease heap'. Use bm25(tickets_fts, 10.0, 1.0, 0.5) (title, body, comments).",
+  "labels": [
+   "kind:feature",
+   "area:search"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "tracker-11",
+  "title": "FTS index grows without bound after ticket deletes",
+  "body": "After a soak test deleting ~15k tickets the -wal stayed small but tickets_fts_data was 340MB. `INSERT INTO tickets_fts(tickets_fts) VALUES('optimize')` took it to 22MB. Should we run optimize on a schedule, or after N deletes?",
+  "labels": [
+   "kind:perf",
+   "area:search",
+   "area:store"
+  ],
+  "status": "backlog",
+  "priority": 3,
+  "comments": [
+   {
+    "body": "Prefer 'merge' with a small page budget over 'optimize' in the background, optimize takes the write lock for 2s on the 20k dataset. Not worth doing until someone reports it."
+   }
+  ]
+ },
+ {
+  "key": "tracker-12",
+  "title": "applyBatch: temp id referenced before it's defined resolves to empty string",
+  "body": "```json\n{\"ops\":[\n {\"op\":\"create\",\"temp_id\":\"b\",\"depends_on\":[\"$a\"],\"title\":\"second\"},\n {\"op\":\"create\",\"temp_id\":\"a\",\"title\":\"first\"}\n]}\n```\nreturns 200 and creates ticket b with depends_on [\"\"] . Should be 422 `unknown_temp_id` naming `$a`, or (nicer) resolve forward refs in a second pass.",
+  "labels": [
+   "kind:bug",
+   "area:batch"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Went with the two-pass resolve, since agents write plans top-down and often put the parent first. Cycles via temp ids are still caught by the normal cycle check after resolution."
+   }
+  ]
+ },
+ {
+  "key": "tracker-13",
+  "title": "Batch rolls back everything when one if_version fails; agents want partial",
+  "body": "Real usage from the planner agent: it sends 12 updates, one has a stale if_version, whole batch is rejected with `version_conflict`. It then has to re-read 12 tickets. Atomic is the contract, but the error should at least list which op index failed and give the current state of that ticket only.",
+  "labels": [
+   "kind:feature",
+   "area:batch",
+   "area:cas"
+  ],
+  "status": "in_progress",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Error already says `op: 7`? Checked: no, it only has the ticket key. Adding `op_index` and `current` (terse form)."
+   },
+   {
+    "body": "reviewer pushback (review-bo): `current` should use the same terse serializer as get_ticket so it doesn't leak meta. Agreed."
+   }
+  ]
+ },
+ {
+  "key": "tracker-14",
+  "title": "version_conflict response missing current labels",
+  "body": "CAS failure returns current status/assignee/version but not labels, so agents that edit labels have to re-read. Add labels to the conflict body only when the failed update touched labels.",
+  "labels": [
+   "kind:bug",
+   "area:cas"
+  ],
+  "status": "done",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "tracker-15",
+  "title": "Board feels janky",
+  "body": "Not sure how to describe it better. Scrolling the list with the big dataset stutters, and the cards flash when agents move things. Worse on my 2019 MBP. Can someone look.",
+  "labels": [
+   "kind:perf",
+   "area:web"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Profiled with 20k tickets: the culprit is `$derived` in board.svelte.ts recomputing the grouped-by-status arrays on every change event (every frame at 20x sim). Switched to incremental per-status buckets keyed by id. Frame time p95 from 41ms to 9ms."
+   },
+   {
+    "body": "The flashing was a separate thing: keyed each block was using ticket.version as the key, so every update remounted the card. Key by id."
+   }
+  ]
+ },
+ {
+  "key": "tracker-16",
+  "title": "Drag and drop: card snaps back when dropping on the column header",
+  "body": "Dropping a card on the column title (not the body) does nothing and animates back. Expected: same as drop on the column. Playwright: drop target is `.col-head`, handler is only on `.col-body`.",
+  "labels": [
+   "kind:bug",
+   "area:web",
+   "area:dnd"
+  ],
+  "status": "in_review",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "tracker-17",
+  "title": "Virtualised list loses scroll position when a ticket above the viewport is added",
+  "body": "Reading ticket row ~400, an agent creates a higher-priority ticket, everything shifts down one row and I'm reading a different ticket. Anchor to the first visible id instead of the pixel offset.\n\nComponent: web/src/lib/components/VirtualList.svelte",
+  "labels": [
+   "kind:bug",
+   "area:web"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Possible approach: store `anchorId` + offset-within-row on scroll, after the change apply scrollTop = indexOf(anchorId)*rowH + offset. Row height is fixed (28px) so it's cheap."
+   }
+  ]
+ },
+ {
+  "key": "tracker-18",
+  "title": "qt admin restore leaves workspace with stale cursor, clients don't reset",
+  "body": "After `qt admin restore --from backup-0912.db`, connected web clients keep their old `since` (seq 91k) while the restored log ends at 60k. Server should answer 410 cursor_reset. It answered 200 with an empty batch, so the UI sat there with 31k seq of phantom state.",
+  "labels": [
+   "kind:bug",
+   "area:backup",
+   "area:watch"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "The check was `since > head` => reset, but hub.head wasn't updated after restore until the first write (it still held the pre-restore ring). Fix: Registry.Reload() now drops and rebuilds the hub. internal/tenant/registry.go. Chaos `-scenario restore` passes 3 runs."
+   }
+  ]
+ },
+ {
+  "key": "tracker-19",
+  "title": "Nightly backup job holds write lock too long on large workspaces",
+  "body": "VACUUM INTO took 11s on the 400MB workspace and writers got `database is locked (5) (SQLITE_BUSY)`. Use the online backup API (sqlite3_backup_step with 256 pages/step) instead.",
+  "labels": [
+   "kind:perf",
+   "area:backup",
+   "area:store"
+  ],
+  "status": "in_progress",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "tracker-20",
+  "title": "Document restore procedure",
+  "body": "Write docs/ops/restore.md: stop writes, qt admin verify the backup, restore, expect cursor_reset on clients. Include the retention numbers (7 daily, 4 weekly).",
+  "labels": [
+   "kind:docs",
+   "area:backup"
+  ],
+  "status": "done",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "tracker-21",
+  "title": "Scope check for /v1/export uses read instead of admin",
+  "body": "`GET /v1/export` dumps all tickets and comments. A read-scoped token can call it. It's in routes.go with zero-value Scope (= read). Should be admin. Also add to the pinned list in TestOpenAPIScopes.",
+  "labels": [
+   "kind:bug",
+   "area:auth"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Only exposed meta and comments, no token material, so no incident. Fixed and added to the pinned list."
+   }
+  ]
+ },
+ {
+  "key": "tracker-22",
+  "title": "Token rotation: let old token live for N minutes",
+  "body": "Rotating a token breaks every running agent at once. Add `qt admin token rotate --grace 10m` which creates the new one and sets expires_at on the old. Auth cache must honour expires_at (currently only checks revoked).",
+  "labels": [
+   "kind:feature",
+   "area:auth",
+   "area:cli"
+  ],
+  "status": "backlog",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "tracker-23",
+  "title": "MCP: bearer in query string accepted by mistake",
+  "body": "`/mcp?token=qt_...` works. It shouldn't; bearer-only means Authorization header. Probably the generic auth middleware falls through to the query param parser meant for SSE. Check logs also don't print it.",
+  "labels": [
+   "kind:bug",
+   "area:mcp",
+   "area:auth"
+  ],
+  "status": "in_review",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Confirmed access log prints the full URL including token. Redacting `token=` in the logger as well."
+   }
+  ]
+ },
+ {
+  "key": "tracker-24",
+  "title": "qt ls prints ANSI colour codes when piped",
+  "body": "```\n$ qt ls | cat -v\n^[[1;33mT-12^[[0m  fix flaky ...\n```\nShould check isatty(stdout) and honour NO_COLOR.",
+  "labels": [
+   "kind:bug",
+   "area:cli"
+  ],
+  "status": "done",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "tracker-25",
+  "title": "qt config: QT_URL and QT_TOKEN precedence vs ~/.config/qt/config.toml",
+  "body": "Currently the file wins over env, which is backwards for CI. Order should be flag > env > file. Add a `qt config show` that prints the resolved value and where it came from (token masked as qt_****abcd).",
+  "labels": [
+   "kind:feature",
+   "area:cli"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Implemented in cmd/qt/config.go; show prints `source=env`. Note we mask all but last 4 chars."
+   }
+  ]
+ },
+ {
+  "key": "tracker-26",
+  "title": "CLI: --json output for claim-next",
+  "body": "agents wrapping the CLI in shell scripts parse the human text. `qt claim-next --json` -> {\"key\":\"T-9\",\"title\":...,\"lease_s\":120}",
+  "labels": [
+   "kind:feature",
+   "area:cli"
+  ],
+  "status": "todo",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "tracker-27",
+  "title": "qt sync leaves a half-written replica.db after Ctrl-C",
+  "body": "Interrupt during initial snapshot load leaves a replica with seq=0 and 3k tickets; next run thinks it is up to date. Write to replica.db.tmp and rename at the end of the snapshot.",
+  "labels": [
+   "kind:bug",
+   "area:cli",
+   "area:replica"
+  ],
+  "status": "backlog",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Torn cache is also what qtchaos tests ('torn replica caches') \u2014 make sure the new scheme passes that scenario, the harness expects `replica.db` to be absent or valid, never partial."
+   }
+  ]
+ },
+ {
+  "key": "tracker-28",
+  "title": "claim_next tool description makes agents call list first",
+  "body": "Transcripts show agents doing query_tickets(status=todo) then claim, 2 turns. The description of claim_next says \"Claim the highest priority ready ticket\" but doesn't say it takes no arguments needed. Rewrite: \"One call: picks the best ready ticket, leases it to you and returns it. Use this instead of searching.\" Measure turns/ticket on the sim before/after.",
+  "labels": [
+   "kind:chore",
+   "area:mcp"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Turns per pickup dropped from 2.4 to 1.1 over 40 runs of qtsim with a haiku-class agent."
+   }
+  ]
+ },
+ {
+  "key": "tracker-29",
+  "title": "MCP get_plan output too verbose for 200 ticket plans",
+  "body": "Waves list includes full titles+status for each ticket, 9k tokens. Default to keys only, `fields=title` opt-in.",
+  "labels": [
+   "kind:perf",
+   "area:mcp"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "tracker-30",
+  "title": "update_ticket description doesn't mention if_version",
+  "body": "Agents overwrite each other's edits because the tool schema lists if_version as optional with no explanation. Add: 'pass the version you read; on conflict you get the current state back'.",
+  "labels": [
+   "kind:docs",
+   "area:mcp",
+   "area:cas"
+  ],
+  "status": "done",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "tracker-31",
+  "title": "Cycle detection error should name the loop",
+  "body": "Currently: `422 dependency_cycle`. Should say `T-4 -> T-9 -> T-12 -> T-4`. Use the DFS path from detectCycle() in internal/engine/deps.go.",
+  "labels": [
+   "kind:feature",
+   "area:deps"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Path is built on the way back up the recursion, so it comes out reversed. Reverse before printing. Test TestCycleNamesLoop covers a 3-cycle and a self-loop."
+   }
+  ]
+ },
+ {
+  "key": "tracker-32",
+  "title": "Closing a parent with open children succeeds",
+  "body": "parent tickets (containers) can be moved to done while children are todo. We said containers aren't claimable but nothing stops a status change. Warn? Reject? Needs a decision before implementing.",
+  "labels": [
+   "kind:bug",
+   "area:deps",
+   "area:engine"
+  ],
+  "status": "backlog",
+  "priority": 3,
+  "comments": [
+   {
+    "body": "Decision (jon): allow it, but the response includes `open_children: 3` so the agent sees it. No rejection, transitions stay open."
+   }
+  ]
+ },
+ {
+  "key": "tracker-33",
+  "title": "ready computation O(n) per call at 20k tickets",
+  "body": "pprof says `Workspace.Ready()` walks all tickets and their deps each call: 1.8ms at 20k. claim_next calls it. Maintain a per-ticket `blockers` counter updated when a dependency changes category.",
+  "labels": [
+   "kind:perf",
+   "area:engine",
+   "area:deps"
+  ],
+  "status": "in_progress",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "tracker-34",
+  "title": "Notifications: @mention in comment should notify the assignee only once",
+  "body": "If a comment mentions both the assignee and the creator and they're the same person (common for agents that create their own tickets) two notifications fire. Dedupe by (recipient, event seq).",
+  "labels": [
+   "kind:bug",
+   "area:notify"
+  ],
+  "status": "todo",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "tracker-35",
+  "title": "Webhook notifications retry forever on 410",
+  "body": "Dead receivers get hit every backoff cycle for weeks. 410 Gone should disable the subscription. 5xx: cap at 24h of retries.",
+  "labels": [
+   "kind:bug",
+   "area:notify"
+  ],
+  "status": "backlog",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "tracker-36",
+  "title": "Label rename leaves old name in FTS and in event payloads",
+  "body": "After renaming `area:ui` to `area:web`, search for area:ui still hits the old tickets because the FTS row has the label text denormalised. Rebuild affected rows in the same commit as the rename.",
+  "labels": [
+   "kind:bug",
+   "area:labels",
+   "area:search"
+  ],
+  "status": "in_review",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Events carry labels by name so replay of old events produces the old name. By design (replay must reproduce the tables) \u2014 the rename event has to be applied in order. So only FTS was wrong."
+   }
+  ]
+ },
+ {
+  "key": "tracker-37",
+  "title": "Deleting a status with tickets should require a target",
+  "body": "`DELETE /v1/statuses/qa` with tickets in it 500s with FOREIGN KEY constraint failed. Require `?move_to=` and return 409 `status_in_use` with the count otherwise.",
+  "labels": [
+   "kind:bug",
+   "area:statuses"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "tracker-38",
+  "title": "Statuses: reorder in settings is not persisted",
+  "body": "Drag in the settings list works but after reload the order is alphabetical. Field `position` is sent but never stored.",
+  "labels": [
+   "kind:bug",
+   "area:statuses",
+   "area:web"
+  ],
+  "status": "cancelled",
+  "priority": 3,
+  "comments": [
+   {
+    "body": "Duplicate of tracker-40 after I looked at it: same underlying bug."
+   }
+  ]
+ },
+ {
+  "key": "tracker-39",
+  "title": "20k ticket snapshot takes 900ms to serialize",
+  "body": "`/v1/snapshot` on the sim workspace: 20,114 tickets, 2.1MB, 900ms server side. Allocation profile is dominated by map[string]any in the encoder. Switch to a struct with `json:\",omitempty\"` and a pooled buffer.",
+  "labels": [
+   "kind:perf",
+   "area:engine",
+   "area:api"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Went from 900ms to 70ms. Biggest win was not that, it was gzipping only when Accept-Encoding says so \u2014 we were compressing twice behind caddy."
+   }
+  ]
+ },
+ {
+  "key": "tracker-40",
+  "title": "p99 spikes every 30 s",
+  "body": "qtload shows 2ms p99 baseline but a spike to 40ms with a very regular 30s period. Not GC (checked GODEBUG=gctrace). Smells like a checkpoint.",
+  "labels": [
+   "kind:perf",
+   "area:store"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "It is the WAL autocheckpoint plus our own `PRAGMA wal_checkpoint(TRUNCATE)` timer in store.go at 30s. TRUNCATE blocks writers. Switched to PASSIVE and spikes are gone."
+   }
+  ]
+ },
+ {
+  "key": "tracker-41",
+  "title": "Group commit window tuning",
+  "body": "Try GROUP_COMMIT_US=200 vs 500 vs 1000 and plot p99 against throughput with qtload -agents 64. Put the table in design.md section 12.",
+  "labels": [
+   "kind:perf",
+   "area:engine"
+  ],
+  "status": "backlog",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "tracker-42",
+  "title": "TestClaimNextRace flaky in CI (1 in 40)",
+  "body": "```\n--- FAIL: TestClaimNextRace (0.31s)\n    claim_test.go:88: two winners for T-7: impl-3, impl-9\n```\nOnly under -race on the shared runner.",
+  "labels": [
+   "kind:bug",
+   "area:tests",
+   "area:lease"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Not an engine bug \u2014 the test starts 16 goroutines and reads the winner from the response of each, but one claim was a retry after a transient ErrBusy from the test harness's own wrapper, which re-sent and succeeded after the first winner's lease had already been released in the same test (they release at end). Test fix only."
+   }
+  ]
+ },
+ {
+  "key": "tracker-43",
+  "title": "TestWatchResumeAfterRestart sometimes hangs 10 min",
+  "body": "No timeout on the SSE read, so when the server was slow to restart the test sits until the CI job limit. Add a context with 20s.",
+  "labels": [
+   "kind:bug",
+   "area:tests",
+   "area:watch"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "tracker-44",
+  "title": "Playwright smoke: board spec fails on the first run after build",
+  "body": "Retry passes. Probably races the embedded UI warmup; spec clicks before the snapshot loaded. Wait for `[data-testid=board-ready]`.",
+  "labels": [
+   "kind:chore",
+   "area:tests",
+   "area:web"
+  ],
+  "status": "in_review",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "tracker-45",
+  "title": "Release checklist for v0.9",
+  "body": "- [x] make openapi-check clean\n- [x] qt admin verify on the staging data\n- [ ] chaos run 2m PASS with seed 7\n- [ ] bump version in cmd/qt/version.go\n- [ ] changelog (just the user-visible stuff)\n- [ ] tag and build linux/amd64 + arm64\n- [ ] upgrade staging first, watch p99 for an hour",
+  "labels": [
+   "kind:chore",
+   "area:release"
+  ],
+  "status": "in_progress",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Chaos failed once with seed 7 \u2014 tracker-47's flake? No, this one is `replica` torn cache. Re-running."
+   }
+  ]
+ },
+ {
+  "key": "tracker-46",
+  "title": "Release binary missing embedded UI on arm64",
+  "body": "The arm64 build job ran `make build` not `make release`, so the dist was empty. UI served a blank page. Make `build` fail if internal/ui/dist has only .keep when VERSION is set.",
+  "labels": [
+   "kind:bug",
+   "area:release"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "tracker-47",
+  "title": "Follow-up to tracker-18",
+  "body": "Same thing but for the replica. After restore the `qt sync` replica doesn't notice either. See comments there.",
+  "labels": [
+   "kind:bug",
+   "area:replica",
+   "area:backup"
+  ],
+  "status": "todo",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "The replica keeps its own cursor in replica.db meta; it must treat 410 as 'wipe and reload', currently it logs `cursor_reset` and retries the same since forever."
+   }
+  ]
+ },
+ {
+  "key": "tracker-48",
+  "title": "Agents keep stepping on each other",
+  "body": "Two agents editing the same ticket body at the same time and the last write wins. Complaint from maya after the Tuesday run.",
+  "labels": [
+   "kind:bug",
+   "area:cas"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Turned out the CLI `qt edit` never sent if_version (it read the ticket, then PUT without it). The server was fine. Fixed in cmd/qt/edit.go to send the version it read."
+   }
+  ]
+ },
+ {
+  "key": "tracker-49",
+  "title": "Document SSE vs WebSocket vs long-poll",
+  "body": "One page: when to use which, how to resume each (Last-Event-ID, `since`, `cursor`), what 410 means.",
+  "labels": [
+   "kind:docs",
+   "area:watch"
+  ],
+  "status": "todo",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "tracker-50",
+  "title": "keyboard: j/k moves selection but not the focus ring",
+  "body": "After pressing j the highlighted card changes but Tab starts from the old card. Call el.focus({preventScroll:true}) on the new selection.",
+  "labels": [
+   "kind:bug",
+   "area:web",
+   "area:keyboard"
+  ],
+  "status": "backlog",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "tracker-51",
+  "title": "Keyboard shortcut cheat sheet (?)",
+  "body": "Pressing ? opens an overlay listing shortcuts: j/k, c claim, e edit, / search, g b board, g l list. Generate from the keymap so it can't go stale.",
+  "labels": [
+   "kind:feature",
+   "area:web",
+   "area:keyboard"
+  ],
+  "status": "in_progress",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "tracker-52",
+  "title": "SQLITE_BUSY on comment add during snapshot",
+  "body": "```\nstore: commit: database is locked (5) (SQLITE_BUSY)\n```\nWe open read transactions for snapshot while the writer commits. Is busy_timeout set on the reader pool?",
+  "labels": [
+   "kind:bug",
+   "area:store"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "busy_timeout was set only via DSN on the writer connection; the reader pool used a different DSN builder that forgot `_busy_timeout=5000`. internal/store/open.go."
+   }
+  ]
+ },
+ {
+  "key": "tracker-53",
+  "title": "Event log replay slow: 11 s for 2M events",
+  "body": "`qt admin verify` replays one event at a time inside a transaction per event. Batch 5k per tx and prepare statements once.",
+  "labels": [
+   "kind:perf",
+   "area:store",
+   "area:engine"
+  ],
+  "status": "backlog",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "tracker-54",
+  "title": "fix typo in error hint for cursor_reset",
+  "body": "hint says 'reload the pge'",
+  "labels": [
+   "kind:chore",
+   "area:api"
+  ],
+  "status": "done",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "tracker-55",
+  "title": "Heartbeat endpoint should accept no body",
+  "body": "POST /v1/tickets/{key}/heartbeat with empty body returns 400 `invalid_json` because strict decoder hits EOF. Treat EOF as {}.",
+  "labels": [
+   "kind:bug",
+   "area:lease",
+   "area:api"
+  ],
+  "status": "in_review",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "tracker-56",
+  "title": "Saved searches in the web UI",
+  "body": "Let a human pin a query like `label:area:ws status:todo` as a tab. Stored in localStorage only. Not syncing across browsers for now.",
+  "labels": [
+   "kind:feature",
+   "area:web",
+   "area:search"
+  ],
+  "status": "cancelled",
+  "priority": 3,
+  "comments": [
+   {
+    "body": "Dropped \u2014 the pinned labels feature covers the real use. Revisit if anyone asks."
+   }
+  ]
+ },
+ {
+  "key": "tracker-57",
+  "title": "SSE: 'retry:' field not sent so browsers reconnect every 3s hammering a restarting server",
+  "body": "Send `retry: 2000` once at stream start and jitter it client side. During a rolling restart we saw 400 reconnects/s from 60 tabs.",
+  "labels": [
+   "kind:bug",
+   "area:sse",
+   "area:watch"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "tracker-58",
+  "title": "Web: reconnect banner covers the Add ticket button",
+  "body": "On narrow windows (<900px) the amber 'Reconnecting' banner is fixed at top right and hides the + button. Move it into the header flow.",
+  "labels": [
+   "kind:bug",
+   "area:web"
+  ],
+  "status": "todo",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "tracker-59",
+  "title": "Wake-up: server pushes ping every 25s, but caddy idle timeout is 30s",
+  "body": "Idle boards (no events for a minute) get dropped by the proxy about once an hour, looks like a random disconnect. Check ping interval vs proxy timeouts; make ping interval configurable with QT_WS_PING_S.",
+  "labels": [
+   "kind:bug",
+   "area:ws",
+   "area:release"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "It wasn't the 30s idle: caddy's `stream_timeout` was unset but the load balancer in front has a 60s idle cut that only counts client->server bytes. Pongs from the client are what keep it alive, so the client must send its own ping every 20s. Added to http.ts."
+   }
+  ]
+ },
+ {
+  "key": "tracker-60",
+  "title": "Event log: compact old ticket.updated events?",
+  "body": "Idea only: fold runs of updates older than 30 days into one. Breaks replay-must-reproduce unless snapshots are events. Probably no.",
+  "labels": [
+   "kind:chore",
+   "area:store"
+  ],
+  "status": "cancelled",
+  "priority": 3,
+  "comments": []
+ }
+]

@@ -1,0 +1,912 @@
+[
+ {
+  "key": "infra-01",
+  "title": "Ingress cert for api.example.ca expired",
+  "body": "Customers hit this at 02:14 UTC:\n\n```\ncurl: (60) SSL certificate problem: certificate has expired\nx509: certificate has expired or is not yet valid: current time 2026-09-03T02:14:09Z is after 2026-09-03T01:59:41Z\n```\n\nCertificate `api-tls` in namespace `edge` shows `Ready=False`. cert-manager v1.14.2 logs say the order is stuck pending. Renew by hand first, root cause after.\n\nAcceptance:\n- [ ] api.example.ca serves a valid cert\n- [ ] timeline written up in the incident doc",
+  "labels": [
+   "kind:bug",
+   "area:certs",
+   "area:ingress"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Root cause: the HTTP-01 solver pod couldn't be reached because the NetworkPolicy `default-deny` in `edge` blocked the cert-manager solver ingress. It had been added in the hardening MR two weeks ago. Added an allow rule for `acme.cert-manager.io/http01-solver=true`."
+   },
+   {
+    "body": "Manually forced renewal with `cmctl renew api-tls -n edge`. Served new cert at 03:02."
+   }
+  ]
+ },
+ {
+  "key": "infra-02",
+  "title": "cert-manager: wildcard *.staging renewal failing with DNS-01 timeout",
+  "body": "Certificate `wildcard-staging` has been `Issuing` for 9 days. Challenge status:\n\n```\nWaiting for DNS-01 challenge propagation: DNS record for \"staging.example.ca\" not yet propagated\n```\nSolver is the cloudflare one using secret `cf-api-token`. Expiry in 11 days (see `kubectl get cert -A`). Check whether the token lost the Zone:DNS:Edit scope.",
+  "labels": [
+   "kind:bug",
+   "area:certs",
+   "area:dns"
+  ],
+  "status": "in_progress",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Token is fine. The challenge TXT is created but cert-manager checks via the cluster resolver, which has a stale negative cache for `_acme-challenge.staging`. Trying `--dns01-recursive-nameservers=1.1.1.1:53 --dns01-recursive-nameservers-only` on the controller."
+   },
+   {
+    "body": "That flag helped, still flaky on 1 of 3 attempts. Will add a 30s `--acme-http01-solver-nameservers` ... no wait, wrong flag. Staying with recursive-nameservers-only."
+   }
+  ]
+ },
+ {
+  "key": "infra-03",
+  "title": "Cert expiry alert fired for the internal grafana vhost",
+  "body": "CertificateExpiringSoon fired for grafana.int.example.ca, 6 days left. This one isn't Let's Encrypt, it's the private CA issuer (`ClusterIssuer/internal-ca`) and nobody renews it because the Certificate resource was deleted when we moved Grafana to the new chart. Recreate the Certificate in the chart values (`grafana.ingress.tls`) and verify auto-renew.",
+  "labels": [
+   "kind:chore",
+   "area:certs",
+   "area:observability"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Recreated via chart values. Renewal verified by setting `renewBefore: 2159h` temporarily, new serial issued."
+   }
+  ]
+ },
+ {
+  "key": "infra-04",
+  "title": "runner-07 disk full, jobs failing with no space left on device",
+  "body": "GitLab jobs on runner-07 (VM, ca-central-1b) failing:\n\n```\nERROR: Job failed: failed to pull image \"registry.example.ca/ci/base:2.4\" : write /var/lib/docker/tmp/GetImageBlob: no space left on device\n```\n`df -h /` says 100%. Alert HostDiskWillFillIn24Hours fired yesterday and was silenced. Clear it and pause the runner until fixed.",
+  "labels": [
+   "kind:bug",
+   "area:ci"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "It was docker overlay2 leftovers from cancelled jobs, ~180G. `docker system prune -af --volumes` freed it. Added a nightly cron: `15 3 * * * docker system prune -f --filter until=72h`."
+   },
+   {
+    "body": "Also: the silence on HostDiskWillFillIn24Hours had no expiry. Removed it."
+   }
+  ]
+ },
+ {
+  "key": "infra-05",
+  "title": "Prometheus node disk pressure, pod evictions on node pool general-b",
+  "body": "Pods being evicted on nodes in nodepool-general-b:\n\n```\nWarning  Evicted  pod/report-worker-5c9f7  The node was low on resource: ephemeral-storage. Threshold quantity: 10Gi, available: 8412Mi.\n```\nNot the CI runner issue (infra-04), different hosts. Kubelet has image GC at 85%. Look at what is eating /var/lib/kubelet.",
+  "labels": [
+   "kind:bug",
+   "area:k8s"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Container logs: report-worker was writing 40MB/s debug logs to stdout with `LOG_LEVEL=trace` (leftover env from a debug session). containerd log rotation was set to 10Mi x 5 but the node image was ignoring it. Fixed LOG_LEVEL and set `containerLogMaxSize` in the kubelet config via modules/gke-node-pool."
+   }
+  ]
+ },
+ {
+  "key": "infra-06",
+  "title": "Loki ingester PVC 90% full",
+  "body": "Loki ingester-2 PVC `data-loki-ingester-2` at 91%. Resize to 200Gi or shorten retention. Check storageclass allows expansion.",
+  "labels": [
+   "kind:chore",
+   "area:logging"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Storageclass `standard-rwo` allows expansion. Retention is 30d but compactor was disabled in values, that's the real problem."
+   }
+  ]
+ },
+ {
+  "key": "infra-07",
+  "title": "api-gateway OOMKilled every few hours",
+  "body": "deployment/api-gateway pods restart ~every 4h, `Last State: Terminated, Reason: OOMKilled, Exit Code: 137`. Limit is 512Mi, steady-state RSS ~380Mi. Grafana panel: memory working set sawtooths up to the limit.\n\nRepro: none, just wait. Happens on all 6 replicas, not just one.",
+  "labels": [
+   "kind:bug",
+   "area:k8s"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Heap dump shows the Go http client connection pool for the upstream `billing-svc` never closes idle conns (MaxIdleConns unset). Set `MaxIdleConnsPerHost=32` and `IdleConnTimeout=90s`. RSS now flat at 300Mi."
+   }
+  ]
+ },
+ {
+  "key": "infra-08",
+  "title": "Redis out of memory on cache-sessions",
+  "body": "redis-cache-sessions-0 hit maxmemory and started returning `OOM command not allowed when used memory > 'maxmemory'`. Policy is noeviction. Switch to allkeys-lru? Needs sign-off from the app team.",
+  "labels": [
+   "kind:bug",
+   "area:redis"
+  ],
+  "status": "in_review",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "App team confirmed sessions are reconstructable. MR !412 sets `maxmemory-policy allkeys-lru` and maxmemory 1536mb."
+   },
+   {
+    "body": "Reviewer: why 1536mb when the limit is 2Gi? Redis needs overhead for fork during BGSAVE, left headroom of 25%."
+   }
+  ]
+ },
+ {
+  "key": "infra-09",
+  "title": "Node killed by kernel OOM, not pod",
+  "body": "On node gke-prod-pool-c-7f2a the box went NotReady at 11:40. journalctl:\n\n`kernel: Out of memory: Killed process 28811 (java) total-vm:9120344kB, anon-rss:7340112kB`\n\nNo pod limit hit, so it's a node-level overcommit. Requests too low on batch jobs?",
+  "labels": [
+   "kind:bug",
+   "area:k8s",
+   "area:autoscaling"
+  ],
+  "status": "todo",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Batch job `nightly-export` has requests 1Gi and no limits, JVM defaults to 25% of host RAM. Needs limits + -XX:MaxRAMPercentage."
+   }
+  ]
+ },
+ {
+  "key": "infra-10",
+  "title": "WireGuard tunnel to office drops large transfers",
+  "body": "scp of anything over ~1MB stalls through wg0 to the Ottawa office. Pings fine, ssh interactive fine. Started after the ISP change last week.",
+  "labels": [
+   "kind:bug",
+   "area:vpn"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "It was the MTU on the WireGuard interface. ISP uses PPPoE so path MTU is 1492; wg0 at 1420 was too big once the outer packets got fragmented. Set `MTU = 1380` in wg0.conf on both ends."
+   }
+  ]
+ },
+ {
+  "key": "infra-11",
+  "title": "Rotate WireGuard peer keys for contractors",
+  "body": "Peers `ctr-alex`, `ctr-sam`, `ctr-lee` in /etc/wireguard/wg0.conf are past the 90d rotation policy. Generate new keys, update AllowedIPs (10.66.4.0/24), notify via vault note. Contract for lee ended, remove instead.",
+  "labels": [
+   "kind:chore",
+   "area:vpn",
+   "area:secrets"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "infra-12",
+  "title": "Staging is down again",
+  "body": "See thread. Nothing loads on staging.example.ca since ~09:00. Maya says it worked yesterday.",
+  "labels": [
+   "kind:bug",
+   "area:ingress"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Ingress controller pods fine. 502s come from the LB health check hitting /healthz on port 10254 and the new firewall rule blocks 130.211.0.0/22. Added it back to the fw module."
+   },
+   {
+    "body": "Same class as the one in infra-12, FYI."
+   }
+  ]
+ },
+ {
+  "key": "infra-13",
+  "title": "External DNS not deleting records for removed ingresses",
+  "body": "external-dns v0.14.0 keeps `old-demo.example.ca` A record after the ingress is deleted. Policy is `upsert-only`. We want sync, but only for the `*.preview.example.ca` zone to avoid deleting hand-made records.",
+  "labels": [
+   "kind:feature",
+   "area:dns"
+  ],
+  "status": "backlog",
+  "priority": 3,
+  "comments": [
+   {
+    "body": "Use `--policy=sync` with `--domain-filter=preview.example.ca` and a txt-owner-id so it only touches owned records."
+   }
+  ]
+ },
+ {
+  "key": "infra-14",
+  "title": "Restore drill: Postgres PITR from S3-compatible bucket",
+  "body": "Quarterly restore drill. Restore `pg-main` to a point 2h ago using pgBackRest from bucket `ca-central-backups`. Record time to restore and any manual steps.\n\n- [x] provision scratch VM\n- [x] restore base\n- [ ] replay WAL to target\n- [ ] sanity query counts",
+  "labels": [
+   "kind:chore",
+   "area:backups"
+  ],
+  "status": "in_progress",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Base restore took 41 min for 380G. WAL replay failing: `archive-get: unable to find 000000020000004A000000C3`. Archive gap between 09:10 and 09:25 on the 3rd."
+   }
+  ]
+ },
+ {
+  "key": "infra-15",
+  "title": "Backups silently stopped for etcd-snapshots",
+  "body": "The CronJob `etcd-snapshot` (schedule `0 */6 * * *`) hasn't produced snapshots in the bucket since Oct 2. Job pods Completed but upload step `aws s3 cp` returned 0 with empty file.",
+  "labels": [
+   "kind:bug",
+   "area:backups",
+   "area:k8s"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Snapshot file was 0 bytes because `etcdctl` was using the wrong endpoint after the control plane upgrade to 1.29 (port 2379 -> 2381 for metrics only; client cert path moved). Job now fails loudly with `set -euo pipefail` and size check."
+   }
+  ]
+ },
+ {
+  "key": "infra-16",
+  "title": "Upgrade GKE cluster prod-ca to 1.29",
+  "body": "Plan: control plane first, then node pools one at a time with surge 1. Check deprecated APIs with `pluto detect-all-in-cluster`. Window Tuesday 22:00 ET.\n\nBlockers: flowcontrol v1beta2 in the old istio chart.",
+  "labels": [
+   "kind:chore",
+   "area:k8s"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Upgrade done, took 3h10m. Surge of 1 on 14 nodes is slow, use 3 next time."
+   }
+  ]
+ },
+ {
+  "key": "infra-17",
+  "title": "Add Helm chart for cron-reaper",
+  "body": "New chart `charts/cron-reaper`: deployment, SA, RBAC to delete Jobs older than N days. Values: `ttlDays`, `namespaces[]`. Include `values.schema.json`.",
+  "labels": [
+   "kind:feature",
+   "area:helm"
+  ],
+  "status": "done",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "infra-18",
+  "title": "GitLab runner autoscaler cold start 4 min",
+  "body": "Spot VMs for runners take about 4 min to register. Developers complain. Try pre-warmed idle pool of 2 and a smaller boot image. Measure p50/p95 job queue time before/after.",
+  "labels": [
+   "kind:perf",
+   "area:ci"
+  ],
+  "status": "in_progress",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Boot image 14G -> 6G saved 70s. Most of the rest is cloud-init pulling the runner binary from GitHub. Bake it into the image."
+   }
+  ]
+ },
+ {
+  "key": "infra-19",
+  "title": "Alert: KubePodCrashLooping for payments-worker",
+  "body": "Alert payload:\n\n```\nalertname=KubePodCrashLooping namespace=payments pod=payments-worker-6d8b9c-xk2lp\ncontainer=worker severity=warning\n```\nLog: `panic: vault: permission denied on path secret/data/payments/stripe`",
+  "labels": [
+   "kind:bug",
+   "area:secrets"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Vault policy for the k8s auth role `payments` only listed `secret/payments/*` (kv v1 style). With kv v2 you need `secret/data/payments/*`. Updated policy in modules/vault-roles."
+   }
+  ]
+ },
+ {
+  "key": "infra-20",
+  "title": "Pager noise",
+  "body": "Too many pages overnight. Look at what fired Thursday-Friday, tune thresholds or add `for:` durations. Priya has the export.",
+  "labels": [
+   "kind:chore",
+   "area:observability"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Of 41 pages, 29 were `NodeCPUHigh` flapping at 80% for 1m. Changed to `for: 15m` and 90%. Remaining are real."
+   }
+  ]
+ },
+ {
+  "key": "infra-21",
+  "title": "Seal secrets for the new environment",
+  "body": "Create sealed-secrets controller in `dev-eu` ... actually ca-central only. Regenerate SealedSecret manifests for `db-creds` and `smtp-auth` using the new controller cert.",
+  "labels": [
+   "kind:chore",
+   "area:secrets"
+  ],
+  "status": "backlog",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "infra-22",
+  "title": "Follow-up to infra-12",
+  "body": "Did the txt-owner thing land? Also see the comments there about preview zone.",
+  "labels": [
+   "kind:chore",
+   "area:dns"
+  ],
+  "status": "backlog",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "infra-23",
+  "title": "OpenTofu: split modules/gke-cluster state",
+  "body": "State for prod is 18MB and plan takes 7 min. Split node pools into their own state with `moved` blocks. Don't destroy anything.\n\n```hcl\nmoved {\n  from = google_container_node_pool.general\n  to   = module.pools.google_container_node_pool.general\n}\n```",
+  "labels": [
+   "kind:perf",
+   "area:terraform"
+  ],
+  "status": "in_review",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Reviewer: the `moved` block doesn't work across state files. Needs `tofu state mv` with -state-out, then remove. Updated runbook accordingly."
+   }
+  ]
+ },
+ {
+  "key": "infra-24",
+  "title": "Terraform drift on firewall rule allow-lb-health",
+  "body": "`tofu plan` shows `allow-lb-health` changing source_ranges every run. Someone edited in console. Reconcile and lock down console edits.",
+  "labels": [
+   "kind:bug",
+   "area:terraform"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Culprit was a GCP org policy sync tool adding 35.191.0.0/16 itself. Added both ranges to the module so it's stable."
+   }
+  ]
+ },
+ {
+  "key": "infra-25",
+  "title": "Grafana dashboard for node pool autoscaling events",
+  "body": "Panel with scale-up/down counts per pool from `cluster_autoscaler_scaled_up_nodes_total`. Annotate with pending pods.",
+  "labels": [
+   "kind:feature",
+   "area:observability",
+   "area:autoscaling"
+  ],
+  "status": "todo",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "infra-26",
+  "title": "Cluster autoscaler not scaling up gpu pool",
+  "body": "Pod `trainer-0` Pending: `0/12 nodes are available: 12 Insufficient nvidia.com/gpu` and autoscaler log `pod didn't trigger scale-up: 1 max node group size reached`. nodepool-gpu-a100 max=2.",
+  "labels": [
+   "kind:bug",
+   "area:autoscaling"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Max size was fine after bump to 4, but then it failed with quota: `QUOTA_EXCEEDED NVIDIA_A100_GPUS 8`. Needed a quota request in ca-central."
+   }
+  ]
+ },
+ {
+  "key": "infra-27",
+  "title": "Image build cache: kaniko pushing full layers every time",
+  "body": "Kaniko builds in CI take 11 min even for a one-line change. `--cache=true` set but `--cache-repo` points at a repo that doesn't exist.",
+  "labels": [
+   "kind:perf",
+   "area:ci",
+   "area:images"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Created `registry.example.ca/ci/cache` and gave the runner SA push rights. Build 11m -> 2m40s."
+   }
+  ]
+ },
+ {
+  "key": "infra-28",
+  "title": "Rewrite runbook: pod stuck Terminating",
+  "body": "Document steps: check finalizers, `kubectl delete pod --grace-period=0 --force`, and when NOT to (statefulsets, volumes). Add to on-call runbook wiki.",
+  "labels": [
+   "kind:docs",
+   "area:runbooks"
+  ],
+  "status": "done",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "infra-29",
+  "title": "Log shipping drops lines from fluent-bit under load",
+  "body": "Fluent-bit DaemonSet reports `[warn] [input] tail.0 paused (mem buf overlimit)`. During peak we lose ~3% of lines. Increase `Mem_Buf_Limit` or switch to filesystem buffering.",
+  "labels": [
+   "kind:bug",
+   "area:logging"
+  ],
+  "status": "in_progress",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Tried filesystem storage, storage.path on emptyDir, works but the node disk goes up by 2G. OK for now."
+   }
+  ]
+ },
+ {
+  "key": "infra-30",
+  "title": "Cost report: Q3 compute by team",
+  "body": "Produce a report from billing export: compute cost by label `team`. Unlabeled spend is 22%, list the top 10 unlabeled resources.",
+  "labels": [
+   "kind:chore",
+   "area:cost"
+  ],
+  "status": "done",
+  "priority": 3,
+  "comments": [
+   {
+    "body": "Top unlabeled culprit: orphaned disks from deleted PVCs (reclaimPolicy Retain). ~$1.4k/mo."
+   }
+  ]
+ },
+ {
+  "key": "infra-31",
+  "title": "Delete orphaned PVs with reclaimPolicy Retain",
+  "body": "From infra-37, ~140 released PVs. Snapshot first, then delete. Script in scripts/pv-gc.sh, dry run only for now.",
+  "labels": [
+   "kind:chore",
+   "area:cost",
+   "area:k8s"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "infra-32",
+  "title": "Patch Ubuntu hosts for CVE in glibc",
+  "body": "Bastion + 6 CI runners. unattended-upgrades is off on runners. Roll via ansible playbook `patch.yml`, reboot window Sunday 04:00.",
+  "labels": [
+   "kind:chore",
+   "area:patching"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Bastion rebooted fine, runner-03 didn't come back: grub fell to emergency shell because fstab referenced a deleted disk by UUID."
+   }
+  ]
+ },
+ {
+  "key": "infra-33",
+  "title": "Rotate Vault root token and revoke old",
+  "body": "Root token was created during init and is in someone's shell history. Revoke, generate via `vault operator generate-root` with 3 of 5 shards.",
+  "labels": [
+   "kind:chore",
+   "area:secrets"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "infra-34",
+  "title": "ingress-nginx 413 on uploads",
+  "body": "Users uploading >1MB get `413 Request Entity Too Large` on /upload. Set `proxy-body-size` annotation? Global default 1m.",
+  "labels": [
+   "kind:bug",
+   "area:ingress"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Annotation `nginx.ingress.kubernetes.io/proxy-body-size: 50m` on the upload ingress only. Not global."
+   }
+  ]
+ },
+ {
+  "key": "infra-35",
+  "title": "TLS handshake errors from old Android clients",
+  "body": "Logs show `tls: no cipher suite supported by both client and server` from user agents Android 6. We moved to TLSv1.2+ only in LB policy. Decide whether to support them.",
+  "labels": [
+   "kind:bug",
+   "area:ingress",
+   "area:certs"
+  ],
+  "status": "cancelled",
+  "priority": 3,
+  "comments": [
+   {
+    "body": "Android 6 traffic is 0.03%. Not worth lowering the policy. Closing."
+   }
+  ]
+ },
+ {
+  "key": "infra-36",
+  "title": "Add Slack alert routing for cost anomalies",
+  "body": "Alertmanager route for `alertname=CostAnomaly` to #infra-cost, group_wait 5m. Receiver config in charts/alertmanager/values.yaml.",
+  "labels": [
+   "kind:feature",
+   "area:cost",
+   "area:observability"
+  ],
+  "status": "backlog",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "infra-37",
+  "title": "Evaluate Cilium replacing kube-proxy",
+  "body": "Spike: benchmark service latency with Cilium eBPF kube-proxy replacement on a test cluster. Report p99 differences and operational cost.",
+  "labels": [
+   "kind:chore",
+   "area:k8s"
+  ],
+  "status": "cancelled",
+  "priority": 3,
+  "comments": [
+   {
+    "body": "Platform decided to stay on GKE Dataplane V2 which already is Cilium. Nothing to evaluate."
+   }
+  ]
+ },
+ {
+  "key": "infra-38",
+  "title": "CoreDNS latency spikes, ndots:5 problem",
+  "body": "Pods making external lookups take 5s sometimes. `resolv.conf` has `options ndots:5`. Dropping to 2 via dnsConfig, or enable NodeLocal DNSCache?",
+  "labels": [
+   "kind:perf",
+   "area:dns",
+   "area:k8s"
+  ],
+  "status": "in_progress",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "conntrack race on UDP, the classic. NodeLocal DNSCache is the real fix. Enabling in staging first."
+   }
+  ]
+ },
+ {
+  "key": "infra-39",
+  "title": "kubectl top shows no metrics",
+  "body": "metrics-server CrashLoop: `E1002 unable to fully scrape metrics: x509: cannot validate certificate for 10.8.2.14 because it doesn't contain any IP SANs`. Seems after node replacement.",
+  "labels": [
+   "kind:bug",
+   "area:k8s"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Added `--kubelet-insecure-tls` ... reviewer rejected. Proper fix: enable kubelet serving cert rotation + approve CSRs."
+   }
+  ]
+ },
+ {
+  "key": "infra-40",
+  "title": "Move Terraform state lock to GCS-native",
+  "body": "Remove the DynamoDB-style lock table, use native GCS locking. Update backend config in all 9 stacks.",
+  "labels": [
+   "kind:chore",
+   "area:terraform"
+  ],
+  "status": "todo",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "infra-41",
+  "title": "Docker image for runners: pin base to digest",
+  "body": "`FROM ubuntu:22.04` floats. Pin to sha256 and add renovate rule to bump weekly.",
+  "labels": [
+   "kind:chore",
+   "area:images"
+  ],
+  "status": "done",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "infra-42",
+  "title": "Pod Disruption Budgets for all stateful sets",
+  "body": "Audit: which statefulsets lack a PDB. Create `maxUnavailable: 1` for Kafka, Redis, Postgres. Node drains during upgrades broke quorum once (see incident 2026-08-19).",
+  "labels": [
+   "kind:chore",
+   "area:k8s"
+  ],
+  "status": "in_review",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Kafka PDB should be maxUnavailable 1 but only if min.insync.replicas=2 and rf=3, checked."
+   }
+  ]
+ },
+ {
+  "key": "infra-43",
+  "title": "Incident follow-up: 2026-10-21 login outage",
+  "body": "Actions from the postmortem:\n1. Alert on 5xx ratio per ingress, not just pod health\n2. Canary the auth-service config\n3. Runbook for rolling back ConfigMap changes\n\nOwner for each in the doc.",
+  "labels": [
+   "kind:chore",
+   "area:runbooks"
+  ],
+  "status": "in_progress",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Item 1 done in MR !455. Items 2 and 3 pending."
+   }
+  ]
+ },
+ {
+  "key": "infra-44",
+  "title": "Rename ci runner tags",
+  "body": "Tags `docker-large` -> `ci-large`. Update `.gitlab-ci.yml` templates. Keep old tag for a week.",
+  "labels": [
+   "kind:chore",
+   "area:ci"
+  ],
+  "status": "done",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "infra-45",
+  "title": "Load balancer idle timeout kills long websockets",
+  "body": "WS connections drop exactly at 600s. Backend service timeout is 30s default on the GCLB. Set `timeoutSec: 3600` via BackendConfig.",
+  "labels": [
+   "kind:bug",
+   "area:ingress"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Also had to set app-level ping every 30s, because Envoy sidecar idle timeout is 1h but a NAT gateway upstream is 350s."
+   }
+  ]
+ },
+ {
+  "key": "infra-46",
+  "title": "Prometheus remote-write queue backlog",
+  "body": "`prometheus_remote_storage_samples_pending` grows to 2M every afternoon. Receiver in ca-central is slow. Tune `max_shards` / `capacity`.",
+  "labels": [
+   "kind:perf",
+   "area:observability"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "infra-47",
+  "title": "Create sandbox namespace per MR",
+  "body": "Preview env per MR: namespace `mr-<iid>`, TTL 3d, resource quota 2 cpu / 4Gi. Cleanup via cron-reaper chart.",
+  "labels": [
+   "kind:feature",
+   "area:ci",
+   "area:helm"
+  ],
+  "status": "backlog",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "infra-48",
+  "title": "Vault agent injector OOM",
+  "body": "vault-agent-init sidecar OOMKilled when injecting 200 secrets. Default limit 64Mi.",
+  "labels": [
+   "kind:bug",
+   "area:secrets"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Annotation `vault.hashicorp.com/agent-limits-mem: 256Mi` fixed it."
+   }
+  ]
+ },
+ {
+  "key": "infra-49",
+  "title": "Sync postgres replica lag alert",
+  "body": "Alert `PgReplicationLagHigh` fires for read replica pg-ro-1 at 02:00-02:30 daily. Compare with the backup cron `30 1 * * *`: the base backup saturates IOPS?",
+  "labels": [
+   "kind:bug",
+   "area:backups"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Yes. pgBackRest runs with 8 processes. Lower to `process-max=2`."
+   }
+  ]
+ },
+ {
+  "key": "infra-50",
+  "title": "Document WireGuard onboarding",
+  "body": "Write docs/vpn-onboarding.md: generate keys, request IP from 10.66.0.0/16 pool, config template, troubleshooting (MTU, firewall UDP 51820).",
+  "labels": [
+   "kind:docs",
+   "area:vpn"
+  ],
+  "status": "done",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "infra-51",
+  "title": "TLS cert for mail relay",
+  "body": "Postfix on mail-relay-1 uses a manual cert from last year (expires Nov 30). Move to cert-manager or certbot with deploy hook that reloads postfix.",
+  "labels": [
+   "kind:chore",
+   "area:certs"
+  ],
+  "status": "todo",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "certbot on the VM, with `--deploy-hook 'systemctl reload postfix dovecot'`; cert-manager isn't on that host."
+   }
+  ]
+ },
+ {
+  "key": "infra-52",
+  "title": "Argo/GitLab agent deploys stuck on image pull backoff",
+  "body": "`Failed to pull image: rpc error: code = Unknown desc = failed to pull and unpack image: 429 Too Many Requests` from Docker Hub. Mirror public images into our registry and set up pull-through cache.",
+  "labels": [
+   "kind:bug",
+   "area:images"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Used the registry pull-through cache at mirror.int.example.ca and set containerd `registry.mirrors` in node image."
+   }
+  ]
+ },
+ {
+  "key": "infra-53",
+  "title": "Spot node preemptions pile up on Friday evenings",
+  "body": "Many spot nodes reclaimed Fri 17:00-19:00 local, pods rescheduled all at once causing CPU throttling. Spread across two pools.",
+  "labels": [
+   "kind:perf",
+   "area:autoscaling"
+  ],
+  "status": "backlog",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "infra-54",
+  "title": "Fix helm lint warnings in charts/api",
+  "body": "`[WARNING] templates/: directory not found`, `icon is recommended`. Quick pass.",
+  "labels": [
+   "kind:chore",
+   "area:helm"
+  ],
+  "status": "cancelled",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "infra-55",
+  "title": "Request: let impl agents read prod pod logs",
+  "body": "Agents currently can't `kubectl logs` in prod. Create a read-only Role bound to group `agents-ro` in namespaces app-*. No exec, no secrets.",
+  "labels": [
+   "kind:feature",
+   "area:k8s",
+   "area:secrets"
+  ],
+  "status": "in_review",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Reviewer-bo: `pods/log` yes but make sure `get configmaps` is not included, some contain tokens."
+   }
+  ]
+ },
+ {
+  "key": "infra-56",
+  "title": "Scheduled snapshot for persistent disks",
+  "body": "Add `google_compute_resource_policy` daily snapshot at 04:00 retention 14 days for disks labeled `backup=daily`.\n\n```hcl\nsnapshot_schedule_policy { schedule { daily_schedule { days_in_cycle = 1  start_time = \"04:00\" } } }\n```",
+  "labels": [
+   "kind:feature",
+   "area:backups",
+   "area:terraform"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "infra-57",
+  "title": "DNS TTL too high for failover records",
+  "body": "Failover A records have TTL 3600. Cut to 60 for `db-primary.int` and `api` during planned failovers. Revert after. Doc it.",
+  "labels": [
+   "kind:chore",
+   "area:dns"
+  ],
+  "status": "done",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "infra-58",
+  "title": "Weird 504s on /reports only",
+  "body": "/reports times out at exactly 60s for some users. Not all. Could be ingress, could be the app. Sometimes works on retry.",
+  "labels": [
+   "kind:bug",
+   "area:ingress"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Only users routed to pod report-api-2. That pod's node has an old kernel with a conntrack table full: `nf_conntrack: table full, dropping packet`."
+   }
+  ]
+ },
+ {
+  "key": "infra-59",
+  "title": "Disk full on bastion /var/log",
+  "body": "bastion-1: /var/log 98%. `journalctl --disk-usage` says 14.2G. Set SystemMaxUse=2G in journald.conf and vacuum.",
+  "labels": [
+   "kind:bug",
+   "area:patching"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "auditd logs were the real size, not journald. `max_log_file_action = rotate` and `num_logs = 5`."
+   }
+  ]
+ },
+ {
+  "key": "infra-60",
+  "title": "Cleanup old Helm releases in dev",
+  "body": "Dev cluster has 80 releases named `preview-*` older than 30d. List with `helm ls -A`, uninstall.",
+  "labels": [
+   "kind:chore",
+   "area:helm"
+  ],
+  "status": "done",
+  "priority": 3,
+  "comments": []
+ }
+]

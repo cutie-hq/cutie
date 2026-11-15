@@ -1,0 +1,918 @@
+[
+ {
+  "key": "atlas-01",
+  "title": "Unhandled promise rejection: SQLITE_BUSY during sync",
+  "body": "Seeing this in Sentry since 2.8.0:\n\n```\nUnhandled promise rejection: Error: SQLITE_BUSY: database is locked\n    at SyncWorker.flush (src/sync/syncWorker.ts:142)\n    at useSyncQueue (src/hooks/useSyncQueue.ts:61)\n```\nHappens when a tech edits a job while the background sync is writing. ~40 events/day, mostly Android.\n\nAcceptance:\n- no unhandled rejection\n- writes retried with backoff\n- user edit never lost",
+  "labels": [
+   "kind:bug",
+   "area:sync",
+   "area:sqlite"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Root cause: we open two connections to atlas.db, one in the JS thread via op-sqlite and one in the headless task. WAL was never enabled on the second one. Fix is single connection + PRAGMA journal_mode=WAL."
+   },
+   {
+    "body": "Also set busy_timeout to 5000. Verified on Pixel 7 and iPhone 12 with a 10k row stress script."
+   }
+  ]
+ },
+ {
+  "key": "atlas-02",
+  "title": "Conflict resolver drops photo attachments on last-write-wins",
+  "body": "When the same job is edited on web and on device, src/sync/conflictResolver.ts picks the newer `updatedAt` row wholesale. Attachments array from the loser is thrown away. Should merge `attachments` by id (union) and only LWW the scalar fields. Add unit tests for the 3 cases: both added, one removed, both edited note.",
+  "labels": [
+   "kind:bug",
+   "area:sync"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Union is fine but deletions need tombstones or removed photos come back. See atlas-23."
+   }
+  ]
+ },
+ {
+  "key": "atlas-03",
+  "title": "Sync queue stuck after toggling airplane mode",
+  "body": "Repro:\n1. Open JobList, make 3 edits\n2. Turn on airplane mode, make 2 more\n3. Turn airplane mode off\n4. Pending badge says 5 forever\n\nuseSyncQueue never gets the NetInfo reconnect event on iOS 17.4 if toggled while app is backgrounded. Force-quitting and reopening drains it.",
+  "labels": [
+   "kind:bug",
+   "area:sync"
+  ],
+  "status": "in_progress",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Netinfo 11.1.0 has a known issue with reachability not re-firing. Might need to also drain on AppState 'active'."
+   }
+  ]
+ },
+ {
+  "key": "atlas-04",
+  "title": "Initial sync takes 4+ minutes for large crews",
+  "body": "Denis's crew has ~9,000 jobs in the last year. First login downloads everything in one paginated loop of 50. Move to cursor pagination with page size 500 and gzip, and only pull the last 90 days by default. Target under 30s on LTE.",
+  "labels": [
+   "kind:perf",
+   "area:sync"
+  ],
+  "status": "todo",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "atlas-05",
+  "title": "Push notifications not arriving on Samsung when app closed",
+  "body": "Support got 6 complaints: dispatch sends a new job alert and nothing shows on Galaxy A14 / S21 until the tech opens the app. FCM data message arrives (confirmed in logs) but no tray notification. Works on Pixel.",
+  "labels": [
+   "kind:bug",
+   "area:push",
+   "platform:android"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Not our code. Samsung 'Put unused apps to sleep' is on by default for apps not opened in 3 days. Techs who only get push never open it. Docs note added + we now deep link to battery settings via Linking.sendIntent."
+   },
+   {
+    "body": "Also switch dispatch to FCM 'high' priority; we were sending normal."
+   }
+  ]
+ },
+ {
+  "key": "atlas-06",
+  "title": "APNs token not refreshed after restore from backup",
+  "body": "Device token registered on first launch is stored in AsyncStorage key atlas.pushToken and never re-registered. After iCloud restore to a new phone the stored token is invalid and push silently dies (APNs returns 410 Unregistered). Re-register on every launch and PUT if changed.",
+  "labels": [
+   "kind:bug",
+   "area:push",
+   "platform:ios"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "atlas-07",
+  "title": "Notification sound plays twice on iOS foreground",
+  "body": "one line: foreground notification triggers sound from both expo-notifications handler and our custom onMessage.",
+  "labels": [
+   "kind:bug",
+   "area:push"
+  ],
+  "status": "cancelled",
+  "priority": 3,
+  "comments": [
+   {
+    "body": "Cannot reproduce on expo-notifications 0.27.6. Closing, reopen with video if it returns."
+   }
+  ]
+ },
+ {
+  "key": "atlas-08",
+  "title": "Universal links open Safari instead of the app on iOS 17.4",
+  "body": "Link https://app.atlasfield.example/jobs/48213 from SMS opens Safari. apple-app-site-association is served (200, application/json) and paths include /jobs/*. Worked on 17.3.",
+  "labels": [
+   "kind:bug",
+   "area:deep-links",
+   "platform:ios"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "AASA was behind a 301 redirect from www. Apple's CDN does not follow redirects. Serve directly on the apex host. Fixed after infra change, had nothing to do with 17.4."
+   },
+   {
+    "body": "Reminder: Apple caches AASA up to a week; reinstall to force."
+   }
+  ]
+ },
+ {
+  "key": "atlas-09",
+  "title": "Android App Links autoVerify fails for release build",
+  "body": "adb shell pm get-app-links com.atlas.field shows `app.atlasfield.example: 1024` (verification failed). Debug build verifies fine. Check assetlinks.json SHA-256 fingerprint against the Play App Signing key, not the upload key.",
+  "labels": [
+   "kind:bug",
+   "area:deep-links",
+   "platform:android"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Confirmed: used upload key fingerprint. Added the Play signing cert. Verified state now 'verified'."
+   }
+  ]
+ },
+ {
+  "key": "atlas-10",
+  "title": "Deep link params lost on cold start",
+  "body": "If the app is not running and user taps atlas://job/123?tab=notes, we land on Home. Linking.getInitialURL() resolves after navigation container is ready, and our linking config in src/navigation/linking.ts has a custom getInitialURL that races the auth gate. Expected: after login, navigate to the target.",
+  "labels": [
+   "kind:bug",
+   "area:deep-links",
+   "area:navigation"
+  ],
+  "status": "in_review",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "atlas-11",
+  "title": "Photo upload fails for images over 8MB",
+  "body": "Techs on new phones take 12MP+ photos. Upload to /v1/attachments returns 413 from the load balancer. Need client-side resize to max 2048px long edge and JPEG quality 0.8 before upload (expo-image-manipulator).",
+  "labels": [
+   "kind:bug",
+   "area:camera",
+   "area:uploads"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Server limit is 10MB at the ingress but multipart overhead plus base64 made 8MB files hit it. We moved off base64 to binary multipart in the same PR."
+   }
+  ]
+ },
+ {
+  "key": "atlas-12",
+  "title": "Camera permission prompt loops on Android 14",
+  "body": "After denying camera once ('Only this time'), tapping the camera button on JobDetailScreen re-shows our rationale modal forever and never opens system settings. Use PermissionsAndroid result `never_ask_again` to send the user to Linking.openSettings().",
+  "labels": [
+   "kind:bug",
+   "area:camera",
+   "platform:android"
+  ],
+  "status": "in_progress",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "atlas-13",
+  "title": "Photos appear rotated 90 degrees on the web portal",
+  "body": "Office staff complain that site photos are sideways. iPhone shots are fine in the app but the web portal ignores EXIF. We should bake orientation into pixels on device before upload.",
+  "labels": [
+   "kind:bug",
+   "area:camera"
+  ],
+  "status": "in_review",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Same manipulator pass from atlas-11 handles this. Just needed `rotate: 0` call to normalise. Added test fixture IMG_4471.HEIC."
+   }
+  ]
+ },
+ {
+  "key": "atlas-14",
+  "title": "Battery drain: background location keeps GPS on all day",
+  "body": "A tech reported the phone is dead by lunch with Atlas installed. expo-location task is using Accuracy.BestForNavigation with distanceInterval 0. We only need a ping every 100m while a job is 'en route'.",
+  "labels": [
+   "kind:perf",
+   "area:gps",
+   "area:battery"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Profiled with Xcode Energy gauge: also a leaked watchPositionAsync subscription in MapScreen that was never removed on unmount. That was the bigger part."
+   },
+   {
+    "body": "Went to Accuracy.Balanced + 50m filter + stop when not en route. 3x less drain over 8h test."
+   }
+  ]
+ },
+ {
+  "key": "atlas-15",
+  "title": "GPS tracking stops after ~10 minutes on Xiaomi devices",
+  "body": "Redmi Note 12, MIUI 14. Foreground service notification disappears and location updates stop. No crash. Tracking only survives if the screen is on.",
+  "labels": [
+   "kind:bug",
+   "area:gps",
+   "platform:android"
+  ],
+  "status": "backlog",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "MIUI 'Autostart' and battery saver 'No restrictions' both need to be set. dontkillmyapp.com lists the steps. Maybe an onboarding screen?"
+   }
+  ]
+ },
+ {
+  "key": "atlas-16",
+  "title": "Map marker jitter when standing still",
+  "body": "Markers on MapScreen shake a few metres even when technician is stationary. Probably raw GPS noise. Add a simple low-pass or ignore updates with accuracy > 50m.",
+  "labels": [
+   "kind:bug",
+   "area:maps",
+   "area:gps"
+  ],
+  "status": "todo",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "atlas-17",
+  "title": "Face ID prompt fails after app reinstall",
+  "body": "After delete + reinstall, biometric login shows 'Biometrics unavailable' even though Face ID works elsewhere. Keychain item persists across reinstall on iOS, but our key atlas.bioKey is flagged accessible WHEN_PASSCODE_SET_THIS_DEVICE_ONLY with a stale access control object.",
+  "labels": [
+   "kind:bug",
+   "area:auth",
+   "platform:ios"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Keychain items survive uninstall. Added first-launch flag check in AsyncStorage (which does NOT survive) and wipe the keychain entries when missing."
+   }
+  ]
+ },
+ {
+  "key": "atlas-18",
+  "title": "Android Keystore key invalidated when user adds a fingerprint",
+  "body": "Log: `KeyPermanentlyInvalidatedException: Key permanently invalidated`. We create the key with setInvalidatedByBiometricEnrollment(true). Catch the exception, delete the key, and fall back to password login with message 'Biometrics changed, please sign in again'.",
+  "labels": [
+   "kind:bug",
+   "area:auth",
+   "platform:android"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "atlas-19",
+  "title": "Token refresh race logs users out",
+  "body": "Two parallel requests get 401 and both call /auth/refresh; the second uses the already-rotated refresh token and gets 400, so we clear session. See src/api/authInterceptor.ts. Needs a single-flight refresh promise.",
+  "labels": [
+   "kind:bug",
+   "area:auth"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Customer impact: techs signed out mid-job, losing unsynced notes? No, notes are local, but they were angry. Single-flight shipped in 2.9.1."
+   }
+  ]
+ },
+ {
+  "key": "atlas-20",
+  "title": "Crash after update",
+  "body": "Support relayed: Maria opened the app after the update on Friday and it just closes right away. Tried twice. Samsung phone, not sure which one.",
+  "labels": [
+   "kind:bug",
+   "area:crash"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Crashlytics: java.lang.IllegalStateException: Hermes bytecode version mismatch (expected 96, got 94). Caused by an OTA bundle built with the wrong RN version being pushed to the 2.9.0 binary."
+   },
+   {
+    "body": "Fix: CodePush target binary version range now pinned per release. See atlas-34."
+   }
+  ]
+ },
+ {
+  "key": "atlas-21",
+  "title": "App is slow for Denis",
+  "body": "Denis says everything is laggy since last month. Scrolling the job list is choppy, and tapping a job takes 3 seconds. Other techs on the same crew are fine. He has an iPhone 8.",
+  "labels": [
+   "kind:perf",
+   "area:ui"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "His local DB has 31k rows because cleanup job (atlas-27) was never running for his account. JobList used non-virtualised map over all rows. Switched to FlashList and added retention."
+   },
+   {
+    "body": "iPhone 8 is only 2GB RAM, fine after trimming."
+   }
+  ]
+ },
+ {
+  "key": "atlas-22",
+  "title": "Follow-up to atlas-16",
+  "body": "Same thing but for the GPX export screen. Breadcrumb trail points need accuracy filtering too, otherwise the exported track zigzags. Use the same helper from src/location/filter.ts.",
+  "labels": [
+   "kind:bug",
+   "area:gps"
+  ],
+  "status": "todo",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "atlas-23",
+  "title": "Deleted photos reappear after sync",
+  "body": "Tech deletes photo on device, syncs, then it's back on next pull. We never send a delete for attachments, only for jobs. Need a tombstone table (deleted_attachments) and a DELETE /attachments/:id call in the sync push. Blocks the union merge in atlas-2.",
+  "labels": [
+   "kind:bug",
+   "area:sync"
+  ],
+  "status": "in_progress",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "atlas-24",
+  "title": "Dark mode: white flash on screen transitions",
+  "body": "On Android with dark theme the navigation container background is white for ~100ms between screens. Set `contentStyle: {backgroundColor: theme.colors.background}` on stack screens and root View.",
+  "labels": [
+   "kind:bug",
+   "area:ui",
+   "area:dark-mode"
+  ],
+  "status": "todo",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "atlas-25",
+  "title": "Dark mode contrast fails WCAG on status chips",
+  "body": "Status chips (In Progress, On Hold) use #F5A623 text on #2A2A2A which is 3.9:1. Needs 4.5:1. Audit all chip colours in src/theme/colors.ts for both themes.\n\n- [ ] audit\n- [ ] new tokens\n- [ ] verify with Accessibility Inspector",
+  "labels": [
+   "kind:bug",
+   "area:accessibility",
+   "area:dark-mode"
+  ],
+  "status": "in_review",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "atlas-26",
+  "title": "VoiceOver reads job cards as 'button button button'",
+  "body": "Job card is a Pressable wrapping three Text elements and an icon without accessibilityLabel. Provide a single accessibilityLabel like 'Job 48213, Furnace repair, scheduled 9am, high priority', and role button.",
+  "labels": [
+   "kind:bug",
+   "area:accessibility",
+   "platform:ios"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "TalkBack on Android had the same problem, same fix works (accessible={true} on wrapper)."
+   }
+  ]
+ },
+ {
+  "key": "atlas-27",
+  "title": "Local DB retention cleanup never runs",
+  "body": "src/db/retention.ts is registered with BackgroundFetch but registerTaskAsync is called before the task is defined (TaskManager.defineTask must run at module top level). Result: silent no-op. Delete closed jobs older than 180 days that are fully synced.",
+  "labels": [
+   "kind:bug",
+   "area:sqlite",
+   "area:background-tasks"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "On iOS BGTaskScheduler only fires opportunistically, so also run the cleanup on app start when last run > 24h ago."
+   }
+  ]
+ },
+ {
+  "key": "atlas-28",
+  "title": "French translations missing on Settings and error toasts",
+  "body": "FR users see English for 'Sign out', 'Sync paused', and all toasts from src/api/errors.ts. The i18n keys exist in en.json but not fr.json. Also pluralisation: '1 job' vs '2 jobs' uses wrong form for 0 in French (0 is singular).",
+  "labels": [
+   "kind:bug",
+   "area:i18n"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Added a CI check that fails if fr.json keys differ from en.json. Used i18next plural suffix _one/_other, with `0` handled by Intl.PluralRules('fr')."
+   }
+  ]
+ },
+ {
+  "key": "atlas-29",
+  "title": "Date formats ignore device locale",
+  "body": "Scheduled times show as 3/14/2025 for French Canada users, should be 2025-03-14 or 14 mars 2025. Use Intl.DateTimeFormat with the i18n language, not hardcoded 'en-US'. Hermes Intl support needs checking on Android.",
+  "labels": [
+   "kind:bug",
+   "area:i18n"
+  ],
+  "status": "backlog",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Hermes on Android has Intl built in since RN 0.70, iOS uses system ICU. Should be fine."
+   }
+  ]
+ },
+ {
+  "key": "atlas-30",
+  "title": "Upgrade to React Native 0.74 / Expo SDK 51",
+  "body": "Plan:\n1. Run `npx expo install expo@^51`\n2. Check each native dep against New Architecture\n3. Bump expo-notifications to 0.28, expo-location to 17\n4. Regression test sync, push, camera on both platforms\n\nDo on a branch, not release train.",
+  "labels": [
+   "kind:chore",
+   "area:build",
+   "area:expo"
+  ],
+  "status": "in_progress",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Blocker: react-native-maps 1.10 crashes on Fabric on Android. Staying on old arch for now (newArchEnabled=false)."
+   },
+   {
+    "body": "Pod install takes 11 min on CI. Cache Pods dir."
+   }
+  ]
+ },
+ {
+  "key": "atlas-31",
+  "title": "Hermes: enable on iOS",
+  "body": "Flip `jsEngine` to hermes in app.json for iOS. Measure TTI before/after on iPhone 11. Expected ~30% faster cold start.",
+  "labels": [
+   "kind:perf",
+   "area:hermes"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "TTI went 2.4s -> 1.5s. One regression: JSON.parse reviver difference broke date hydration in src/db/rowMapper.ts. Fixed."
+   }
+  ]
+ },
+ {
+  "key": "atlas-32",
+  "title": "ANR on JobDetailScreen open (Android)",
+  "body": "Play Console shows ANR rate 0.9%, over the 0.47% bad-behaviour threshold. Trace:\n\n```\n\"main\" prio=5 tid=1 Waiting\n  at org.sqlite.database.sqlite.SQLiteConnection.nativeExecute\n  at com.atlas.db.SyncBridge.countPending(SyncBridge.java:88)\n```\nMain thread is blocked on a COUNT(*) query.",
+  "labels": [
+   "kind:bug",
+   "area:anr",
+   "area:sqlite"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "countPending was called synchronously from a native module method annotated blocking. Made async (Promise) and indexed `sync_state` column. ANR rate back to 0.12% in 2 weeks."
+   }
+  ]
+ },
+ {
+  "key": "atlas-33",
+  "title": "Add index on jobs(updated_at, sync_state)",
+  "body": "Query planner does full scan on pending-sync query. Add migration 0014_jobs_sync_idx.sql. Check EXPLAIN QUERY PLAN output before and after.",
+  "labels": [
+   "kind:perf",
+   "area:sqlite"
+  ],
+  "status": "in_review",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "atlas-34",
+  "title": "CodePush: staged rollout and rollback plan",
+  "body": "Define the process for OTA updates:\n- 10% staged for 24h\n- auto-rollback if crash-free sessions < 99.5%\n- never push native changes via OTA\n- target binary version pinned (`--target-binary-version \"~2.9.0\"`)\n\nDocument in docs/release.md.",
+  "labels": [
+   "kind:docs",
+   "area:ota"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "atlas-35",
+  "title": "OTA update applied mid-job causes screen reset",
+  "body": "CodePush installs on resume (InstallMode.ON_NEXT_RESUME) and reloads the JS bundle, wiping in-progress form state on the Complete Job form. Use ON_NEXT_RESTART for mandatory=false and persist form drafts.",
+  "labels": [
+   "kind:bug",
+   "area:ota"
+  ],
+  "status": "todo",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Alternative: persist drafts to SQLite on every keystroke (debounced 500ms). That solves it for crashes too."
+   }
+  ]
+ },
+ {
+  "key": "atlas-36",
+  "title": "Sentry source maps not uploaded for Hermes builds",
+  "body": "Stack traces show index.android.bundle:1:48211. Need `sentry-cli` upload of both the packager and compose-source-maps outputs. Add to the Gradle release task.",
+  "labels": [
+   "kind:chore",
+   "area:crash",
+   "area:build"
+  ],
+  "status": "in_progress",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "atlas-37",
+  "title": "Crash reporting: scrub PII from breadcrumbs",
+  "body": "Breadcrumbs include job addresses and customer phone numbers from fetch URLs and console logs. Add beforeBreadcrumb filter that strips query strings and redacts `address`, `phone`.",
+  "labels": [
+   "kind:chore",
+   "area:crash",
+   "area:privacy"
+  ],
+  "status": "in_review",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "atlas-38",
+  "title": "App Store rejection: 4.0 Design / background location rationale",
+  "body": "Apple review (build 2.9.0 (412)) rejected us: 'Your app uses background location but the purpose string is not clear'. Update NSLocationAlwaysAndWhenInUseUsageDescription to explain: 'Atlas records your route while a job is marked En Route so dispatch can show arrival times.' Also add a demo account for reviewers.",
+  "labels": [
+   "kind:chore",
+   "area:app-store",
+   "area:gps"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Resubmitted as 2.9.0 (413). Approved in 6h. Demo account creds in the release vault."
+   }
+  ]
+ },
+ {
+  "key": "atlas-39",
+  "title": "Play Store: target API 34 requirement",
+  "body": "Google requires targetSdkVersion 34 by Aug 31. Foreground service types must be declared (`location`). Check exact-alarm and notification permission (POST_NOTIFICATIONS) behaviour.",
+  "labels": [
+   "kind:chore",
+   "area:app-store",
+   "platform:android"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Needed android:foregroundServiceType=\"location\" plus FOREGROUND_SERVICE_LOCATION permission; app crashed at start with SecurityException otherwise."
+   }
+  ]
+ },
+ {
+  "key": "atlas-40",
+  "title": "Request POST_NOTIFICATIONS on Android 13+",
+  "body": "Currently never prompted, so push is silently off on 13+ for fresh installs. Prompt after first login with a pre-permission explainer, not at cold start.",
+  "labels": [
+   "kind:bug",
+   "area:push",
+   "platform:android"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "atlas-41",
+  "title": "Silent push to trigger background sync",
+  "body": "Dispatch wants to send a content-available push so the device syncs before the tech opens the app. iOS: need `UIBackgroundModes: remote-notification`. Android: FCM data-only message handled by headless JS task.",
+  "labels": [
+   "kind:feature",
+   "area:push",
+   "area:background-tasks"
+  ],
+  "status": "backlog",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "atlas-42",
+  "title": "Offline map tiles for rural areas",
+  "body": "Techs work in dead zones (no signal, sometimes for hours). Maps go grey. Let a tech download tiles for the job's 5km radius on wifi. Use MapLibre or react-native-maps + mbtiles? Open question: storage cap 200MB. Needs design.",
+  "labels": [
+   "kind:feature",
+   "area:maps",
+   "area:offline"
+  ],
+  "status": "backlog",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "atlas-43",
+  "title": "Job list: pull-to-refresh sometimes shows stale data",
+  "body": "User pulls down, spinner finishes, but updated rows don't show until navigating away and back. Probably the FlashList data prop is the same array reference after in-place mutation of the store. Use immutable updates.",
+  "labels": [
+   "kind:bug",
+   "area:ui"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "It was the zustand selector returning the same reference; `shallow` comparer was hiding the change. Removed shallow in useJobs."
+   }
+  ]
+ },
+ {
+  "key": "atlas-44",
+  "title": "Signature pad blank in submitted PDF",
+  "body": "Customer signs on screen; PDF report shows empty box. Canvas toDataURL returns empty string when called before layout on Android 12 (Pixel 6). Only reproduces if user signs very quickly then taps Done.",
+  "labels": [
+   "kind:bug",
+   "area:ui",
+   "area:uploads"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Samsung A14 also, but only with 'Remove animations' on in accessibility settings (the pad finishes layout in the same frame). Added requestAnimationFrame wait."
+   }
+  ]
+ },
+ {
+  "key": "atlas-45",
+  "title": "Retry uploads with exponential backoff",
+  "body": "Uploads currently fail permanently after 3 immediate retries. Make upload queue persistent (table upload_queue) with backoff 5s,30s,5m,30m and max 8 attempts, resumable chunks if feasible.",
+  "labels": [
+   "kind:feature",
+   "area:uploads",
+   "area:sync"
+  ],
+  "status": "in_progress",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "atlas-46",
+  "title": "Splash screen stays visible for 10s on slow devices",
+  "body": "Techs with old Android phones (Galaxy J7) see splash for ~10s. SplashScreen.hideAsync is awaited after the full SQLite migration + first sync check. Hide after migrations only.",
+  "labels": [
+   "kind:perf",
+   "area:startup"
+  ],
+  "status": "in_review",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "atlas-47",
+  "title": "Logcat spam: 'Choreographer skipped 120 frames'",
+  "body": "Seen on map screen while 200 markers render:\n\nI/Choreographer: Skipped 120 frames! The application may be doing too much work on its main thread.\n\nCluster markers with supercluster and set tracksViewChanges=false.",
+  "labels": [
+   "kind:perf",
+   "area:maps"
+  ],
+  "status": "backlog",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "atlas-48",
+  "title": "Magic link sign in opens in in-app browser",
+  "body": "Email magic link opens Gmail's in-app webview, which can't hand off to Atlas. Use universal link plus fallback landing page that offers 'Open in Atlas'.",
+  "labels": [
+   "kind:bug",
+   "area:auth",
+   "area:deep-links"
+  ],
+  "status": "in_review",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "atlas-49",
+  "title": "Hardware back button exits app from nested job form",
+  "body": "On Android the back button from Complete Job form closes the app instead of navigating up. BackHandler listener in useBackGuard returns false on first mount.",
+  "labels": [
+   "kind:bug",
+   "area:navigation",
+   "platform:android"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "atlas-50",
+  "title": "Weird thing with timestamps",
+  "body": "Tech in Moncton says job times are an hour off sometimes. Jobs created at the office show right but ones he made himself on the phone are off. Only since daylight saving ended I think.",
+  "labels": [
+   "kind:bug",
+   "area:sync"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Device writes local time strings without offset (`2025-11-02 09:00`), server assumes UTC. Switch to ISO 8601 with Z everywhere in src/db/rowMapper.ts and migrate existing rows."
+   },
+   {
+    "body": "The 'only since DST' clue was right: the bug existed all along but offset was 0 for Atlantic only in summer? Regardless, migration 0016 converts."
+   }
+  ]
+ },
+ {
+  "key": "atlas-51",
+  "title": "Spec: sync v2 delta protocol",
+  "body": "Replace full-table pulls with a delta protocol:\n- server returns changes since `cursor`\n- cursor opaque string\n- client stores in `sync_meta`\n- on `cursor_reset` do full resync\n\nOut of scope: conflict resolution changes. Tracks with atlas-4.",
+  "labels": [
+   "kind:feature",
+   "area:sync",
+   "kind:docs"
+  ],
+  "status": "backlog",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "atlas-52",
+  "title": "Replace AsyncStorage with MMKV",
+  "body": "AsyncStorage is slow for token reads at startup (~80ms). MMKV is synchronous. Migrate keys on first launch, keep secrets in Keychain/Keystore only.",
+  "labels": [
+   "kind:chore",
+   "area:startup",
+   "area:storage"
+  ],
+  "status": "todo",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "atlas-53",
+  "title": "Evaluate op-sqlite vs expo-sqlite",
+  "body": "Compare for JSI performance, WAL support, and encryption (SQLCipher). Write one page with benchmark on 50k rows insert and a SELECT of 1000 rows. Report back in comments.",
+  "labels": [
+   "kind:chore",
+   "area:sqlite"
+  ],
+  "status": "cancelled",
+  "priority": 3,
+  "comments": [
+   {
+    "body": "Decision: stay on op-sqlite, already migrated in atlas-1. Not worth redoing."
+   }
+  ]
+ },
+ {
+  "key": "atlas-54",
+  "title": "Encrypt local database at rest",
+  "body": "Requirement from a customer security review. SQLCipher key derived from a random 256-bit key stored in Keychain/Keystore. Handle migration of existing plaintext DBs (sqlcipher_export).",
+  "labels": [
+   "kind:feature",
+   "area:sqlite",
+   "area:auth"
+  ],
+  "status": "backlog",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "atlas-55",
+  "title": "Accessibility: dynamic type clips job title",
+  "body": "At iOS Larger Accessibility Sizes (AX3+) titles are cut off with no wrapping in JobCard. Remove numberOfLines={1}, allow growth, test on iPhone SE.",
+  "labels": [
+   "kind:bug",
+   "area:accessibility",
+   "platform:ios"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "atlas-56",
+  "title": "Large font + display zoom breaks bottom tab bar on Android",
+  "body": "Samsung font scale 'Largest' pushes tab labels off screen. Cap allowFontScaling for tab labels (maxFontSizeMultiplier 1.3).",
+  "labels": [
+   "kind:bug",
+   "area:accessibility",
+   "platform:android"
+  ],
+  "status": "backlog",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "atlas-57",
+  "title": "Notification tap should open the job, not Home",
+  "body": "Tapping a push when app is backgrounded lands on Home. Handle Notifications.addNotificationResponseReceivedListener and navigate via navigationRef with job id from data.jobId. Also cold start path through useLastNotificationResponse.",
+  "labels": [
+   "kind:bug",
+   "area:push",
+   "area:deep-links"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Cold start variant shares the race with the deep link one (atlas-10). Both fixed by queueing pending navigation until auth gate is ready."
+   }
+  ]
+ },
+ {
+  "key": "atlas-58",
+  "title": "Check Reanimated 3 worklet crash on release builds only",
+  "body": "Release-only crash on drag to reorder checklist:\n\n```\nError: Tried to synchronously call a non-worklet function `reorder` on the UI thread\n```\nDebug is fine because of dev-mode wrapping.",
+  "labels": [
+   "kind:bug",
+   "area:crash",
+   "area:ui"
+  ],
+  "status": "in_review",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Missing 'worklet' directive plus the Babel plugin ordering: react-native-reanimated/plugin must be LAST in babel.config.js."
+   }
+  ]
+ },
+ {
+  "key": "atlas-59",
+  "title": "Crash on launch iOS 15 with Keychain accessibility flag",
+  "body": "Reported by 3 users on iPhone 7 / iOS 15.8: crash in SecItemCopyMatching with errSecParam (-50). We pass kSecAttrAccessControl with .biometryCurrentSet which isn't allowed when biometrics unavailable.",
+  "labels": [
+   "kind:bug",
+   "area:auth",
+   "area:crash",
+   "platform:ios"
+  ],
+  "status": "in_review",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Need to check biometry availability first via LAContext canEvaluatePolicy and otherwise store with plain accessibility."
+   }
+  ]
+ },
+ {
+  "key": "atlas-60",
+  "title": "Checklist item photos get attached to wrong job",
+  "body": "Rare: tech takes a photo on checklist item then swipes to next job quickly; photo is saved to the job that was open when upload completed, not the one at capture. jobId must be bound at capture time in useCameraCapture, not read from route params at upload.",
+  "labels": [
+   "kind:bug",
+   "area:camera",
+   "area:sync"
+  ],
+  "status": "in_progress",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Reproduced with 3G throttling in Flipper network plugin. The jobId is read from a stale closure inside onUploadComplete."
+   }
+  ]
+ }
+]

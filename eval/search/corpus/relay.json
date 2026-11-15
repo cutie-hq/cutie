@@ -1,0 +1,892 @@
+[
+ {
+  "key": "relay-01",
+  "title": "ToolDispatcher retries 429s forever",
+  "body": "When a tool call hits an upstream API that returns `429 Too Many Requests`, `ToolDispatcher.dispatch()` in relay/runtime/tools.py loops with no cap. One run sat retrying for 41 minutes.\n\nExpected: honour `RELAY_MAX_TOOL_RETRIES` (default 3) and surface `tool_retries_exhausted` to the model.\n\nRepro:\n1. register a tool that always raises `HTTPStatusError(429)`\n2. run any agent that calls it\n3. watch `relay_tool_retry_total` climb without bound",
+  "labels": [
+   "kind:bug",
+   "area:runtime"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Root cause: the retry counter lived on the ToolCall object, and we rebuild the ToolCall from the model message on every attempt, so it reset to 0 each time. Moved the counter to the dispatcher keyed by tool_use_id."
+   },
+   {
+    "body": "Also the Retry-After header was parsed as int and a float value ('1.5') threw, which got swallowed and fell back to zero backoff. Fixed in the same MR."
+   }
+  ]
+ },
+ {
+  "key": "relay-02",
+  "title": "Add token budget per run",
+  "body": "Add `budget.max_tokens` and `budget.max_usd` to RunConfig. When either is exceeded the runtime stops the loop after the current model turn and returns `status=budget_exceeded` with partial output.\n\nAcceptance:\n- [x] input+output tokens counted from provider usage, not our estimate\n- [x] cached read tokens priced at the discounted rate\n- [x] unit tests for both limits\n- [ ] console shows budget bar (split to relay-37)",
+  "labels": [
+   "kind:feature",
+   "area:cost"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "relay-03",
+  "title": "Agent got stuck again",
+  "body": "Third time this week. run 7c1e9 just stops producing events after the second tool call, no error, no timeout. Maya says the web console shows it as 'running' forever. Lease is still held by the worker.\n\nLogs end at:\n```\n2026-10-02T14:11:08Z DEBUG dispatch tool=fetch_url id=toolu_01Ab\n2026-10-02T14:11:08Z DEBUG awaiting result\n```",
+  "labels": [
+   "kind:bug",
+   "area:runtime"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Found it. fetch_url uses a requests.Session shared across threads, and the connection pool was exhausted by a slow host. No timeout on the read, so it waits forever. Added a 30s default via RELAY_TOOL_HTTP_TIMEOUT."
+   },
+   {
+    "body": "Should we also have a watchdog on the whole tool call? Filed as relay-17."
+   }
+  ]
+ },
+ {
+  "key": "relay-04",
+  "title": "Prompt cache hit rate dropped to 12%",
+  "body": "Dashboard `relay_prompt_cache_hit_ratio` fell from ~0.8 to 0.12 after Tuesday's deploy. Cost per run roughly tripled. Nothing in the system prompt changed on purpose.",
+  "labels": [
+   "kind:bug",
+   "area:caching"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "The cache key included the timestamp. Someone added `Current time: {{now}}` to the base prompt template for the scheduler agent and it sits before the tool definitions, so every request was a miss. Moved it to the last user message."
+   },
+   {
+    "body": "Added a lint in relay/prompts/lint.py that fails CI if a volatile variable (now, request_id, uuid) appears in the cacheable prefix."
+   }
+  ]
+ },
+ {
+  "key": "relay-05",
+  "title": "compact_history drops the system prompt on second pass",
+  "body": "`compact_history(messages, target_tokens)` in relay/context/compact.py: if you call it twice on the same conversation the second summary message replaces index 0, which is the system message.\n\n```python\nmsgs = compact_history(msgs, 8000)\nmsgs = compact_history(msgs, 8000)\nassert msgs[0][\"role\"] == \"system\"   # fails\n```",
+  "labels": [
+   "kind:bug",
+   "area:context"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "relay-06",
+  "title": "Context window exceeded on long tool outputs",
+  "body": "Tool results (e.g. `read_file` on a 2MB log) go into history verbatim. The next model call fails with `invalid_request_error: prompt is too long: 214803 tokens > 200000 maximum`.\n\nProposal: truncate any single tool result to `RELAY_MAX_TOOL_RESULT_TOKENS` (default 8000), keeping head and tail with a `[... N tokens elided ...]` marker, and tell the model it can request a range.",
+  "labels": [
+   "kind:bug",
+   "area:context"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Went with head 60% / tail 40%. Tail matters more for logs. Marker text is deliberately plain so the model doesn't think it's an error."
+   }
+  ]
+ },
+ {
+  "key": "relay-07",
+  "title": "Streaming: partial JSON in tool_use blocks parsed too early",
+  "body": "In relay/runtime/stream.py `StreamAssembler.on_delta` calls `json.loads` on the accumulated `input_json_delta` after every chunk and swallows the exception. When a chunk boundary lands exactly on a valid prefix (e.g. `{\"path\": \"a\"}` before the rest of the object arrives... not possible for objects but IS for top-level numbers/strings) we dispatch with half the args.\n\nOnly parse on `content_block_stop`.",
+  "labels": [
+   "kind:bug",
+   "area:streaming"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "relay-08",
+  "title": "SSE stream drops last event when client disconnects mid-flush",
+  "body": "Console users who close the tab lose the final `run.completed` event; reconnecting with Last-Event-ID returns nothing because the event was never persisted, only written to the socket.",
+  "labels": [
+   "kind:bug",
+   "area:streaming",
+   "area:console"
+  ],
+  "status": "in_progress",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Persist-then-send ordering is wrong in EventPublisher.emit(). Jon is reordering it; need to be careful about the group-commit batching so we don't add latency."
+   }
+  ]
+ },
+ {
+  "key": "relay-09",
+  "title": "Sandbox container leaks /tmp between runs",
+  "body": "Two different tenants' runs landed on the same warm container from the pool (`SandboxPool.acquire`) and the second one could `ls /tmp` and see the first's files. Pool resets the workdir but not /tmp.\n\nSECURITY. Fix before anything else on this list.",
+  "labels": [
+   "kind:bug",
+   "area:sandbox"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Fix: tmpfs mounted at /tmp with `--tmpfs /tmp:rw,noexec,size=256m` so it's discarded on container stop, and pool now recycles after N=1 runs when tenant differs. Verified with test_sandbox_isolation.py."
+   },
+   {
+    "body": "Audit of the last 30 days of pool reuse logs found no cross-tenant reuse in prod, only in staging. Writing that up in the incident doc."
+   }
+  ]
+ },
+ {
+  "key": "relay-10",
+  "title": "Sandbox: python execution timeouts leave zombie processes",
+  "body": "After `exec_python` hits the 60s wall clock we SIGTERM the container's PID 1 but child processes spawned via subprocess keep running until the container is reaped. `docker top` shows dozens of orphaned `python -c`.",
+  "labels": [
+   "kind:bug",
+   "area:sandbox"
+  ],
+  "status": "in_review",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Needs `--init` (tini) so signals propagate and zombies get reaped. PR is up. Review-bo asked for a test that spawns a grandchild sleep."
+   }
+  ]
+ },
+ {
+  "key": "relay-11",
+  "title": "Tool call retried even though it was not idempotent",
+  "body": "`send_email` got dispatched 3 times after a transient 503 from the SMTP gateway. The retry policy treats every tool the same.\n\nAdd `idempotent: bool` to ToolSpec (default False). Only retry non-idempotent tools on connection errors that happen before the request was written; otherwise return the error to the model.",
+  "labels": [
+   "kind:bug",
+   "area:runtime"
+  ],
+  "status": "in_review",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Reviewer pushback: default False is going to break every existing tool's retries on 429. Decision: 429/503 with Retry-After are retried regardless because the server says it did not process the request. Idempotent flag only governs ambiguous failures (timeouts, resets)."
+   }
+  ]
+ },
+ {
+  "key": "relay-12",
+  "title": "Follow-up to relay-01",
+  "body": "See relay-01. Backoff there is fixed 2s. Needs jitter, otherwise 50 parallel agents all wake at the same instant and trip the limit again. Use full jitter, cap 30s.",
+  "labels": [
+   "kind:bug",
+   "area:runtime"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Implemented as `sleep = random.uniform(0, min(cap, base * 2**attempt))`. Thundering herd gone in the load test (qtload run 4)."
+   }
+  ]
+ },
+ {
+  "key": "relay-13",
+  "title": "Structured output: JSONDecodeError on trailing commas",
+  "body": "The model sometimes returns near-JSON:\n\n```\njson.decoder.JSONDecodeError: Expecting ',' delimiter: line 1 column 812 (char 811)\n```\nLooking at the raw text there is a missing comma after a nested array. `parse_structured()` just raises and the run fails. We should attempt one repair pass then re-ask the model with the error message before giving up.",
+  "labels": [
+   "kind:bug",
+   "area:structured-output"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Using json_repair for the first pass, then a single 'your last reply was invalid JSON: <error>, return only corrected JSON' turn. Max 2 repair turns, configurable."
+   },
+   {
+    "body": "Heads up: json_repair silently turned an unterminated string into an empty string once, which passed schema validation and wrote garbage to memory. Now we only accept the repair if the result validates AND has the same top-level keys as the raw prefix."
+   }
+  ]
+ },
+ {
+  "key": "relay-14",
+  "title": "Summarize old turns when history > 70% of window",
+  "body": "Trigger auto-summarisation (a.k.a. compaction) of the oldest turns when `count_tokens(history) > 0.7 * model.context_window`. Keep the last 6 turns verbatim, keep any message pinned via `pin=True`, and write the summary as an assistant-visible note.\n\nAcceptance:\n- deterministic: same history gives same cut point\n- emits `context.compacted` event with before/after token counts\n- evals in evals/long_session/ do not regress by > 2 points",
+  "labels": [
+   "kind:feature",
+   "area:context"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Eval regression traced to summarising tool results too aggressively; the model lost file paths. Summary prompt now has an explicit 'preserve all file paths, ids and numbers verbatim' line."
+   }
+  ]
+ },
+ {
+  "key": "relay-15",
+  "title": "Costs spiked",
+  "body": "Finance pinged: the October invoice is 2.4x September. No traffic growth.",
+  "labels": [
+   "kind:bug",
+   "area:cost"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Breakdown by cost_center tag: 70% from the nightly eval suite. Someone switched the eval judge to the large model instead of the small one when bumping to model-v4 (see relay-33). Reverted the judge model and added a spend alert at $400/day."
+   },
+   {
+    "body": "Also: eval runs were not setting cache_control on the shared rubric prefix. Fixed in relay-41."
+   }
+  ]
+ },
+ {
+  "key": "relay-16",
+  "title": "Add OpenTelemetry spans for tool calls",
+  "body": "Emit one span per tool call named `relay.tool.<name>` with attributes `relay.tool.name`, `relay.tool.retries`, `relay.run.id`, `relay.tenant`. Parent should be the model-turn span. Export via OTLP using the standard OTEL_EXPORTER_OTLP_ENDPOINT env var.",
+  "labels": [
+   "kind:feature",
+   "area:telemetry"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "relay-17",
+  "title": "Watchdog for hung tool calls",
+  "body": "Spun out of relay-03. A tool that never returns should not hold the run lease forever. Wrap every dispatch in `asyncio.wait_for(timeout=spec.timeout_s)` (default 120) and return a `tool_timeout` error result to the model.",
+  "labels": [
+   "kind:feature",
+   "area:runtime"
+  ],
+  "status": "todo",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "relay-18",
+  "title": "MCP server reconnect loop hammers the server",
+  "body": "When an MCP server restarts, `McpClient` reconnects every 100ms with no backoff. Our own docs server logged 9k connection attempts in a minute. Needs exponential backoff and a max of ~10 tries before marking the server `unavailable` and removing its tools from the registry.",
+  "labels": [
+   "kind:bug",
+   "area:mcp"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "relay-19",
+  "title": "Cache breakpoints placed after the tool list, not before",
+  "body": "We put the `cache_control` marker on the last user message only. The system prompt + tool definitions (about 9k tokens) are identical across turns and should be their own breakpoint. Add a second breakpoint after the tools block.\n\n```json\n{\"type\":\"text\",\"text\":\"...\",\"cache_control\":{\"type\":\"ephemeral\"}}\n```",
+  "labels": [
+   "kind:perf",
+   "area:caching"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Measured: input cost per turn dropped ~38% on the coding agent. Caveat: any change to tool ordering invalidates it, so ToolRegistry.specs() now sorts by name."
+   }
+  ]
+ },
+ {
+  "key": "relay-20",
+  "title": "Guardrail: block tool calls that write outside the workspace",
+  "body": "`write_file` accepts `../../etc/cron.d/x`. Resolve the path, and reject anything outside `ctx.workspace_root`. Also reject symlinks that resolve outside. Return a guardrail error the model can read.",
+  "labels": [
+   "kind:bug",
+   "area:guardrails"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Symlink case needed os.path.realpath on the parent dir, not the file (the file may not exist yet). Added tests for `..`, absolute paths and a symlinked parent."
+   }
+  ]
+ },
+ {
+  "key": "relay-21",
+  "title": "handoff: receiving agent sees the whole parent transcript",
+  "body": "In multi-agent hand-offs (`HandoffTool`), the child agent receives the full parent history. That blows the child's context and leaks instructions the parent was given. Should receive only: the hand-off message, a task summary, and explicitly passed artifacts.",
+  "labels": [
+   "kind:bug",
+   "area:handoff"
+  ],
+  "status": "in_progress",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Priya: parent's system prompt can contain secrets for its tools (API keys in examples), so this is a leak and not just waste. Bumping to p0? Decision: keep p1 but ship the filter this sprint."
+   }
+  ]
+ },
+ {
+  "key": "relay-22",
+  "title": "Streaming: token counter off by one chunk",
+  "body": "usage.output_tokens reported at message_delta is cumulative, but we add it to the running total each time, so long streams are double or triple counted. Budgets trip early.",
+  "labels": [
+   "kind:bug",
+   "area:streaming",
+   "area:cost"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "message_delta usage is cumulative per the provider docs. Replaced += with = on the stream assembler. relay-02 budget tests updated."
+   }
+  ]
+ },
+ {
+  "key": "relay-23",
+  "title": "Console: run timeline freezes with > 500 events",
+  "body": "Web console `RunTimeline.svelte` re-renders the whole list on each event. At ~500 events the tab drops to 5 fps. Virtualise the list and batch updates per animation frame.",
+  "labels": [
+   "kind:perf",
+   "area:console"
+  ],
+  "status": "in_progress",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "relay-24",
+  "title": "Eval suite: flaky tests in regression/tool_use",
+  "body": "3 of 40 cases flip between pass and fail about one run in four. I suspect temperature but we set it to 0. Collecting runs.",
+  "labels": [
+   "kind:bug",
+   "area:evals"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Not temperature. Cases 12, 19 and 31 depend on dict ordering of the tool results the mock returns (Python set iteration with PYTHONHASHSEED random). Pin PYTHONHASHSEED=0 in the eval runner and sort in the mock."
+   }
+  ]
+ },
+ {
+  "key": "relay-25",
+  "title": "Sandbox cold start is 6s",
+  "body": "p50 time-to-first-exec from a cold pool is 6.2s, mostly image pull + pip import of numpy/pandas. Warm pool of 4 already exists but is sized wrongly under burst.\n\nIdeas: pre-baked image with the data stack, lazy-start sidecars, autoscale the pool on queue depth.",
+  "labels": [
+   "kind:perf",
+   "area:sandbox"
+  ],
+  "status": "backlog",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "relay-26",
+  "title": "Docs: how to write a ToolSpec",
+  "body": "Write docs/tools.md covering name, description, JSON schema for parameters, `idempotent`, `timeout_s`, examples of good descriptions (models pick tools off the description, so be specific). Include the validation errors people hit most.",
+  "labels": [
+   "kind:docs",
+   "area:tools"
+  ],
+  "status": "todo",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "relay-27",
+  "title": "Tool call failed with overloaded_error, run aborted instead of retrying",
+  "body": "```\nanthropic.APIStatusError: {'type': 'error', 'error': {'type': 'overloaded_error', 'message': 'Overloaded'}}\n```\nThis is the *model* call, not a tool. RetryPolicy only matches 429 and 5xx status codes, but the overloaded error arrives mid-stream after a 200, so the status check never fires. Need to classify by error type in the stream too.",
+  "labels": [
+   "kind:bug",
+   "area:runtime",
+   "area:streaming"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Mid-stream error events are now mapped through `classify_error()` which returns Retryable(overloaded). We restart the turn from scratch and discard partial text, since we cannot resume a stream."
+   }
+  ]
+ },
+ {
+  "key": "relay-28",
+  "title": "Tool schema validation accepts extra properties",
+  "body": "`validate_tool_args()` uses jsonschema Draft7 and our specs don't set `additionalProperties: false`, so when the model invents an arg (`recursive=true` on `list_dir`) we pass it straight to the handler which crashes with TypeError: unexpected keyword argument.",
+  "labels": [
+   "kind:bug",
+   "area:tools"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Defaulting additionalProperties to false at registration time, but only for specs without an explicit value. Some MCP-provided tools rely on being permissive, so those are exempt (flagged `source=mcp`)."
+   }
+  ]
+ },
+ {
+  "key": "relay-29",
+  "title": "Validation errors are unreadable for the model",
+  "body": "When args fail validation we send back the raw jsonschema exception str, e.g. `'' is not valid under any of the given schemas`. The model then repeats the same mistake. Format as: field path, what was expected, what was received, one example.",
+  "labels": [
+   "kind:feature",
+   "area:tools",
+   "area:structured-output"
+  ],
+  "status": "in_review",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "relay-30",
+  "title": "Memory store: duplicate embeddings on re-ingest",
+  "body": "Re-running `relay memory ingest docs/` doubles the number of vectors. Searches then return the same chunk 2-3 times and eat the top-k.",
+  "labels": [
+   "kind:bug",
+   "area:memory"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Chunk id was a uuid4 per ingest. Switched to sha256(source_path + chunk_text) so upserts are idempotent. Ran a one-off dedupe migration for existing collections."
+   }
+  ]
+ },
+ {
+  "key": "relay-31",
+  "title": "Overflow when attachments are inlined as base64",
+  "body": "Image and PDF attachments are base64'd into the message and counted as text by our token estimator, which then thinks the context is full and compacts needlessly, while the real provider count is fine. Opposite problem for PDFs: estimator undercounts and we overflow.",
+  "labels": [
+   "kind:bug",
+   "area:context"
+  ],
+  "status": "backlog",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Both come from estimate_tokens() using len(text)/4. For attachments we should call the provider's count_tokens endpoint, cached by content hash."
+   }
+  ]
+ },
+ {
+  "key": "relay-32",
+  "title": "Upgrade default model to model-v4",
+  "body": "Move the default agent model from model-v3 to model-v4. Checklist:\n- [x] run eval suite on both, compare pass rate\n- [x] re-tune summary prompt (v4 is chattier)\n- [x] update pricing table in relay/cost/prices.py\n- [ ] notify tenants with pinned models (relay-45)\n- [x] flip `RELAY_DEFAULT_MODEL`",
+  "labels": [
+   "kind:chore",
+   "area:models"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "v4 emits tool calls in parallel more often. Our dispatcher serialised them and the results were attached in the wrong order for one provider; fixed by keying on tool_use_id (see relay-52)."
+   }
+  ]
+ },
+ {
+  "key": "relay-33",
+  "title": "Eval judge cost",
+  "body": "Judge model is expensive. Can we use the small model for the rubric-based cases and the large one only for open-ended?",
+  "labels": [
+   "kind:chore",
+   "area:evals",
+   "area:cost"
+  ],
+  "status": "cancelled",
+  "priority": 3,
+  "comments": [
+   {
+    "body": "Closing: relay-15 already reverted the judge to the small model for everything and agreement with human labels stayed at 94%."
+   }
+  ]
+ },
+ {
+  "key": "relay-34",
+  "title": "Rate limit headers ignored",
+  "body": "We read `retry-after` but not `anthropic-ratelimit-tokens-remaining` etc. Proposal: a TokenBucket per (tenant, model) that is refilled from these headers so we throttle ourselves before getting a 429, rather than after.",
+  "labels": [
+   "kind:feature",
+   "area:runtime"
+  ],
+  "status": "backlog",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "relay-35",
+  "title": "Trace id missing on retried model calls",
+  "body": "Each retry of a model call starts a fresh span with no link to the first attempt, so in the trace viewer one slow turn looks like four unrelated fast ones. Add span links and `relay.attempt` attribute.\n\nExample: trace 4bf92f3577b34da6a3ce929d0e0e4736",
+  "labels": [
+   "kind:bug",
+   "area:telemetry"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "relay-36",
+  "title": "Add `relay run --replay` from a recorded trace",
+  "body": "Replay a recorded run against stubbed model responses so regressions can be reproduced offline. Read the JSONL under runs/<id>/events.jsonl, feed model outputs back in order, and diff tool calls.",
+  "labels": [
+   "kind:feature",
+   "area:evals"
+  ],
+  "status": "in_progress",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "relay-37",
+  "title": "Console: budget bar",
+  "body": "Show tokens used / budget and $ used / budget as a thin bar in the run header. Turns amber at 80%, red at 100%. Data comes from `run.usage` events.",
+  "labels": [
+   "kind:feature",
+   "area:console",
+   "area:cost"
+  ],
+  "status": "todo",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "relay-38",
+  "title": "Streaming response stalls behind nginx",
+  "body": "Streaming works locally, but on staging the console gets everything in one lump at the end.",
+  "labels": [
+   "kind:bug",
+   "area:streaming",
+   "area:console"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Proxy buffering. Added `X-Accel-Buffering: no` on the SSE route and `proxy_buffering off` in the ingress annotation. Also sending a comment heartbeat every 15s because the LB closes idle connections at 60s."
+   }
+  ]
+ },
+ {
+  "key": "relay-39",
+  "title": "Prompt template variable escaping",
+  "body": "`{{ user_input }}` in templates isn't escaped, so a user message containing `{{ secret }}` gets rendered by the second pass. Render once, and treat variable values as opaque strings.",
+  "labels": [
+   "kind:bug",
+   "area:prompts"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "The double render came from the template includes: partials were rendered, then the parent was rendered over the already-substituted text. Now we substitute in one pass over the AST."
+   }
+  ]
+ },
+ {
+  "key": "relay-40",
+  "title": "Cache warm-up on deploy",
+  "body": "After each deploy first requests pay full prompt price because the cache is cold. Send a cheap 1-token request per agent prompt at startup to prime the prefix.",
+  "labels": [
+   "kind:perf",
+   "area:caching"
+  ],
+  "status": "cancelled",
+  "priority": 3,
+  "comments": [
+   {
+    "body": "Cancelled. The ephemeral cache TTL is 5 minutes so priming doesn't survive a rolling deploy, and it costs a write per agent. Not worth it."
+   }
+  ]
+ },
+ {
+  "key": "relay-41",
+  "title": "Eval runs don't use cache_control for the shared rubric",
+  "body": "The rubric + few-shot block is ~6k tokens and identical across the 400 cases. Mark it cacheable.",
+  "labels": [
+   "kind:perf",
+   "area:evals",
+   "area:caching"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "relay-42",
+  "title": "Memory search latency p99 800ms",
+  "body": "Vector search against the `team_notes` collection (about 1.2M chunks) has p99 of 800ms. HNSW ef_search is 512, which is way higher than we need. Try 64 and measure recall@10 against the brute-force baseline.",
+  "labels": [
+   "kind:perf",
+   "area:memory"
+  ],
+  "status": "in_review",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "ef_search=96 gives recall@10 of 0.985 and p99 of 90ms. Going with 96."
+   }
+  ]
+ },
+ {
+  "key": "relay-43",
+  "title": "Guardrail false positives on code containing the word 'password'",
+  "body": "The PII output filter blocks any response with the regex `(?i)password\\s*[:=]`. Agents writing config examples get blocked mid-run. Need the filter to ignore fenced code blocks, or at least placeholders like `password: <redacted>` and `password = os.environ[...]`.",
+  "labels": [
+   "kind:bug",
+   "area:guardrails"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "relay-44",
+  "title": "Retry policy ignores per-tool overrides",
+  "body": "ToolSpec has `max_retries` but `ToolDispatcher._should_retry` reads only the global `RELAY_MAX_TOOL_RETRIES`. A spec that says max_retries=0 (the payments tool) is still retried.",
+  "labels": [
+   "kind:bug",
+   "area:runtime"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Also found `max_retries=None` was treated as 0 rather than 'inherit'. Fixed with explicit sentinel."
+   }
+  ]
+ },
+ {
+  "key": "relay-45",
+  "title": "Notify tenants pinned to model-v3 about deprecation",
+  "body": "Email + console banner for tenants whose agent config pins `model-v3`. Sunset date is Jan 15. Provide a one-click 'test on v4' that runs their last 20 runs in shadow mode.",
+  "labels": [
+   "kind:chore",
+   "area:models",
+   "area:console"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "relay-46",
+  "title": "Console login loop with SSO",
+  "body": "Users coming back from the IdP get bounced to /login again when the `relay_session` cookie has SameSite=Strict. Works if they type the URL manually.",
+  "labels": [
+   "kind:bug",
+   "area:console"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "SameSite=Strict drops the cookie on cross-site top-level redirect from the IdP. Lax is correct for the session cookie; CSRF token covers writes."
+   }
+  ]
+ },
+ {
+  "key": "relay-47",
+  "title": "exec_bash: environment variables from the host leak into the container",
+  "body": "`env` inside the sandbox prints `RELAY_API_KEY`. We pass `--env-file` with the whole worker env. Whitelist what goes in.",
+  "labels": [
+   "kind:bug",
+   "area:sandbox",
+   "area:guardrails"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Whitelist lives in relay/sandbox/env.py ALLOWED_ENV = {LANG, TZ, PATH, HOME}. Rotated RELAY_API_KEY anyway as a precaution."
+   }
+  ]
+ },
+ {
+  "key": "relay-48",
+  "title": "Parallel tool calls: results returned in the wrong order",
+  "body": "With the model returning 3 tool_use blocks in one turn we run them concurrently with asyncio.gather and append the results in completion order, not request order. Provider rejects with `tool_use ids were found without tool_result blocks immediately after`.",
+  "labels": [
+   "kind:bug",
+   "area:runtime"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "gather already preserves order; the bug was our as_completed refactor in relay-32's branch. Reverted to gather and added a test with randomised sleeps."
+   }
+  ]
+ },
+ {
+  "key": "relay-49",
+  "title": "Spike: local model fallback when API is down",
+  "body": "Investigate a fallback to a self-hosted open model when the provider has an outage. What would break? Tool-call format differences, context window, quality. Write up findings; no code.",
+  "labels": [
+   "kind:chore",
+   "area:models"
+  ],
+  "status": "backlog",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "relay-50",
+  "title": "Run config: reject unknown keys",
+  "body": "A tenant set `max_tool_retries: 5` (typo, correct key is `tool_retries`) and it was silently ignored for three weeks. Make RunConfig strict (pydantic `extra='forbid'`) and return the valid keys in the error.",
+  "labels": [
+   "kind:bug",
+   "area:runtime"
+  ],
+  "status": "in_progress",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "relay-51",
+  "title": "Hand-off loop: A -> B -> A -> B",
+  "body": "Two agents with overlapping descriptions keep handing off to each other. Observed 38 hand-offs in one run before the budget killed it.\n\nAdd: max hand-off depth (default 8), and detect repeated (from,to,summary_hash) tuples and fail with the cycle named.",
+  "labels": [
+   "kind:bug",
+   "area:handoff"
+  ],
+  "status": "todo",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "relay-52",
+  "title": "Structured output: enum values returned in the wrong case",
+  "body": "`priority` enum is `[\"HIGH\",\"MEDIUM\",\"LOW\"]`; model returns \"High\" about 3% of the time and our strict validator rejects the whole object.",
+  "labels": [
+   "kind:bug",
+   "area:structured-output"
+  ],
+  "status": "done",
+  "priority": 3,
+  "comments": [
+   {
+    "body": "Rather than loosening the validator we now put the enum in the prompt as a quoted list with 'exact casing' and use constrained decoding where the provider supports it. Case-insensitive coercion only for string enums flagged `coerce=True`."
+   }
+  ]
+ },
+ {
+  "key": "relay-53",
+  "title": "Telemetry: PII in span attributes",
+  "body": "Tool arguments are attached as span attributes in full. We saw an email body in the trace backend. Redact by default, allow-list per tool via `trace_args=[...]`.",
+  "labels": [
+   "kind:bug",
+   "area:telemetry",
+   "area:guardrails"
+  ],
+  "status": "in_review",
+  "priority": 0,
+  "comments": []
+ },
+ {
+  "key": "relay-54",
+  "title": "Compaction summary quality eval",
+  "body": "Build evals/compaction/ that checks facts survive summarisation: seed a 120k-token session with 30 facts, compact, then ask 30 questions. Report recall.",
+  "labels": [
+   "kind:feature",
+   "area:evals",
+   "area:context"
+  ],
+  "status": "backlog",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "relay-55",
+  "title": "pytest hangs in CI on test_stream_cancel",
+  "body": "Hangs about one in ten runs. CI kills it at 20 min.",
+  "labels": [
+   "kind:bug",
+   "area:streaming"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Test cancelled the task but the fake server's generator was never closed, so the event loop waited on it at teardown. Wrapped in `aclosing()`."
+   }
+  ]
+ },
+ {
+  "key": "relay-56",
+  "title": "Reduce default tool descriptions by 40%",
+  "body": "Our built-in tool descriptions are wordy (the 14 built-ins are 4.1k tokens). Tighten wording, drop examples from descriptions and put them in the schema's `examples`. Verify no regression in tool-selection eval.",
+  "labels": [
+   "kind:perf",
+   "area:tools",
+   "area:cost"
+  ],
+  "status": "todo",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "relay-57",
+  "title": "Add `relay doctor` command",
+  "body": "Checks: provider key present, docker reachable, OTLP endpoint reachable, vector store schema version, writable data dir. Prints a table; exit code 1 on any failure.",
+  "labels": [
+   "kind:feature",
+   "area:cli"
+  ],
+  "status": "done",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "relay-58",
+  "title": "Rework memory eviction",
+  "body": "Current eviction is FIFO by created_at. Agents lose the oldest notes, which tend to be the most foundational (project conventions). Try LRU with a pinned flag, or score = recency * usefulness.",
+  "labels": [
+   "kind:feature",
+   "area:memory"
+  ],
+  "status": "cancelled",
+  "priority": 3,
+  "comments": [
+   {
+    "body": "Out of scope for this quarter, folded into the memory v2 doc. Reopen there."
+   }
+  ]
+ },
+ {
+  "key": "relay-59",
+  "title": "MCP tool names collide across servers",
+  "body": "Two MCP servers both expose `search`. Registry keeps the last one registered, so the model silently calls the wrong server. Namespace as `<server>__<tool>` and surface collisions at connect time.",
+  "labels": [
+   "kind:bug",
+   "area:mcp"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Tool name limit at the provider is 64 chars; with long server names the namespaced name exceeded it. We now truncate and append a 4-char hash."
+   }
+  ]
+ },
+ {
+  "key": "relay-60",
+  "title": "Changelog and migration notes for 0.9",
+  "body": "Write the 0.9 release notes: new budgets, handoff filtering, strict RunConfig, namespaced MCP tools (breaking). Link each to its ticket.",
+  "labels": [
+   "kind:docs"
+  ],
+  "status": "backlog",
+  "priority": 3,
+  "comments": []
+ }
+]

@@ -73,10 +73,11 @@ human-first product.
 ## Commands
 
 ```sh
-make build        # bin/qt, bin/qtload, bin/qtchaos, bin/qtsim
+make build        # bin/qt, bin/qtload, bin/qtchaos, bin/qtsim, bin/qteval
 make test         # go test -race ./...   — always via make (see below)
 make test-web     # Playwright UI smoke suite (web/e2e): builds, serves a temp workspace; < ~30 s
 make bench        # hot-path benchmarks, ON DEMAND ONLY (see Verifying changes); BENCH=Claim narrows
+make eval-search  # search relevance eval, ON DEMAND ONLY; EVALFLAGS=-update records the baseline
 make vet          # go vet ./...
 gofmt -l internal cmd
 make web          # build web/ into internal/ui/dist (embedded by qt)
@@ -105,6 +106,7 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 | `cmd/qtload` | load generator; verifies invariants from the event log |
 | `cmd/qtchaos` | fault-injection harness (kill/stop/term, network faults, torn replica caches) |
 | `cmd/qtsim` | dev data: seeds realistic tickets, runs paced agents and a triage bot |
+| `cmd/qteval` | search relevance eval over `eval/search` (corpus, blind cases, baseline) |
 | `internal/engine` | in-memory state, ops, replay, the single-writer `Tenant` |
 | `internal/store` | per-workspace SQLite (WAL), migrations, FTS5 |
 | `internal/tenant` | registry: loads/evicts workspaces |
@@ -230,6 +232,14 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   commit, the same into `new.txt` on the branch, then
   `go run golang.org/x/perf/cmd/benchstat@v0.0.0-20260813145340-fd4a688df892 old.txt new.txt`.
   The baseline is in `docs/design.md` §12 ("Benchmarks").
+- **Search relevance: `make eval-search`**, on demand and never in CI. Run it
+  when a change affects what search finds or its order: the query text
+  handling, the FTS schema or tokenizer, ranking, or the `text`
+  description agents read. It reports deltas against
+  `eval/search/baseline.json`. Tune on the haiku cases and judge on sonnet.
+  Record a new baseline (`EVALFLAGS=-update`) only when the change is
+  meant to move the numbers, in the same branch. See `docs/design.md` §12
+  ("Search eval").
 - Keep scratch data out of the repo: `data/` and `bin/` are gitignored; put
   throwaway workspaces in a temp dir.
 

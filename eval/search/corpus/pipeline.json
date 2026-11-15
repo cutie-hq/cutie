@@ -1,0 +1,894 @@
+[
+ {
+  "key": "pipeline-01",
+  "title": "Debezium connector for orders table stuck in FAILED",
+  "body": "`pg-orders-cdc` has been FAILED since ~03:10 UTC. Nothing is landing in `raw.orders_cdc`.\n\n```\nKafkaConnect task FAILED: org.apache.kafka.connect.errors.DataException: Failed to deserialize data for topic pg.public.orders to Avro:\nCaused by: org.apache.kafka.common.errors.SerializationException: Error retrieving Avro schema for id 412\n```\n\nRestart via REST didn't help. Freshness alert on `fct_orders` fires at 06:00.",
+  "labels": [
+   "kind:bug",
+   "area:ingest"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Schema id 412 was deleted when someone ran the registry cleanup job against the wrong env. Re-registered the subject with the same id via import mode and restarted the task. Added a note to the runbook: never run cleanup with `--all-envs`."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-02",
+  "title": "Numbers off again",
+  "body": "Finance says the revenue dashboard is wrong again. Tuesday's total shows 184k but the bank deposits say about 171k. Same thing happened in October I think. Can someone look? Not urgent but the CFO review is Friday.",
+  "labels": [
+   "kind:bug",
+   "area:marts"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Found it: `fct_revenue` joins `stg_stripe__refunds` on charge_id and refunds with partial amounts are emitted twice by the upstream export. See pipeline-37 for the real fix; I patched the one day by hand."
+   },
+   {
+    "body": "Confirming Tuesday now reads 171.2k. Thanks maya."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-03",
+  "title": "Add row-count check on stg_shopify__orders",
+  "body": "Add a Great Expectations check `expect_table_row_count_to_be_between` on `stg_shopify__orders`.\n\n- min: 80% of trailing 7-day average\n- max: 150%\n- severity: warn, route to #data-alerts\n- file: `great_expectations/expectations/stg_shopify__orders.json`",
+  "labels": [
+   "kind:feature",
+   "area:dq"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "pipeline-04",
+  "title": "Airflow scheduler OOM on dag parse",
+  "body": "scheduler pod restarts every ~40 min, `OOMKilled`. Memory limit is 4Gi. Parse loop takes 90s now. We have 340 DAGs, most generated from `dags/dbt_generated.py`.",
+  "labels": [
+   "kind:perf",
+   "area:orchestration"
+  ],
+  "status": "in_progress",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Culprit: `dbt_generated.py` calls `dbt ls` at import time for every dag file that imports it, so parse runs it 300+ times. Moving to reading a cached manifest.json instead."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-05",
+  "title": "Late-arriving order events dropped by incremental model",
+  "body": "`fct_orders` is incremental on `updated_at > (select max(updated_at) from {{ this }})`. Events from the mobile app can arrive up to 36h late (offline mode) and they have an old `updated_at`, so they are never picked up.\n\nRepro:\n1. insert row into raw with updated_at = now() - interval 30 hour\n2. run `dbt run -s fct_orders`\n3. row is absent\n\nExpected: late rows are included. Need a lookback window.",
+  "labels": [
+   "kind:bug",
+   "area:marts",
+   "area:late-data"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Went with a 3-day lookback using `ingested_at` rather than `updated_at` as the incremental predicate, plus `unique_key=order_id` merge so the reprocessed rows replace. Cost goes up about 4%."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-06",
+  "title": "Support multi-currency in fct_revenue",
+  "body": "Add `currency_code` and `amount_cad` columns to `fct_revenue`. Rates from `seed_fx_daily`. Acceptance: sum(amount_cad) reconciles to GL within 0.5%.",
+  "labels": [
+   "kind:feature",
+   "area:marts"
+  ],
+  "status": "backlog",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "pipeline-07",
+  "title": "Spark job ingest_clickstream fails with executor lost",
+  "body": "```\nExecutorLostFailure (executor 14 exited caused by one of the running tasks) Reason: Container killed by YARN for exceeding memory limits. 10.2 GB of 10 GB physical memory used.\n```\nRuns hourly, fails maybe 1 in 6. Input is gzip JSON, ~40M rows/hr.",
+  "labels": [
+   "kind:bug",
+   "area:spark"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Skew: a single `session_id = 'unknown'` accounts for 11% of the rows and lands on one partition. Salting that key fixed it; also set spark.sql.shuffle.partitions=800."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-08",
+  "title": "daily_orders_rollup skipped on spring forward",
+  "body": "On Mar 9 `daily_orders_rollup` didn't run at all. Schedule is `0 2 * * *` with Airflow timezone set to America/Toronto. 02:00 doesn't exist on DST start day.\n\nDownstream `rpt_daily_orders` was empty until noon.\n\nTODO: decide on schedule semantics. Maybe run in UTC and convert in the model.",
+  "labels": [
+   "kind:bug",
+   "area:orchestration",
+   "area:timezone"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Airflow 2.8 with pendulum silently skips non-existent local times. Moved the DAG to `0 7 * * *` UTC (always after both 02:00 EST and EDT) and the model converts with `timestamp(..., 'America/Toronto')`. See pipeline-23 for the opposite problem."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-09",
+  "title": "dim_customer_scd2 has overlapping validity windows",
+  "body": "Check `assert_scd2_no_overlap` (custom test) fails: 1,284 customers have two rows where `valid_to` of row N > `valid_from` of row N+1.\n\n```sql\nselect customer_id, count(*) \nfrom dim_customer_scd2 a join dim_customer_scd2 b\n on a.customer_id=b.customer_id and a.valid_from < b.valid_to and b.valid_from < a.valid_to and a.sk <> b.sk\ngroup by 1\n```",
+  "labels": [
+   "kind:bug",
+   "area:scd2",
+   "area:marts"
+  ],
+  "status": "in_review",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Overlaps come from the snapshot running twice in the same minute when the DAG was retried, both closing the prior row with different `dbt_updated_at`. Fix is to make valid_to = next valid_from exactly via lead() in the model rather than trusting snapshot's own end timestamp."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-10",
+  "title": "Mask email and phone in stg_hubspot__contacts",
+  "body": "Per privacy review: `email`, `phone`, `mobile_phone` must be hashed (sha256 + salt from secret manager) in staging; raw values only in `restricted_pii` dataset.\n\n- [ ] macro `mask_pii(column)` in `macros/pii.sql`\n- [ ] apply to stg_hubspot__contacts\n- [ ] policy tags on columns\n- [ ] update catalog descriptions",
+  "labels": [
+   "kind:feature",
+   "area:pii"
+  ],
+  "status": "in_progress",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "pipeline-11",
+  "title": "Debezium emitting duplicate events after connector rebalance",
+  "body": "After a Connect worker restart we see ~0.3% duplicate change events in `pg.public.payments` (same LSN, same key). Consumers that sum amounts double count. At-least-once is documented, but we need dedup on LSN downstream.",
+  "labels": [
+   "kind:bug",
+   "area:ingest",
+   "area:dedup"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Dedup in `stg_pg__payments` with `qualify row_number() over (partition by id, source_lsn order by ts_ms desc)=1`. Did NOT enable exactly-once on the connector, it requires a Connect version we don't run yet."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-12",
+  "title": "Upstream renamed column, staging broke",
+  "body": "`stg_shopify__orders` failing: `Unrecognized name: total_price_set at [14:5]`. Shopify export now ships `total_price_amount`. Hit at 04:15 run.",
+  "labels": [
+   "kind:bug",
+   "area:schema-drift"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "The upstream team (apps-commerce) renamed it in their v3 export without notice. Aliased in staging and asked them to announce changes in #data-contracts. Longer term see pipeline-56."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-13",
+  "title": "Follow-up to pipeline-12",
+  "body": "Same as pipeline-12 but for `stg_shopify__refunds`: `refund_amount` -> `refund_total`. Also check `stg_shopify__customers`.",
+  "labels": [
+   "kind:chore",
+   "area:schema-drift"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "customers is fine, only refunds changed. Done in the same PR style."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-14",
+  "title": "Weekly cohort retention model",
+  "body": "Build `fct_cohort_retention` weekly: cohort week by first order, weeks since, retained customer count. Product wants it by Dec 1.\n\nAcceptance: matches the notebook numbers within 1%.",
+  "labels": [
+   "kind:feature",
+   "area:marts"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "pipeline-15",
+  "title": "stg_stripe__charges misses late settlements",
+  "body": "Stripe marks some charges `succeeded` up to 5 days after creation (bank transfers). Our model filters `created >= date_sub(current_date, interval 2 day)`, so charges settling later never get their final status. They remain `pending` in `stg_stripe__charges` forever.",
+  "labels": [
+   "kind:bug",
+   "area:ingest",
+   "area:late-data"
+  ],
+  "status": "in_review",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Don't widen the date filter, key on `status_updated_at` instead. The raw table already has it."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-16",
+  "title": "Cluster autoscaling for Spark on object storage",
+  "body": "Evaluate dynamic allocation vs fixed 20 executors for `compact_parquet_daily`. Compare cost and runtime over a week. Write up numbers.",
+  "labels": [
+   "kind:chore",
+   "area:spark"
+  ],
+  "status": "backlog",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "pipeline-17",
+  "title": "fct_events scans the whole table every run",
+  "body": "`dbt run -s fct_events` bills 11.4 TB per run. Table is partitioned by `event_date` but the query shows `Bytes processed: 11.4 TB`. Looks like pruning isn't happening.\n\n```sql\nwhere date(event_ts) between '{{ var(\"start\") }}' and '{{ var(\"end\") }}'\n```",
+  "labels": [
+   "kind:perf",
+   "area:warehouse"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "`event_ts` is a timestamp and the partition column is `event_date` (a separate DATE column). Predicate on event_ts can't prune. Changed to `where event_date between ...`. Bytes processed dropped to 180 GB."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-18",
+  "title": "Document the backfill procedure",
+  "body": "Write `docs/backfill.md`: how to reprocess a date range for a mart model, what to pause, how to check cost first with `--dry-run`. Include the `dbt run --full-refresh` warnings.",
+  "labels": [
+   "kind:docs",
+   "area:orchestration"
+  ],
+  "status": "todo",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "pipeline-19",
+  "title": "Great Expectations suite for dim_product uniqueness",
+  "body": "- `expect_column_values_to_be_unique` on `product_sk`\n- not null on `sku`\n- run after `dbt run` in `dim_refresh`\n\nDone when failing data blocks downstream tasks.",
+  "labels": [
+   "kind:feature",
+   "area:dq"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "pipeline-20",
+  "title": "dupes in stg_shopify__orders",
+  "body": "Order count in `stg_shopify__orders` is 3% above Shopify admin. Looks like the nightly full export and the webhook feed both write rows. order_id 4417720188 appears 3 times.",
+  "labels": [
+   "kind:bug",
+   "area:dedup",
+   "area:ingest"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "The webhook loader and the nightly export have different `_loaded_at` formats, so the dedup `order by _loaded_at` picks arbitrarily. Normalized both to UTC timestamps, dedup now deterministic."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-21",
+  "title": "Partition expiry deleted 2 months of raw data",
+  "body": "`raw.clickstream` had partition_expiration_days set to 60 by terraform default. Anything older than 60 days is gone. We needed 13 months for the annual report.",
+  "labels": [
+   "kind:bug",
+   "area:warehouse"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Restored from the Parquet archive in object storage (that's why we keep it). Took 6 hours. Set `partition_expiration_days = null` on raw datasets and added a lint in terraform CI."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-22",
+  "title": "Lineage graph missing edges for python models",
+  "body": "Data catalog shows no lineage between `ml_features_customer` and its sources since it's a dbt python model. Needs OpenLineage emit or manual `meta: {sources: [...]}` parse.",
+  "labels": [
+   "kind:feature",
+   "area:catalog"
+  ],
+  "status": "backlog",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "pipeline-23",
+  "title": "fct_sessions duplicates an hour on fall back",
+  "body": "On Nov 3 `fct_sessions` had 2x rows for the 01:00-02:00 local hour. Sessionization is bucketing by local hour via `format_timestamp('%Y-%m-%d %H', ts, 'America/Toronto')`. Two different UTC hours map to the same key.",
+  "labels": [
+   "kind:bug",
+   "area:marts",
+   "area:timezone"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Switched bucket key to UTC hour and render local time only at the BI layer. Also fixed `fct_sessions_hourly` which had the same pattern."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-24",
+  "title": "Pipeline cost report by team",
+  "body": "Monthly report of bytes billed per dataset grouped by owning team label. Source: INFORMATION_SCHEMA.JOBS. Post to #finops.",
+  "labels": [
+   "kind:feature",
+   "area:warehouse"
+  ],
+  "status": "todo",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "pipeline-25",
+  "title": "Dashboard broken",
+  "body": "Exec dashboard has blank tiles since this morning.",
+  "labels": [
+   "kind:bug",
+   "area:dashboards"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Blank tiles are because `rpt_exec_kpis` was recreated by a full-refresh and the BI tool's saved queries referenced the old table id. Re-pointed the datasource. No data problem."
+   },
+   {
+    "body": "We should use stable views for BI instead of tables, filing separately."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-26",
+  "title": "Mask PII in the event logs sent to Spark",
+  "body": "Spark job `ingest_clickstream` logs rows on parse error, including IP address and user agent. Redact before logging. Log4j pattern or wrap the `logRow` helper in `src/main/scala/ingest/Parse.scala`.",
+  "labels": [
+   "kind:bug",
+   "area:pii",
+   "area:spark"
+  ],
+  "status": "in_review",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "pipeline-27",
+  "title": "Freshness alert pages at 03:00 for non-prod",
+  "body": "`source_freshness_alert` DAG pages on-call for staging sources. Staging loads only run on weekdays so Sunday night it fires. Add env filter.",
+  "labels": [
+   "kind:bug",
+   "area:freshness"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Root cause was a missing `env: prod` tag on the staging sources yml; the DAG filters on tag. Added tag and a test that every source has an env tag."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-28",
+  "title": "SCD2 snapshot closes rows when source column is null",
+  "body": "`snap_customer` uses `check_cols=['plan','region']`. When `region` goes null -> value, dbt treats as change, fine. But null -> null is flagged as change on Bigquery because `null != null` evaluates null... no wait, the opposite, we get a new row every run for customers with null region (about 14k rows/day).",
+  "labels": [
+   "kind:bug",
+   "area:scd2"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Wrap check columns in `coalesce(region,'__null__')` in a staging view the snapshot selects from. Cleaned 211k junk versions with a one-time delete (backed up first)."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-29",
+  "title": "freshness SLA: fct_orders stale by 40 min on Mondays",
+  "body": "Our SLA is 15 min lag. Monday mornings `fct_orders` is 40+ min behind until about 09:00. Weekend backlog in Kafka is drained by one consumer.",
+  "labels": [
+   "kind:perf",
+   "area:freshness",
+   "area:ingest"
+  ],
+  "status": "in_progress",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Consumer group `orders-sink` has 3 partitions only. After raising `pg.public.orders` to 12 partitions and consumers to 6, drain time was 4 min in staging."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-30",
+  "title": "Reconcile late-loaded rows for freshness metric",
+  "body": "The freshness check uses max(_loaded_at), so when a late backfill loads old rows it looks fresh even when the newest event is 6h old. We should use max(event_ts) with a tolerance, or both.",
+  "labels": [
+   "kind:bug",
+   "area:freshness",
+   "area:late-data"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "pipeline-31",
+  "title": "Switch dbt to partitioned incremental with insert_overwrite",
+  "body": "Merge on `fct_events` is expensive (full scan of target for the merge). Use `incremental_strategy='insert_overwrite'` partitioned by event_date, with `partitions=` for the last 3 days.",
+  "labels": [
+   "kind:perf",
+   "area:warehouse",
+   "area:marts"
+  ],
+  "status": "in_review",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Reviewer (review-bo): late events older than 3 days would be silently dropped, not merged. Confirmed with maya we accept that; documented in the model's description."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-32",
+  "title": "Resources exceeded during query execution on rpt_customer_ltv",
+  "body": "```\nResources exceeded during query execution: The query could not be executed in the allotted memory. Peak usage: 134% of limit.\nTop memory consumer(s): sort operations used for analytic OVER() clauses\n```\n`models/marts/finance/rpt_customer_ltv.sql` started failing last week.",
+  "labels": [
+   "kind:bug",
+   "area:warehouse"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "The window `sum(amount) over (partition by customer_id order by order_ts rows unbounded preceding)` runs over 900M rows and one customer (a test account, id 1) has 40M. Excluded test accounts upstream and it ran in 90 s."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-33",
+  "title": "Standardize on utc in warehouse timestamp columns",
+  "body": "Audit found 14 models with naive local timestamps (`DATETIME` type). Convert to `TIMESTAMP` UTC. List in sheet. Do these in dependency order using `get_plan`-style waves.",
+  "labels": [
+   "kind:chore",
+   "area:timezone"
+  ],
+  "status": "backlog",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "pipeline-34",
+  "title": "Schema registry incompatible change blocks connector",
+  "body": "Postgres team added NOT NULL column `tax_region` without default to `public.invoices`. Debezium produced a new Avro schema; registry compatibility is BACKWARD so it rejected:\n\n```\nSchema being registered is incompatible with an earlier schema for subject \"pg.public.invoices-value\"\n```",
+  "labels": [
+   "kind:bug",
+   "area:schema-drift",
+   "area:ingest"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Workaround: set `tax_region` default in Postgres first (ALTER ... SET DEFAULT 'CA'). Policy now: DB migrations touching CDC tables go through a data review, checked in pipeline-12 follow-ups."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-35",
+  "title": "Great Expectations: referential integrity fct_orders -> dim_customer",
+  "body": "Orphans: 2,310 rows in fct_orders have customer_id not in dim_customer_scd2. Add relationships test with severity warn until pipeline-09 resolved.",
+  "labels": [
+   "kind:chore",
+   "area:dq"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "pipeline-36",
+  "title": "Reprocess last 90 days of fct_revenue after refund fix",
+  "body": "After pipeline-37 lands, rerun history for `fct_revenue` from 2026-08-01. Use `dbt run -s fct_revenue --vars '{start: 2026-08-01}'`. Check cost first.",
+  "labels": [
+   "kind:chore",
+   "area:marts"
+  ],
+  "status": "todo",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "pipeline-37",
+  "title": "fct_revenue double-counts partial refunds",
+  "body": "Partial refunds appear twice in `stg_stripe__refunds`: once from the `charge.refunded` event, once from `refund.created`. Net revenue overstated ~2.1%. Fix by keeping only `refund.created` and de-duping on refund_id. Owner: impl-ada.",
+  "labels": [
+   "kind:bug",
+   "area:marts",
+   "area:dedup"
+  ],
+  "status": "in_review",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Don't forget `refund.updated` for failed refunds: those should net out to zero. Added a test with refund re_3Nx... as a fixture."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-38",
+  "title": "Dead letter queue for malformed CDC messages",
+  "body": "Route messages failing deserialization to `dlq.pg-cdc` with headers (topic, partition, offset, error). Alert if depth > 100. Config: `errors.tolerance=all`, `errors.deadletterqueue.topic.name=dlq.pg-cdc`.",
+  "labels": [
+   "kind:feature",
+   "area:ingest"
+  ],
+  "status": "in_progress",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "pipeline-39",
+  "title": "Airflow sensor for upstream export hangs forever",
+  "body": "`wait_for_shopify_export` ExternalTaskSensor in poke mode holds a worker slot for 12h. Pool `default_pool` fills up and nothing else runs.\n\n```\n[2026-10-02 06:01:12] INFO - Poking for tasks ['export_done'] ... \n[2026-10-02 18:01:12] ERROR - Snap. Time is OUT.\n```",
+  "labels": [
+   "kind:bug",
+   "area:orchestration"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Switch to `mode='reschedule'` with poke_interval 300 and timeout 4h. Also deferrable operator would be nicer but needs triggerer, which we don't have."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-40",
+  "title": "Parquet small files problem in raw.events",
+  "body": "Hourly writer produces ~4,000 files per partition each ~200 KB. Query planning is slow (~20s before any bytes read). Compact to 256 MB targets.",
+  "labels": [
+   "kind:perf",
+   "area:spark"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "`compact_parquet_daily` job does it now; also reduced writer parallelism from 200 to 16 which prevented most of it up front."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-41",
+  "title": "Catalog: owners and descriptions for marts",
+  "body": "Every model under models/marts must have `meta.owner` and description. CI test. Backfill the 41 missing ones from the git log authors.",
+  "labels": [
+   "kind:chore",
+   "area:catalog"
+  ],
+  "status": "backlog",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "pipeline-42",
+  "title": "Retry storm: dbt_run task fails then hammers the warehouse",
+  "body": "`retries=5, retry_delay=10s` on `dbt_run_marts` so one failed query leads to 5 full reruns of the whole marts run, 6x cost. Should retry only failed models via `dbt retry`.",
+  "labels": [
+   "kind:perf",
+   "area:orchestration",
+   "area:warehouse"
+  ],
+  "status": "in_progress",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "pipeline-43",
+  "title": "Backfill cost guard",
+  "body": "Backfills should refuse to start if estimated bytes billed > configurable cap (default 2 TB) unless `--allow-expensive`. Use dry-run estimate per model. Output one line: `estimate 3.1 TB > cap 2 TB`.",
+  "labels": [
+   "kind:feature",
+   "area:warehouse",
+   "area:orchestration"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "pipeline-44",
+  "title": "DST: weekly report DAG runs an hour late after fall back",
+  "body": "`weekly_exec_report` scheduled `0 6 * * 1` in America/Toronto. Week of Nov 3 it ran at 05:00 local which is before upstream finished, so report had partial data.",
+  "labels": [
+   "kind:bug",
+   "area:orchestration",
+   "area:timezone"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Not the same as pipeline-08/23: this one has a dataset-triggered upstream so the real problem is the dag isn't using `schedule=[Dataset(...)]`. Convert rather than patching the cron."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-45",
+  "title": "Deletion requests (GDPR/PIPEDA) not propagated to marts",
+  "body": "Privacy requests delete from Postgres but CDC delete events become tombstones which `stg_pg__customers` filters out. The customer's historical rows in dim_customer_scd2 and fct_orders keep their PII. Need a propagation job that nulls PII columns across all models tagged `pii`.",
+  "labels": [
+   "kind:feature",
+   "area:pii"
+  ],
+  "status": "in_progress",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Legal says anonymize within 30 days, hard delete not required for order facts. So null name/email/address in dim_customer_scd2 and keep the customer_sk."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-46",
+  "title": "Spark job: wrong timezone when reading timestamps from Parquet",
+  "body": "`spark.sql.session.timeZone` defaults to the JVM tz on the cluster (America/Toronto) while the Parquet INT96 values were written as UTC. Dates shift by 4-5h in `compact_parquet_daily` outputs, rows land in the wrong `event_date`.",
+  "labels": [
+   "kind:bug",
+   "area:spark",
+   "area:timezone"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Set `spark.sql.session.timeZone=UTC` and `spark.sql.parquet.int96TimestampConversion=true`. Also rewrote the affected 6 days."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-47",
+  "title": "Parquet type widening int -> bigint breaks external table",
+  "body": "Upstream changed `quantity` from INT32 to INT64 in new Parquet files. External table `ext.orders_items` errors: `Parquet column 'quantity' has type INT64 which does not match the target INT32`.",
+  "labels": [
+   "kind:bug",
+   "area:schema-drift",
+   "area:warehouse"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Redefined external table with schema auto-detect disabled and quantity as INT64; old files read fine since widening is supported."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-48",
+  "title": "Add unit tests for the sessionization macro",
+  "body": "dbt unit tests (1.8+) for `macros/sessionize.sql`: gap of 30 min splits, midnight crossing, single event session. Put in `tests/unit/test_sessionize.yml`.",
+  "labels": [
+   "kind:chore",
+   "area:dq"
+  ],
+  "status": "todo",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "pipeline-49",
+  "title": "Looker explore returns different revenue than finance mart",
+  "body": "Explore `revenue_by_region` shows 1.9M for Q3 EMEA, mart says 1.84M. Both claim to read from fct_revenue. Maybe the explore applies a different currency join.",
+  "labels": [
+   "kind:bug",
+   "area:dashboards"
+  ],
+  "status": "in_progress",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "The explore joins `dim_region` on region_name, and 'UK' and 'United Kingdom' both exist, so UK rows duplicate. Not a mart problem, fix is dim_region dedup + use region_id."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-50",
+  "title": "Stop using select * in staging models",
+  "body": "Lint rule via sqlfluff: ban `select *` in models/staging. Convert existing 23 models. Reason: schema drift leaks downstream silently.",
+  "labels": [
+   "kind:chore",
+   "area:schema-drift"
+  ],
+  "status": "backlog",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "pipeline-51",
+  "title": "Incident: kafka disk full on broker 2",
+  "body": "Broker 2 hit 100% disk at 22:40, CDC lag grew to 3h. Retention was 7d for the high-volume `pg.public.events` topic.",
+  "labels": [
+   "kind:bug",
+   "area:ingest"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Log segments weren't deleting because one consumer group was stuck on an old offset and a misconfigured `log.cleaner` was compacting instead of deleting for that topic. Set `cleanup.policy=delete`, retention 3d."
+   },
+   {
+    "body": "Postmortem written; lag recovered 02:15."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-52",
+  "title": "Backfill late data for mobile events 2026-10-12..10-19",
+  "body": "A mobile SDK bug held events back and released them on Oct 20. They landed with correct event_ts but are not in any mart. Reprocess those 8 days for `fct_events` and `fct_sessions`.",
+  "labels": [
+   "kind:chore",
+   "area:late-data",
+   "area:marts"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Used insert_overwrite on the 8 partitions; expected bytes were 1.4 TB which is under the cap. Rows added: 18.2M."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-53",
+  "title": "Replace pandas script for dim_product with dbt model",
+  "body": "`scripts/build_dim_product.py` runs on a cron on a VM no one owns. Port to `models/marts/core/dim_product.sql` and delete the VM. Acceptance: row-for-row match on sku, sku count 12,904.",
+  "labels": [
+   "kind:chore",
+   "area:marts"
+  ],
+  "status": "in_review",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "pipeline-54",
+  "title": "Airflow connection secrets in plaintext in dag logs",
+  "body": "Task log for `load_hubspot` prints the full connection URI including the API token when the request fails (the `requests` exception repr). Scrub.",
+  "labels": [
+   "kind:bug",
+   "area:orchestration",
+   "area:pii"
+  ],
+  "status": "todo",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "pipeline-55",
+  "title": "fct_orders row count dropped 12% overnight",
+  "body": "Saw it in the monitoring panel. 2.41M -> 2.12M yesterday. Nobody changed anything that I know of. Might be the upstream.",
+  "labels": [
+   "kind:bug",
+   "area:marts"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "A CTE `where status != 'test'` got mixed up in a merge and also filtered `'testing_complete'` orders which is a real status. Reverted the filter to equality on 'test'."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-56",
+  "title": "Data contract checks on CDC topics",
+  "body": "Define contracts (columns, types, nullability) for the 8 CDC topics in `contracts/*.yaml` and validate in CI against the registry:\n\n```yaml\ntopic: pg.public.orders\nowner: apps-commerce\ncolumns:\n  - name: order_id\n    type: long\n    nullable: false\n```",
+  "labels": [
+   "kind:feature",
+   "area:schema-drift",
+   "area:ingest"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "pipeline-57",
+  "title": "Make qa dataset rebuildable nightly",
+  "body": "Rebuild `analytics_qa` from a 1% sample of prod each night so tests are realistic. Mask PII on the way.",
+  "labels": [
+   "kind:feature",
+   "area:warehouse",
+   "area:pii"
+  ],
+  "status": "backlog",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "pipeline-58",
+  "title": "Slow dashboard: rpt_marketing_funnel takes 90s",
+  "body": "Looker tile times out. The model is a view over 5 joins, no materialization. Materialize as table partitioned by date, refresh hourly.",
+  "labels": [
+   "kind:perf",
+   "area:dashboards"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "pipeline-59",
+  "title": "SCD2: late-arriving dimension change creates wrong history",
+  "body": "A customer's plan change was ingested 2 days late. The snapshot stamps `valid_from` with the load time, so the fact rows from those 2 days join to the old plan. Need to use source `changed_at` for valid_from and rebuild affected facts.",
+  "labels": [
+   "kind:bug",
+   "area:scd2",
+   "area:late-data"
+  ],
+  "status": "in_progress",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Decision: add `effective_from` from the source, keep `dbt_valid_from` for audit. Fact join uses effective_from. Will need a rewrite of dim_customer_scd2 so coordinate with pipeline-09."
+   }
+  ]
+ },
+ {
+  "key": "pipeline-60",
+  "title": "Drop unused staging tables from raw dataset",
+  "body": "List attached from INFORMATION_SCHEMA: 112 tables not read in 180 days, total 6.2 TB. Needs owner sign-off before dropping.",
+  "labels": [
+   "kind:chore",
+   "area:warehouse"
+  ],
+  "status": "cancelled",
+  "priority": 3,
+  "comments": [
+   {
+    "body": "Cancelled, we are going to use the lifecycle rule approach in the cost report (pipeline-24) rather than a one-off drop."
+   }
+  ]
+ }
+]

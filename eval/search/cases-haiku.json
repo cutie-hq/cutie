@@ -1,0 +1,3962 @@
+[
+ {
+  "id": "c001",
+  "target": "relay-16",
+  "kind": "request",
+  "recollection": "Can you find the ticket for getting tool calls to appear in our distributed tracing / OTel dashboards?",
+  "queries": [
+   "tool calls tracing OTel",
+   "tool call spans opentelemetry dashboard",
+   "agent tool span observability"
+  ]
+ },
+ {
+  "id": "c002",
+  "target": "pipeline-19",
+  "kind": "detail",
+  "recollection": "Uses expect_column_values_to_be_unique on product_sk and not-null on sku, run right after the dbt run in the dim_refresh DAG.",
+  "queries": [
+   "expect_column_values_to_be_unique product_sk",
+   "dim_refresh not-null sku",
+   "dbt run dim_refresh data quality checks"
+  ]
+ },
+ {
+  "id": "c003",
+  "target": "tracker-28",
+  "kind": "detail",
+  "recollection": "After rewriting the description, turns per pickup dropped from 2.4 to 1.1 over 40 simulator runs with a small haiku-class agent.",
+  "queries": [
+   "turns per pickup description",
+   "tool description rewrite simulator haiku",
+   "pickup turns simulator runs"
+  ]
+ },
+ {
+  "id": "c004",
+  "target": "ledger-37",
+  "kind": "request",
+  "recollection": "Can you find the ticket about the database disk filling up from the table that holds events waiting to be sent?",
+  "queries": [
+   "outbox table disk full",
+   "database disk filling events waiting to send",
+   "outbox grows disk"
+  ]
+ },
+ {
+  "id": "c005",
+  "target": "infra-52",
+  "kind": "gist",
+  "recollection": "Deploys were failing because pulling container images got rate limited by the public registry.",
+  "queries": [
+   "image pull rate limited",
+   "docker hub rate limit deploy",
+   "container registry rate limit"
+  ]
+ },
+ {
+  "id": "c006",
+  "target": "tracker-46",
+  "kind": "gist",
+  "recollection": "The arm64 release came out with a blank UI.",
+  "queries": [
+   "arm64 release blank UI",
+   "arm64 blank screen",
+   "arm64 build empty UI"
+  ]
+ },
+ {
+  "id": "c007",
+  "target": "atlas-07",
+  "kind": "request",
+  "recollection": "Can you find the ticket where users heard the notification sound twice when a message arrived with the app open on iOS?",
+  "queries": [
+   "notification sound twice iOS",
+   "double chime message app open",
+   "alert sound plays twice"
+  ]
+ },
+ {
+  "id": "c008",
+  "target": "relay-55",
+  "kind": "detail",
+  "recollection": "The test cancelled the task but the fake server's generator was never closed so the event loop waited on it at teardown; wrapping it in aclosing() fixed it.",
+  "queries": [
+   "aclosing",
+   "async generator not closed teardown event loop",
+   "fake server generator teardown"
+  ]
+ },
+ {
+  "id": "c009",
+  "target": "tracker-34",
+  "kind": "request",
+  "recollection": "Can you find the ticket where people were getting two alerts for a single comment mention?",
+  "queries": [
+   "two notifications mention",
+   "duplicate mention alerts",
+   "comment mention double notification"
+  ]
+ },
+ {
+  "id": "c010",
+  "target": "atlas-43",
+  "kind": "request",
+  "recollection": "Can you find the ticket where a tech refreshes the jobs screen and still sees old information?",
+  "queries": [
+   "jobs screen stale after refresh",
+   "refresh jobs old data",
+   "jobs list stale"
+  ]
+ },
+ {
+  "id": "c011",
+  "target": "pipeline-46",
+  "kind": "request",
+  "recollection": "Can you find the ticket where events were showing up on the wrong day after the compaction job, off by a few hours?",
+  "queries": [
+   "events wrong day compaction",
+   "timezone compaction hours off",
+   "compaction day boundary"
+  ]
+ },
+ {
+  "id": "c012",
+  "target": "infra-43",
+  "kind": "detail",
+  "recollection": "Three actions: 5xx ratio alerts per ingress, canary the auth service config, and a runbook for rolling back ConfigMap changes; the first one shipped in MR 455.",
+  "queries": [
+   "5xx ratio alerts ingress",
+   "canary auth service configmap runbook",
+   "rollback ConfigMap runbook"
+  ]
+ },
+ {
+  "id": "c013",
+  "target": "ledger-55",
+  "kind": "gist",
+  "recollection": "Adyen and the standard currency table disagree on decimal places for a few currencies, so amounts could be wrong.",
+  "queries": [
+   "Adyen currency decimal places",
+   "ISO 4217 minor units mismatch",
+   "currency exponent Adyen"
+  ]
+ },
+ {
+  "id": "c014",
+  "target": "relay-04",
+  "kind": "gist",
+  "recollection": "Costs jumped after a deploy because our prompt caching almost stopped working.",
+  "queries": [
+   "prompt caching cost",
+   "cache hit costs jumped deploy",
+   "prompt cache broken"
+  ]
+ },
+ {
+  "id": "c015",
+  "target": "infra-49",
+  "kind": "detail",
+  "recollection": "The backup tool ran with 8 processes saturating IOPS; the answer was to lower pgBackRest process-max to 2.",
+  "queries": [
+   "pgBackRest process-max",
+   "backup IOPS saturating",
+   "backup processes disk"
+  ]
+ },
+ {
+  "id": "c016",
+  "target": "infra-19",
+  "kind": "gist",
+  "recollection": "A payments background worker was crash-looping and paging us because it couldn't read a secret.",
+  "queries": [
+   "payments worker crash loop secret",
+   "worker can't read secret paging",
+   "secret read failure crashloop"
+  ]
+ },
+ {
+  "id": "c017",
+  "target": "ledger-46",
+  "kind": "detail",
+  "recollection": "A payment succeeded event arriving after the refund event reset the status; the plan is to compare the event's created timestamp to the last event timestamp stored on the payment and ignore older ones.",
+  "queries": [
+   "out of order payment events",
+   "event created timestamp last event payment",
+   "refund event reset status"
+  ]
+ },
+ {
+  "id": "c018",
+  "target": "atlas-34",
+  "kind": "request",
+  "recollection": "Can you find the ticket that lays out our rollout and rollback policy for pushing hot updates without an app store release?",
+  "queries": [
+   "hot update rollout policy",
+   "OTA update rollback",
+   "rollout policy app store release"
+  ]
+ },
+ {
+  "id": "c019",
+  "target": "atlas-04",
+  "kind": "detail",
+  "recollection": "The plan was cursor pagination with pages of 500, gzip, and only pulling the last 90 days by default, aiming for under 30 seconds on LTE; the motivating case was Denis's crew with about 9,000 jobs.",
+  "queries": [
+   "cursor pagination jobs 90 days",
+   "LTE 30 seconds jobs sync",
+   "Denis crew 9000 jobs"
+  ]
+ },
+ {
+  "id": "c020",
+  "target": "atlas-52",
+  "kind": "detail",
+  "recollection": "Reading the token from AsyncStorage cost about 80ms at launch; MMKV is synchronous, keys migrate on first launch, and secrets stay only in Keychain/Keystore.",
+  "queries": [
+   "AsyncStorage MMKV migration",
+   "MMKV token keychain",
+   "AsyncStorage 80ms launch"
+  ]
+ },
+ {
+  "id": "c021",
+  "target": "atlas-43",
+  "kind": "gist",
+  "recollection": "Pulling down to refresh the job list finished but the new data didn't appear until you left and came back.",
+  "queries": [
+   "pull to refresh stale",
+   "pull down refresh new data didn't appear",
+   "refresh list navigate away back"
+  ]
+ },
+ {
+  "id": "c022",
+  "target": "tracker-10",
+  "kind": "request",
+  "recollection": "Can you find the ticket where search results put the wrong thing first, like an exact-title ticket showing up below ones that just mention the word a lot?",
+  "queries": [
+   "search ranking title match",
+   "bm25 weights title",
+   "search results exact title first"
+  ]
+ },
+ {
+  "id": "c023",
+  "target": "infra-16",
+  "kind": "gist",
+  "recollection": "Planned Kubernetes version upgrade of the production Canadian cluster, control plane first then node pools.",
+  "queries": [
+   "kubernetes upgrade production cluster",
+   "control plane node pools upgrade",
+   "k8s version bump canada"
+  ]
+ },
+ {
+  "id": "c024",
+  "target": "infra-37",
+  "kind": "request",
+  "recollection": "Can you find the ticket where we considered swapping our service networking for Cilium and decided against it?",
+  "queries": [
+   "Cilium",
+   "service mesh cilium decision",
+   "cilium networking"
+  ]
+ },
+ {
+  "id": "c025",
+  "target": "tracker-01",
+  "kind": "gist",
+  "recollection": "The web board never reconnects after the laptop wakes from sleep, but only in Firefox.",
+  "queries": [
+   "websocket reconnect wake sleep firefox",
+   "board reconnect laptop sleep",
+   "firefox reconnect"
+  ]
+ },
+ {
+  "id": "c026",
+  "target": "ledger-01",
+  "kind": "request",
+  "recollection": "Can you find the ticket where some Stripe notifications were occasionally bounced with a 400 and we couldn't see a pattern?",
+  "queries": [
+   "stripe 400 bounced",
+   "stripe webhook notification 400",
+   "stripe notifications failing intermittently"
+  ]
+ },
+ {
+  "id": "c027",
+  "target": "tracker-19",
+  "kind": "request",
+  "recollection": "Can you find the ticket where people saw write errors overnight while backups ran on our largest workspace?",
+  "queries": [
+   "write errors overnight backup",
+   "backup write errors largest workspace",
+   "overnight errors backups"
+  ]
+ },
+ {
+  "id": "c028",
+  "target": "pipeline-58",
+  "kind": "gist",
+  "recollection": "A marketing dashboard tile was timing out because the underlying model was an unmaterialized view over many joins.",
+  "queries": [
+   "dashboard tile timeout view",
+   "materialized view marketing dashboard",
+   "explore timeout joins"
+  ]
+ },
+ {
+  "id": "c029",
+  "target": "ledger-55",
+  "kind": "request",
+  "recollection": "Can you find the ticket about Adyen payment amounts being off by 100x for certain currencies?",
+  "queries": [
+   "Adyen amounts 100x",
+   "Adyen currency minor units wrong",
+   "payment amount off by 100"
+  ]
+ },
+ {
+  "id": "c030",
+  "target": "atlas-37",
+  "kind": "request",
+  "recollection": "Can you find the ticket about making sure customer phone numbers and addresses don't show up in our error monitoring?",
+  "queries": [
+   "PII sentry phone address",
+   "scrub error monitoring",
+   "customer phone number error reporting"
+  ]
+ },
+ {
+  "id": "c031",
+  "target": "pipeline-25",
+  "kind": "gist",
+  "recollection": "The executive dashboard showed empty tiles one morning, but the underlying data was fine.",
+  "queries": [
+   "executive dashboard empty tiles",
+   "dashboard blank morning",
+   "tiles empty data fine"
+  ]
+ },
+ {
+  "id": "c032",
+  "target": "ledger-58",
+  "kind": "gist",
+  "recollection": "A monitoring alert for slow writes into the ledger entries table.",
+  "queries": [
+   "ledger entries slow writes",
+   "ledger_entries insert latency alert",
+   "ledger entries alert"
+  ]
+ },
+ {
+  "id": "c033",
+  "target": "ledger-25",
+  "kind": "request",
+  "recollection": "Can you find the ticket about currency conversion using out-of-date rates after the rates service had an outage?",
+  "queries": [
+   "stale exchange rates outage",
+   "rates service outage conversion",
+   "currency conversion out of date"
+  ]
+ },
+ {
+  "id": "c034",
+  "target": "relay-01",
+  "kind": "detail",
+  "recollection": "The retry count was stored on an object that got rebuilt each attempt so it reset to zero; the fix moved the counter into the dispatcher keyed by the tool use id. A float Retry-After value also blew up parsing.",
+  "queries": [
+   "retry counter reset dispatcher",
+   "Retry-After float parse",
+   "tool use id retry"
+  ]
+ },
+ {
+  "id": "c035",
+  "target": "pipeline-40",
+  "kind": "request",
+  "recollection": "Can you find the ticket about the events dataset having too many small parquet files and query planning taking 20 seconds?",
+  "queries": [
+   "small parquet files events",
+   "query planning 20 seconds",
+   "events dataset compaction files"
+  ]
+ },
+ {
+  "id": "c036",
+  "target": "infra-01",
+  "kind": "gist",
+  "recollection": "The public API's TLS certificate lapsed in the middle of the night and customers got certificate errors.",
+  "queries": [
+   "certificate expired public API",
+   "TLS cert lapse",
+   "customers certificate errors"
+  ]
+ },
+ {
+  "id": "c037",
+  "target": "relay-46",
+  "kind": "request",
+  "recollection": "Can you find the ticket where users come back from our company login provider and end up on the sign-in screen again, unless they paste the URL?",
+  "queries": [
+   "sign-in loop company login",
+   "SSO redirect back to login",
+   "login provider redirect paste url"
+  ]
+ },
+ {
+  "id": "c038",
+  "target": "atlas-31",
+  "kind": "detail",
+  "recollection": "Startup time went from about 2.4s to 1.5s on an iPhone 11, but a JSON.parse reviver difference broke date hydration in the row mapper, which we fixed.",
+  "queries": [
+   "startup time iPhone 11",
+   "JSON.parse reviver date",
+   "row mapper date hydration"
+  ]
+ },
+ {
+  "id": "c039",
+  "target": "ledger-49",
+  "kind": "gist",
+  "recollection": "Documentation for testing Stripe webhooks on a laptop.",
+  "queries": [
+   "stripe webhooks local testing",
+   "test webhooks laptop",
+   "stripe CLI docs"
+  ]
+ },
+ {
+  "id": "c040",
+  "target": "infra-07",
+  "kind": "detail",
+  "recollection": "Heap dump showed the HTTP client pool to the billing upstream never closing idle connections; we set MaxIdleConnsPerHost to 32 and an idle timeout.",
+  "queries": [
+   "idle connections billing upstream",
+   "MaxIdleConnsPerHost",
+   "http pool heap dump"
+  ]
+ },
+ {
+  "id": "c041",
+  "target": "relay-22",
+  "kind": "detail",
+  "recollection": "The provider's message_delta usage is cumulative, but we did += on it; switching to plain assignment on the stream assembler fixed it, and the budget tests were updated.",
+  "queries": [
+   "message_delta usage cumulative",
+   "stream assembler usage",
+   "token usage += streaming"
+  ]
+ },
+ {
+  "id": "c042",
+  "target": "relay-01",
+  "kind": "request",
+  "recollection": "Can you find the ticket where an agent run sat for most of an hour hammering an external API that kept saying 'too many requests'?",
+  "queries": [
+   "too many requests agent run",
+   "429 retry storm agent",
+   "agent hammering external API"
+  ]
+ },
+ {
+  "id": "c043",
+  "target": "ledger-10",
+  "kind": "gist",
+  "recollection": "Two internal tools could both trigger a refund on the same charge, so the customer got refunded twice and our books went negative.",
+  "queries": [
+   "double refund charge",
+   "refund twice books negative",
+   "two tools refund same charge"
+  ]
+ },
+ {
+  "id": "c044",
+  "target": "ledger-58",
+  "kind": "detail",
+  "recollection": "It pages when the p99 of the entry insert histogram exceeds 25 ms for five minutes, added after the deferred balance trigger shipped.",
+  "queries": [
+   "entry insert p99 alert",
+   "balance trigger latency",
+   "histogram p99 25ms"
+  ]
+ },
+ {
+  "id": "c045",
+  "target": "tracker-55",
+  "kind": "gist",
+  "recollection": "The heartbeat call fails if you send it with no body.",
+  "queries": [
+   "heartbeat empty body",
+   "heartbeat 400 no body",
+   "heartbeat call fails"
+  ]
+ },
+ {
+  "id": "c046",
+  "target": "ledger-55",
+  "kind": "detail",
+  "recollection": "The example was the Chilean peso, which Adyen treats as zero decimals but the ISO table says two; it needs cross-checking against the minor-unit conversion table from the JPY refund fix.",
+  "queries": [
+   "Chilean peso decimals",
+   "CLP minor unit adyen",
+   "zero decimal currencies"
+  ]
+ },
+ {
+  "id": "c047",
+  "target": "pipeline-16",
+  "kind": "gist",
+  "recollection": "A low-priority evaluation of whether letting Spark scale executors automatically beats a fixed-size cluster for the daily parquet compaction.",
+  "queries": [
+   "spark dynamic allocation",
+   "executors autoscale compaction",
+   "fixed size cluster spark"
+  ]
+ },
+ {
+  "id": "c048",
+  "target": "atlas-04",
+  "kind": "request",
+  "recollection": "Can you find the ticket about new logins on big crews taking several minutes before they can see any jobs?",
+  "queries": [
+   "login slow big crew jobs",
+   "new login minutes before jobs appear",
+   "crew login sync time"
+  ]
+ },
+ {
+  "id": "c049",
+  "target": "tracker-04",
+  "kind": "gist",
+  "recollection": "Idea to bundle a burst of events into a single websocket message instead of one each.",
+  "queries": [
+   "websocket batch messages",
+   "coalesce events single message",
+   "burst events websocket"
+  ]
+ },
+ {
+  "id": "c050",
+  "target": "ledger-19",
+  "kind": "detail",
+  "recollection": "All the bad invoices were CAD with a welcome-discount coupon; the discount was applied after tax and truncated with floor on a float, so we moved to integer minor units.",
+  "queries": [
+   "CAD coupon tax rounding",
+   "welcome discount invoice floor",
+   "integer minor units invoice"
+  ]
+ },
+ {
+  "id": "c051",
+  "target": "pipeline-07",
+  "kind": "gist",
+  "recollection": "An hourly Spark clickstream ingest job intermittently crashed because executors ran out of memory.",
+  "queries": [
+   "clickstream ingest executors out of memory",
+   "spark OOM hourly job",
+   "clickstream job crash"
+  ]
+ },
+ {
+  "id": "c052",
+  "target": "infra-07",
+  "kind": "request",
+  "recollection": "Can you find the ticket about the API gateway repeatedly crashing and restarting every four hours or so?",
+  "queries": [
+   "api gateway restarting",
+   "gateway crash loop",
+   "gateway restarts every few hours"
+  ]
+ },
+ {
+  "id": "c053",
+  "target": "ledger-07",
+  "kind": "gist",
+  "recollection": "The nightly cleanup job for idempotency keys was throwing away keys too early, while some merchants still retry for days.",
+  "queries": [
+   "idempotency key cleanup",
+   "idempotency keys purged early",
+   "merchants retry keys retention"
+  ]
+ },
+ {
+  "id": "c054",
+  "target": "atlas-19",
+  "kind": "request",
+  "recollection": "Can you find the ticket where techs complained they kept getting kicked back to the login screen in the middle of a job?",
+  "queries": [
+   "kicked to login mid job",
+   "techs logged out",
+   "session expires during job"
+  ]
+ },
+ {
+  "id": "c055",
+  "target": "relay-34",
+  "kind": "request",
+  "recollection": "Can you find the ticket about avoiding hitting the API rate limit by watching how much quota we have left?",
+  "queries": [
+   "rate limit quota remaining",
+   "watch rate limit headroom",
+   "API quota left"
+  ]
+ },
+ {
+  "id": "c056",
+  "target": "relay-07",
+  "kind": "detail",
+  "recollection": "The assembler ran json.loads after every input_json_delta chunk and swallowed errors; a chunk boundary on a valid prefix like a number or string gave half the args. Fix is to parse only at content_block_stop.",
+  "queries": [
+   "input_json_delta parse",
+   "tool args partial json",
+   "json.loads content_block_stop"
+  ]
+ },
+ {
+  "id": "c057",
+  "target": "atlas-34",
+  "kind": "detail",
+  "recollection": "Rules included 10% for 24 hours, rollback if crash-free sessions drop below 99.5%, no native changes via OTA, and pinning the target binary version to something like ~2.9.0; written up in the release docs.",
+  "queries": [
+   "release rollout 10% 24 hours",
+   "crash-free sessions rollback",
+   "OTA no native changes"
+  ]
+ },
+ {
+  "id": "c058",
+  "target": "infra-37",
+  "kind": "gist",
+  "recollection": "A spike to see whether replacing kube-proxy with eBPF networking was worth it, which got dropped.",
+  "queries": [
+   "kube-proxy eBPF",
+   "replace kube-proxy",
+   "eBPF networking spike"
+  ]
+ },
+ {
+  "id": "c059",
+  "target": "relay-55",
+  "kind": "request",
+  "recollection": "Can you find the ticket about the stream cancellation test that randomly freezes our builds for 20 minutes?",
+  "queries": [
+   "stream cancellation test hangs",
+   "flaky test builds 20 minutes",
+   "cancel stream test freeze"
+  ]
+ },
+ {
+  "id": "c060",
+  "target": "tracker-37",
+  "kind": "request",
+  "recollection": "Can you find the ticket where removing a workflow column that still had tickets caused a server error?",
+  "queries": [
+   "remove column server error",
+   "delete status with tickets",
+   "column delete 500"
+  ]
+ },
+ {
+  "id": "c061",
+  "target": "tracker-01",
+  "kind": "detail",
+  "recollection": "The retry delay had doubled on every failed attempt while asleep, so the next retry was minutes away; fix resets backoff on visibilitychange/online.",
+  "queries": [
+   "retry backoff sleep",
+   "visibilitychange online retry",
+   "backoff doubled"
+  ]
+ },
+ {
+  "id": "c062",
+  "target": "infra-34",
+  "kind": "gist",
+  "recollection": "Users couldn't upload files bigger than about a megabyte through the ingress.",
+  "queries": [
+   "upload file size ingress",
+   "413 upload megabyte",
+   "file upload limit"
+  ]
+ },
+ {
+  "id": "c063",
+  "target": "tracker-58",
+  "kind": "detail",
+  "recollection": "It's the amber banner fixed to the top right under 900px wide, and the fix is moving it into the header flow.",
+  "queries": [
+   "amber banner header",
+   "banner overlaps narrow 900px",
+   "banner fixed top right"
+  ]
+ },
+ {
+  "id": "c064",
+  "target": "pipeline-01",
+  "kind": "detail",
+  "recollection": "Someone ran the schema registry cleanup job against the wrong environment, deleting the schema; the fix was re-registering it with the same id in import mode, and the runbook now says never to use the all-envs flag.",
+  "queries": [
+   "schema registry deleted wrong env",
+   "all-envs flag cleanup",
+   "re-register schema import mode"
+  ]
+ },
+ {
+  "id": "c065",
+  "target": "relay-13",
+  "kind": "detail",
+  "recollection": "We use json_repair first, then re-ask the model once or twice with the error. A repair once turned an unterminated string into an empty one that passed validation, so we only accept repairs whose top-level keys match the raw prefix.",
+  "queries": [
+   "json_repair",
+   "repair model output top-level keys",
+   "unterminated string repair"
+  ]
+ },
+ {
+  "id": "c066",
+  "target": "relay-07",
+  "kind": "gist",
+  "recollection": "The streaming code tried to decode tool arguments before they had fully arrived, so a tool could get called with incomplete input.",
+  "queries": [
+   "tool called incomplete input",
+   "streaming tool args partial",
+   "decode before fully arrived"
+  ]
+ },
+ {
+  "id": "c067",
+  "target": "infra-25",
+  "kind": "detail",
+  "recollection": "Based on the cluster autoscaler scaled-up-nodes metric, with annotations showing pending pods.",
+  "queries": [
+   "cluster autoscaler metric",
+   "pending pods autoscaler",
+   "scaled-up nodes"
+  ]
+ },
+ {
+  "id": "c068",
+  "target": "infra-19",
+  "kind": "detail",
+  "recollection": "Vault policy used the kv v1 path style; with kv v2 it needs the secret/data/ prefix, so we fixed the policy in the vault-roles module.",
+  "queries": [
+   "vault kv v2 policy",
+   "secret/data prefix policy",
+   "vault-roles module"
+  ]
+ },
+ {
+  "id": "c069",
+  "target": "relay-37",
+  "kind": "request",
+  "recollection": "Can you find the ticket where we show users how close a run is to its token and dollar limit in the web UI?",
+  "queries": [
+   "run budget token dollar limit",
+   "usage limit progress web",
+   "cost limit UI"
+  ]
+ },
+ {
+  "id": "c070",
+  "target": "ledger-52",
+  "kind": "gist",
+  "recollection": "We ended up with two customer records for the same Stripe customer because of a race between checkout and the webhook.",
+  "queries": [
+   "duplicate customer stripe",
+   "checkout webhook race",
+   "two customer records"
+  ]
+ },
+ {
+  "id": "c071",
+  "target": "atlas-46",
+  "kind": "gist",
+  "recollection": "Older Android phones sat on the splash screen for ages because startup waited on too much.",
+  "queries": [
+   "android splash slow",
+   "startup older android",
+   "splash screen waits"
+  ]
+ },
+ {
+  "id": "c072",
+  "target": "atlas-07",
+  "kind": "gist",
+  "recollection": "Short bug that the alert chime was doubled when a push came in while the app was open on iPhone; it got closed as not reproducible.",
+  "queries": [
+   "chime doubled",
+   "push notification sound twice",
+   "not reproducible sound"
+  ]
+ },
+ {
+  "id": "c073",
+  "target": "pipeline-37",
+  "kind": "detail",
+  "recollection": "Two different Stripe events produced the same refund; keep only refund.created and dedupe on refund_id, with refund.updated handling failed refunds netting to zero. About 2.1% overstatement.",
+  "queries": [
+   "refund.created dedupe",
+   "refund overstatement",
+   "refund_id duplicate events"
+  ]
+ },
+ {
+  "id": "c074",
+  "target": "ledger-37",
+  "kind": "gist",
+  "recollection": "The event queue table in the database is enormous and needs a retention plan.",
+  "queries": [
+   "event queue table retention",
+   "outbox table cleanup",
+   "events table enormous"
+  ]
+ },
+ {
+  "id": "c075",
+  "target": "tracker-58",
+  "kind": "request",
+  "recollection": "Can you find the ticket where on a narrow browser window you couldn't click the plus button to add a ticket while offline?",
+  "queries": [
+   "plus button offline narrow",
+   "add ticket button offline",
+   "narrow window click"
+  ]
+ },
+ {
+  "id": "c076",
+  "target": "pipeline-28",
+  "kind": "request",
+  "recollection": "Can you find the ticket where the customer snapshot table was growing by about 14k rows a day for people with no region set?",
+  "queries": [
+   "customer snapshot growing",
+   "snapshot rows region null",
+   "customer snapshot 14k"
+  ]
+ },
+ {
+  "id": "c077",
+  "target": "pipeline-52",
+  "kind": "gist",
+  "recollection": "Reprocessing about a week of mobile events that arrived late after an SDK bug held them back.",
+  "queries": [
+   "reprocess late events",
+   "mobile events backfill SDK bug",
+   "late arriving events replay"
+  ]
+ },
+ {
+  "id": "c078",
+  "target": "relay-58",
+  "kind": "detail",
+  "recollection": "Options floated were LRU with a pinned flag or a recency times usefulness score; it was deferred out of the quarter and folded into the memory v2 doc.",
+  "queries": [
+   "LRU eviction memory",
+   "memory v2 eviction",
+   "pinned flag recency score"
+  ]
+ },
+ {
+  "id": "c079",
+  "target": "pipeline-04",
+  "kind": "gist",
+  "recollection": "The Airflow scheduler kept getting killed for running out of memory every so often because parsing our many generated DAGs was so heavy.",
+  "queries": [
+   "airflow scheduler memory",
+   "DAG parsing OOM",
+   "generated DAGs heavy"
+  ]
+ },
+ {
+  "id": "c080",
+  "target": "ledger-19",
+  "kind": "gist",
+  "recollection": "Finance noticed some invoices whose total was a cent off from subtotal plus tax, and I couldn't reproduce it at first.",
+  "queries": [
+   "invoice total cent off",
+   "rounding tax subtotal",
+   "invoice penny difference"
+  ]
+ },
+ {
+  "id": "c081",
+  "target": "atlas-22",
+  "kind": "gist",
+  "recollection": "A follow-up to the jittery map fix, applying the same filtering idea to the exported route track.",
+  "queries": [
+   "route track filtering",
+   "GPS jitter export",
+   "jittery map"
+  ]
+ },
+ {
+  "id": "c082",
+  "target": "tracker-04",
+  "kind": "request",
+  "recollection": "Is there a ticket about reducing how many websocket messages go out when an agent does a big batch of changes at once?",
+  "queries": [
+   "reduce websocket messages",
+   "batch changes broadcast",
+   "agent bulk change messages"
+  ]
+ },
+ {
+  "id": "c083",
+  "target": "relay-55",
+  "kind": "gist",
+  "recollection": "A flaky CI test that sometimes hangs until the pipeline times out.",
+  "queries": [
+   "flaky test hangs",
+   "CI timeout hang",
+   "pipeline timeout flaky"
+  ]
+ },
+ {
+  "id": "c084",
+  "target": "infra-16",
+  "kind": "request",
+  "recollection": "Can you find the ticket for the production cluster version bump we did on a Tuesday night?",
+  "queries": [
+   "cluster version bump",
+   "production upgrade Tuesday night",
+   "kubernetes upgrade production"
+  ]
+ },
+ {
+  "id": "c085",
+  "target": "ledger-25",
+  "kind": "detail",
+  "recollection": "Rates older than two hours should be refused with a 503 stale-rate error, and a quote pins its rate for 10 minutes so customers pay the price they saw.",
+  "queries": [
+   "stale rate 503",
+   "quote pins rate",
+   "rates older than two hours"
+  ]
+ },
+ {
+  "id": "c086",
+  "target": "ledger-40",
+  "kind": "gist",
+  "recollection": "Looking up a payment by its Stripe id in the admin tool took ages because there was no index.",
+  "queries": [
+   "stripe id index admin",
+   "payment lookup slow",
+   "admin tool payment search"
+  ]
+ },
+ {
+  "id": "c087",
+  "target": "pipeline-31",
+  "kind": "detail",
+  "recollection": "The reviewer pointed out events older than 3 days would be silently dropped; Maya agreed that's acceptable and it was documented in the model description.",
+  "queries": [
+   "events older than 3 days",
+   "dropped silently model",
+   "reviewer 3 days"
+  ]
+ },
+ {
+  "id": "c088",
+  "target": "ledger-07",
+  "kind": "request",
+  "recollection": "Can you find the ticket where merchants' retried payment requests were being treated as new because the old request keys got purged too soon?",
+  "queries": [
+   "retried payment requests new",
+   "idempotency purged",
+   "request keys purged"
+  ]
+ },
+ {
+  "id": "c089",
+  "target": "tracker-22",
+  "kind": "gist",
+  "recollection": "Rotating a token should allow a grace period so running agents don't all break at once.",
+  "queries": [
+   "token rotation grace",
+   "rotate token agents break",
+   "grace period tokens"
+  ]
+ },
+ {
+  "id": "c090",
+  "target": "ledger-10",
+  "kind": "request",
+  "recollection": "Can you find the ticket where support and the dispute bot both refunded the same order and the customer got their money back twice?",
+  "queries": [
+   "dispute bot refund",
+   "order refunded twice",
+   "support refund duplicate"
+  ]
+ },
+ {
+  "id": "c091",
+  "target": "pipeline-49",
+  "kind": "detail",
+  "recollection": "Region dimension had both 'UK' and 'United Kingdom', and the explore joined on region name so rows duplicated; fix is dedup and join on region_id.",
+  "queries": [
+   "region UK United Kingdom",
+   "explore join duplicates",
+   "region_id join"
+  ]
+ },
+ {
+  "id": "c092",
+  "target": "atlas-10",
+  "kind": "request",
+  "recollection": "Can you find the ticket where opening an atlas:// job link from a closed app just lands on the home screen instead of the job?",
+  "queries": [
+   "atlas:// link",
+   "deep link closed app home",
+   "job link opens home"
+  ]
+ },
+ {
+  "id": "c093",
+  "target": "relay-58",
+  "kind": "gist",
+  "recollection": "Rethinking how the agent memory decides which notes to throw away, since it dumps the oldest and most important ones.",
+  "queries": [
+   "agent memory eviction",
+   "notes thrown away",
+   "memory pruning important"
+  ]
+ },
+ {
+  "id": "c094",
+  "target": "relay-07",
+  "kind": "request",
+  "recollection": "Can you find the ticket where tools were being invoked with truncated arguments while the model response was still streaming in?",
+  "queries": [
+   "truncated tool arguments",
+   "tool invoked while streaming",
+   "partial arguments stream"
+  ]
+ },
+ {
+  "id": "c095",
+  "target": "tracker-43",
+  "kind": "request",
+  "recollection": "Can you find the ticket where a CI job sat for ten minutes on the test for watching after a server restart?",
+  "queries": [
+   "watch restart test slow",
+   "CI ten minutes watch",
+   "watch after restart"
+  ]
+ },
+ {
+  "id": "c096",
+  "target": "atlas-40",
+  "kind": "detail",
+  "recollection": "It affects Android 13 and up; the plan was to prompt after first login with an explainer screen first, not at cold start.",
+  "queries": [
+   "notification permission Android 13",
+   "prompt after login explainer",
+   "push permission prompt"
+  ]
+ },
+ {
+  "id": "c097",
+  "target": "relay-19",
+  "kind": "detail",
+  "recollection": "Measured about 38% lower input cost per turn on the coding agent. Caveat: reordering tools invalidates the cache, so the registry now sorts specs by name.",
+  "queries": [
+   "cache tools reorder",
+   "sort specs by name",
+   "input cost per turn coding agent"
+  ]
+ },
+ {
+  "id": "c098",
+  "target": "atlas-43",
+  "kind": "detail",
+  "recollection": "First guess was in-place mutation and the same array reference, but the real cause was a zustand selector in useJobs where the shallow comparer hid the change, so we removed it.",
+  "queries": [
+   "zustand shallow useJobs",
+   "selector hid change",
+   "in-place mutation array reference"
+  ]
+ },
+ {
+  "id": "c099",
+  "target": "relay-49",
+  "kind": "gist",
+  "recollection": "A research spike on whether we could fall back to a self-hosted model if the main provider goes down.",
+  "queries": [
+   "fallback self-hosted model",
+   "provider outage fallback",
+   "self hosted LLM spike"
+  ]
+ },
+ {
+  "id": "c100",
+  "target": "ledger-16",
+  "kind": "detail",
+  "recollection": "The example was an account that added three seats in June on a plan renewing the following January and was billed against the monthly anchor, so roughly 1 month instead of 6.8.",
+  "queries": [
+   "billing anchor seats",
+   "proration seats added June",
+   "monthly anchor billing"
+  ]
+ },
+ {
+  "id": "c101",
+  "target": "pipeline-22",
+  "kind": "detail",
+  "recollection": "Two options were discussed: emit OpenLineage events, or parse a manual meta sources list on the model.",
+  "queries": [
+   "OpenLineage",
+   "lineage events meta sources",
+   "dbt sources lineage"
+  ]
+ },
+ {
+  "id": "c102",
+  "target": "atlas-01",
+  "kind": "request",
+  "recollection": "Can you find the ticket where we were getting dozens of 'database is locked' errors a day in Sentry, mostly on Android, after the 2.8.0 release?",
+  "queries": [
+   "database is locked",
+   "sentry android 2.8.0",
+   "sqlite locked errors"
+  ]
+ },
+ {
+  "id": "c103",
+  "target": "ledger-31",
+  "kind": "request",
+  "recollection": "Can you find the ticket about not charging tax to EU companies with a valid VAT registration?",
+  "queries": [
+   "EU VAT tax",
+   "reverse charge VAT registration",
+   "VAT exempt companies"
+  ]
+ },
+ {
+  "id": "c104",
+  "target": "infra-58",
+  "kind": "gist",
+  "recollection": "One report page timed out at a minute for only some users.",
+  "queries": [
+   "report timeout minute",
+   "report page timeout",
+   "some users report slow"
+  ]
+ },
+ {
+  "id": "c105",
+  "target": "pipeline-07",
+  "kind": "detail",
+  "recollection": "Data skew: about 11% of rows had session_id 'unknown' and piled into one partition. Salting that key fixed it, plus raising shuffle partitions to 800.",
+  "queries": [
+   "session_id unknown skew",
+   "salting shuffle partitions",
+   "data skew partition"
+  ]
+ },
+ {
+  "id": "c106",
+  "target": "relay-16",
+  "kind": "gist",
+  "recollection": "Add tracing so every tool invocation shows up as its own span in our observability backend.",
+  "queries": [
+   "tracing tool spans",
+   "tool invocation span",
+   "observability backend traces"
+  ]
+ },
+ {
+  "id": "c107",
+  "target": "pipeline-01",
+  "kind": "gist",
+  "recollection": "The CDC connector for the orders Postgres table died overnight because it couldn't fetch an Avro schema, and nothing was loading into the raw table.",
+  "queries": [
+   "CDC connector orders",
+   "avro schema fetch failed",
+   "debezium orders raw"
+  ]
+ },
+ {
+  "id": "c108",
+  "target": "pipeline-04",
+  "kind": "detail",
+  "recollection": "The generated DAG file shelled out to dbt ls at import time for each DAG, hundreds of times per parse; the plan was to read a cached manifest.json instead.",
+  "queries": [
+   "dbt ls at import",
+   "manifest.json cache DAG",
+   "DAG parsing dbt"
+  ]
+ },
+ {
+  "id": "c109",
+  "target": "pipeline-10",
+  "kind": "detail",
+  "recollection": "The plan was a reusable mask_pii macro using sha256 with a salt pulled from the secret manager, plus policy tags on the columns and catalog description updates.",
+  "queries": [
+   "mask_pii macro",
+   "sha256 salt PII",
+   "policy tags columns"
+  ]
+ },
+ {
+  "id": "c110",
+  "target": "atlas-22",
+  "kind": "request",
+  "recollection": "Can you find the ticket about exported GPS route files looking zigzag and messy instead of a smooth path?",
+  "queries": [
+   "route export zigzag",
+   "GPS track messy",
+   "exported route file"
+  ]
+ },
+ {
+  "id": "c111",
+  "target": "infra-43",
+  "kind": "gist",
+  "recollection": "Action items from the postmortem of a login outage in late October.",
+  "queries": [
+   "login outage postmortem",
+   "October outage action items",
+   "postmortem action items login"
+  ]
+ },
+ {
+  "id": "c112",
+  "target": "infra-13",
+  "kind": "gist",
+  "recollection": "DNS records for deleted preview environments were lingering and we wanted automatic cleanup only for the preview zone.",
+  "queries": [
+   "DNS preview cleanup",
+   "stale DNS records preview zone",
+   "preview environments DNS"
+  ]
+ },
+ {
+  "id": "c113",
+  "target": "atlas-58",
+  "kind": "detail",
+  "recollection": "The error said it tried to synchronously call a non-worklet function on the UI thread; the fix was a missing worklet directive and making the reanimated Babel plugin last in babel.config.js.",
+  "queries": [
+   "worklet babel plugin",
+   "reanimated UI thread error",
+   "non-worklet function UI thread"
+  ]
+ },
+ {
+  "id": "c114",
+  "target": "tracker-49",
+  "kind": "gist",
+  "recollection": "A documentation task comparing the three ways to stream changes.",
+  "queries": [
+   "stream changes three ways",
+   "compare streaming options",
+   "change streams comparison"
+  ]
+ },
+ {
+  "id": "c115",
+  "target": "tracker-40",
+  "kind": "gist",
+  "recollection": "The latency tail had a regular spike every 30 seconds that turned out to be a database thing.",
+  "queries": [
+   "latency spike 30 seconds",
+   "periodic spike database",
+   "tail latency regular"
+  ]
+ },
+ {
+  "id": "c116",
+  "target": "relay-43",
+  "kind": "detail",
+  "recollection": "The regex is (?i)password\\s*[:=]; it should skip fenced code blocks or placeholders like password: <redacted> or os.environ lookups.",
+  "queries": [
+   "password regex",
+   "secret detection regex fenced code",
+   "password redacted placeholders"
+  ]
+ },
+ {
+  "id": "c117",
+  "target": "infra-13",
+  "kind": "request",
+  "recollection": "Can you find the ticket about stale DNS entries sticking around after we tear down a demo site?",
+  "queries": [
+   "demo site DNS",
+   "stale DNS entries teardown",
+   "DNS cleanup demo"
+  ]
+ },
+ {
+  "id": "c118",
+  "target": "tracker-10",
+  "kind": "detail",
+  "recollection": "The fix is giving bm25 column weights, something like 10 for title, 1 for body, 0.5 for comments; the example was a 'lease' ticket buried under ones mentioning it a lot.",
+  "queries": [
+   "bm25 weights",
+   "column weights title body",
+   "search ranking lease"
+  ]
+ },
+ {
+  "id": "c119",
+  "target": "relay-04",
+  "kind": "request",
+  "recollection": "Can you find the ticket about the cache hit dashboard collapsing to around 12% after Tuesday's release and our per-run spend tripling?",
+  "queries": [
+   "cache hit rate dashboard",
+   "cache hit collapsed",
+   "spend tripled cache"
+  ]
+ },
+ {
+  "id": "c120",
+  "target": "relay-52",
+  "kind": "gist",
+  "recollection": "The model returns enum values with the wrong capitalization and strict validation rejects the whole response.",
+  "queries": [
+   "enum capitalization",
+   "strict validation rejects enum",
+   "model enum case"
+  ]
+ },
+ {
+  "id": "c121",
+  "target": "ledger-34",
+  "kind": "request",
+  "recollection": "Can you find the ticket where we dropped the old card form so we'd pass a simpler security audit?",
+  "queries": [
+   "card form removed security audit",
+   "old card form PCI",
+   "remove card form audit"
+  ]
+ },
+ {
+  "id": "c122",
+  "target": "relay-31",
+  "kind": "request",
+  "recollection": "Can you find the ticket about uploaded images or PDFs making the context look full when it wasn't, or exceeding the limit unexpectedly?",
+  "queries": [
+   "uploaded images PDF context full",
+   "attachment token estimate context limit",
+   "context window exceeded upload"
+  ]
+ },
+ {
+  "id": "c123",
+  "target": "ledger-52",
+  "kind": "detail",
+  "recollection": "The unique constraint was on stripe customer id, but the webhook handler's upsert used ON CONFLICT on email, so duplicates appeared with different cus ids; we changed the conflict target.",
+  "queries": [
+   "stripe customer id ON CONFLICT email",
+   "webhook upsert conflict target duplicate customers",
+   "duplicate stripe customer"
+  ]
+ },
+ {
+  "id": "c124",
+  "target": "infra-16",
+  "kind": "detail",
+  "recollection": "Afterward we noted the upgrade took over 3 hours because surge of 1 across 14 nodes is slow; use 3 next time. An old istio chart had a deprecated flowcontrol API.",
+  "queries": [
+   "istio upgrade slow surge node",
+   "flowcontrol API deprecated chart",
+   "upgrade took 3 hours surge"
+  ]
+ },
+ {
+  "id": "c125",
+  "target": "tracker-16",
+  "kind": "gist",
+  "recollection": "Dropping a card onto the column's title area does nothing and it springs back.",
+  "queries": [
+   "column title drop springs back",
+   "drag card column header",
+   "drop onto column title does nothing"
+  ]
+ },
+ {
+  "id": "c126",
+  "target": "relay-52",
+  "kind": "request",
+  "recollection": "Can you find the ticket where occasionally the AI says 'High' instead of 'HIGH' and the structured result fails?",
+  "queries": [
+   "AI returns High instead of HIGH",
+   "structured output priority enum case",
+   "priority HIGH case mismatch"
+  ]
+ },
+ {
+  "id": "c127",
+  "target": "tracker-52",
+  "kind": "request",
+  "recollection": "Can you find the ticket where posting a comment sometimes failed with a database-is-locked error while someone loaded the board?",
+  "queries": [
+   "database is locked comment",
+   "comment failed locked board",
+   "SQLITE_BUSY comment post"
+  ]
+ },
+ {
+  "id": "c128",
+  "target": "pipeline-04",
+  "kind": "request",
+  "recollection": "Can you find the ticket about the Airflow scheduler pod restarting about every 40 minutes with OOMKilled?",
+  "queries": [
+   "airflow scheduler OOMKilled",
+   "airflow scheduler restarting",
+   "scheduler pod restart 40 minutes"
+  ]
+ },
+ {
+  "id": "c129",
+  "target": "relay-28",
+  "kind": "gist",
+  "recollection": "Tool argument validation let the model pass made-up extra parameters through, which then crashed the handler.",
+  "queries": [
+   "tool argument validation extra parameters",
+   "unknown params passed to handler crash",
+   "made-up arguments tool call"
+  ]
+ },
+ {
+  "id": "c130",
+  "target": "infra-04",
+  "kind": "gist",
+  "recollection": "A CI build machine ran out of disk and every job on it failed pulling images.",
+  "queries": [
+   "CI runner disk full image pull",
+   "build machine out of disk",
+   "jobs failing no space left"
+  ]
+ },
+ {
+  "id": "c131",
+  "target": "pipeline-16",
+  "kind": "detail",
+  "recollection": "Comparison was dynamic allocation versus a fixed 20 executors, measured on cost and runtime across a week, with a write-up of numbers.",
+  "queries": [
+   "dynamic allocation vs fixed executors",
+   "spark executors cost runtime comparison",
+   "dynamic allocation write-up"
+  ]
+ },
+ {
+  "id": "c132",
+  "target": "pipeline-49",
+  "kind": "gist",
+  "recollection": "The BI explore reported higher regional revenue than the finance mart even though both use the same fact table.",
+  "queries": [
+   "BI explore regional revenue mismatch finance",
+   "revenue differs finance mart",
+   "same fact table revenue"
+  ]
+ },
+ {
+  "id": "c133",
+  "target": "infra-04",
+  "kind": "request",
+  "recollection": "Can you find the ticket where one of our GitLab build workers was full and pipelines kept failing with a disk error?",
+  "queries": [
+   "gitlab runner disk full",
+   "build worker disk error pipelines",
+   "runner out of disk"
+  ]
+ },
+ {
+  "id": "c134",
+  "target": "tracker-52",
+  "kind": "detail",
+  "recollection": "The reader pool built its connection string with a different builder that left out the busy_timeout of 5000; only the writer had it.",
+  "queries": [
+   "busy_timeout reader pool connection string",
+   "busy_timeout 5000 missing",
+   "reader connection builder"
+  ]
+ },
+ {
+  "id": "c135",
+  "target": "atlas-58",
+  "kind": "request",
+  "recollection": "Can you find the ticket where the production app crashed when someone rearranged checklist items, but it worked fine in dev?",
+  "queries": [
+   "checklist reorder crash production",
+   "rearrange checklist items crash",
+   "checklist drag crash"
+  ]
+ },
+ {
+  "id": "c136",
+  "target": "ledger-31",
+  "kind": "detail",
+  "recollection": "VIES is a flaky SOAP service, so cache the result for 24 hours and fall back to a pending state where tax is charged; the timeout is 3000 ms via an env var.",
+  "queries": [
+   "VIES cache 24 hours",
+   "VIES timeout pending tax",
+   "VIES SOAP flaky"
+  ]
+ },
+ {
+  "id": "c137",
+  "target": "atlas-28",
+  "kind": "gist",
+  "recollection": "French-speaking users saw English in parts of the app, plus counts like zero jobs were worded wrongly.",
+  "queries": [
+   "French translation missing English",
+   "fr locale strings untranslated",
+   "plural zero wording french"
+  ]
+ },
+ {
+  "id": "c138",
+  "target": "atlas-49",
+  "kind": "request",
+  "recollection": "Can you find the ticket where techs hit the phone's back button on the Complete Job screen and the app just quit?",
+  "queries": [
+   "back button Complete Job app quits",
+   "android back button crash complete job",
+   "back button closes app"
+  ]
+ },
+ {
+  "id": "c139",
+  "target": "atlas-46",
+  "kind": "detail",
+  "recollection": "hideAsync was awaited after the full SQLite migration plus the first sync check; the idea was to hide the splash after migrations only. Galaxy J7 was the example device.",
+  "queries": [
+   "hideAsync splash migration",
+   "splash screen hide after migrations",
+   "Galaxy J7 splash"
+  ]
+ },
+ {
+  "id": "c140",
+  "target": "pipeline-28",
+  "kind": "gist",
+  "recollection": "The customer history snapshot kept generating new rows every run for customers with an empty region, bloating the table.",
+  "queries": [
+   "customer history snapshot empty region",
+   "snapshot new rows every run",
+   "customer history table bloat"
+  ]
+ },
+ {
+  "id": "c141",
+  "target": "tracker-10",
+  "kind": "gist",
+  "recollection": "Search ranking should favour tickets whose title matches over ones that only mention the word in the body.",
+  "queries": [
+   "search ranking title match boost",
+   "rank title over body",
+   "search relevance title"
+  ]
+ },
+ {
+  "id": "c142",
+  "target": "pipeline-13",
+  "kind": "request",
+  "recollection": "Can you find the ticket where we fixed the renamed refund amount column in the Shopify refunds staging table, as a follow-on to the earlier schema drift fix?",
+  "queries": [
+   "shopify refunds staging renamed column",
+   "refund_total rename staging",
+   "schema drift refunds"
+  ]
+ },
+ {
+  "id": "c143",
+  "target": "infra-55",
+  "kind": "detail",
+  "recollection": "Reviewer cautioned that the role should allow pods/log but not get configmaps since some hold tokens; no exec and no secrets.",
+  "queries": [
+   "role pods/log configmaps reviewer",
+   "rbac pods log no secrets",
+   "service account read-only logs role"
+  ]
+ },
+ {
+  "id": "c144",
+  "target": "ledger-49",
+  "kind": "detail",
+  "recollection": "You run the Stripe CLI listen command forwarding to localhost:8080, it prints a whsec signing secret that goes in .env.local, plus the Adyen HMAC key in hex.",
+  "queries": [
+   "stripe listen localhost 8080 whsec",
+   "adyen HMAC key hex",
+   "stripe CLI webhook secret env.local"
+  ]
+ },
+ {
+  "id": "c145",
+  "target": "pipeline-40",
+  "kind": "gist",
+  "recollection": "Queries on the raw events table were slow to even start because the hourly writer produced a huge number of tiny files.",
+  "queries": [
+   "hourly writer tiny files raw events",
+   "small files raw events slow",
+   "compaction raw events table"
+  ]
+ },
+ {
+  "id": "c146",
+  "target": "ledger-28",
+  "kind": "request",
+  "recollection": "Can you find the ticket where the finance team saw weird mismatches in bank matching because two deposits were identical amounts?",
+  "queries": [
+   "bank matching identical deposit amounts",
+   "two deposits same amount matching",
+   "bank match mismatch finance"
+  ]
+ },
+ {
+  "id": "c147",
+  "target": "pipeline-01",
+  "kind": "request",
+  "recollection": "Can you find the ticket where order data stopped flowing in early morning and the freshness alert fired, and restarting the connector didn't help?",
+  "queries": [
+   "order data stopped freshness alert",
+   "freshness alert early morning connector",
+   "orders not flowing freshness"
+  ]
+ },
+ {
+  "id": "c148",
+  "target": "ledger-28",
+  "kind": "detail",
+  "recollection": "We decided a Hungarian-style assignment was overkill; just group by date and amount and, if the counts match, mark the group matched without pairing individual ids.",
+  "queries": [
+   "hungarian assignment overkill group by date amount",
+   "reconciliation group match counts",
+   "group matching date amount"
+  ]
+ },
+ {
+  "id": "c149",
+  "target": "atlas-40",
+  "kind": "gist",
+  "recollection": "New Android installs never got asked for permission to show notifications, so push was quietly off.",
+  "queries": [
+   "android notification permission never asked",
+   "push notifications off new installs",
+   "POST_NOTIFICATIONS permission"
+  ]
+ },
+ {
+  "id": "c150",
+  "target": "ledger-34",
+  "kind": "detail",
+  "recollection": "The legacy charge endpoint put us in the heavier PCI questionnaire; two merchants still on the 1.x SDK needed a deprecation notice before we pulled it.",
+  "queries": [
+   "legacy charge endpoint PCI questionnaire",
+   "1.x SDK deprecation notice",
+   "charge endpoint deprecation merchants"
+  ]
+ },
+ {
+  "id": "c151",
+  "target": "infra-55",
+  "kind": "gist",
+  "recollection": "Giving the coding agents read-only access to production logs.",
+  "queries": [
+   "coding agents read-only production logs",
+   "agent access prod logs",
+   "read-only logs access"
+  ]
+ },
+ {
+  "id": "c152",
+  "target": "relay-19",
+  "kind": "gist",
+  "recollection": "We improved prompt caching by adding a separate cache marker for the stable system prompt and tools instead of only the last message.",
+  "queries": [
+   "prompt cache marker system prompt tools",
+   "cache breakpoint system prompt",
+   "prompt caching improvement"
+  ]
+ },
+ {
+  "id": "c153",
+  "target": "atlas-52",
+  "kind": "request",
+  "recollection": "Can you find the ticket about replacing the local storage layer so the app boots quicker?",
+  "queries": [
+   "replace local storage app boot",
+   "faster app boot storage layer",
+   "local database replacement"
+  ]
+ },
+ {
+  "id": "c154",
+  "target": "pipeline-22",
+  "kind": "request",
+  "recollection": "Can you find the ticket about the lineage view having no upstream connections for the customer ML features table?",
+  "queries": [
+   "lineage view no upstream ML features",
+   "lineage customer ML features",
+   "lineage missing upstream"
+  ]
+ },
+ {
+  "id": "c155",
+  "target": "infra-46",
+  "kind": "request",
+  "recollection": "Can you find the ticket about monitoring data arriving late in the long-term store each afternoon?",
+  "queries": [
+   "long-term store late afternoon monitoring",
+   "metrics arriving late afternoon",
+   "monitoring data late"
+  ]
+ },
+ {
+  "id": "c156",
+  "target": "pipeline-13",
+  "kind": "detail",
+  "recollection": "refund_amount became refund_total; I also checked the customers staging model and it turned out to be unaffected, only refunds changed.",
+  "queries": [
+   "refund_amount refund_total",
+   "customers staging unaffected refunds",
+   "refund column rename"
+  ]
+ },
+ {
+  "id": "c157",
+  "target": "tracker-31",
+  "kind": "detail",
+  "recollection": "The DFS path came out reversed because it's built while unwinding the recursion, so it needed reversing; tests cover a three-cycle and a self-loop.",
+  "queries": [
+   "DFS path reversed cycle",
+   "topological sort cycle loop path",
+   "DFS unwinding recursion reverse"
+  ]
+ },
+ {
+  "id": "c158",
+  "target": "pipeline-34",
+  "kind": "gist",
+  "recollection": "A database migration on the invoices table broke the CDC pipeline because the new schema was rejected as incompatible.",
+  "queries": [
+   "invoices migration CDC incompatible schema",
+   "CDC pipeline broke migration",
+   "invoices schema change CDC"
+  ]
+ },
+ {
+  "id": "c159",
+  "target": "tracker-07",
+  "kind": "detail",
+  "recollection": "It should return a 409 with a not_holder code and name the current holder in the body.",
+  "queries": [
+   "409 not_holder current holder",
+   "not_holder error code",
+   "claim conflict 409 holder"
+  ]
+ },
+ {
+  "id": "c160",
+  "target": "pipeline-46",
+  "kind": "gist",
+  "recollection": "Spark was reading timestamps in the wrong timezone so some rows ended up on the wrong date.",
+  "queries": [
+   "spark timezone wrong date",
+   "timestamp timezone rows wrong day",
+   "spark timestamps UTC"
+  ]
+ },
+ {
+  "id": "c161",
+  "target": "tracker-19",
+  "kind": "detail",
+  "recollection": "VACUUM INTO took about 11 seconds on a 400MB workspace causing database-is-locked errors; proposed using the SQLite online backup API in 256-page steps.",
+  "queries": [
+   "VACUUM INTO slow locked",
+   "online backup API sqlite",
+   "backup database is locked"
+  ]
+ },
+ {
+  "id": "c162",
+  "target": "relay-31",
+  "kind": "detail",
+  "recollection": "estimate_tokens uses len(text)/4 on the base64 payload. The suggestion was to call the provider's count_tokens endpoint and cache the result by content hash.",
+  "queries": [
+   "estimate_tokens len text base64",
+   "count_tokens endpoint cache hash",
+   "token estimate base64"
+  ]
+ },
+ {
+  "id": "c163",
+  "target": "infra-13",
+  "kind": "detail",
+  "recollection": "The fix was to switch external-dns to sync policy with a domain filter for the preview zone and a txt owner id so it only deletes records it owns.",
+  "queries": [
+   "external-dns sync policy preview zone",
+   "external-dns owner id txt",
+   "dns records deleted preview"
+  ]
+ },
+ {
+  "id": "c164",
+  "target": "tracker-46",
+  "kind": "detail",
+  "recollection": "The arm64 job ran make build instead of make release so the embedded dist only had the .keep file; the build should fail if dist is empty when a version is set.",
+  "queries": [
+   "arm64 make build release dist empty",
+   "embedded dist keep file only",
+   "release build dist"
+  ]
+ },
+ {
+  "id": "c165",
+  "target": "tracker-49",
+  "kind": "detail",
+  "recollection": "One page covering SSE, WebSocket and long-poll: how to resume each with Last-Event-ID, since or cursor, and what a 410 means.",
+  "queries": [
+   "SSE websocket long-poll resume",
+   "Last-Event-ID resume docs",
+   "410 cursor reset docs"
+  ]
+ },
+ {
+  "id": "c166",
+  "target": "tracker-25",
+  "kind": "gist",
+  "recollection": "Config precedence for the CLI was backwards: the config file beat environment variables.",
+  "queries": [
+   "CLI config precedence env vars",
+   "config file beats environment",
+   "config precedence backwards"
+  ]
+ },
+ {
+  "id": "c167",
+  "target": "atlas-22",
+  "kind": "detail",
+  "recollection": "The GPX export's breadcrumb points zigzagged, and the plan was to reuse the accuracy filter helper in the location filter file.",
+  "queries": [
+   "GPX export zigzag breadcrumb",
+   "GPX accuracy filter helper",
+   "location points zigzag"
+  ]
+ },
+ {
+  "id": "c168",
+  "target": "pipeline-34",
+  "kind": "request",
+  "recollection": "Can you find the ticket where the Postgres team's new required column stopped the invoices stream from publishing to Kafka?",
+  "queries": [
+   "postgres required column invoices kafka",
+   "invoices stream publish blocked",
+   "new not-null column stream"
+  ]
+ },
+ {
+  "id": "c169",
+  "target": "atlas-19",
+  "kind": "gist",
+  "recollection": "Techs were randomly being signed out because concurrent expired-token requests each tried to refresh at once.",
+  "queries": [
+   "techs signed out token refresh",
+   "concurrent token refresh expired",
+   "random sign out refresh race"
+  ]
+ },
+ {
+  "id": "c170",
+  "target": "tracker-31",
+  "kind": "gist",
+  "recollection": "The circular dependency error should show the actual loop of tickets.",
+  "queries": [
+   "circular dependency error loop",
+   "cycle error show tickets",
+   "dependency cycle message"
+  ]
+ },
+ {
+  "id": "c171",
+  "target": "tracker-55",
+  "kind": "request",
+  "recollection": "Can you find the ticket where renewing a claim with a bare POST and nothing in it got a bad-request error?",
+  "queries": [
+   "renew claim empty POST bad request",
+   "claim renew bad request",
+   "heartbeat empty body error"
+  ]
+ },
+ {
+  "id": "c172",
+  "target": "relay-49",
+  "kind": "detail",
+  "recollection": "Deliverable was a write-up only, no code, looking at tool-call format differences, context window size and quality.",
+  "queries": [
+   "write-up tool-call format context window",
+   "tool call format comparison research",
+   "context window quality write-up"
+  ]
+ },
+ {
+  "id": "c173",
+  "target": "atlas-34",
+  "kind": "gist",
+  "recollection": "A process doc for how we ship over-the-air updates safely: gradual rollout and automatic rollback.",
+  "queries": [
+   "over-the-air updates rollout rollback",
+   "OTA update process",
+   "gradual rollout automatic rollback"
+  ]
+ },
+ {
+  "id": "c174",
+  "target": "infra-40",
+  "kind": "gist",
+  "recollection": "A chore to change how infrastructure state locking works across all our stacks.",
+  "queries": [
+   "terraform state locking chore",
+   "infrastructure state lock stacks",
+   "state locking"
+  ]
+ },
+ {
+  "id": "c175",
+  "target": "ledger-25",
+  "kind": "gist",
+  "recollection": "When the exchange rate provider went down we quietly kept converting with an old rate, so we needed to stop doing that.",
+  "queries": [
+   "exchange rate provider down stale rate",
+   "old rate conversion fallback",
+   "exchange rate outage"
+  ]
+ },
+ {
+  "id": "c176",
+  "target": "infra-04",
+  "kind": "detail",
+  "recollection": "Leftover docker overlay data from cancelled jobs was eating about 180G; we pruned and added a nightly cron, and also found the disk-fill alert had been silenced with no expiry.",
+  "queries": [
+   "docker overlay disk 180G",
+   "disk fill alert silenced",
+   "docker prune cron"
+  ]
+ },
+ {
+  "id": "c177",
+  "target": "pipeline-16",
+  "kind": "request",
+  "recollection": "Can you find the ticket about whether we should let the Spark cluster autoscale instead of using a fixed number of executors to save money?",
+  "queries": [
+   "spark autoscale vs fixed executors",
+   "autoscale spark cluster save money",
+   "executor autoscaling"
+  ]
+ },
+ {
+  "id": "c178",
+  "target": "pipeline-34",
+  "kind": "detail",
+  "recollection": "A NOT NULL tax_region column was added without a default; workaround was setting the default to 'CA' in Postgres first, and migrations on CDC tables now need data review.",
+  "queries": [
+   "NOT NULL tax_region default CA",
+   "tax_region migration default",
+   "CDC migration data review"
+  ]
+ },
+ {
+  "id": "c179",
+  "target": "atlas-55",
+  "kind": "gist",
+  "recollection": "With the biggest accessibility text sizes on iPhone, job titles on the cards got chopped off.",
+  "queries": [
+   "iPhone large text job titles cut off",
+   "accessibility text size cards truncated",
+   "dynamic type cards clipped"
+  ]
+ },
+ {
+  "id": "c180",
+  "target": "tracker-25",
+  "kind": "detail",
+  "recollection": "Order should be flag, then env, then file, plus a show command that prints where each value came from with the token masked except the last 4 characters.",
+  "queries": [
+   "config order flag env file show",
+   "config show token masked last 4",
+   "config source show command"
+  ]
+ },
+ {
+  "id": "c181",
+  "target": "infra-43",
+  "kind": "request",
+  "recollection": "Can you find the ticket tracking follow-ups after the October 21 outage where users couldn't sign in?",
+  "queries": [
+   "October 21 outage sign in follow-ups",
+   "outage follow-up sign in",
+   "users couldn't sign in October"
+  ]
+ },
+ {
+  "id": "c182",
+  "target": "atlas-07",
+  "kind": "detail",
+  "recollection": "Suspected cause was both the expo-notifications handler and our own onMessage handler playing the sound; someone couldn't reproduce it on expo-notifications 0.27.6 and asked for a video if it came back.",
+  "queries": [
+   "expo-notifications double sound",
+   "notification sound played twice",
+   "onMessage sound duplicate"
+  ]
+ },
+ {
+  "id": "c183",
+  "target": "pipeline-10",
+  "kind": "request",
+  "recollection": "Can you find the ticket about obscuring customer emails and phone numbers in the CRM contacts data to satisfy the privacy review?",
+  "queries": [
+   "obscure CRM contacts emails phone",
+   "mask customer email privacy",
+   "privacy review CRM"
+  ]
+ },
+ {
+  "id": "c184",
+  "target": "ledger-07",
+  "kind": "detail",
+  "recollection": "The delete runs at 3am with a 24 hour cutoff; the proposal was 7 days, configurable through an env var, and deleting in batches of about 10k rows to avoid long locks.",
+  "queries": [
+   "delete 3am 24 hour cutoff",
+   "retention 7 days batches 10k",
+   "purge batch delete env var"
+  ]
+ },
+ {
+  "id": "c185",
+  "target": "relay-13",
+  "kind": "gist",
+  "recollection": "The model sometimes returns slightly malformed JSON for structured output and the whole run failed instead of recovering.",
+  "queries": [
+   "malformed JSON structured output run failed",
+   "structured output recover parse",
+   "invalid JSON model output"
+  ]
+ },
+ {
+  "id": "c186",
+  "target": "atlas-28",
+  "kind": "detail",
+  "recollection": "The keys were in en.json but missing from fr.json, and in French zero is singular; we added a CI check comparing the two files and used Intl.PluralRules for plurals.",
+  "queries": [
+   "en.json fr.json missing keys",
+   "CI check locale files",
+   "Intl.PluralRules French"
+  ]
+ },
+ {
+  "id": "c187",
+  "target": "relay-49",
+  "kind": "request",
+  "recollection": "Can you find the ticket exploring what we'd do during a provider outage, like running an open-source model ourselves?",
+  "queries": [
+   "provider outage open-source model fallback",
+   "self-host model outage",
+   "provider down contingency"
+  ]
+ },
+ {
+  "id": "c188",
+  "target": "infra-34",
+  "kind": "request",
+  "recollection": "A user says uploading a file over 1MB gives a 'too large' error. Can you find the ticket where we dealt with that?",
+  "queries": [
+   "upload over 1MB too large",
+   "file too large error upload",
+   "413 upload"
+  ]
+ },
+ {
+  "id": "c189",
+  "target": "infra-28",
+  "kind": "request",
+  "recollection": "Can you find the on-call doc ticket about how to handle pods that hang when being deleted?",
+  "queries": [
+   "on-call pods hang deleting",
+   "terminating pods stuck runbook",
+   "finalizers stuck pods"
+  ]
+ },
+ {
+  "id": "c190",
+  "target": "atlas-13",
+  "kind": "request",
+  "recollection": "Can you find the ticket where the dispatch office said pictures the techs took were turned on their side when viewed on the website?",
+  "queries": [
+   "pictures sideways on website",
+   "photo orientation EXIF",
+   "images rotated dispatch"
+  ]
+ },
+ {
+  "id": "c191",
+  "target": "ledger-46",
+  "kind": "gist",
+  "recollection": "Stripe events arriving out of order can roll a payment back to an older state.",
+  "queries": [
+   "stripe events out of order rollback",
+   "webhook ordering older state",
+   "payment state regression"
+  ]
+ },
+ {
+  "id": "c192",
+  "target": "tracker-40",
+  "kind": "request",
+  "recollection": "Can you find the ticket where response times jumped to around 40ms on a very regular schedule even though normal p99 was about 2ms?",
+  "queries": [
+   "response time 40ms periodic",
+   "latency spikes regular interval",
+   "p99 jump every few seconds"
+  ]
+ },
+ {
+  "id": "c193",
+  "target": "tracker-43",
+  "kind": "gist",
+  "recollection": "A test that resumes the watch stream after a restart could hang until CI killed it.",
+  "queries": [
+   "watch stream resume test hang",
+   "test hangs until CI kills",
+   "resume watch test"
+  ]
+ },
+ {
+  "id": "c194",
+  "target": "relay-25",
+  "kind": "request",
+  "recollection": "Can you find the ticket about users waiting a long time for their first code run because the execution environment has to spin up?",
+  "queries": [
+   "code run cold start slow",
+   "sandbox cold start first execution",
+   "execution environment spin up"
+  ]
+ },
+ {
+  "id": "c195",
+  "target": "tracker-22",
+  "kind": "detail",
+  "recollection": "Add an admin rotate command with a grace flag like 10m that sets an expiry on the old token, and the auth cache must honour expires_at.",
+  "queries": [
+   "admin rotate token grace",
+   "token rotate expires_at auth cache",
+   "rotate command grace flag"
+  ]
+ },
+ {
+  "id": "c196",
+  "target": "atlas-58",
+  "kind": "gist",
+  "recollection": "A crash that only happened in release builds when dragging to reorder checklist items, caused by animation library configuration.",
+  "queries": [
+   "release build crash drag checklist",
+   "reorder crash animation config",
+   "reanimated release crash"
+  ]
+ },
+ {
+  "id": "c197",
+  "target": "relay-40",
+  "kind": "request",
+  "recollection": "Can you find the ticket about the first requests after a release being expensive because nothing is cached yet?",
+  "queries": [
+   "cold cache after release slow",
+   "first requests after deploy expensive",
+   "cache warm after release"
+  ]
+ },
+ {
+  "id": "c198",
+  "target": "relay-16",
+  "kind": "detail",
+  "recollection": "Span is named relay.tool.<name>, carries attributes for retries, run id and tenant, is parented to the model-turn span, and exports over OTLP using the standard endpoint env var.",
+  "queries": [
+   "relay.tool span name OTLP",
+   "tool span parent model turn",
+   "otel relay tool attributes"
+  ]
+ },
+ {
+  "id": "c199",
+  "target": "infra-34",
+  "kind": "detail",
+  "recollection": "Fix was a per-ingress proxy-body-size annotation of 50m on the upload ingress only, not changing the global default.",
+  "queries": [
+   "proxy-body-size upload ingress",
+   "ingress body size annotation 50m",
+   "nginx body size upload"
+  ]
+ },
+ {
+  "id": "c200",
+  "target": "pipeline-55",
+  "kind": "detail",
+  "recollection": "A status != 'test' filter from a bad merge also excluded the real 'testing_complete' status; reverted to equality on 'test'.",
+  "queries": [
+   "status != test filter testing_complete",
+   "testing_complete excluded status",
+   "status filter bad merge"
+  ]
+ },
+ {
+  "id": "c201",
+  "target": "relay-31",
+  "kind": "gist",
+  "recollection": "Our token estimate is wrong for attachments, causing needless compaction for images and overflow for PDFs.",
+  "queries": [
+   "token estimate attachments wrong",
+   "image tokens compaction",
+   "PDF token estimate overflow"
+  ]
+ },
+ {
+  "id": "c202",
+  "target": "ledger-37",
+  "kind": "detail",
+  "recollection": "It was around 180M rows and 90GB; idea was daily partitions dropped after a week, maybe pg_partman, and Jon said not urgent since the disk was at 61% against an 80% alarm.",
+  "queries": [
+   "180M rows 90GB partitions",
+   "pg_partman daily partitions",
+   "partition drop after week"
+  ]
+ },
+ {
+  "id": "c203",
+  "target": "relay-19",
+  "kind": "request",
+  "recollection": "Can you find the ticket about the second cache breakpoint that cut input costs for the coding agent?",
+  "queries": [
+   "second cache breakpoint coding agent",
+   "cache breakpoint input cost",
+   "cache marker coding agent"
+  ]
+ },
+ {
+  "id": "c204",
+  "target": "relay-46",
+  "kind": "detail",
+  "recollection": "The session cookie had SameSite=Strict, which gets dropped on the cross-site redirect from the identity provider. Lax is right for it, with the CSRF token protecting writes.",
+  "queries": [
+   "SameSite Strict cookie redirect identity provider",
+   "session cookie SameSite Lax",
+   "cookie dropped sso redirect"
+  ]
+ },
+ {
+  "id": "c205",
+  "target": "infra-28",
+  "kind": "detail",
+  "recollection": "The runbook covers checking finalizers and force deleting with grace-period 0, plus warning not to do it for statefulsets or volume-backed pods.",
+  "queries": [
+   "runbook finalizers force delete grace period",
+   "statefulset force delete warning",
+   "grace-period 0 runbook"
+  ]
+ },
+ {
+  "id": "c206",
+  "target": "pipeline-52",
+  "kind": "request",
+  "recollection": "Can you find the ticket where we loaded the delayed mobile app data from mid-October into the events and sessions tables?",
+  "queries": [
+   "mid-October mobile data events sessions",
+   "delayed app data load events",
+   "backfill mobile events sessions"
+  ]
+ },
+ {
+  "id": "c207",
+  "target": "infra-19",
+  "kind": "request",
+  "recollection": "Can you find the ticket where the payments worker kept crashing with a permission denied from Vault on the Stripe secret?",
+  "queries": [
+   "vault permission denied stripe secret",
+   "payments worker crash vault",
+   "vault stripe permission"
+  ]
+ },
+ {
+  "id": "c208",
+  "target": "pipeline-58",
+  "kind": "request",
+  "recollection": "Can you find the ticket about the marketing funnel report in Looker being painfully slow and timing out?",
+  "queries": [
+   "looker marketing funnel slow",
+   "looker report timeout",
+   "funnel dashboard slow"
+  ]
+ },
+ {
+  "id": "c209",
+  "target": "pipeline-22",
+  "kind": "gist",
+  "recollection": "The data catalog doesn't show where an ML features table comes from because it's built by a Python dbt model.",
+  "queries": [
+   "catalog dbt python model lineage",
+   "python dbt model not shown",
+   "ML features catalog source"
+  ]
+ },
+ {
+  "id": "c210",
+  "target": "atlas-37",
+  "kind": "gist",
+  "recollection": "Privacy cleanup so crash reports don't leak customer information in their trail of events.",
+  "queries": [
+   "crash reports leak customer data",
+   "breadcrumbs PII scrub",
+   "crash report privacy"
+  ]
+ },
+ {
+  "id": "c211",
+  "target": "relay-22",
+  "kind": "gist",
+  "recollection": "Streamed responses were counting output tokens too many times, making budgets cut runs off early.",
+  "queries": [
+   "streamed output tokens counted twice",
+   "budget streaming token double count",
+   "stream usage tokens budget"
+  ]
+ },
+ {
+  "id": "c212",
+  "target": "atlas-28",
+  "kind": "request",
+  "recollection": "Can you find the ticket where our Francophone customers reported that Sign out and the error popups weren't translated?",
+  "queries": [
+   "francophone sign out not translated",
+   "French error popups untranslated",
+   "sign out French"
+  ]
+ },
+ {
+  "id": "c213",
+  "target": "infra-31",
+  "kind": "gist",
+  "recollection": "Cleanup of lots of leftover storage volumes that were released but kept around.",
+  "queries": [
+   "released storage volumes leftover cleanup",
+   "orphan volumes delete",
+   "unattached disks cleanup"
+  ]
+ },
+ {
+  "id": "c214",
+  "target": "tracker-07",
+  "kind": "request",
+  "recollection": "Can you find the ticket where one agent could keep another agent's claim alive by sending a heartbeat, and we wanted that to error?",
+  "queries": [
+   "heartbeat another agent claim error",
+   "heartbeat wrong holder",
+   "claim keep alive other agent"
+  ]
+ },
+ {
+  "id": "c215",
+  "target": "ledger-22",
+  "kind": "request",
+  "recollection": "Can you find the ticket about missing invoice numbers that accounting or the CRA would complain about?",
+  "queries": [
+   "missing invoice numbers CRA",
+   "invoice sequence gap",
+   "invoice numbering gaps"
+  ]
+ },
+ {
+  "id": "c216",
+  "target": "tracker-43",
+  "kind": "detail",
+  "recollection": "The SSE read had no timeout; the fix is a 20 second context.",
+  "queries": [
+   "SSE read timeout 20 second",
+   "SSE no timeout context",
+   "stream read hang"
+  ]
+ },
+ {
+  "id": "c217",
+  "target": "relay-13",
+  "kind": "request",
+  "recollection": "Can you find the ticket where runs crashed with a JSON parse error because the model forgot a comma in its answer?",
+  "queries": [
+   "JSON parse error missing comma",
+   "model forgot comma json",
+   "run crash json parse"
+  ]
+ },
+ {
+  "id": "c218",
+  "target": "tracker-34",
+  "kind": "detail",
+  "recollection": "It happens when the assignee and creator are the same agent; dedupe by recipient and event sequence number.",
+  "queries": [
+   "assignee and creator same agent duplicate",
+   "dedupe recipient sequence number",
+   "duplicate event same agent"
+  ]
+ },
+ {
+  "id": "c219",
+  "target": "atlas-55",
+  "kind": "request",
+  "recollection": "Can you find the ticket where a user with large text enabled on their iPhone couldn't read the full job name on the list?",
+  "queries": [
+   "large text iPhone job name list",
+   "full job name truncated",
+   "large text list cut"
+  ]
+ },
+ {
+  "id": "c220",
+  "target": "infra-40",
+  "kind": "detail",
+  "recollection": "Remove the DynamoDB-style lock table and use native GCS locking, updating the backend config in 9 stacks.",
+  "queries": [
+   "dynamodb lock table remove GCS",
+   "gcs native locking backend",
+   "lock table removal stacks"
+  ]
+ },
+ {
+  "id": "c221",
+  "target": "infra-49",
+  "kind": "gist",
+  "recollection": "A replica lag alert fires every night around two and it was tied to the backup job.",
+  "queries": [
+   "replica lag alert nightly backup",
+   "replica lag 2am",
+   "backup replica lag"
+  ]
+ },
+ {
+  "id": "c222",
+  "target": "ledger-28",
+  "kind": "gist",
+  "recollection": "The bank reconciliation matcher mixed up payouts when two of them were for the same amount on the same day.",
+  "queries": [
+   "reconciliation payouts same amount same day",
+   "matcher payouts mixed up",
+   "same amount payouts"
+  ]
+ },
+ {
+  "id": "c223",
+  "target": "relay-58",
+  "kind": "request",
+  "recollection": "Can you find the ticket where agents forget project conventions because old memories get evicted first?",
+  "queries": [
+   "agents forget conventions memories evicted",
+   "memory eviction project conventions",
+   "old memories evicted first"
+  ]
+ },
+ {
+  "id": "c224",
+  "target": "ledger-52",
+  "kind": "request",
+  "recollection": "Can you find the ticket where the same person showed up twice in our customer list after signing up?",
+  "queries": [
+   "duplicate customer after signup",
+   "same person twice customer list",
+   "signup duplicate contact"
+  ]
+ },
+ {
+  "id": "c225",
+  "target": "relay-25",
+  "kind": "gist",
+  "recollection": "The code sandbox is slow to start from cold, taking several seconds before the first execution.",
+  "queries": [
+   "sandbox cold start slow",
+   "code sandbox first execution seconds",
+   "sandbox startup"
+  ]
+ },
+ {
+  "id": "c226",
+  "target": "atlas-13",
+  "kind": "detail",
+  "recollection": "The portal ignores EXIF orientation; we reused the image manipulator pass from the large-upload fix, with a rotate of 0 to bake in the orientation, and added an HEIC test fixture.",
+  "queries": [
+   "EXIF orientation portal",
+   "HEIC fixture image rotate",
+   "image manipulator rotate 0"
+  ]
+ },
+ {
+  "id": "c227",
+  "target": "atlas-16",
+  "kind": "request",
+  "recollection": "Can you find the ticket about the tech's dot on the map shaking or twitching while they're parked at a site?",
+  "queries": [
+   "map dot shaking parked",
+   "tech location marker jitter",
+   "location twitching map"
+  ]
+ },
+ {
+  "id": "c228",
+  "target": "atlas-16",
+  "kind": "detail",
+  "recollection": "Suggested fix was a simple low-pass filter or ignoring location updates whose accuracy was worse than about 50 metres.",
+  "queries": [
+   "location accuracy filter low-pass",
+   "ignore location updates accuracy 50m",
+   "gps jitter filter"
+  ]
+ },
+ {
+  "id": "c229",
+  "target": "ledger-13",
+  "kind": "request",
+  "recollection": "Can you find the ticket about what happens to the merchant's balance when they lose a chargeback case?",
+  "queries": [
+   "chargeback lost balance merchant",
+   "dispute lost merchant balance",
+   "chargeback debit balance"
+  ]
+ },
+ {
+  "id": "c230",
+  "target": "relay-46",
+  "kind": "gist",
+  "recollection": "People signing in through single sign-on were sent back to the login page repeatedly.",
+  "queries": [
+   "SSO login loop redirect",
+   "single sign-on back to login",
+   "sso repeated login"
+  ]
+ },
+ {
+  "id": "c231",
+  "target": "tracker-58",
+  "kind": "gist",
+  "recollection": "A banner about reconnecting overlaps a button on small screens.",
+  "queries": [
+   "reconnect banner overlaps button",
+   "banner small screen button",
+   "reconnecting banner layout"
+  ]
+ },
+ {
+  "id": "c232",
+  "target": "relay-10",
+  "kind": "gist",
+  "recollection": "When the Python sandbox hit its time limit, child processes were left running as orphans.",
+  "queries": [
+   "python sandbox timeout orphan processes",
+   "child processes left running",
+   "sandbox kill children"
+  ]
+ },
+ {
+  "id": "c233",
+  "target": "atlas-49",
+  "kind": "detail",
+  "recollection": "The BackHandler listener in the useBackGuard hook returned false on first mount, so the default exit behaviour kicked in.",
+  "queries": [
+   "BackHandler useBackGuard",
+   "back handler returns false mount",
+   "android back default exit"
+  ]
+ },
+ {
+  "id": "c234",
+  "target": "ledger-04",
+  "kind": "gist",
+  "recollection": "After every rolling deploy the projector fell far behind on the Kafka topic and took 20-plus minutes to catch up.",
+  "queries": [
+   "projector behind kafka rolling deploy",
+   "kafka consumer lag after deploy",
+   "projector catch up 20 minutes"
+  ]
+ },
+ {
+  "id": "c235",
+  "target": "atlas-46",
+  "kind": "request",
+  "recollection": "Can you find the ticket about the app taking around ten seconds to get past the logo on old Samsung phones?",
+  "queries": [
+   "old Samsung logo ten seconds",
+   "splash slow old android",
+   "startup slow samsung"
+  ]
+ },
+ {
+  "id": "c236",
+  "target": "pipeline-19",
+  "kind": "request",
+  "recollection": "Can you find the ticket adding Great Expectations validation for duplicate product keys in the product dimension?",
+  "queries": [
+   "great expectations product key duplicates",
+   "product dimension validation",
+   "great expectations dim_product"
+  ]
+ },
+ {
+  "id": "c237",
+  "target": "infra-01",
+  "kind": "detail",
+  "recollection": "The cert renewal was stuck because a default-deny network policy added in a hardening change blocked the ACME solver pod; we forced renewal with cmctl.",
+  "queries": [
+   "cert renewal stuck network policy",
+   "ACME solver blocked network policy",
+   "cmctl forced renewal"
+  ]
+ },
+ {
+  "id": "c238",
+  "target": "pipeline-49",
+  "kind": "request",
+  "recollection": "Can you find the ticket about the Looker Q3 EMEA revenue not matching the finance numbers, 1.9M versus 1.84M?",
+  "queries": [
+   "looker EMEA revenue mismatch",
+   "Q3 revenue 1.9M 1.84M",
+   "EMEA revenue finance"
+  ]
+ },
+ {
+  "id": "c239",
+  "target": "tracker-52",
+  "kind": "gist",
+  "recollection": "Database locked error when adding a comment while a snapshot is being read.",
+  "queries": [
+   "database locked adding comment snapshot",
+   "comment locked snapshot read",
+   "locked error comment"
+  ]
+ },
+ {
+  "id": "c240",
+  "target": "ledger-13",
+  "kind": "detail",
+  "recollection": "The 15 dollar dispute fee doesn't come in the dispute object; it's a separate balance transaction fee, read from the fee details, otherwise the books were off by 15 per lost dispute.",
+  "queries": [
+   "dispute fee balance transaction",
+   "15 dollar dispute fee",
+   "dispute fee fee details"
+  ]
+ },
+ {
+  "id": "c241",
+  "target": "tracker-31",
+  "kind": "request",
+  "recollection": "Can you find the ticket where the error for a circular dependency just said it was a cycle without telling us which tickets were involved?",
+  "queries": [
+   "circular dependency cycle error",
+   "cycle detected depends_on",
+   "dependency cycle loop named"
+  ]
+ },
+ {
+  "id": "c242",
+  "target": "infra-49",
+  "kind": "request",
+  "recollection": "Can you find the ticket about the database read replica falling behind every night in the early morning?",
+  "queries": [
+   "read replica lag",
+   "replica falling behind night",
+   "replication lag early morning"
+  ]
+ },
+ {
+  "id": "c243",
+  "target": "relay-10",
+  "kind": "detail",
+  "recollection": "We only killed PID 1 in the container, so grandchildren survived; the fix was running the container with --init (tini). The reviewer asked for a test that spawns a grandchild sleep.",
+  "queries": [
+   "container init tini zombie",
+   "PID 1 grandchild process sleep",
+   "docker --init orphan processes"
+  ]
+ },
+ {
+  "id": "c244",
+  "target": "pipeline-46",
+  "kind": "detail",
+  "recollection": "Session timezone defaulted to the cluster's Toronto JVM zone while the INT96 values were UTC; set session timeZone to UTC and enabled int96 timestamp conversion, then rewrote 6 days.",
+  "queries": [
+   "INT96 timestamp timezone",
+   "session timeZone UTC int96",
+   "timestamp rewrite 6 days timezone"
+  ]
+ },
+ {
+  "id": "c245",
+  "target": "infra-58",
+  "kind": "detail",
+  "recollection": "Only users routed to a particular report-api pod were affected because its node's conntrack table was full and dropping packets.",
+  "queries": [
+   "conntrack table full",
+   "report-api pod packets dropped",
+   "node conntrack drop"
+  ]
+ },
+ {
+  "id": "c246",
+  "target": "atlas-01",
+  "kind": "detail",
+  "recollection": "Root cause was two separate database connections, one in the JS thread and one in the headless task, with write-ahead logging only on one; fix was a single connection, WAL mode and a 5 second busy timeout.",
+  "queries": [
+   "WAL busy timeout single connection",
+   "database locked headless task",
+   "two sqlite connections JS thread"
+  ]
+ },
+ {
+  "id": "c247",
+  "target": "tracker-13",
+  "kind": "detail",
+  "recollection": "We decided to add the op index of the failing operation plus the current state of that one ticket, using the terse serializer as the reviewer requested.",
+  "queries": [
+   "op index failing operation",
+   "terse serializer batch error",
+   "failing op index state"
+  ]
+ },
+ {
+  "id": "c248",
+  "target": "ledger-22",
+  "kind": "detail",
+  "recollection": "The Postgres sequence burns a number on rollback; the idea is a counter row locked with SELECT FOR UPDATE inside the same transaction instead.",
+  "queries": [
+   "sequence gap rollback",
+   "counter row SELECT FOR UPDATE",
+   "ticket number sequence rollback"
+  ]
+ },
+ {
+  "id": "c249",
+  "target": "ledger-49",
+  "kind": "request",
+  "recollection": "Can you find the ticket where we wrote up how a new dev gets payment callbacks working locally?",
+  "queries": [
+   "payment callbacks local dev setup",
+   "webhooks locally onboarding",
+   "new developer stripe webhook local"
+  ]
+ },
+ {
+  "id": "c250",
+  "target": "infra-07",
+  "kind": "gist",
+  "recollection": "The gateway pods kept restarting every few hours because they ran out of memory.",
+  "queries": [
+   "gateway pods OOM restart",
+   "gateway memory restarts every few hours",
+   "OOMKilled gateway"
+  ]
+ },
+ {
+  "id": "c251",
+  "target": "ledger-16",
+  "kind": "request",
+  "recollection": "Can you find the ticket where a customer added users mid-year on an annual plan and the charge looked way too small?",
+  "queries": [
+   "annual plan mid-year seats proration",
+   "add users annual subscription charge",
+   "proration yearly plan"
+  ]
+ },
+ {
+  "id": "c252",
+  "target": "pipeline-40",
+  "kind": "detail",
+  "recollection": "Fixed by the daily compaction job and by cutting writer parallelism from 200 down to 16; around 4,000 files of 200 KB per partition.",
+  "queries": [
+   "compaction small files partition",
+   "writer parallelism compaction",
+   "4000 files partition compaction"
+  ]
+ },
+ {
+  "id": "c253",
+  "target": "relay-52",
+  "kind": "detail",
+  "recollection": "Priority enum HIGH/MEDIUM/LOW came back as 'High' about 3% of the time. We put the list in the prompt with exact casing, use constrained decoding where supported, and only coerce case for enums flagged coerce=True.",
+  "queries": [
+   "enum casing coerce",
+   "priority enum case High",
+   "constrained decoding enum case"
+  ]
+ },
+ {
+  "id": "c254",
+  "target": "tracker-13",
+  "kind": "request",
+  "recollection": "Can you find the ticket where a big multi-update fails because one item was out of date and the agent has to re-read everything?",
+  "queries": [
+   "batch update version conflict",
+   "if_version batch fails stale",
+   "batch atomic stale version re-read"
+  ]
+ },
+ {
+  "id": "c255",
+  "target": "tracker-37",
+  "kind": "gist",
+  "recollection": "Deleting a status that still has tickets in it should require saying where they go.",
+  "queries": [
+   "delete status tickets move",
+   "status deletion move_to",
+   "delete status require destination"
+  ]
+ },
+ {
+  "id": "c256",
+  "target": "pipeline-55",
+  "kind": "gist",
+  "recollection": "Order counts suddenly fell about 12% overnight with no obvious change, and it turned out to be our own filter bug.",
+  "queries": [
+   "order counts dropped filter bug",
+   "orders count drop overnight",
+   "order count filter regression"
+  ]
+ },
+ {
+  "id": "c257",
+  "target": "relay-37",
+  "kind": "detail",
+  "recollection": "Thin bar in the run header, amber at 80% and red at 100%, fed by run.usage events; it was split off the original budget ticket.",
+  "queries": [
+   "run budget bar amber red",
+   "usage bar run header",
+   "run.usage progress bar"
+  ]
+ },
+ {
+  "id": "c258",
+  "target": "tracker-16",
+  "kind": "detail",
+  "recollection": "The drop handler was only attached to the column body, while the header element has its own class.",
+  "queries": [
+   "drop handler column header",
+   "drag drop column header",
+   "drop zone column body"
+  ]
+ },
+ {
+  "id": "c259",
+  "target": "ledger-22",
+  "kind": "gist",
+  "recollection": "Invoice numbers have holes in the sequence when an invoice fails to finalize, which the tax authority doesn't allow.",
+  "queries": [
+   "invoice number gaps",
+   "invoice sequence holes",
+   "invoice numbering finalize failure"
+  ]
+ },
+ {
+  "id": "c260",
+  "target": "atlas-01",
+  "kind": "gist",
+  "recollection": "A crash-type error in the field app where the local database got locked when a tech edited a job at the same moment the background sync was writing.",
+  "queries": [
+   "database is locked sync crash",
+   "field app crash locked sqlite",
+   "job edit background sync locked"
+  ]
+ },
+ {
+  "id": "c261",
+  "target": "relay-01",
+  "kind": "gist",
+  "recollection": "A tool call against a rate-limited API kept retrying indefinitely instead of giving up after a few attempts.",
+  "queries": [
+   "retry forever rate limit",
+   "retries no limit backoff",
+   "tool retry indefinitely"
+  ]
+ },
+ {
+  "id": "c262",
+  "target": "ledger-43",
+  "kind": "detail",
+  "recollection": "It wasn't our fraud rule; the Stripe Go library upgrade changed the default for requesting 3D Secure to always when the card options were present but empty, so we now set automatic explicitly.",
+  "queries": [
+   "stripe 3D Secure default always",
+   "stripe go upgrade 3ds automatic",
+   "3DS request always card options"
+  ]
+ },
+ {
+  "id": "c263",
+  "target": "atlas-55",
+  "kind": "detail",
+  "recollection": "Cause was numberOfLines={1} on JobCard; fix was removing it and letting the title wrap, tested on iPhone SE at AX3 and above.",
+  "queries": [
+   "numberOfLines JobCard",
+   "job card title truncated large text",
+   "title wrap font scaling iPhone SE"
+  ]
+ },
+ {
+  "id": "c264",
+  "target": "infra-55",
+  "kind": "request",
+  "recollection": "Can you find the ticket where we wanted our AI agents to be able to view logs in prod without being able to touch anything else?",
+  "queries": [
+   "agents read-only logs prod",
+   "agent view logs without write",
+   "read-only access logs for agents"
+  ]
+ },
+ {
+  "id": "c265",
+  "target": "tracker-46",
+  "kind": "request",
+  "recollection": "Can you find the ticket where the ARM release binary served an empty white page?",
+  "queries": [
+   "ARM binary white page",
+   "arm64 release empty page",
+   "release binary blank page"
+  ]
+ },
+ {
+  "id": "c266",
+  "target": "infra-52",
+  "kind": "detail",
+  "recollection": "We set up a pull-through cache mirror in our own registry and configured containerd registry mirrors in the node image.",
+  "queries": [
+   "pull-through cache mirror",
+   "containerd registry mirror",
+   "registry mirror node image"
+  ]
+ },
+ {
+  "id": "c267",
+  "target": "atlas-25",
+  "kind": "request",
+  "recollection": "Can you find the ticket about the In Progress and On Hold badges being hard to read in dark mode for accessibility?",
+  "queries": [
+   "badges dark mode contrast",
+   "In Progress On Hold hard to read",
+   "dark mode status badge accessibility"
+  ]
+ },
+ {
+  "id": "c268",
+  "target": "atlas-25",
+  "kind": "detail",
+  "recollection": "The orange text on dark grey was about 3.9:1 versus the 4.5:1 required; the checklist was audit, new colour tokens, then verify with Accessibility Inspector.",
+  "queries": [
+   "contrast ratio orange text",
+   "colour tokens accessibility audit",
+   "4.5:1 contrast dark grey"
+  ]
+ },
+ {
+  "id": "c269",
+  "target": "ledger-31",
+  "kind": "gist",
+  "recollection": "For European business customers we need to check their VAT number before zero-rating the sale, and the lookup service is unreliable.",
+  "queries": [
+   "VAT number validation",
+   "VIES VAT lookup",
+   "zero rate VAT business customers"
+  ]
+ },
+ {
+  "id": "c270",
+  "target": "pipeline-43",
+  "kind": "gist",
+  "recollection": "A safety limit so a backfill won't launch if it would scan too much data and cost too much.",
+  "queries": [
+   "backfill cost limit",
+   "bytes scanned cap backfill",
+   "guard expensive backfill"
+  ]
+ },
+ {
+  "id": "c271",
+  "target": "atlas-49",
+  "kind": "gist",
+  "recollection": "On Android, pressing back while inside the job completion form closed the whole app rather than going back one screen.",
+  "queries": [
+   "android back button closes app",
+   "back navigation completion form",
+   "hardware back exits app"
+  ]
+ },
+ {
+  "id": "c272",
+  "target": "tracker-04",
+  "kind": "detail",
+  "recollection": "Proposal was a roughly 5ms window in the hub, sending a JSON array, with the frame carrying the last seq so cursors still work; motivated by a 50-op batch.",
+  "queries": [
+   "batch window hub frame",
+   "coalesce events 5ms window",
+   "watch frame array seq cursor"
+  ]
+ },
+ {
+  "id": "c273",
+  "target": "atlas-10",
+  "kind": "detail",
+  "recollection": "Our custom getInitialURL in the navigation linking config raced the auth gate, so the target (like the notes tab of a job) was lost; expected behaviour was to navigate there after login.",
+  "queries": [
+   "deep link lost after login",
+   "getInitialURL auth redirect",
+   "linking notes tab after login"
+  ]
+ },
+ {
+  "id": "c274",
+  "target": "infra-40",
+  "kind": "request",
+  "recollection": "Can you find the ticket about switching our Terraform lock mechanism to the built-in Google Cloud Storage one?",
+  "queries": [
+   "terraform lock GCS",
+   "state locking cloud storage backend",
+   "terraform backend gcs lock"
+  ]
+ },
+ {
+  "id": "c275",
+  "target": "relay-28",
+  "kind": "detail",
+  "recollection": "Example was recursive=true on list_dir giving a TypeError for unexpected keyword. We default additionalProperties to false at registration unless the spec sets it, with MCP-sourced tools exempt.",
+  "queries": [
+   "additionalProperties tool registration",
+   "unexpected keyword argument tool",
+   "list_dir recursive TypeError"
+  ]
+ },
+ {
+  "id": "c276",
+  "target": "pipeline-37",
+  "kind": "gist",
+  "recollection": "Revenue was overstated because partial refunds were being recorded twice in the Stripe refunds staging model.",
+  "queries": [
+   "partial refunds double counted",
+   "refunds revenue overstated",
+   "refunds staging model stripe"
+  ]
+ },
+ {
+  "id": "c277",
+  "target": "atlas-10",
+  "kind": "gist",
+  "recollection": "Tapping a link into the app when it wasn't already running dropped you on the home screen instead of the intended job, because of a timing problem at startup.",
+  "queries": [
+   "deep link cold start",
+   "notification tap opens home",
+   "startup link routing race"
+  ]
+ },
+ {
+  "id": "c278",
+  "target": "ledger-43",
+  "kind": "request",
+  "recollection": "Can you find the ticket where checkout conversion dropped over a weekend because European shoppers were getting extra bank authentication prompts?",
+  "queries": [
+   "3DS authentication EU conversion",
+   "checkout conversion drop weekend",
+   "extra bank authentication prompts"
+  ]
+ },
+ {
+  "id": "c279",
+  "target": "infra-46",
+  "kind": "detail",
+  "recollection": "Pending samples grow to about 2 million daily because the receiver in the Canadian region is slow; suggestion was tuning max_shards and capacity.",
+  "queries": [
+   "pending samples backlog",
+   "receiver slow max_shards",
+   "pending queue Canada region"
+  ]
+ },
+ {
+  "id": "c280",
+  "target": "relay-40",
+  "kind": "gist",
+  "recollection": "An idea to pre-warm the prompt cache after deployments, which we decided against.",
+  "queries": [
+   "prompt cache warm deploy",
+   "cache priming",
+   "pre-warm cache"
+  ]
+ },
+ {
+  "id": "c281",
+  "target": "pipeline-25",
+  "kind": "detail",
+  "recollection": "A full-refresh recreated the KPI report table, so the BI tool's saved queries pointed at the old table id; we re-pointed the datasource and suggested stable views for BI.",
+  "queries": [
+   "full refresh table id BI",
+   "BI saved queries table recreated",
+   "stable views BI datasource"
+  ]
+ },
+ {
+  "id": "c282",
+  "target": "tracker-28",
+  "kind": "request",
+  "recollection": "Can you find the ticket about agents taking two steps to pick up work instead of one, which we fixed by rewording the tool text?",
+  "queries": [
+   "claim_next wording search first",
+   "agents extra turn claim",
+   "tool description search before claim"
+  ]
+ },
+ {
+  "id": "c283",
+  "target": "tracker-40",
+  "kind": "detail",
+  "recollection": "Our own wal_checkpoint TRUNCATE timer blocked writers; switching to PASSIVE removed the spikes, and GC was ruled out.",
+  "queries": [
+   "wal_checkpoint truncate",
+   "checkpoint spikes writers",
+   "PASSIVE checkpoint"
+  ]
+ },
+ {
+  "id": "c284",
+  "target": "relay-43",
+  "kind": "request",
+  "recollection": "Can you find the ticket where agents writing sample config files got cut off mid-run by the sensitive-data filter?",
+  "queries": [
+   "sensitive data filter truncated",
+   "output filter cut off config",
+   "password filter sample config"
+  ]
+ },
+ {
+  "id": "c285",
+  "target": "ledger-19",
+  "kind": "request",
+  "recollection": "Can you find the ticket where finance sent screenshots of invoices that didn't add up by one cent?",
+  "queries": [
+   "invoice off by one cent",
+   "rounding cent mismatch",
+   "totals don't add up cent"
+  ]
+ },
+ {
+  "id": "c286",
+  "target": "pipeline-25",
+  "kind": "request",
+  "recollection": "Can you find the ticket where the leadership KPI dashboard was showing blank boxes and someone fixed the datasource?",
+  "queries": [
+   "dashboard blank datasource",
+   "KPI dashboard empty tiles",
+   "leadership dashboard blank"
+  ]
+ },
+ {
+  "id": "c287",
+  "target": "relay-25",
+  "kind": "detail",
+  "recollection": "About 6.2s at p50, mostly image pull plus importing numpy/pandas. The warm pool of four is mis-sized under bursts; ideas were a pre-baked image and autoscaling on queue depth.",
+  "queries": [
+   "warm pool sizing bursts",
+   "cold start numpy pandas",
+   "pre-baked image autoscaling queue"
+  ]
+ },
+ {
+  "id": "c288",
+  "target": "pipeline-43",
+  "kind": "detail",
+  "recollection": "Default cap of 2 TB based on dry-run estimates per model, overridable with an allow-expensive flag, printing a one-line estimate versus cap.",
+  "queries": [
+   "2 TB cap dry run",
+   "allow-expensive flag",
+   "bytes billed cap estimate"
+  ]
+ },
+ {
+  "id": "c289",
+  "target": "pipeline-19",
+  "kind": "gist",
+  "recollection": "Data quality checks for the product dimension to make sure keys are unique and SKUs aren't missing, wired to block downstream tasks on failure.",
+  "queries": [
+   "product dimension unique keys",
+   "SKU missing data quality",
+   "dq checks block downstream"
+  ]
+ },
+ {
+  "id": "c290",
+  "target": "tracker-16",
+  "kind": "request",
+  "recollection": "Can you find the bug where dragging a ticket and releasing it over the top of a column, not inside it, doesn't move it?",
+  "queries": [
+   "drag drop over column",
+   "drop on column top",
+   "drag release outside column"
+  ]
+ },
+ {
+  "id": "c291",
+  "target": "relay-43",
+  "kind": "gist",
+  "recollection": "The safety filter on outputs was blocking legitimate answers that just mentioned a password in example config.",
+  "queries": [
+   "safety filter password example",
+   "output filter blocks legitimate answers",
+   "false positive password config"
+  ]
+ },
+ {
+  "id": "c292",
+  "target": "infra-46",
+  "kind": "gist",
+  "recollection": "Metrics shipping to the remote store falls behind every afternoon.",
+  "queries": [
+   "metrics remote write backlog",
+   "metrics shipping lag afternoon",
+   "remote store behind"
+  ]
+ },
+ {
+  "id": "c293",
+  "target": "relay-34",
+  "kind": "gist",
+  "recollection": "Proactively throttle ourselves using the provider's rate-limit headers rather than waiting to be rejected.",
+  "queries": [
+   "rate limit headers proactive",
+   "throttle before rejected",
+   "ratelimit remaining headers"
+  ]
+ },
+ {
+  "id": "c294",
+  "target": "tracker-55",
+  "kind": "detail",
+  "recollection": "The strict JSON decoder hits EOF and returns 400 invalid_json; the fix is treating EOF as an empty object.",
+  "queries": [
+   "invalid_json EOF",
+   "empty body decoder 400",
+   "JSON decoder EOF empty object"
+  ]
+ },
+ {
+  "id": "c295",
+  "target": "ledger-43",
+  "kind": "gist",
+  "recollection": "A big jump in customers being asked to verify their card for European Visa payments, hurting conversion.",
+  "queries": [
+   "Visa verify card Europe",
+   "card verification EU conversion",
+   "customers asked verify card"
+  ]
+ },
+ {
+  "id": "c296",
+  "target": "tracker-49",
+  "kind": "request",
+  "recollection": "Can you find the ticket asking for a doc to help people choose between the different live-update options and resume after a disconnect?",
+  "queries": [
+   "live update options doc",
+   "watch vs websocket vs sse resume",
+   "resume after disconnect guide"
+  ]
+ },
+ {
+  "id": "c297",
+  "target": "pipeline-37",
+  "kind": "request",
+  "recollection": "Can you find the ticket explaining why net revenue was a couple percent too high when customers got partial refunds?",
+  "queries": [
+   "net revenue partial refunds",
+   "refund double count revenue",
+   "revenue too high refunds"
+  ]
+ },
+ {
+  "id": "c298",
+  "target": "pipeline-52",
+  "kind": "detail",
+  "recollection": "Used insert_overwrite on the 8 partitions, estimated 1.4 TB which was under the cost cap, and added 18.2M rows.",
+  "queries": [
+   "insert_overwrite partitions",
+   "1.4 TB overwrite partitions",
+   "rows added partition overwrite"
+  ]
+ },
+ {
+  "id": "c299",
+  "target": "ledger-40",
+  "kind": "detail",
+  "recollection": "The EXPLAIN showed a sequential scan taking about 1.9 seconds on the provider reference column; we also considered a trigram index for partial customer email matches.",
+  "queries": [
+   "sequential scan explain provider",
+   "trigram index email",
+   "seq scan 1.9 seconds"
+  ]
+ },
+ {
+  "id": "c300",
+  "target": "infra-52",
+  "kind": "request",
+  "recollection": "Can you find the ticket where deployments were stuck because Docker Hub was throttling our image downloads?",
+  "queries": [
+   "Docker Hub rate limit",
+   "image pull throttled",
+   "deployments stuck image download"
+  ]
+ },
+ {
+  "id": "c301",
+  "target": "tracker-37",
+  "kind": "detail",
+  "recollection": "It currently 500s with a foreign key constraint failure; plan is a move_to parameter and a 409 status_in_use with the count.",
+  "queries": [
+   "foreign key 500 delete",
+   "move_to status in use",
+   "409 status_in_use"
+  ]
+ },
+ {
+  "id": "c302",
+  "target": "infra-37",
+  "kind": "detail",
+  "recollection": "It was cancelled because our GKE Dataplane V2 already uses Cilium, so there was nothing to evaluate.",
+  "queries": [
+   "Dataplane V2 Cilium",
+   "cilium evaluation cancelled",
+   "GKE cilium"
+  ]
+ },
+ {
+  "id": "c303",
+  "target": "infra-25",
+  "kind": "gist",
+  "recollection": "A dashboard idea to chart how often node pools scale up and down.",
+  "queries": [
+   "node pool scale events",
+   "autoscaler scale dashboard",
+   "node pools scale up down chart"
+  ]
+ },
+ {
+  "id": "c304",
+  "target": "pipeline-43",
+  "kind": "request",
+  "recollection": "Can you find the ticket for preventing accidentally expensive reprocessing runs by checking the estimated bytes billed first?",
+  "queries": [
+   "estimated bytes billed",
+   "dry run before reprocessing",
+   "expensive backfill check bytes"
+  ]
+ },
+ {
+  "id": "c305",
+  "target": "atlas-13",
+  "kind": "gist",
+  "recollection": "Office staff saw site photos sideways in the web portal even though they looked fine on the phone; fix was normalising orientation on the device.",
+  "queries": [
+   "photos sideways orientation",
+   "EXIF rotation portal",
+   "image rotated web portal"
+  ]
+ },
+ {
+  "id": "c306",
+  "target": "tracker-34",
+  "kind": "gist",
+  "recollection": "A comment mentioning someone could notify the same person twice.",
+  "queries": [
+   "duplicate mention notification",
+   "notify twice comment",
+   "mention duplicate notifications"
+  ]
+ },
+ {
+  "id": "c307",
+  "target": "infra-28",
+  "kind": "gist",
+  "recollection": "A documentation task for what to do when a pod will not go away.",
+  "queries": [
+   "pod stuck terminating doc",
+   "pod will not terminate runbook",
+   "stuck pods runbook"
+  ]
+ },
+ {
+  "id": "c308",
+  "target": "relay-34",
+  "kind": "detail",
+  "recollection": "Proposal was a token bucket per tenant and model, refilled from the anthropic-ratelimit-tokens-remaining style headers; we only read retry-after today.",
+  "queries": [
+   "token bucket per tenant model",
+   "ratelimit tokens remaining headers",
+   "retry-after token bucket"
+  ]
+ },
+ {
+  "id": "c309",
+  "target": "relay-10",
+  "kind": "request",
+  "recollection": "Can you find the ticket about leftover stray python processes piling up in docker after code execution timed out?",
+  "queries": [
+   "stray python processes docker",
+   "code execution timeout leftover processes",
+   "orphan processes sandbox timeout"
+  ]
+ },
+ {
+  "id": "c310",
+  "target": "ledger-16",
+  "kind": "gist",
+  "recollection": "Adding seats to a yearly subscription charged for only about a month instead of the rest of the year.",
+  "queries": [
+   "seats yearly subscription proration",
+   "add seats annual charge",
+   "adding seats charge month"
+  ]
+ },
+ {
+  "id": "c311",
+  "target": "infra-31",
+  "kind": "request",
+  "recollection": "Can you find the ticket about deleting abandoned persistent volumes to save cost?",
+  "queries": [
+   "abandoned PV cleanup",
+   "persistent volumes cost delete",
+   "orphaned volumes"
+  ]
+ },
+ {
+  "id": "c312",
+  "target": "ledger-01",
+  "kind": "detail",
+  "recollection": "A logging middleware was re-serializing the request body before verification, which escaped ampersands and reordered keys, so the signature no longer matched the bytes Stripe sent. Only events with special or non-ASCII characters in metadata failed.",
+  "queries": [
+   "stripe signature mismatch middleware",
+   "webhook signature non-ASCII metadata",
+   "raw body signature verification"
+  ]
+ },
+ {
+  "id": "c313",
+  "target": "pipeline-07",
+  "kind": "request",
+  "recollection": "Can you find the ticket where the hourly clickstream load fails roughly one run in six with YARN killing a container for memory?",
+  "queries": [
+   "YARN killed container memory",
+   "clickstream hourly load fails",
+   "container exceeded memory overhead"
+  ]
+ },
+ {
+  "id": "c314",
+  "target": "infra-58",
+  "kind": "request",
+  "recollection": "Some customers say the reports page hangs and errors out after 60 seconds but others are fine. Can you find the ticket on that?",
+  "queries": [
+   "reports page timeout 60 seconds",
+   "reports hang errors some customers",
+   "60s gateway timeout reports"
+  ]
+ },
+ {
+  "id": "c315",
+  "target": "infra-10",
+  "kind": "gist",
+  "recollection": "Big file copies over the VPN to the Ottawa office would hang while small things worked.",
+  "queries": [
+   "VPN large file copy hangs",
+   "Ottawa office VPN",
+   "MTU large transfer stall"
+  ]
+ },
+ {
+  "id": "c316",
+  "target": "atlas-31",
+  "kind": "gist",
+  "recollection": "Turning on the Hermes JavaScript engine for iPhone to make cold start faster, which worked well.",
+  "queries": [
+   "Hermes iOS",
+   "JavaScript engine cold start",
+   "Hermes enable startup"
+  ]
+ },
+ {
+  "id": "c317",
+  "target": "ledger-34",
+  "kind": "gist",
+  "recollection": "Remove the old checkout path that sends raw card numbers to our own server so our compliance burden shrinks.",
+  "queries": [
+   "raw card numbers remove",
+   "PCI scope checkout card",
+   "remove legacy card checkout"
+  ]
+ },
+ {
+  "id": "c318",
+  "target": "atlas-16",
+  "kind": "gist",
+  "recollection": "Pins on the map wobbled around even when the technician wasn't moving, likely just noisy location readings that needed smoothing.",
+  "queries": [
+   "map pins jitter",
+   "location smoothing noisy GPS",
+   "pin wobble technician"
+  ]
+ },
+ {
+  "id": "c319",
+  "target": "tracker-25",
+  "kind": "request",
+  "recollection": "Can you find the ticket where setting the URL and token in environment variables in CI got ignored because of the config file?",
+  "queries": [
+   "env vars ignored config file",
+   "CI environment variable URL token",
+   "config overrides env"
+  ]
+ },
+ {
+  "id": "c320",
+  "target": "infra-22",
+  "kind": "gist",
+  "recollection": "A vague follow-up asking whether the txt owner change for the preview DNS zone had landed.",
+  "queries": [
+   "txt owner preview zone",
+   "DNS owner marker landed",
+   "preview DNS zone txt"
+  ]
+ },
+ {
+  "id": "c321",
+  "target": "relay-22",
+  "kind": "request",
+  "recollection": "Can you find the ticket where long streaming responses were overreporting token usage and runs hit their spending cap too soon?",
+  "queries": [
+   "streaming token usage overreport",
+   "spending cap runs stop early",
+   "usage double count streaming"
+  ]
+ },
+ {
+  "id": "c322",
+  "target": "atlas-19",
+  "kind": "detail",
+  "recollection": "The second refresh call used the already-rotated refresh token, got a 400, and we cleared the session; the fix was a single shared in-flight refresh promise in the auth interceptor, shipped in 2.9.1.",
+  "queries": [
+   "refresh token rotated 400",
+   "auth interceptor concurrent refresh",
+   "session cleared refresh race"
+  ]
+ },
+ {
+  "id": "c323",
+  "target": "ledger-10",
+  "kind": "detail",
+  "recollection": "The fix locks the payment row and computes the refundable amount from captured minus pending/succeeded refunds; a reviewer pushed back that failed pending refunds must release their amount, and the ledger entry should be written only after Stripe acks, via the outbox.",
+  "queries": [
+   "refundable amount pending refunds",
+   "refund ledger outbox lock",
+   "failed pending refund release"
+  ]
+ },
+ {
+  "id": "c324",
+  "target": "pipeline-58",
+  "kind": "detail",
+  "recollection": "Plan was to materialize it as a date-partitioned table refreshed hourly; the query took around 90 seconds.",
+  "queries": [
+   "materialize partitioned hourly",
+   "table refresh 90 seconds",
+   "partitioned table hourly query"
+  ]
+ },
+ {
+  "id": "c325",
+  "target": "pipeline-31",
+  "kind": "gist",
+  "recollection": "Making the big events model cheaper to build by overwriting recent partitions instead of doing an expensive merge.",
+  "queries": [
+   "insert overwrite partitions",
+   "merge expensive events model",
+   "cheaper incremental partitions"
+  ]
+ },
+ {
+  "id": "c326",
+  "target": "infra-22",
+  "kind": "detail",
+  "recollection": "It just asks if the txt-owner thing landed and points at comments on an earlier ticket about the preview zone; there's no real content.",
+  "queries": [
+   "txt owner landed",
+   "DNS owner follow up",
+   "preview zone txt"
+  ]
+ },
+ {
+  "id": "c327",
+  "target": "tracker-28",
+  "kind": "gist",
+  "recollection": "The claim_next tool wording made agents search first, costing an extra turn.",
+  "queries": [
+   "claim_next wording",
+   "agents search before claim",
+   "claim tool description extra turn"
+  ]
+ },
+ {
+  "id": "c328",
+  "target": "relay-40",
+  "kind": "detail",
+  "recollection": "Cancelled because the cache TTL is only 5 minutes so priming wouldn't survive a rolling deploy, and each agent prompt would cost a cache write.",
+  "queries": [
+   "cache TTL priming",
+   "prompt cache 5 minute TTL",
+   "cache write per agent prompt"
+  ]
+ },
+ {
+  "id": "c329",
+  "target": "relay-04",
+  "kind": "detail",
+  "recollection": "Someone put the current time into the base prompt template ahead of the tool definitions, so every request missed the cache. We moved it to the last user message and added a CI lint for volatile variables in the prefix.",
+  "queries": [
+   "timestamp prompt cache miss",
+   "volatile variable prefix cache",
+   "prompt template time cache"
+  ]
+ },
+ {
+  "id": "c330",
+  "target": "tracker-01",
+  "kind": "request",
+  "recollection": "Can you find the ticket where the live board just says reconnecting forever after someone closes their laptop lid and reopens it?",
+  "queries": [
+   "reconnecting forever laptop",
+   "board stuck reconnecting sleep",
+   "lid close reconnect"
+  ]
+ },
+ {
+  "id": "c331",
+  "target": "tracker-13",
+  "kind": "gist",
+  "recollection": "A batch of updates fails entirely when one version check is stale, and the error doesn't help the planner agent recover.",
+  "queries": [
+   "batch version conflict error",
+   "stale version batch error message",
+   "if_version batch fail planner"
+  ]
+ },
+ {
+  "id": "c332",
+  "target": "pipeline-10",
+  "kind": "gist",
+  "recollection": "Privacy asked us to hash contact personal details coming from the HubSpot staging model so raw values live only in a restricted dataset.",
+  "queries": [
+   "hash personal details HubSpot",
+   "contact PII hash staging",
+   "restricted dataset contact"
+  ]
+ },
+ {
+  "id": "c333",
+  "target": "infra-31",
+  "kind": "detail",
+  "recollection": "It came out of the Cilium evaluation ticket; about 140 PVs, snapshot first, with a script pv-gc.sh that only does dry runs for now.",
+  "queries": [
+   "pv-gc dry run",
+   "140 PVs snapshot",
+   "persistent volume cleanup script"
+  ]
+ },
+ {
+  "id": "c334",
+  "target": "ledger-01",
+  "kind": "gist",
+  "recollection": "Stripe webhooks were randomly getting rejected as having a bad signature in production, roughly one in a couple hundred events.",
+  "queries": [
+   "webhook bad signature production",
+   "stripe signature invalid intermittent",
+   "signature verification failed webhook"
+  ]
+ },
+ {
+  "id": "c335",
+  "target": "atlas-37",
+  "kind": "detail",
+  "recollection": "Fetch URLs and console logs in Sentry breadcrumbs contained addresses and phone numbers; the fix was a beforeBreadcrumb hook stripping query strings and redacting address and phone.",
+  "queries": [
+   "sentry breadcrumbs PII",
+   "beforeBreadcrumb redact",
+   "fetch URL query string phone"
+  ]
+ },
+ {
+  "id": "c336",
+  "target": "ledger-40",
+  "kind": "request",
+  "recollection": "Can you find the ticket where support complained the admin search for a payment was painfully slow?",
+  "queries": [
+   "admin payment search slow",
+   "payment search performance",
+   "support search slow"
+  ]
+ },
+ {
+  "id": "c337",
+  "target": "tracker-19",
+  "kind": "gist",
+  "recollection": "The nightly backup locks out writers for too long on big workspaces.",
+  "queries": [
+   "nightly backup lock writers",
+   "backup blocks writes",
+   "backup writer lockout"
+  ]
+ },
+ {
+  "id": "c338",
+  "target": "pipeline-13",
+  "kind": "gist",
+  "recollection": "A repeat of an earlier upstream column rename fix, this time for the Shopify refunds staging model.",
+  "queries": [
+   "column rename shopify refunds",
+   "upstream rename staging refunds",
+   "Shopify refunds staging"
+  ]
+ },
+ {
+  "id": "c339",
+  "target": "ledger-13",
+  "kind": "gist",
+  "recollection": "We needed to book the accounting when a chargeback is finally lost, taking the money back from the merchant plus the fee.",
+  "queries": [
+   "chargeback lost accounting",
+   "chargeback fee booking",
+   "dispute lost journal entry"
+  ]
+ },
+ {
+  "id": "c340",
+  "target": "ledger-04",
+  "kind": "request",
+  "recollection": "Can you find the ticket about the lag alert that fires every time we release and then slowly clears itself?",
+  "queries": [
+   "lag alert release",
+   "consumer lag alert deploy",
+   "alert fires on deploy"
+  ]
+ },
+ {
+  "id": "c341",
+  "target": "infra-10",
+  "kind": "request",
+  "recollection": "Someone in the office says copying large files over the VPN freezes but ssh and ping are fine. Can you find the ticket where we fixed that?",
+  "queries": [
+   "VPN copy freeze",
+   "large file VPN stalls",
+   "ping fine VPN transfer hang"
+  ]
+ },
+ {
+  "id": "c342",
+  "target": "pipeline-31",
+  "kind": "request",
+  "recollection": "Can you find the ticket about changing the events table incremental strategy to cut BigQuery scan costs, where late data tradeoff was accepted?",
+  "queries": [
+   "incremental strategy events late data",
+   "BigQuery scan cost events",
+   "merge strategy events table"
+  ]
+ },
+ {
+  "id": "c343",
+  "target": "atlas-52",
+  "kind": "gist",
+  "recollection": "Swap our key-value storage library for a faster one to shave time off startup.",
+  "queries": [
+   "key-value storage library swap",
+   "MMKV startup",
+   "storage library replace startup"
+  ]
+ },
+ {
+  "id": "c344",
+  "target": "atlas-40",
+  "kind": "request",
+  "recollection": "Can you find the ticket where new Android users on recent phones weren't getting any alerts because we never asked for notification permission?",
+  "queries": [
+   "notification permission Android",
+   "push alerts Android 13",
+   "POST_NOTIFICATIONS"
+  ]
+ },
+ {
+  "id": "c345",
+  "target": "relay-28",
+  "kind": "request",
+  "recollection": "Can you find the ticket where the agent invented an argument a tool doesn't have and the tool blew up with an unexpected keyword error?",
+  "queries": [
+   "unexpected keyword argument agent",
+   "invented argument tool call",
+   "tool hallucinated parameter"
+  ]
+ },
+ {
+  "id": "c346",
+  "target": "atlas-04",
+  "kind": "gist",
+  "recollection": "First login was painfully slow for a crew with lots of historical jobs, so we wanted to download far less and do it faster.",
+  "queries": [
+   "first login slow sync",
+   "initial sync historical jobs",
+   "login download jobs faster"
+  ]
+ },
+ {
+  "id": "c347",
+  "target": "infra-10",
+  "kind": "detail",
+  "recollection": "It was an MTU problem after the ISP switched to PPPoE; we lowered the wg0 MTU to 1380 on both ends.",
+  "queries": [
+   "wireguard MTU PPPoE",
+   "wg0 MTU",
+   "VPN MTU ISP"
+  ]
+ },
+ {
+  "id": "c348",
+  "target": "relay-37",
+  "kind": "gist",
+  "recollection": "A little progress indicator in the console showing how much of a run's spending allowance is used.",
+  "queries": [
+   "spend progress indicator console",
+   "run budget console",
+   "allowance usage indicator"
+  ]
+ },
+ {
+  "id": "c349",
+  "target": "pipeline-55",
+  "kind": "request",
+  "recollection": "Can you find the ticket where the orders table lost hundreds of thousands of rows from 2.41M to 2.12M and monitoring flagged it?",
+  "queries": [
+   "orders table rows lost",
+   "row count drop orders",
+   "2.41M orders"
+  ]
+ },
+ {
+  "id": "c350",
+  "target": "infra-25",
+  "kind": "request",
+  "recollection": "Can you find the ticket asking for a Grafana view of when our cluster adds or removes machines?",
+  "queries": [
+   "Grafana node count changes",
+   "cluster autoscaling dashboard",
+   "nodes added removed graph"
+  ]
+ },
+ {
+  "id": "c351",
+  "target": "ledger-46",
+  "kind": "request",
+  "recollection": "Can you find the ticket where refunded payments sometimes showed up as succeeded again?",
+  "queries": [
+   "refunded shows succeeded",
+   "payment status refund reverted",
+   "refund status wrong"
+  ]
+ },
+ {
+  "id": "c352",
+  "target": "pipeline-28",
+  "kind": "detail",
+  "recollection": "Null comparison in check_cols was the cause; wrapping the columns in coalesce with a placeholder in a staging view fixed it, and we deleted about 211k junk versions after a backup.",
+  "queries": [
+   "check_cols null",
+   "coalesce null comparison",
+   "junk versions deleted backup"
+  ]
+ },
+ {
+  "id": "c353",
+  "target": "atlas-31",
+  "kind": "request",
+  "recollection": "Can you find the ticket where we tried to speed up app launch on iOS by switching the JS engine?",
+  "queries": [
+   "iOS JS engine launch",
+   "Hermes iOS speed",
+   "app launch iOS engine"
+  ]
+ },
+ {
+  "id": "c354",
+  "target": "infra-22",
+  "kind": "request",
+  "recollection": "Can you find the follow-up ticket asking whether the DNS ownership marker change for the preview zone was done?",
+  "queries": [
+   "DNS ownership marker",
+   "preview zone ownership follow up",
+   "txt marker preview"
+  ]
+ },
+ {
+  "id": "c355",
+  "target": "ledger-04",
+  "kind": "detail",
+  "recollection": "The cause was the eager partition assignor revoking everything on each pod restart; we moved to cooperative-sticky by switching Kafka clients to franz-go, and also raised the session timeout from 10s to 45s because pods in GC pauses were getting kicked.",
+  "queries": [
+   "cooperative sticky assignor",
+   "kafka rebalance restart revoke",
+   "franz-go session timeout"
+  ]
+ },
+ {
+  "id": "c356",
+  "target": "atlas-25",
+  "kind": "gist",
+  "recollection": "Accessibility problem where the coloured status labels were hard to read in dark theme because the contrast was too low.",
+  "queries": [
+   "status labels dark theme contrast",
+   "coloured labels low contrast",
+   "dark theme readability status"
+  ]
+ },
+ {
+  "id": "c357",
+  "target": "ledger-58",
+  "kind": "request",
+  "recollection": "Can you find the ticket where we set up paging if saving ledger rows gets slow?",
+  "queries": [
+   "ledger write slow alert",
+   "ledger rows slow paging",
+   "page on ledger latency"
+  ]
+ },
+ {
+  "id": "c358",
+  "target": "tracker-07",
+  "kind": "gist",
+  "recollection": "A heartbeat from an agent that doesn't hold the lease should be rejected rather than extend it.",
+  "queries": [
+   "heartbeat not lease holder",
+   "heartbeat reject lease",
+   "lease extend heartbeat"
+  ]
+ },
+ {
+  "id": "c359",
+  "target": "infra-01",
+  "kind": "request",
+  "recollection": "Can you find the incident where customers couldn't reach our API because the HTTPS certificate had run out?",
+  "queries": [
+   "certificate expired outage",
+   "TLS cert expired API",
+   "expired certificate customers"
+  ]
+ },
+ {
+  "id": "c360",
+  "target": "tracker-22",
+  "kind": "request",
+  "recollection": "Can you find the ticket asking for a way to swap in a new API token without immediately cutting off the old one?",
+  "queries": [
+   "rotate API token overlap",
+   "token rotation old token",
+   "API key rotation grace"
+  ]
+ }
+]

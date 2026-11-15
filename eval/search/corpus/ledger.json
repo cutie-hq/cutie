@@ -1,0 +1,936 @@
+[
+ {
+  "key": "ledger-01",
+  "title": "Stripe webhook signature check fails intermittently with 400",
+  "body": "Seeing sporadic `400 invalid signature` on `POST /webhooks/stripe` in prod. About 1 in 200 events.\n\nLog line:\n```\nlevel=warn msg=\"stripe signature verification failed\" err=\"webhook had no valid signature\" event_id=evt_1OqX2k2eZvKYlo2C\n```\nHandler is `VerifyStripeSignature` in internal/webhooks/stripe.go. We read the body with `json.NewDecoder` first and then pass `json.Marshal(payload)` to `webhook.ConstructEvent`.\n\nAcceptance:\n- verify against raw bytes\n- add test with unicode in metadata",
+  "labels": [
+   "kind:bug",
+   "area:webhooks"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Root cause: the middleware `BodyLogger` in internal/httpx/middleware.go re-serializes the body, which reorders keys and escapes `&` as `\\u0026`. Signature is computed over the exact bytes Stripe sent. Fix is to stash raw bytes in the request context before any decode."
+   },
+   {
+    "body": "PR !412 merged. Only events with `&` or non-ASCII in metadata were failing, which is why it looked random."
+   }
+  ]
+ },
+ {
+  "key": "ledger-02",
+  "title": "Reject webhook events older than tolerance",
+  "body": "Add a replay window to Stripe and Adyen webhook verification. Stripe-go default tolerance is 300s; we pass `webhook.ConstructEventWithTolerance(..., 0)` somewhere which disables it? Check. Make tolerance configurable via `LEDGER_WEBHOOK_TOLERANCE_SECONDS` (default 300).",
+  "labels": [
+   "kind:feature",
+   "area:webhooks",
+   "area:security"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Confirmed: tolerance was 0 in ConstructEvent wrapper because of a copy-paste from the test helper. Fixed. Note Adyen has no timestamp in HMAC, so replay protection there relies on pspReference dedupe (see ledger-03)."
+   }
+  ]
+ },
+ {
+  "key": "ledger-03",
+  "title": "Adyen callbacks processed twice after retry",
+  "body": "Adyen sends the notification again if we don't return the literal body `[accepted]` fast enough. We return JSON `{\"ok\":true}`, so Adyen keeps retrying and we double-apply AUTHORISATION and CAPTURE notifications.\n\nRepro on staging:\n1. Authorise a EUR 12.00 payment on the test merchant account\n2. Watch `adyen_notifications_total{eventCode=\"AUTHORISATION\"}` jump by 3\n3. Check `ledger_entries` for the payment, 3 debit rows\n\nNeed: return `[accepted]` with 200 and dedupe on (pspReference, eventCode, success).",
+  "labels": [
+   "kind:bug",
+   "area:webhooks",
+   "area:adyen"
+  ],
+  "status": "in_review",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Added unique index `adyen_events_dedupe_idx` on (psp_reference, event_code, success). Migration 0047. Reviewer asks whether we should also ack-then-process async, leaving for follow-up."
+   }
+  ]
+ },
+ {
+  "key": "ledger-04",
+  "title": "Kafka consumer lag on payments.events keeps climbing after deploys",
+  "body": "Alert `kafka_consumergroup_lag{group=\"ledger-projector\"} > 5000` fires after every rolling deploy and takes 20+ min to drain. Partition count is 12, 3 replicas of the projector.\n\nIs it rebalance storms? Look at `session.timeout.ms` and cooperative-sticky assignor.",
+  "labels": [
+   "kind:perf",
+   "area:kafka"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "It was the eager assignor: every pod restart revoked all partitions. Switched to `cooperative-sticky` (sarama `BalanceStrategyCooperativeSticky` doesn't exist in our version, we moved to franz-go). Lag now peaks at ~300 on deploy."
+   },
+   {
+    "body": "Also set `LEDGER_KAFKA_SESSION_TIMEOUT=45s`, was 10s and pods in GC pauses got kicked."
+   }
+  ]
+ },
+ {
+  "key": "ledger-05",
+  "title": "Idempotency-Key reuse with different body should 422",
+  "body": "Currently if a client reuses `Idempotency-Key` with a different request body we silently return the cached response of the first request. Stripe returns an error here; we should too.\n\n- hash canonical request body (sha256) and store in `idempotency_keys.request_hash`\n- mismatch -> 422 `idempotency_key_reuse`\n- same key, same hash, in flight -> 409 `request_in_progress`",
+  "labels": [
+   "kind:feature",
+   "area:idempotency"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Decided: hash includes method + path + body, not headers. Maya wanted to exclude `X-Request-Id`, agreed."
+   }
+  ]
+ },
+ {
+  "key": "ledger-06",
+  "title": "pq: duplicate key value violates unique constraint \"payments_idem_key\" on concurrent POST /v1/payments",
+  "body": "Two concurrent requests with the same idempotency key race: both pass the SELECT check, one INSERT fails with\n\n```\npq: duplicate key value violates unique constraint \"payments_idem_key\"\n```\nand the client gets a 500. Should be handled as a replay.\n\nStack:\n```\nledger/internal/payments.(*Service).Create  service.go:141\nledger/internal/store.(*PG).InsertPayment   pg.go:88\n```\nUse `INSERT ... ON CONFLICT (idem_key) DO NOTHING RETURNING id` and fall back to a read.",
+  "labels": [
+   "kind:bug",
+   "area:idempotency"
+  ],
+  "status": "in_progress",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Careful: ON CONFLICT DO NOTHING returns no row on both conflict and ... only conflict, ok. But the loser must wait for the winner's tx to commit or it reads nothing. Use `SELECT ... FOR SHARE` retry loop, max 3 tries with 20ms sleep."
+   }
+  ]
+ },
+ {
+  "key": "ledger-07",
+  "title": "Idempotency key TTL cleanup job is deleting live keys",
+  "body": "cron `0 3 * * *` runs `DELETE FROM idempotency_keys WHERE created_at < now() - interval '24 hours'`. Merchants retry for up to 72h in some SDKs. Make the TTL 7 days and make it `LEDGER_IDEM_TTL_HOURS`. Also batch the delete (10k rows) to avoid long locks.",
+  "labels": [
+   "kind:bug",
+   "area:idempotency"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "ledger-08",
+  "title": "Partial refund of JPY payment off by factor of 100",
+  "body": "Customer 7 (acct_jp_0031) refunded 500 JPY partial, got 5 JPY refunded at Stripe. We multiply by 100 for every currency when converting to minor units. JPY, KRW, VND have 0 decimal places; BHD/KWD have 3.\n\nLook at `ToMinor` in internal/money/convert.go. Use a table keyed on ISO 4217 exponent.",
+  "labels": [
+   "kind:bug",
+   "area:refunds",
+   "area:money"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Table now from `golang.org/x/text/currency`. Careful: Stripe treats ISK as zero-decimal in API but two-decimal for payouts. Added special case with a comment. Test table in convert_test.go covers 12 currencies."
+   }
+  ]
+ },
+ {
+  "key": "ledger-09",
+  "title": "Partial refunds on CAD invoices with HST: refund total is one cent short",
+  "body": "Invoice 100.00 + HST 13% = 113.00. Refunding 50% gives 56.50, but we compute net refund 50.00 and tax refund 6.50 separately each rounded: when line is 33.33 -> tax 4.33 (4.3329) and refund tax 2.17 (2.1665). Sum is 56.49 on some invoices.\n\nExample: invoice inv_2024_000812, refund rf_0091. Customer complained.",
+  "labels": [
+   "kind:bug",
+   "area:refunds",
+   "area:tax"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Fix: compute tax refund as (total refund - net refund) rather than rounding independently, so the pair always sums to the cash amount. Same approach as ledger-32."
+   },
+   {
+    "body": "Rounding mode for the net part is half-even per the finance meeting."
+   }
+  ]
+ },
+ {
+  "key": "ledger-10",
+  "title": "Refund of a refund?? double reversal when two agents hit refund endpoint",
+  "body": "Support tooling and the dispute auto-responder both can call `POST /v1/refunds` for the same charge. Without the right guards we got a charge refunded 2x (CAD 240 and CAD 240 on a 240 charge). Stripe rejected the second, but our ledger already booked the reversal and balance went negative in `liability:customer_funds`.\n\nNeed: refund creation must lock the payment row (`SELECT ... FOR UPDATE`) and check refundable_amount = captured - sum(refunds in states pending|succeeded).",
+  "labels": [
+   "kind:bug",
+   "area:refunds"
+  ],
+  "status": "in_review",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Pushback from review-bo: `pending` refunds that later fail must free their amount; the refundable calc needs a trigger on status change, otherwise we strand funds. Added `refund.failed` handling."
+   },
+   {
+    "body": "The ledger entry in this case was written before the Stripe call. Moving to write after ack, with the outbox (ledger-35)."
+   }
+  ]
+ },
+ {
+  "key": "ledger-11",
+  "title": "Fix the refund thing from Tuesday",
+  "body": "jon mentioned it in standup. Refunds for the subscription customers who downgraded on the 5th are showing the wrong amount in the admin dashboard. Didn't note the account. Might be the proration credit being counted as a refund.",
+  "labels": [
+   "kind:bug",
+   "area:refunds",
+   "area:admin"
+  ],
+  "status": "cancelled",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Tracked it down: it is the admin dashboard 'Refunded' column summing `credit_notes` too. Duplicate of ledger-42, closing."
+   }
+  ]
+ },
+ {
+  "key": "ledger-12",
+  "title": "Dispute evidence submission times out for large PDFs",
+  "body": "Chargeback evidence upload to Stripe (`files.New` with purpose `dispute_evidence`) times out at 30s for PDFs > 4MB. Responding to a dispute has a hard deadline, so failing silently is bad.\n\nTODO\n- [ ] stream upload, don't buffer\n- [ ] retry w/ backoff\n- [ ] alert on `dispute_evidence_failed_total`",
+  "labels": [
+   "kind:bug",
+   "area:disputes"
+  ],
+  "status": "todo",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "ledger-13",
+  "title": "Handle charge.dispute.closed with outcome lost",
+  "body": "When a dispute is lost we must debit the merchant balance for the amount plus the 15.00 CAD dispute fee. Currently we only handle `charge.dispute.created` and `.funds_withdrawn`. Add `.closed` and `.funds_reinstated` (for won).\n\nLedger postings:\n```\nlost:  DR expense:chargeback_loss  / CR asset:stripe_clearing\nwon:   DR asset:stripe_clearing    / CR liability:disputed_funds\n```",
+  "labels": [
+   "kind:feature",
+   "area:disputes",
+   "area:ledger"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Fee posting: Stripe sends the fee as a separate balance transaction type `stripe_fee`, not inside the dispute object. We read it from `balance_transaction.fee_details`. Without this the books were off by 15 per lost dispute."
+   }
+  ]
+ },
+ {
+  "key": "ledger-14",
+  "title": "Proration is wrong when upgrading mid-cycle in a leap year",
+  "body": "Daily proration uses `daysInMonth` but we divide by 365 elsewhere. Upgrade from Starter (29.00) to Pro (99.00) on 2024-02-10, cycle ends 2024-03-01. Expected credit for unused days of Starter: 29.00 * 20/29 = 20.00. We produced 19.92 (20/365 vs 29/366 mix).\n\n`ProrateAmount(old, new Plan, at, periodEnd time.Time)` in internal/billing/proration.go.",
+  "labels": [
+   "kind:bug",
+   "area:billing",
+   "area:proration"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Switched to second-level precision: fraction = remaining_seconds / period_seconds, with big.Rat and a single rounding at the end. Removes the entire class of day-count bugs."
+   }
+  ]
+ },
+ {
+  "key": "ledger-15",
+  "title": "Proration on downgrade should not issue cash refund",
+  "body": "Product decision: downgrade credit goes to customer balance (credit note) and is applied to next invoice. Today we refund to the card. Let me know if finance disagrees.\n\n- create `credit_notes` row w/ `reason=proration`\n- apply on next `invoice.finalize`\n- never refund to card automatically",
+  "labels": [
+   "kind:feature",
+   "area:billing",
+   "area:proration"
+  ],
+  "status": "in_progress",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Finance (priya) agrees, with one exception: if the customer cancels, the remaining balance is refunded after 30 days. Will spin a follow-up."
+   }
+  ]
+ },
+ {
+  "key": "ledger-16",
+  "title": "Quantity change for seat-based plans prorates against the wrong period",
+  "body": "Seat add on an annual plan prorates against the monthly period anchor. Account acct_5521 added 3 seats on 2024-06-18 on an annual plan renewing 2025-01-12 and was charged for 1 month instead of ~6.8 months.",
+  "labels": [
+   "kind:bug",
+   "area:billing",
+   "area:proration"
+  ],
+  "status": "todo",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "ledger-17",
+  "title": "Dunning: retry failed card payments on a schedule",
+  "body": "Implement the retry schedule for failed card charges (a.k.a. payment failure, past_due):\n\n| attempt | delay |\n|---|---|\n| 1 | immediate |\n| 2 | +3d |\n| 3 | +5d |\n| 4 | +7d then cancel |\n\nConfig in `dunning.yaml`, `LEDGER_DUNNING_CONFIG=/etc/ledger/dunning.yaml`. Emit `invoice.payment_failed` to Kafka each time. Don't retry hard declines (`do_not_honor` is soft; `stolen_card`, `pickup_card` are hard).",
+  "labels": [
+   "kind:feature",
+   "area:dunning"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Smart retry: skip weekends? We decided no, keep it simple, schedule is calendar-based."
+   },
+   {
+    "body": "Careful with `insufficient_funds`: Stripe network rules cap retries at 15 per 30d for some decline codes (Visa). Added a counter per card fingerprint."
+   }
+  ]
+ },
+ {
+  "key": "ledger-18",
+  "title": "Dunning emails sent after customer already paid manually",
+  "body": "Customer pays the open invoice via the portal at 10:00, the dunning job (`0 */4 * * *`) already loaded the batch at 09:58 and emails at 10:03. Fix: re-check invoice status right before sending.",
+  "labels": [
+   "kind:bug",
+   "area:dunning"
+  ],
+  "status": "in_review",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "ledger-19",
+  "title": "Weird totals on invoices",
+  "body": "Finance sent screenshots. Some invoices show Subtotal 100.00 / Tax 13.00 / Total 112.99. Can't repro on my machine. See attached inv numbers in the comments.",
+  "labels": [
+   "kind:bug",
+   "area:invoicing"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Invoices INV-004412, INV-004419, INV-004431. All are in CAD, all with discount coupon `WELCOME10`. The coupon is applied after tax in `Finalize()` and discount rounding truncates rather than rounds (math.Floor on float64). Moved to integer minor units throughout."
+   },
+   {
+    "body": "This is the same float64 smell as ledger-50. Grepping for `float64` in internal/billing found 4 more spots, filed as ledger-51."
+   }
+  ]
+ },
+ {
+  "key": "ledger-20",
+  "title": "Invoice PDF: fonts missing for CJK customer names",
+  "body": "PDFs generated with `gofpdf` render tofu boxes for names like 田中. Need embedded Noto Sans CJK subset, careful with binary size. Alternatively wkhtmltopdf sidecar.",
+  "labels": [
+   "kind:bug",
+   "area:invoicing",
+   "area:pdf"
+  ],
+  "status": "backlog",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "ledger-21",
+  "title": "Invoice PDF generation takes 4s p99, blocks finalize",
+  "body": "`internal/invoice/pdf.go` renders synchronously inside the finalize tx. Move to async worker, store in S3-compatible bucket (`LEDGER_PDF_BUCKET`), link in invoice. Finalize must not depend on the renderer.\n\nMetrics: `invoice_pdf_render_seconds` histogram.",
+  "labels": [
+   "kind:perf",
+   "area:invoicing",
+   "area:pdf"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "The 4s was mostly font loading on every call (parsing TTF each time). Caching the parsed font got p99 to 180ms, but we still moved it off the critical path."
+   }
+  ]
+ },
+ {
+  "key": "ledger-22",
+  "title": "Invoice numbering has gaps after failed finalize",
+  "body": "Tax authorities (CRA) want gapless sequential invoice numbers. We take a Postgres sequence `invoice_number_seq` and if the tx rolls back the number is burned. Use a counter row with `SELECT ... FOR UPDATE` inside the finalize tx instead.",
+  "labels": [
+   "kind:bug",
+   "area:invoicing",
+   "area:tax"
+  ],
+  "status": "todo",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "ledger-23",
+  "title": "Ledger double-entry invariant check as nightly job",
+  "body": "For every `transaction_id`, SUM(debit) == SUM(credit) per currency. Write `cmd/ledger-verify` that runs the query and pages on any violation.\n\n```sql\nSELECT transaction_id, currency, SUM(debit_minor) - SUM(credit_minor) AS diff\nFROM ledger_entries GROUP BY 1,2 HAVING SUM(debit_minor) <> SUM(credit_minor);\n```\nAlso add a DB constraint trigger (deferred) so violations can't commit at all.",
+  "labels": [
+   "kind:feature",
+   "area:ledger"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Deferred constraint trigger `ledger_balanced_trg` landed. It added ~0.3 ms per commit which is fine. The nightly job found 2 historic unbalanced txs from the pre-migration era, adjusted manually (see runbook)."
+   }
+  ]
+ },
+ {
+  "key": "ledger-24",
+  "title": "Ledger entries for FX conversion are unbalanced in multi-currency transactions",
+  "body": "A transaction that converts USD to CAD has debit USD 100.00 and credit CAD 136.12. Per-currency sums don't match so the invariant check (ledger-23) flags it. Need an `fx_clearing` account in each currency so each currency balances on its own.",
+  "labels": [
+   "kind:bug",
+   "area:ledger",
+   "area:fx"
+  ],
+  "status": "in_progress",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Design: two legs per currency, `DR cash:USD / CR fx_clearing:USD` and `DR fx_clearing:CAD / CR cash:CAD`. The rate is recorded in `fx_rate_id` on the txn header, so P&L on rate drift is computed from clearing balances."
+   }
+  ]
+ },
+ {
+  "key": "ledger-25",
+  "title": "FX rates: stale rates after provider outage",
+  "body": "We poll the rates API every 15 minutes (`*/15 * * * *`). During a 3h outage we kept using the last cached rate silently. Should refuse to convert if rate is older than `LEDGER_FX_MAX_AGE=2h` and surface 503 `fx_rate_stale`.",
+  "labels": [
+   "kind:bug",
+   "area:fx"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "We also pinned the rate used on a quote for 10 minutes (quote_id) so customers see the price they pay."
+   }
+  ]
+ },
+ {
+  "key": "ledger-26",
+  "title": "Use mid-market rate and store 8 decimal places for FX",
+  "body": "Rates stored as float64 now. Change to NUMERIC(20,8) and use `shopspring/decimal`. Rounding of the converted amount happens once, at the end, half-even.",
+  "labels": [
+   "kind:chore",
+   "area:fx",
+   "area:money"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "ledger-27",
+  "title": "Reconciliation job: match Stripe payouts to bank settlement file",
+  "body": "Nightly job reads the bank's settlement file (CSV over SFTP, `/inbound/settle_YYYYMMDD.csv`) and matches rows to `payouts` by amount + date. Unmatched rows go to `recon_exceptions`.\n\nCSV columns: `value_date,amount,currency,ref,narrative`. Ref contains the Stripe payout id `po_...` only 80% of the time.",
+  "labels": [
+   "kind:feature",
+   "area:reconciliation"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "The 20% without po_ id are batched payouts from Adyen with a 'ADYEN SETTLEMENT' narrative; matched by amount+value_date with 1 business day tolerance. See ledger-28 for the ambiguity problem."
+   }
+  ]
+ },
+ {
+  "key": "ledger-28",
+  "title": "Recon matcher produces false positives when two payouts have equal amounts",
+  "body": "Two payouts of CAD 1,250.00 on the same day. The greedy matcher pairs them arbitrarily, which swaps ids and then the next day shows two exceptions. Use bipartite matching or tie-break on ref suffix.",
+  "labels": [
+   "kind:bug",
+   "area:reconciliation"
+  ],
+  "status": "in_progress",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Hungarian algorithm is overkill. Just group by (date, amount) and require counts to match; if counts match, mark the group as matched without pairing ids."
+   }
+  ]
+ },
+ {
+  "key": "ledger-29",
+  "title": "Settlement file with BOM and CRLF breaks parser",
+  "body": "Bank changed their export in March: UTF-8 BOM plus CRLF line endings, and the first column header became `\\ufeffvalue_date`. Parser reported `unknown column \"\\ufeffvalue_date\"`.",
+  "labels": [
+   "kind:bug",
+   "area:reconciliation"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Bank also quotes narrative with embedded commas now. encoding/csv handles it only with `LazyQuotes=true` because they escape quotes with backslash (!). Added."
+   },
+   {
+    "body": "Reminder: ask the bank to give us a changelog on file format."
+   }
+  ]
+ },
+ {
+  "key": "ledger-30",
+  "title": "GST/HST rates by province",
+  "body": "Add table `tax_rates(province, rate, effective_from)` and look up by ship-to province, not billing. ON 13% HST, NS 15%, BC 5% GST (+7% PST not handled here), AB 5%. Quebec QST is out of scope for now.",
+  "labels": [
+   "kind:feature",
+   "area:tax"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "NS dropped HST from 15% to 14% effective April 2025. Rates table is effective-dated so that's data not code."
+   }
+  ]
+ },
+ {
+  "key": "ledger-31",
+  "title": "EU VAT: validate VAT ID via VIES before reverse charge",
+  "body": "For B2B EU customers with a valid VAT number we apply reverse charge (0%). VIES SOAP is flaky; cache the result 24h and fall back to 'pending' with tax charged. Env `LEDGER_VIES_TIMEOUT_MS=3000`.",
+  "labels": [
+   "kind:feature",
+   "area:tax"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "ledger-32",
+  "title": "Tax rounding: round per line or per invoice?",
+  "body": "Open question. Per-line rounding matches what Stripe Tax does, per-invoice is what CRA allows. They differ by a cent on 1 in 40 invoices.",
+  "labels": [
+   "kind:chore",
+   "area:tax",
+   "area:money"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Decision (priya + maya): per-invoice rounding, computed on the sum of taxable lines. Documented in docs/tax.md. ledger-09's fix builds on this."
+   }
+  ]
+ },
+ {
+  "key": "ledger-33",
+  "title": "PCI: confirm we never log PANs",
+  "body": "SAQ A-EP review. Grep the logs and the Kafka topics for 13-19 digit sequences passing Luhn. Add a log scrubber (`logx.Redact`) and a CI test that feeds a test card (4242 4242 4242 4242) through every handler and asserts it's absent from output.",
+  "labels": [
+   "kind:chore",
+   "area:pci",
+   "area:security"
+  ],
+  "status": "in_progress",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Found one: the `payments.events` topic had `billing_details.card.last4` plus the full `payment_method_details` blob copied from Stripe, which includes `fingerprint`. Not a PAN, but QSA asked us to drop it."
+   }
+  ]
+ },
+ {
+  "key": "ledger-34",
+  "title": "Move card collection to Stripe Elements only (reduce PCI scope)",
+  "body": "The legacy checkout page posts card number to our API in /v1/legacy/charge, which puts us in SAQ D. Remove it and use Stripe.js PaymentElement exclusively. Needs a deprecation notice to 2 merchants still on the old SDK (v1.x).",
+  "labels": [
+   "kind:chore",
+   "area:pci"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "ledger-35",
+  "title": "Outbox: events lost when process crashes between commit and Kafka publish",
+  "body": "We commit the ledger txn then call `producer.Produce`. A crash between the two loses the event. Introduce transactional outbox: table `outbox(id bigserial, topic, key, payload jsonb, created_at, published_at)`; a relay polls with `FOR UPDATE SKIP LOCKED`.",
+  "labels": [
+   "kind:feature",
+   "area:outbox",
+   "area:kafka"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Relay poll interval 50ms was hammering the DB; switched to LISTEN/NOTIFY with a 1s fallback poll. Also ordering: key by account_id so per-account order is preserved, but SKIP LOCKED can reorder across relay instances, so we run exactly one relay leader (advisory lock 7311)."
+   }
+  ]
+ },
+ {
+  "key": "ledger-36",
+  "title": "Outbox relay: duplicate publishes after leader failover",
+  "body": "After a failover the new leader re-publishes rows that the old one produced but hadn't marked `published_at`. Consumers must be idempotent, and we should include `event_id` (uuid from outbox.id) header. Check projector dedupes on it.",
+  "labels": [
+   "kind:bug",
+   "area:outbox",
+   "area:kafka"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "ledger-37",
+  "title": "Outbox table growing unbounded",
+  "body": "`outbox` is at 180M rows, 90GB. Partition by day and drop partitions > 7 days. `pg_partman`? Or plain declarative partitioning with a cron.",
+  "labels": [
+   "kind:perf",
+   "area:outbox",
+   "area:db"
+  ],
+  "status": "backlog",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Not urgent per jon, disk alarm at 80%, we're at 61%. Revisit when Q3 volume numbers come."
+   }
+  ]
+ },
+ {
+  "key": "ledger-38",
+  "title": "Migration 0052 locks payments table for 40s in prod rehearsal",
+  "body": "`ALTER TABLE payments ADD COLUMN risk_score int NOT NULL DEFAULT 0` was fast (PG 11+), but the following `CREATE INDEX idx_payments_account_created` took an ACCESS EXCLUSIVE... no, SHARE lock, blocking inserts. Use `CREATE INDEX CONCURRENTLY` and run outside a tx (goose `-- +goose NO TRANSACTION`).",
+  "labels": [
+   "kind:bug",
+   "area:db",
+   "area:migrations"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Rehearsal DB was a restored snapshot of ~90M rows. Concurrent build took 6 min with no blocking."
+   }
+  ]
+ },
+ {
+  "key": "ledger-39",
+  "title": "Backfill amount_minor from amount_decimal",
+  "body": "One-off backfill for 12M rows, batch 5k by id range, sleep 100ms, resumable via `backfill_state`. Dry-run flag. After, drop `amount_decimal` in a separate migration (don't do both together).",
+  "labels": [
+   "kind:chore",
+   "area:db",
+   "area:migrations"
+  ],
+  "status": "in_review",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "ledger-40",
+  "title": "Admin dashboard: payments search by Stripe id is slow",
+  "body": "Searching `pi_3O...` does a seq scan. Add index on `payments.provider_ref`. Probably also trigram index on customer email for the partial matches. EXPLAIN attached below.\n\n```\nSeq Scan on payments (cost=0.00..412893.20 rows=1 width=412) (actual time=1894.2..1894.2)\n  Filter: (provider_ref = 'pi_3OqX2k2eZvKYlo2C0aBc12De'::text)\n```",
+  "labels": [
+   "kind:perf",
+   "area:admin",
+   "area:db"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "ledger-41",
+  "title": "Admin: add 'void invoice' button",
+  "body": "Needs admin scope, confirm dialog, reason field (required). Writes `invoice.voided` event. Can't void a paid invoice, must refund/credit instead.",
+  "labels": [
+   "kind:feature",
+   "area:admin",
+   "area:invoicing"
+  ],
+  "status": "todo",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "ledger-42",
+  "title": "Admin dashboard refunded total double counts credit notes",
+  "body": "Dashboard 'Refunded (30d)' = SUM(refunds.amount) + SUM(credit_notes.amount). Credit notes aren't refunds, they're customer balance. Customer success keeps reading it as payback to cards.",
+  "labels": [
+   "kind:bug",
+   "area:admin",
+   "area:refunds"
+  ],
+  "status": "in_progress",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Show them as two separate tiles. Credit notes tile labelled 'Credits issued'."
+   }
+  ]
+ },
+ {
+  "key": "ledger-43",
+  "title": "3DS challenge rate spiking for Visa EU cards",
+  "body": "`threeds_challenge_ratio` went from 18% to 41% over the weekend for EU-issued Visa. Conversion dropped. Are we sending `three_d_secure.request_three_d_secure=any` too eagerly?",
+  "labels": [
+   "kind:bug",
+   "area:3ds",
+   "area:stripe"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Cause: our radar rule update (`block_if :risk_score > 60`) wasn't it. It was that the SDK upgrade to stripe-go v76 changed the default of `request_three_d_secure` from `automatic` to `any` when `payment_method_options.card` is present but empty. We now set `automatic` explicitly."
+   },
+   {
+    "body": "Challenge ratio back to 19% after deploy."
+   }
+  ]
+ },
+ {
+  "key": "ledger-44",
+  "title": "Adyen 3DS2 redirect flow loses session on return",
+  "body": "After challenge, returning to `/checkout/return?redirectResult=...` calls `/payments/details` but our cookie is `SameSite=Strict` so the session is gone on the cross-site redirect. Switch to Lax for this cookie.",
+  "labels": [
+   "kind:bug",
+   "area:3ds",
+   "area:adyen"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "ledger-45",
+  "title": "Upgrade stripe-go v74 -> v76",
+  "body": "Mostly mechanical. Breaking: `stripe.Params.Context` removed, use `params.Context = ctx` via `Params`... see migration guide. API version pin `2023-10-16` via `LEDGER_STRIPE_API_VERSION`.",
+  "labels": [
+   "kind:chore",
+   "area:stripe"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Heads-up: v76 `webhook.ConstructEvent` now errors on API version mismatch between the event and the library. Needed `ConstructEventWithOptions{IgnoreAPIVersionMismatch: true}` for the webhook endpoint because the account default is still older. This bit us in prod for 15 min on deploy."
+   }
+  ]
+ },
+ {
+  "key": "ledger-46",
+  "title": "Stripe webhook: out-of-order events overwrite newer state",
+  "body": "`payment_intent.succeeded` arrives after `charge.refunded` sometimes and we set status back to `succeeded`. Compare `event.created` with `payments.last_event_ts` and ignore older ones. Related to webhook ordering in ledger-01 era.",
+  "labels": [
+   "kind:bug",
+   "area:webhooks"
+  ],
+  "status": "in_progress",
+  "priority": 1,
+  "comments": []
+ },
+ {
+  "key": "ledger-47",
+  "title": "Follow-up to ledger-09",
+  "body": "Same as ledger-09 but for the case where the refund is issued in USD against a CAD charge. Need to figure out who eats the FX difference. Spec the postings.",
+  "labels": [
+   "kind:feature",
+   "area:refunds",
+   "area:fx"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "Spec: refund in the original charge currency at the original rate (stored `fx_rate_id` on the payment). FX loss/gain posts to `expense:fx_variance`. Customer gets the original amount back, we absorb drift. Stripe actually does it this way too."
+   }
+  ]
+ },
+ {
+  "key": "ledger-48",
+  "title": "Add idempotency to Kafka projector writes",
+  "body": "Projector upserts `account_balances` by event offset? If a message is redelivered after consumer crash, the balance is applied twice. Store `last_offset` per partition in same tx as the balance update.",
+  "labels": [
+   "kind:bug",
+   "area:kafka",
+   "area:idempotency"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Now stored in `consumer_offsets` table, updated in the same tx. Confirmed with chaos test (kill -9 during projection x200), no drift."
+   }
+  ]
+ },
+ {
+  "key": "ledger-49",
+  "title": "README: local dev with Stripe CLI webhook forwarding",
+  "body": "`stripe listen --forward-to localhost:8080/webhooks/stripe` prints a signing secret `whsec_...`; put it in `LEDGER_WEBHOOK_SECRET` in .env.local. Doc this plus the Adyen HMAC key (`LEDGER_ADYEN_HMAC_KEY`, hex).",
+  "labels": [
+   "kind:docs",
+   "area:webhooks"
+  ],
+  "status": "done",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "ledger-50",
+  "title": "Rounding: half-even across the codebase",
+  "body": "Standardize on banker's rounding for all money ops. `money.Round(x *big.Rat, exp int) Amount`. Ban `math.Round` on money via a lint rule (forbidigo).",
+  "labels": [
+   "kind:chore",
+   "area:money"
+  ],
+  "status": "done",
+  "priority": 2,
+  "comments": [
+   {
+    "body": "forbidigo rule: `^math\\.(Round|Floor|Ceil)$` scoped to internal/billing, internal/money, internal/refunds."
+   }
+  ]
+ },
+ {
+  "key": "ledger-51",
+  "title": "Remaining float64 money in internal/billing",
+  "body": "Found by grep after ledger-19: `discountAmount float64` in coupon.go, `prorationFactor float64` in proration.go, `taxRate float64` in tax.go, `fmtMoney(f float64)` in pdf.go. Convert all to Rat/decimal.",
+  "labels": [
+   "kind:chore",
+   "area:billing",
+   "area:money"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "ledger-52",
+  "title": "Duplicate customers created when webhook arrives before API response",
+  "body": "Race: checkout creates Stripe customer, webhook `customer.created` arrives before we insert our row, webhook handler creates its own. Two rows for cus_Pq81... Dedupe on `stripe_customer_id` unique.",
+  "labels": [
+   "kind:bug",
+   "area:webhooks",
+   "area:customers"
+  ],
+  "status": "in_review",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Unique constraint exists, but the handler used an upsert that does `ON CONFLICT (email)`, hence the dupes with different cus ids. Changed conflict target."
+   }
+  ]
+ },
+ {
+  "key": "ledger-53",
+  "title": "Webhook endpoint returns 500 on unknown event types",
+  "body": "Stripe adds new event types often. We return 500 for ones without a handler, so Stripe retries and then disables the endpoint. Unknown event -> 200 + counter `webhook_unhandled_total{type}`.",
+  "labels": [
+   "kind:bug",
+   "area:webhooks"
+  ],
+  "status": "done",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "Stripe nearly disabled our endpoint last Thursday (6 days of failing retries on `v2.core.*` events)."
+   }
+  ]
+ },
+ {
+  "key": "ledger-54",
+  "title": "Tune Postgres connection pool: too many connections under load",
+  "body": "`FATAL: sorry, too many clients already` at ~400 rps. pgx pool `MaxConns` is 50 x 12 pods. Put pgbouncer in front (transaction mode) but note prepared statements.",
+  "labels": [
+   "kind:perf",
+   "area:db"
+  ],
+  "status": "in_progress",
+  "priority": 1,
+  "comments": [
+   {
+    "body": "pgbouncer transaction mode breaks pgx prepared statement cache; set `default_query_exec_mode=exec` in DSN (`LEDGER_DB_URL?default_query_exec_mode=exec`)."
+   }
+  ]
+ },
+ {
+  "key": "ledger-55",
+  "title": "Currency minor units for Adyen amounts",
+  "body": "Adyen sends `value` in minor units but uses different exponents than ISO for a handful (CLP = 0 in Adyen, 2 in ISO table). Cross-check the table in ledger-08's ToMinor.",
+  "labels": [
+   "kind:bug",
+   "area:adyen",
+   "area:money"
+  ],
+  "status": "todo",
+  "priority": 2,
+  "comments": []
+ },
+ {
+  "key": "ledger-56",
+  "title": "Send receipts with the right currency symbol",
+  "body": "CAD shows as `$`, USD also `$`. Use `CA$` / `US$` when the customer's locale is en-CA and invoice currency differs from account default.",
+  "labels": [
+   "kind:feature",
+   "area:invoicing",
+   "area:money"
+  ],
+  "status": "backlog",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "ledger-57",
+  "title": "Grace period before suspending account after final dunning failure",
+  "body": "After attempt 4 fails (ledger-17) we suspend instantly. Add 3 day grace, banner in the app, final email. `LEDGER_SUSPEND_GRACE_DAYS=3`.",
+  "labels": [
+   "kind:feature",
+   "area:dunning"
+  ],
+  "status": "cancelled",
+  "priority": 3,
+  "comments": [
+   {
+    "body": "Cancelled: product wants the grace baked into the schedule instead (attempt 4 at +7d already is the grace). Don't add another timer."
+   }
+  ]
+ },
+ {
+  "key": "ledger-58",
+  "title": "Alert on ledger_entries insert latency",
+  "body": "Prometheus: `ledger_entry_insert_seconds` p99 > 25ms for 5 min -> page. Added after the deferred trigger from ledger-23 landed.",
+  "labels": [
+   "kind:chore",
+   "area:ledger",
+   "area:observability"
+  ],
+  "status": "done",
+  "priority": 3,
+  "comments": []
+ },
+ {
+  "key": "ledger-59",
+  "title": "Idempotency keys for refunds should be scoped per merchant",
+  "body": "Key `refund-123` used by two different merchants collided (second got first merchant's refund object back — data leak!). Unique index should be (merchant_id, idem_key).",
+  "labels": [
+   "kind:bug",
+   "area:idempotency",
+   "area:security"
+  ],
+  "status": "done",
+  "priority": 0,
+  "comments": [
+   {
+    "body": "Security incident INC-31 filed. Only affected 1 pair of merchants, both internal test accounts. Fixed by composite unique index plus a backfill of merchant_id on old rows."
+   }
+  ]
+ },
+ {
+  "key": "ledger-60",
+  "title": "Statement descriptor truncation for Adyen",
+  "body": "Adyen limits shopperStatement to 22 chars; we send `LEDGER*ACME HOLDINGS INC SUBSCRIPTION` and get `422 Invalid shopperStatement`. Truncate smartly on word boundary.",
+  "labels": [
+   "kind:bug",
+   "area:adyen"
+  ],
+  "status": "todo",
+  "priority": 3,
+  "comments": []
+ }
+]

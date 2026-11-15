@@ -10,7 +10,7 @@ Requires Go 1.25+ and a C compiler (CGO for `mattn/go-sqlite3`; FTS5 is
 enabled with the `sqlite_fts5` build tag, which the Makefile sets).
 
 ```sh
-make build     # bin/qt (CLI + server + admin), bin/qtload, bin/qtchaos, bin/qtsim
+make build     # bin/qt (CLI + server + admin), bin/qtload, bin/qtchaos, bin/qtsim, bin/qteval
 make test      # go test -race ./...
 make test-web  # Playwright smoke suite for the web UI (web/e2e; needs Node 22, and once: cd web && npx playwright install chromium)
 make release   # make web + make build: a qt binary with the web UI inside (needs Node 22)
@@ -172,6 +172,10 @@ bin/qt admin verify acme   # event replay == stored projections
 # the replica matches the server and verify passes.
 bin/qtchaos -duration 60s                  # also: -sync normal, -lock, -seed N
 bin/qtchaos -scenario restore              # server restored from an older backup
+
+# Search relevance: replay blind agent queries over a fixed 20k-ticket corpus
+# and compare with the recorded baseline (on demand; docs/design.md §12).
+make eval-search                           # EVALFLAGS=-update records a new baseline
 ```
 
 ## Deploy

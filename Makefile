@@ -3,7 +3,7 @@ export GOFLAGS := -tags=sqlite_fts5
 
 BIN := bin
 
-.PHONY: all build web web-build release docker test test-web test-short race bench lint vet clean dev openapi openapi-check
+.PHONY: all build web web-build release docker test test-web test-short race bench eval-search lint vet clean dev openapi openapi-check
 
 all: build
 
@@ -69,6 +69,12 @@ test-short:
 BENCH ?= .
 bench:
 	go test -run '^$$' -bench '$(BENCH)' -benchmem $(BENCHFLAGS) ./internal/...
+
+# eval-search runs the search eval (cmd/qteval, data in eval/search): on
+# demand only, never in `make test` or CI. EVALFLAGS=-update records the
+# result as the new baseline.
+eval-search:
+	go run ./cmd/qteval $(EVALFLAGS)
 
 vet:
 	go vet ./...

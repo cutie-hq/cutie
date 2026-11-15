@@ -1175,3 +1175,71 @@ inside its stem adds no OR terms. `searchi*` now finds 1,162 tickets
 of none. A comment add tokenizes only the new comment once more, so the
 long thread is unchanged within noise. Allocations rise only for
 prefix searches (the word list and the stemming).
+
+### Search eval (`make eval-search`)
+
+Benchmarks say how fast search is; the eval says whether it finds the
+right ticket. The question it asks: can an agent find a ticket it only
+half-remembers, and in how many calls? Like the benchmarks, it runs on
+demand only, never in `make test` or CI (T-70). The pinned regressions
+live as ordinary store tests.
+
+**How it works.**
+- `cmd/qteval` loads `eval/search` into a fresh workspace, in process: the
+  real HTTP handler on a loopback listener, SQLite in a temp directory.
+  The load is 20,360 tickets and 10,946 comments:
+  - 360 realistic tickets in six projects;
+  - 15,000 templated tickets that reuse those projects' vocabulary;
+  - 5,000 qtsim tickets.
+
+  Everything is loaded in one seeded order, so ids and results are
+  deterministic.
+- It replays 360 cases per query writer: 120 targets × 3 kinds of
+  recollection (a gist, a detail that often lives only in a comment, a
+  teammate's request in lay terms).
+- The queries were written blind, by agents that saw only the recollection
+  and the tool description; there are Sonnet and Haiku writer sets.
+  `eval/search/README.md` describes how the data was made.
+- Each query is replayed as:
+  - an agent sends it: raw text, page 1 of 50, in the default order;
+  - the web box sends it: `word*` on every word, the final text.
+
+  The first search is also typed into the box, one keystroke at a time.
+- It also scores what-if policies straight from `tickets_fts`: BM25 order,
+  and an OR fallback.
+- The report shows deltas against `eval/search/baseline.json`
+  (`EVALFLAGS=-update` records a new one), plus the cases newly found or
+  lost. Latency is printed but never treated as a regression. A run takes
+  about a minute.
+
+**Baseline (main at 892aad8, T-44).**
+
+| | haiku | sonnet |
+|---|---|---|
+| First search finds it (page 1) | 46% | 39% |
+| Within 3 searches | 74% | 64% |
+| First search returns zero hits | 48% | 60% |
+| What-if: AND + BM25, OR + BM25 when AND finds nothing, first search top 5 | 74% | 89% |
+| What-if: the same, within 3 searches top 5 | 95% | 98% |
+
+The spike behind it (T-70 comments) ran the same cases against older
+binaries:
+- **T-40/T-63** (comments in the index) found about 50 more cases within
+  three searches per writer, and lost none.
+- **T-44** changed no agent result. Agents essentially never type `*`: 1
+  query in 2,160 did. In the search box, T-44 cut the share of typed
+  first searches that blank the board at some keystroke from 69% to 52%.
+  On main nearly all of those (375 of 378) blank because the whole query
+  finds nothing; the other 3 blank only mid-word.
+
+The dominant failure is AND across every word. Agents type four or five
+words, so most first searches find nothing. Ranking alone doesn't help;
+the OR fallback does (T-71).
+
+**Using it.**
+- Tune search changes on the haiku cases and judge them on sonnet, so the
+  eval doesn't become the thing being optimised.
+- `eval/search/briefs/agentic.md` is an optional end-to-end check, which
+  `qteval` doesn't run: blind agents use the real CLI, and are graded on
+  their answers and their call counts. In the spike, Sonnet agents found 34
+  of 36 tickets but needed 4.3 `qt` calls each.

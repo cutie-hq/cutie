@@ -2,6 +2,8 @@ package tenant
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -133,5 +135,36 @@ func TestEvictionWakesLongPoll(t *testing.T) {
 	case <-woke:
 	case <-time.After(2 * time.Second):
 		t.Fatal("waiter on the evicted workspace's hub never woke")
+	}
+}
+
+// Options.Path serves exactly the files it names: a local daemon's one
+// qt.db, with no tenants/ directory, and not_found for any other id.
+func TestRegistryPath(t *testing.T) {
+	dir := t.TempDir()
+	db := filepath.Join(dir, "qt.db")
+	r, err := NewRegistry(dir, Options{Path: func(id string) string {
+		if id == "local" {
+			return db
+		}
+		return ""
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	h, err := r.Get(context.Background(), "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addProject(t, h)
+	if _, err := os.Stat(db); err != nil {
+		t.Fatalf("qt.db: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "tenants")); !os.IsNotExist(err) {
+		t.Fatalf("tenants/ should not exist: %v", err)
+	}
+	if _, err := r.Get(context.Background(), "ws_other"); !IsNotFound(err) {
+		t.Fatalf("other id: want not_found, got %v", err)
 	}
 }

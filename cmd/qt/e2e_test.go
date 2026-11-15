@@ -124,6 +124,13 @@ func TestHostedRepoProject(t *testing.T) {
 		t.Fatalf("claim from branch: %s", r.out)
 	}
 	qtIn(t, wt, nil, "", "comment", "from the branch").ok(t, "comment")
+	// A lone ticket id is a comment missing its text, not a comment saying "T-1".
+	if r := qtIn(t, wt, nil, "", "comment", "T-1"); r.code == 0 || !strings.Contains(r.err, "missing comment text: qt comment T-1 \"<text>\"") {
+		t.Fatalf("comment with only an id: %+v", r)
+	}
+	if r := qtIn(t, wt, nil, "", "get", "-f", "comments").ok(t, "comments"); strings.Count(r.out, `"author"`) != 1 {
+		t.Fatalf("one comment, the branch's: %s", r.out)
+	}
 	if r := qtIn(t, wt, nil, "", "claim", "--next").ok(t, "claim --next"); !strings.Contains(r.out, `"ticket": null`) {
 		t.Fatalf("claim --next (OPS has nothing left): %s", r.out)
 	}

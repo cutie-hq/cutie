@@ -23,6 +23,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/brendanstennett/quick-ticket/internal/client"
+	"github.com/brendanstennett/quick-ticket/internal/model"
 	"github.com/brendanstennett/quick-ticket/internal/replica"
 )
 
@@ -437,6 +438,10 @@ func heartbeatCmd() *cobra.Command {
 
 func commentCmd() *cobra.Command {
 	return &cobra.Command{Use: "comment [id] <text>", Short: "Add a comment (default ticket: the one the branch is named after)", Args: cobra.RangeArgs(1, 2), RunE: func(_ *cobra.Command, a []string) error {
+		// A lone ticket id is a comment missing its text, not one saying "T-12".
+		if _, _, err := model.SplitID(a[0]); len(a) == 1 && err == nil {
+			return fmt.Errorf("missing comment text: qt comment %s \"<text>\" (or qt comment \"<text>\" on the ticket's branch)", a[0])
+		}
 		id, err := ticketArg(a[:len(a)-1])
 		if err != nil {
 			return err

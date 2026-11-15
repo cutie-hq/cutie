@@ -256,7 +256,7 @@ func lsCmd() *cobra.Command {
 	f.BoolVar(&blocked, "blocked", false, "only tickets with open dependencies")
 	f.StringVar(&assignee, "assignee", "", "name or - for unassigned")
 	f.StringVar(&parent, "parent", "", "children of this ticket")
-	f.StringVarP(&text, "query", "q", "", "full-text search")
+	f.StringVarP(&text, "query", "q", "", "full-text search over title, body and comments: words stemmed, word* for prefix, no other operators")
 	f.StringVar(&order, "order", "", "relevance (default with -q), n (default otherwise), -n or priority")
 	f.StringVar(&fields, "fields", "", "fields to return (implies --json)")
 	f.IntVar(&limit, "limit", 50, "max results")

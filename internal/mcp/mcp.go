@@ -301,7 +301,7 @@ type queryIn struct {
 	Parent   string   `json:"parent,omitempty" jsonschema:"direct children of this ticket"`
 	Ready    *bool    `json:"ready,omitempty" jsonschema:"claimable now"`
 	Blocked  *bool    `json:"blocked,omitempty" jsonschema:"has unfinished dependencies"`
-	Text     string   `json:"text,omitempty" jsonschema:"full-text search over title, body and comments; words are stemmed, word* for prefix; best match first. Hits contain every word; if no ticket does, you get those with any of them (match: any), best first. Over 10,000 every-word matches is too_broad"`
+	Text     string   `json:"text,omitempty" jsonschema:"full-text search over title, body and comments; words are stemmed, word* for prefix, no other operators; best match first. Hits contain every word; if no ticket does, you get those with any of them (match: any), best first. Over 10,000 every-word matches is too_broad"`
 	Fields   string   `json:"fields,omitempty"`
 	Order    string   `json:"order,omitempty" jsonschema:"relevance (best match first; the default with text), n (oldest first; the default otherwise), -n, or priority"`
 	Cursor   string   `json:"cursor,omitempty"`

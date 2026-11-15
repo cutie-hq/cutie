@@ -11,10 +11,14 @@ import (
 	"strings"
 
 	"github.com/brendanstennett/quick-ticket/internal/client"
+	"github.com/brendanstennett/quick-ticket/internal/control"
 )
 
 // target is the board a command talks to, resolved once per run.
 type target struct {
+	local      bool
+	db         string // local: the qt.db
+	as         string // local: the actor (X-QT-As)
 	url, token string // hosted
 	via        string // how the board was found, for qt config show
 
@@ -26,29 +30,82 @@ type target struct {
 // tgt is this run's board (set by resolveTarget).
 var tgt *target
 
-// globalFlag forces the global login even when a local board is found.
-var globalFlag bool
+var (
+	// globalFlag forces the global login even when a local board is found.
+	globalFlag bool
+	// asFlag names the local actor (--as).
+	asFlag string
+)
+
+// errNoBoard is a run with nothing resolved.
+var errNoBoard = errors.New("no quick-ticket board here: run qt init to create one next to the repo, or qt auth login to use a server")
 
 // resolveTarget finds the board, first match wins:
 //  1. --global: the global login (QT_URL / QT_TOKEN override its fields);
-//  2. QT_URL / QT_TOKEN;
-//  3. the repo's project mapping plus the global login;
-//  4. the global login with its default project.
+//  2. QT_URL / QT_TOKEN (a server) or QT_DB (a local board);
+//  3. a qt.db found from the working directory (findLocalDB): a local file
+//     wins over the login;
+//  4. the repo's project mapping plus the global login;
+//  5. the global login with its default project.
+//
+// Nothing found is errNoBoard.
 func resolveTarget() (*target, error) {
 	g, err := loadGlobal()
 	if err != nil {
 		return nil, err
 	}
-	envURL, envTok := os.Getenv("QT_URL"), os.Getenv("QT_TOKEN")
-	t := &target{}
+	envURL, envTok, envDB := os.Getenv("QT_URL"), os.Getenv("QT_TOKEN"), os.Getenv("QT_DB")
+	hostedEnv := envURL != "" || envTok != ""
 	switch {
 	case globalFlag:
-		t.via = "--global"
-	case envURL != "" || envTok != "":
-		t.via = "QT_URL/QT_TOKEN"
-	default:
-		t.via = "global login"
+		return hostedTarget(g, "--global")
+	case envDB != "" && hostedEnv:
+		return nil, errors.New("QT_DB names a local board and QT_URL/QT_TOKEN a server: unset one")
+	case envDB != "":
+		db, err := canonDB(envDB)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := os.Stat(db); err != nil {
+			return nil, fmt.Errorf("QT_DB=%s: no board there (qt init --path %s creates one)", envDB, filepath.Dir(db))
+		}
+		return localTarget(g, db, "QT_DB")
+	case hostedEnv:
+		return hostedTarget(g, "QT_URL/QT_TOKEN")
 	}
+	if db, how, ok := findLocalDB(); ok {
+		return localTarget(g, db, how)
+	}
+	if g.login() != nil {
+		return hostedTarget(g, "global login")
+	}
+	return nil, errNoBoard
+}
+
+// localTarget is a local board and the actor to use on it.
+func localTarget(g *globalConfig, db, via string) (*target, error) {
+	as := asFlag
+	if as == "" {
+		as = os.Getenv("QT_AS")
+	}
+	if as == "" {
+		as = fallbackActor()
+	}
+	if err := control.ValidName(as); err != nil {
+		return nil, fmt.Errorf("actor %q (--as, QT_AS or $USER): use 1-64 of a-z 0-9 - _ .", as)
+	}
+	t := &target{local: true, db: db, as: as, via: via}
+	t.setProject(g, nil)
+	return t, nil
+}
+
+// hostedTarget is the global login, with QT_URL / QT_TOKEN overriding.
+func hostedTarget(g *globalConfig, via string) (*target, error) {
+	if asFlag != "" {
+		return nil, errors.New("--as works only on a local board: on a server the token is the identity")
+	}
+	envURL, envTok := os.Getenv("QT_URL"), os.Getenv("QT_TOKEN")
+	t := &target{via: via}
 	l := g.login()
 	if l != nil {
 		t.url, t.token = l.URL, l.Token
@@ -84,7 +141,61 @@ func (t *target) setProject(g *globalConfig, l *login) {
 }
 
 // client returns a client for the board.
-func (t *target) client() *client.Client { return client.New(t.url, t.token) }
+func (t *target) client() *client.Client {
+	if t.local {
+		return localClient(t.db, t.as)
+	}
+	return client.New(t.url, t.token)
+}
+
+// findLocalDB looks for a qt.db from the working directory up. Inside a
+// git repo the walk stops at the work tree's top and then tries the main
+// checkout, so a linked worktree uses the main checkout's board and a
+// stray qt.db above the repo never captures it. Outside git it walks to /.
+func findLocalDB() (db, how string, ok bool) {
+	wd, err := os.Getwd()
+	if err != nil {
+		return "", "", false
+	}
+	if real, err := filepath.EvalSymlinks(wd); err == nil {
+		wd = real
+	}
+	r, inGit := repoAt(wd)
+	for d := wd; ; {
+		if p := filepath.Join(d, dbName); isFile(p) {
+			return p, "found from " + wd, true
+		}
+		parent := filepath.Dir(d)
+		if (inGit && d == r.top) || parent == d {
+			break
+		}
+		d = parent
+	}
+	if inGit {
+		if p := filepath.Join(r.mainCheckout(), dbName); isFile(p) {
+			return p, "the main checkout's board", true
+		}
+	}
+	return "", "", false
+}
+
+// defaultBoardDir is where qt init puts a board: next to the main
+// checkout's .git, else the working directory.
+func defaultBoardDir() (string, error) {
+	wd, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	if r, ok := repoAt(wd); ok {
+		return r.mainCheckout(), nil
+	}
+	return wd, nil
+}
+
+func isFile(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.Mode().IsRegular()
+}
 
 // --- git ---------------------------------------------------------------------
 

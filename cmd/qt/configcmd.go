@@ -126,8 +126,14 @@ func (t *target) describe() [][2]string {
 			rows = append(rows, [2]string{k, v})
 		}
 	}
-	add("board", t.url)
-	add("token", maskToken(t.token))
+	if t.local {
+		add("board", t.db)
+		add("socket", sockPath(t.db))
+		add("as", t.as)
+	} else {
+		add("board", t.url)
+		add("token", maskToken(t.token))
+	}
 	add("via", t.via)
 	project := t.project
 	if project != "" {

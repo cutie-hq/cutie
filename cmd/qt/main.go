@@ -40,8 +40,16 @@ func loadTarget(cmd *cobra.Command) error {
 		return nil
 	}
 	t, err := resolveTarget()
+	if errors.Is(err, errNoBoard) && isTTY(os.Stdin) && isTTY(os.Stderr) {
+		t, err = offerInit(cmd)
+	}
 	if err != nil {
 		return err
+	}
+	if t.local {
+		if err := ensureDaemon(t.db, true, false); err != nil {
+			return err
+		}
 	}
 	tgt = t
 	return nil
@@ -51,7 +59,7 @@ func server() *client.Client { return tgt.client() }
 
 // reader prefers a fresh local replica (zero network RTT) for reads.
 func reader() *client.Client {
-	if !noReplica {
+	if !noReplica && !tgt.local {
 		_, sock := replica.Paths(tgt.url, tgt.token)
 		if c := replica.LocalClient(sock, time.Minute); c != nil {
 			return c
@@ -72,7 +80,8 @@ func main() {
 		Use: "qt", Short: "quick-ticket CLI", Version: version, SilenceUsage: true,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error { return loadTarget(cmd) },
 	}
-	root.PersistentFlags().BoolVar(&globalFlag, "global", false, "use the global login (qt auth login)")
+	root.PersistentFlags().BoolVar(&globalFlag, "global", false, "use the global login (qt auth login) even where a local board is found")
+	root.PersistentFlags().StringVar(&asFlag, "as", "", "local board: act as this name (lease holder, comment author; env QT_AS, default $USER)")
 	root.PersistentFlags().BoolVar(&noReplica, "no-replica", false, "always read from the server (read-your-writes)")
 	root.PersistentFlags().BoolVar(&asJSON, "json", false, "print raw JSON")
 	root.AddCommand(meCmd(), claimCmd(), getCmd(), lsCmd(), newCmd(), editCmd(),
@@ -85,7 +94,7 @@ func main() {
 		simpleGet("vocab", "/v1/vocabulary", "Projects, statuses, labels and settings"),
 		simpleGet("stats", "/v1/stats", "Workspace counts: by status, ready, blocked, leased"),
 		historyCmd(),
-		syncCmd(), skillCmd(), authCmd(), configCmd())
+		syncCmd(), skillCmd(), authCmd(), configCmd(), initCmd())
 	root.AddCommand(serverCmds()...)
 	if err := root.Execute(); err != nil {
 		os.Exit(1)
@@ -636,6 +645,9 @@ func batchCmd() *cobra.Command {
 
 func syncCmd() *cobra.Command {
 	return &cobra.Command{Use: "sync", Short: "Run a local replica; reads (get, ls, plan) then skip the network", RunE: func(*cobra.Command, []string) error {
+		if tgt.local {
+			return errors.New("a local board needs no replica: its daemon already serves reads from memory")
+		}
 		log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 		cache, sock := replica.Paths(tgt.url, tgt.token)
 		r, err := replica.Open(server(), cache, log)

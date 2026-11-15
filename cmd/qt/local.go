@@ -1,0 +1,420 @@
+package main
+
+// Local mode: a qt.db next to the repo, served by one `qt serve --db`
+// daemon per database on a Unix socket next to it. Every qt process and
+// every `qt mcp` session talks to that daemon, so the single-writer rule
+// holds across processes: the engine, the API and the watch hub are the
+// same as on a server.
+//
+// Files next to the db: qt.db.sock (the socket, 0600), qt.db.lock (an
+// flock elects the daemon; it also holds the daemon's pid and version, for
+// people), qt.db.log (the daemon's log).
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/brendanstennett/quick-ticket/internal/api"
+	"github.com/brendanstennett/quick-ticket/internal/client"
+	"github.com/brendanstennett/quick-ticket/internal/mcp"
+	"github.com/brendanstennett/quick-ticket/internal/tenant"
+)
+
+// localWorkspace is the workspace id of every local board.
+const localWorkspace = "local"
+
+// dbName is the local board's file name.
+const dbName = "qt.db"
+
+// defaultIdleExit is how long a daemon waits with nothing to do before it
+// exits (env QT_DAEMON_IDLE).
+const defaultIdleExit = 15 * time.Minute
+
+// sockPath is the daemon's socket for db: next to it, or, when that path is
+// too long for a Unix socket (about 104 bytes), in a per-user runtime dir
+// under a name derived from db.
+func sockPath(db string) string {
+	if p := db + ".sock"; len(p) < 100 {
+		return p
+	}
+	base := os.Getenv("XDG_RUNTIME_DIR")
+	if base == "" {
+		base = os.TempDir()
+	}
+	dir := filepath.Join(base, fmt.Sprintf("qt-%d", os.Getuid()))
+	_ = os.MkdirAll(dir, 0o700)
+	h := sha256.Sum256([]byte(db))
+	return filepath.Join(dir, hex.EncodeToString(h[:8])+".sock")
+}
+
+// canonDB is db as an absolute path with symlinks resolved in its
+// directory, so every process names one board (and its socket) the same.
+func canonDB(db string) (string, error) {
+	abs, err := filepath.Abs(db)
+	if err != nil {
+		return "", err
+	}
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(abs)); err == nil {
+		abs = filepath.Join(dir, filepath.Base(abs))
+	}
+	return abs, nil
+}
+
+// daemonInfo is GET /local/info.
+type daemonInfo struct {
+	Version string    `json:"version"`
+	PID     int       `json:"pid"`
+	DB      string    `json:"db"`
+	Started time.Time `json:"started"`
+}
+
+// probe is a short-lived client for the daemon's own endpoints.
+func probe(sock string) *http.Client {
+	return &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{
+		DisableKeepAlives: true,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "unix", sock)
+		},
+	}}
+}
+
+// getInfo asks the daemon on sock who it is.
+func getInfo(sock string) (*daemonInfo, error) {
+	res, err := probe(sock).Get("http://qt/local/info")
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	var info daemonInfo
+	if res.StatusCode != 200 {
+		return nil, fmt.Errorf("%s answered /local/info with %s", sock, res.Status)
+	}
+	return &info, json.NewDecoder(res.Body).Decode(&info)
+}
+
+// dialFailed reports an error from reaching a socket nothing serves.
+func dialFailed(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
+}
+
+// ensureDaemon makes sure a daemon serves db, starting one if none does.
+// With replace, a daemon of another qt version is stopped and replaced; the
+// MCP bridge passes false and uses whatever runs. With create, the daemon
+// may create db (qt init).
+func ensureDaemon(db string, replace, create bool) error {
+	sock := sockPath(db)
+	deadline := time.Now().Add(15 * time.Second)
+	var child <-chan error
+	for {
+		info, err := getInfo(sock)
+		switch {
+		case err == nil && (!replace || info.Version == version):
+			return nil
+		case err == nil:
+			// Another qt version: stop it, then start ours.
+			if res, err := probe(sock).Post("http://qt/local/shutdown", "", nil); err == nil {
+				res.Body.Close()
+			}
+			for time.Now().Before(deadline) {
+				if _, err := getInfo(sock); err != nil {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			child = nil
+			continue
+		case !dialFailed(err):
+			return fmt.Errorf("the qt daemon for %s: %w", db, err)
+		}
+		if child == nil {
+			if child, err = spawnDaemon(db, create); err != nil {
+				return err
+			}
+		}
+		select {
+		case err := <-child:
+			if err != nil {
+				return daemonFailed(db, err)
+			}
+			child = nil // it lost the election: another daemon answers next
+		case <-time.After(10 * time.Millisecond):
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the qt daemon for %s didn't answer in time (log: %s)", db, db+".log")
+		}
+	}
+}
+
+// spawnDaemon starts `qt serve --db` detached from this process: its own
+// session, stdin from /dev/null, output to the log. The channel gets its
+// exit.
+func spawnDaemon(db string, create bool) (<-chan error, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	logPath := db + ".log"
+	if fi, err := os.Stat(logPath); err == nil && fi.Size() > 1<<20 {
+		_ = os.Truncate(logPath, 0)
+	}
+	logf, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("starting the qt daemon: %w", err)
+	}
+	defer logf.Close()
+	args := []string{"serve", "--db", db}
+	if create {
+		args = append(args, "--create")
+	}
+	cmd := exec.Command(exe, args...)
+	cmd.Dir = filepath.Dir(db)
+	cmd.Stdout, cmd.Stderr = logf, logf
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("starting the qt daemon: %w", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	return done, nil
+}
+
+// daemonFailed reports a daemon that exited with an error, quoting the
+// error it logged.
+func daemonFailed(db string, err error) error {
+	b, _ := os.ReadFile(db + ".log")
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if msg, ok := strings.CutPrefix(lines[i], "Error: "); ok {
+			return errors.New(msg)
+		}
+	}
+	return fmt.Errorf("the qt daemon for %s exited (%v); see %s", db, err, db+".log")
+}
+
+// localClient talks to db's daemon as actor as; a failed dial starts the
+// daemon again (it may have exited while idle).
+func localClient(db, as string) *client.Client {
+	c := client.NewUnix(sockPath(db), func() error { return ensureDaemon(db, false, false) })
+	c.Header = http.Header{api.AsHeader: {as}}
+	return c
+}
+
+// errLostElection ends a daemon that found another one serving the board.
+var errLostElection = errors.New("another daemon serves this board")
+
+// serveLocal is `qt serve --db`: the daemon for one local board. It never
+// opens a TCP listener.
+func serveLocal(ctx context.Context, db string, create bool, idle time.Duration) error {
+	db, err := canonDB(db)
+	if err != nil {
+		return err
+	}
+	syscall.Umask(0o077) // the db, its WAL and the socket: owner only
+	if !create {
+		if _, err := os.Stat(db); err != nil {
+			return fmt.Errorf("no board at %s: run qt init", db)
+		}
+	}
+	sock := sockPath(db)
+	lock, err := takeLock(db+".lock", sock)
+	if errors.Is(err, errLostElection) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer lock.Close() // releases the flock: the next daemon may start
+
+	// The lock is ours, so a socket file left behind is stale.
+	if _, err := os.Lstat(sock); err == nil {
+		if _, err := getInfo(sock); err == nil {
+			return nil
+		}
+		_ = os.Remove(sock)
+	}
+	started := time.Now().UTC()
+	_ = lock.Truncate(0)
+	stamp, _ := json.Marshal(map[string]any{"pid": os.Getpid(), "version": version, "socket": sock})
+	_, _ = lock.WriteAt(append(stamp, '\n'), 0)
+
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	reg, err := tenant.NewRegistry(filepath.Dir(db), tenant.Options{Logger: log, Path: func(id string) string {
+		if id == localWorkspace {
+			return db
+		}
+		return ""
+	}})
+	if err != nil {
+		return err
+	}
+	defer reg.Close()
+	// Open now: migrations run here, once per daemon start, under the lock.
+	if _, err := reg.Get(ctx, localWorkspace); err != nil {
+		return err
+	}
+
+	svc := &api.Service{Reg: reg}
+	mcp.Version = version
+	srv := &api.Server{Svc: svc, Log: log, MCP: mcp.Handler(svc, log), Version: version}
+	stop := make(chan struct{})
+	var stopOnce sync.Once
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /local/info", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(daemonInfo{Version: version, PID: os.Getpid(), DB: db, Started: started})
+	})
+	mux.HandleFunc("POST /local/shutdown", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		stopOnce.Do(func() { close(stop) })
+	})
+	mux.Handle("/", srv.LocalHandler(localWorkspace, fallbackActor()))
+	act := &activity{last: time.Now()}
+
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		return err
+	}
+	base, cancelBase := context.WithCancel(context.Background())
+	defer cancelBase()
+	hs := &http.Server{Handler: act.wrap(mux), ReadHeaderTimeout: 10 * time.Second,
+		BaseContext: func(net.Listener) context.Context { return base }}
+	hs.RegisterOnShutdown(func() { time.AfterFunc(time.Second, cancelBase) })
+	errc := make(chan error, 1)
+	go func() { errc <- hs.Serve(ln) }()
+	log.Info("daemon ready", "db", db, "socket", sock, "version", version, "pid", os.Getpid())
+
+	sig, stopSig := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stopSig()
+	tick := time.NewTicker(min(max(idle/4, 10*time.Millisecond), 30*time.Second))
+	defer tick.Stop()
+	why := ""
+wait:
+	for {
+		select {
+		case <-sig.Done():
+			why = "signal"
+			break wait
+		case <-stop:
+			why = "asked to stop"
+			break wait
+		case err := <-errc:
+			log.Error("listener failed", "err", err)
+			why = "listener failed"
+			break wait
+		case <-tick.C:
+			if act.idleFor() >= idle {
+				why = "idle"
+				break wait
+			}
+		}
+	}
+	log.Info("daemon stopping", "why", why)
+	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = hs.Shutdown(sctx) // closes the listener, which removes the socket
+	return nil
+}
+
+// takeLock elects this process as the board's daemon: an exclusive flock
+// on the lock file. When another process holds it, wait while it starts or
+// stops; if it answers on the socket, it is the daemon (errLostElection).
+func takeLock(path, sock string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			return f, nil
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			f.Close()
+			return nil, err
+		}
+		if _, err := getInfo(sock); err == nil {
+			f.Close()
+			return nil, errLostElection
+		}
+		if time.Now().After(deadline) {
+			b, _ := io.ReadAll(io.LimitReader(f, 512))
+			f.Close()
+			return nil, fmt.Errorf("%s is held (%s) but nothing answers on %s", path, bytes.TrimSpace(b), sock)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// lockFree reports that no daemon holds db's lock.
+func lockFree(db string) bool {
+	f, err := os.OpenFile(db+".lock", os.O_RDWR, 0)
+	if err != nil {
+		return true
+	}
+	defer f.Close()
+	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		return false
+	}
+	syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	return true
+}
+
+// fallbackActor names requests that carry no X-QT-As: the daemon's user.
+func fallbackActor() string {
+	if u := strings.ToLower(os.Getenv("USER")); u != "" {
+		return u
+	}
+	return localWorkspace
+}
+
+// activity tracks requests in flight and when the last one ended, for the
+// idle exit. A watch stream or a long poll is in flight while it lasts.
+type activity struct {
+	mu       sync.Mutex
+	inflight int
+	last     time.Time
+}
+
+func (a *activity) wrap(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a.mu.Lock()
+		a.inflight++
+		a.mu.Unlock()
+		defer func() {
+			a.mu.Lock()
+			a.inflight--
+			a.last = time.Now()
+			a.mu.Unlock()
+		}()
+		h.ServeHTTP(w, r)
+	})
+}
+
+func (a *activity) idleFor() time.Duration {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.inflight > 0 {
+		return 0
+	}
+	return time.Since(a.last)
+}

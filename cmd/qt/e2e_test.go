@@ -35,7 +35,8 @@ func qtIn(t *testing.T, dir string, env []string, stdin string, args ...string) 
 	t.Helper()
 	cmd := exec.Command(os.Args[0], args...)
 	cmd.Dir = dir
-	cmd.Env = append(append(os.Environ(), "QT_TEST_MAIN=1"), env...)
+	// GORACE: a race-built binary otherwise sleeps a second at exit.
+	cmd.Env = append(append(os.Environ(), "QT_TEST_MAIN=1", "GORACE=atexit_sleep_ms=0"), env...)
 	cmd.Stdin = strings.NewReader(stdin)
 	var o, e bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &o, &e

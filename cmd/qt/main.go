@@ -28,43 +28,31 @@ import (
 
 var version = "dev"
 
-type config struct {
-	URL   string `json:"url"`
-	Token string `json:"token"`
-}
-
 var (
-	cfg       config
 	noReplica bool
 	asJSON    bool
 )
 
-func loadConfig() error {
-	g, err := loadGlobal()
+// loadTarget resolves the board for commands that talk to one.
+func loadTarget(cmd *cobra.Command) error {
+	switch cmd.Name() {
+	case "help", "completion", cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd:
+		return nil
+	}
+	t, err := resolveTarget()
 	if err != nil {
 		return err
 	}
-	if l := g.login(); l != nil {
-		cfg = config{URL: l.URL, Token: l.Token}
-	}
-	if v := os.Getenv("QT_URL"); v != "" {
-		cfg.URL = v
-	}
-	if v := os.Getenv("QT_TOKEN"); v != "" {
-		cfg.Token = v
-	}
-	if cfg.URL == "" || cfg.Token == "" {
-		return errNotLoggedIn
-	}
+	tgt = t
 	return nil
 }
 
-func server() *client.Client { return client.New(cfg.URL, cfg.Token) }
+func server() *client.Client { return tgt.client() }
 
 // reader prefers a fresh local replica (zero network RTT) for reads.
 func reader() *client.Client {
 	if !noReplica {
-		_, sock := replica.Paths(cfg.URL, cfg.Token)
+		_, sock := replica.Paths(tgt.url, tgt.token)
 		if c := replica.LocalClient(sock, time.Minute); c != nil {
 			return c
 		}
@@ -82,8 +70,9 @@ func main() {
 	}
 	root := &cobra.Command{
 		Use: "qt", Short: "quick-ticket CLI", Version: version, SilenceUsage: true,
-		PersistentPreRunE: func(*cobra.Command, []string) error { return loadConfig() },
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error { return loadTarget(cmd) },
 	}
+	root.PersistentFlags().BoolVar(&globalFlag, "global", false, "use the global login (qt auth login)")
 	root.PersistentFlags().BoolVar(&noReplica, "no-replica", false, "always read from the server (read-your-writes)")
 	root.PersistentFlags().BoolVar(&asJSON, "json", false, "print raw JSON")
 	root.AddCommand(meCmd(), claimCmd(), getCmd(), lsCmd(), newCmd(), editCmd(),
@@ -96,7 +85,7 @@ func main() {
 		simpleGet("vocab", "/v1/vocabulary", "Projects, statuses, labels and settings"),
 		simpleGet("stats", "/v1/stats", "Workspace counts: by status, ready, blocked, leased"),
 		historyCmd(),
-		syncCmd(), skillCmd(), authCmd())
+		syncCmd(), skillCmd(), authCmd(), configCmd())
 	root.AddCommand(serverCmds()...)
 	if err := root.Execute(); err != nil {
 		os.Exit(1)
@@ -146,18 +135,33 @@ func projectsCmd() *cobra.Command {
 
 func claimCmd() *cobra.Command {
 	var r client.ClaimRequest
-	cmd := &cobra.Command{Use: "claim [id...]", Short: "Atomically lease the next claimable ticket, or every given id (all or none)", RunE: func(cmd *cobra.Command, a []string) error {
+	var next, all bool
+	nextFlags := []string{"project", "all-projects", "status", "label", "assignee", "parent"}
+	cmd := &cobra.Command{Use: "claim [id...]", Short: "Lease the given tickets (all or none), else the branch's ticket, else (or with --next) the next claimable one", RunE: func(cmd *cobra.Command, a []string) error {
+		for _, f := range nextFlags {
+			next = next || cmd.Flags().Changed(f)
+		}
+		if len(a) == 0 && !next {
+			if id, err := ticketArg(nil); err == nil {
+				a = []string{id}
+			}
+		}
 		if len(a) == 0 {
+			if r.Project == "" && !all {
+				r.Project = tgt.project
+			}
 			return call(server(), "POST", "/v1/claim", r)
 		}
-		for _, f := range []string{"project", "status", "label", "assignee", "parent"} {
+		for _, f := range append(nextFlags, "next") {
 			if cmd.Flags().Changed(f) {
 				return fmt.Errorf("--%s applies only to qt claim without ids", f)
 			}
 		}
 		return call(server(), "POST", "/v1/tickets/claim", client.ClaimIDsRequest{IDs: a, TTL: r.TTL})
 	}}
-	cmd.Flags().StringVar(&r.Project, "project", "", "only this project's tickets (its prefix)")
+	cmd.Flags().BoolVar(&next, "next", false, "claim the next claimable ticket even on a branch named after one")
+	cmd.Flags().BoolVar(&all, "all-projects", false, "claim from every project, not just the default one")
+	cmd.Flags().StringVar(&r.Project, "project", "", "only this project's tickets (its prefix; default: the repo's or login's project)")
 	cmd.Flags().StringVar(&r.Status, "status", "", "stage queue (default: ready status)")
 	cmd.Flags().StringSliceVarP(&r.Labels, "label", "l", nil, "required labels (key:* allowed)")
 	cmd.Flags().StringVar(&r.Assignee, "assignee", "", "me, - (unassigned) or a name")
@@ -168,8 +172,12 @@ func claimCmd() *cobra.Command {
 
 func getCmd() *cobra.Command {
 	var fields string
-	cmd := &cobra.Command{Use: "get <id>", Short: "Show a ticket", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
-		return call(reader(), "GET", "/v1/tickets/"+a[0]+"?fields="+url.QueryEscape(fields), nil)
+	cmd := &cobra.Command{Use: "get [id]", Short: "Show a ticket (default: the one the branch is named after)", Args: cobra.MaximumNArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+		id, err := ticketArg(a)
+		if err != nil {
+			return err
+		}
+		return call(reader(), "GET", "/v1/tickets/"+id+"?fields="+url.QueryEscape(fields), nil)
 	}}
 	cmd.Flags().StringVarP(&fields, "fields", "f", "all", "fields: all, default, +body, +comments, ...")
 	return cmd
@@ -178,7 +186,7 @@ func getCmd() *cobra.Command {
 func lsCmd() *cobra.Command {
 	v := url.Values{}
 	var statuses, labels, categories []string
-	var ready, blocked bool
+	var ready, blocked, all bool
 	var project, assignee, parent, text, order, fields, cursor string
 	var limit int
 	cmd := &cobra.Command{Use: "ls", Short: "List tickets", RunE: func(cmd *cobra.Command, _ []string) error {
@@ -201,6 +209,9 @@ func lsCmd() *cobra.Command {
 			if val != "" {
 				v.Set(k, val)
 			}
+		}
+		if project == "" && !all {
+			project = tgt.project
 		}
 		set("project", project)
 		set("assignee", assignee)
@@ -247,7 +258,8 @@ func lsCmd() *cobra.Command {
 		return nil
 	}}
 	f := cmd.Flags()
-	f.StringVar(&project, "project", "", "only this project's tickets (its prefix)")
+	f.StringVar(&project, "project", "", "only this project's tickets (its prefix; default: the repo's or login's project)")
+	f.BoolVar(&all, "all-projects", false, "every project, not just the default one")
 	f.StringSliceVarP(&statuses, "status", "s", nil, "status names")
 	f.StringSliceVarP(&labels, "label", "l", nil, "labels (all must match; key:* allowed)")
 	f.StringSliceVar(&categories, "category", nil, "todo, active, done, cancelled")
@@ -292,6 +304,9 @@ func newCmd() *cobra.Command {
 				in[k] = v
 			}
 		}
+		if project == "" {
+			project = tgt.project
+		}
 		put("project", project, project != "")
 		put("body", b, b != "")
 		put("status", status, status != "")
@@ -303,7 +318,7 @@ func newCmd() *cobra.Command {
 		return call(server(), "POST", "/v1/tickets", in)
 	}}
 	f := cmd.Flags()
-	f.StringVar(&project, "project", "", "project prefix (required when there are several)")
+	f.StringVar(&project, "project", "", "project prefix (default: the repo's or login's project; required when there are several and no default)")
 	f.StringVarP(&body, "body", "b", "", "body (markdown)")
 	f.StringVar(&bodyFile, "body-file", "", "read body from file (- for stdin)")
 	f.StringVar(&status, "status", "", "initial status")
@@ -374,12 +389,16 @@ func editCmd() *cobra.Command {
 func transitionCmd(use, short string) *cobra.Command {
 	path := map[string]string{"advance": "advance", "done": "complete"}[use]
 	var to string
-	cmd := &cobra.Command{Use: use + " <id>", Short: short, Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+	cmd := &cobra.Command{Use: use + " [id]", Short: short, Args: cobra.MaximumNArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+		id, err := ticketArg(a)
+		if err != nil {
+			return err
+		}
 		var in any
 		if to != "" {
 			in = map[string]string{"to": to}
 		}
-		return call(server(), "POST", "/v1/tickets/"+a[0]+"/"+path, in)
+		return call(server(), "POST", "/v1/tickets/"+id+"/"+path, in)
 	}}
 	if use == "advance" {
 		cmd.Flags().StringVar(&to, "to", "", "target status (default: the next one)")
@@ -388,20 +407,32 @@ func transitionCmd(use, short string) *cobra.Command {
 }
 
 func releaseCmd() *cobra.Command {
-	return &cobra.Command{Use: "release <id>", Short: "Give up your lease", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
-		return call(server(), "POST", "/v1/tickets/"+a[0]+"/release", nil)
+	return &cobra.Command{Use: "release [id]", Short: "Give up your lease", Args: cobra.MaximumNArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+		id, err := ticketArg(a)
+		if err != nil {
+			return err
+		}
+		return call(server(), "POST", "/v1/tickets/"+id+"/release", nil)
 	}}
 }
 
 func heartbeatCmd() *cobra.Command {
-	return &cobra.Command{Use: "heartbeat <id>", Short: "Extend your lease by its own length (the ttl it was claimed with)", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
-		return call(server(), "POST", "/v1/tickets/"+a[0]+"/heartbeat", nil)
+	return &cobra.Command{Use: "heartbeat [id]", Short: "Extend your lease by its own length (the ttl it was claimed with)", Args: cobra.MaximumNArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+		id, err := ticketArg(a)
+		if err != nil {
+			return err
+		}
+		return call(server(), "POST", "/v1/tickets/"+id+"/heartbeat", nil)
 	}}
 }
 
 func commentCmd() *cobra.Command {
-	return &cobra.Command{Use: "comment <id> <text>", Short: "Add a comment", Args: cobra.ExactArgs(2), RunE: func(_ *cobra.Command, a []string) error {
-		return call(server(), "POST", "/v1/tickets/"+a[0]+"/comments", map[string]string{"body": a[1]})
+	return &cobra.Command{Use: "comment [id] <text>", Short: "Add a comment (default ticket: the one the branch is named after)", Args: cobra.RangeArgs(1, 2), RunE: func(_ *cobra.Command, a []string) error {
+		id, err := ticketArg(a[:len(a)-1])
+		if err != nil {
+			return err
+		}
+		return call(server(), "POST", "/v1/tickets/"+id+"/comments", map[string]string{"body": a[len(a)-1]})
 	}}
 }
 
@@ -606,7 +637,7 @@ func batchCmd() *cobra.Command {
 func syncCmd() *cobra.Command {
 	return &cobra.Command{Use: "sync", Short: "Run a local replica; reads (get, ls, plan) then skip the network", RunE: func(*cobra.Command, []string) error {
 		log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-		cache, sock := replica.Paths(cfg.URL, cfg.Token)
+		cache, sock := replica.Paths(tgt.url, tgt.token)
 		r, err := replica.Open(server(), cache, log)
 		if err != nil {
 			return err

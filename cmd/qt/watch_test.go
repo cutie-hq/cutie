@@ -44,9 +44,9 @@ func watchEnv(t *testing.T) (agent, fred *client.Client) {
 	}
 	srv := httptest.NewServer((&api.Server{Svc: svc}).Handler())
 	t.Cleanup(func() { srv.Close(); reg.Close(); ctl.Close() })
-	prev := cfg
-	cfg = config{URL: srv.URL, Token: agentTok}
-	t.Cleanup(func() { cfg = prev })
+	prev := tgt
+	tgt = &target{url: srv.URL, token: agentTok}
+	t.Cleanup(func() { tgt = prev })
 	agent, fred = client.New(srv.URL, agentTok), client.New(srv.URL, fredTok)
 	if _, err := agent.Create(context.Background(), map[string]any{"title": "t"}); err != nil {
 		t.Fatal(err)
@@ -124,9 +124,9 @@ func TestWatchCursorReset(t *testing.T) {
 func TestWatchUnreachable(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close()
-	prev := cfg
-	cfg = config{URL: srv.URL, Token: "qt_x"}
-	t.Cleanup(func() { cfg = prev })
+	prev := tgt
+	tgt = &target{url: srv.URL, token: "qt_x"}
+	t.Cleanup(func() { tgt = prev })
 	_, errOut, err := runWatch("--since", "5", "--once", "--timeout", "500ms")
 	if err == nil || strings.Contains(errOut, "next:") {
 		t.Fatalf("want an error and no cursor, got %q %v", errOut, err)

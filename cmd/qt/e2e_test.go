@@ -1,0 +1,176 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The e2e tests run qt as separate processes: the test binary re-executes
+// itself with QT_TEST_MAIN=1 and runs main(), so a daemon it starts
+// (os.Executable) is this binary too. QT_TEST_VERSION stands in for the
+// build stamp.
+func TestMain(m *testing.M) {
+	if os.Getenv("QT_TEST_MAIN") == "1" {
+		if v := os.Getenv("QT_TEST_VERSION"); v != "" {
+			version = v
+		}
+		main()
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// result is one qt run.
+type result struct {
+	out, err string
+	code     int
+}
+
+// qtIn runs qt in dir with extra environment (KEY=value) and stdin.
+func qtIn(t *testing.T, dir string, env []string, stdin string, args ...string) result {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], args...)
+	cmd.Dir = dir
+	cmd.Env = append(append(os.Environ(), "QT_TEST_MAIN=1"), env...)
+	cmd.Stdin = strings.NewReader(stdin)
+	var o, e bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &o, &e
+	err := cmd.Run()
+	r := result{out: o.String(), err: e.String()}
+	if ee, ok := err.(*exec.ExitError); ok {
+		r.code = ee.ExitCode()
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// ok fails the test unless r exited 0.
+func (r result) ok(t *testing.T, what string) result {
+	t.Helper()
+	if r.code != 0 {
+		t.Fatalf("%s: exit %d\nstdout: %s\nstderr: %s", what, r.code, r.out, r.err)
+	}
+	return r
+}
+
+// git runs git in dir.
+func git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main"}, args...)...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// newRepo is a git repo with one commit and, when remote is set, an origin.
+func newRepo(t *testing.T, remote string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "repo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir, _ = filepath.EvalSymlinks(dir)
+	git(t, dir, "init", "-q")
+	git(t, dir, "commit", "-q", "--allow-empty", "-m", "init")
+	if remote != "" {
+		git(t, dir, "remote", "add", "origin", remote)
+	}
+	return dir
+}
+
+// Hosted: log in, map the repo to a project, and the CLI defaults to it;
+// a worktree of the repo shares the mapping, and a branch named after a
+// ticket supplies the id.
+func TestHostedRepoProject(t *testing.T) {
+	srvURL, tok := hostedEnv(t)
+	repo := newRepo(t, "git@Git.Example.com:team/app.git")
+	qtIn(t, repo, nil, tok, "auth", "login", "--url", srvURL, "--token-stdin").ok(t, "login")
+	if r := qtIn(t, repo, nil, "", "config", "set", "project", "ops").ok(t, "set project"); r.out != "git.example.com/team/app → project OPS\n" {
+		t.Fatalf("set project: %q", r.out)
+	}
+	qtIn(t, repo, nil, "", "new", "first").ok(t, "new")
+	if r := qtIn(t, repo, nil, "", "new", "--project", "T", "other").ok(t, "new T"); !strings.Contains(r.out, `"T-1"`) {
+		t.Fatalf("new --project T: %s", r.out)
+	}
+	if r := qtIn(t, repo, nil, "", "ls").ok(t, "ls"); !strings.Contains(r.out, "OPS-1") || strings.Contains(r.out, "T-1") {
+		t.Fatalf("ls: %s", r.out)
+	}
+	if r := qtIn(t, repo, nil, "", "ls", "--all-projects").ok(t, "ls all"); !strings.Contains(r.out, "OPS-1") || !strings.Contains(r.out, "T-1") {
+		t.Fatalf("ls --all-projects: %s", r.out)
+	}
+	if r := qtIn(t, repo, nil, "", "claim").ok(t, "claim"); !strings.Contains(r.out, `"OPS-1"`) {
+		t.Fatalf("claim: %s", r.out)
+	}
+	if r := qtIn(t, repo, nil, "", "config", "show").ok(t, "show"); !strings.Contains(r.out, "project  OPS (repo git.example.com/team/app)") {
+		t.Fatalf("config show: %s", r.out)
+	}
+
+	// A worktree on a ticket branch: same repo identity, id from the branch.
+	wt := filepath.Join(filepath.Dir(repo), "wt")
+	git(t, repo, "worktree", "add", "-q", "-b", "t-1-other", wt)
+	if r := qtIn(t, wt, nil, "", "get", "-f", "id,title").ok(t, "get"); !strings.Contains(r.out, `"title": "other"`) || r.err != "(T-1 from branch t-1-other)\n" {
+		t.Fatalf("get from branch: %q %q", r.out, r.err)
+	}
+	if r := qtIn(t, wt, nil, "", "claim").ok(t, "claim branch"); !strings.Contains(r.out, `"T-1"`) {
+		t.Fatalf("claim from branch: %s", r.out)
+	}
+	qtIn(t, wt, nil, "", "comment", "from the branch").ok(t, "comment")
+	if r := qtIn(t, wt, nil, "", "claim", "--next").ok(t, "claim --next"); !strings.Contains(r.out, `"ticket": null`) {
+		t.Fatalf("claim --next (OPS has nothing left): %s", r.out)
+	}
+	if r := qtIn(t, wt, nil, "", "claim", "T-1", "--label", "x"); r.code == 0 || !strings.Contains(r.err, "--label applies only to qt claim without ids") {
+		t.Fatalf("ids with a filter: %+v", r)
+	}
+	// QT_URL/QT_TOKEN still win, and a bad login says how to log in.
+	if r := qtIn(t, repo, []string{"QT_TOKEN=qt_bogus"}, "", "me"); r.code == 0 || !strings.Contains(r.err, "unauthorized") {
+		t.Fatalf("QT_TOKEN override: %+v", r)
+	}
+	qtIn(t, repo, nil, "", "auth", "logout").ok(t, "logout")
+	if r := qtIn(t, repo, nil, "", "me"); r.code == 0 || !strings.Contains(r.err, "qt auth login") {
+		t.Fatalf("logged out: %+v", r)
+	}
+}
+
+func TestNormalizeRemote(t *testing.T) {
+	for _, in := range []string{
+		"git@Host.example.com:a/b.git",
+		"https://host.example.com/a/b",
+		"https://user@host.example.com/a/b.git/",
+		"ssh://git@host.example.com:2222/a/b",
+		"ssh://git@HOST.example.com/a/b.git",
+	} {
+		if got := normalizeRemote(in); got != "host.example.com/a/b" {
+			t.Errorf("normalizeRemote(%q) = %q", in, got)
+		}
+	}
+	if got := normalizeRemote("/srv/git/app.git"); got != "/srv/git/app" {
+		t.Errorf("path remote: %q", got)
+	}
+}
+
+func TestBranchID(t *testing.T) {
+	for branch, want := range map[string]string{
+		"t-65-pinnable-labels": "T-65",
+		"OPS-7":                "OPS-7",
+		"auth2-12-x":           "AUTH2-12",
+		"main":                 "",
+		"fix-login":            "",
+		"t-65x":                "",
+	} {
+		got := ""
+		if m := branchID.FindStringSubmatch(branch); m != nil {
+			got = strings.ToUpper(m[1]) + "-" + m[2]
+		}
+		if got != want {
+			t.Errorf("%s: got %q, want %q", branch, got, want)
+		}
+	}
+}

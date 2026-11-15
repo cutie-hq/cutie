@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -491,5 +492,23 @@ func TestSearchCap(t *testing.T) {
 	}
 	if hits, err := db.Search(ctx, "common even"); err != nil || hits.GetCardinality() != (SearchCap+1)/2 {
 		t.Fatalf("narrower term: %v hits, %v", hits.GetCardinality(), err)
+	}
+}
+
+// A database a newer qt migrated is refused with an upgrade hint, not
+// opened on a schema this binary doesn't know.
+func TestOpenRefusesNewerSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "w.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	latest, _ := latestMigration()
+	if _, err := db.w.Exec(`PRAGMA user_version = ` + strconv.Itoa(latest+1)); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if _, err := Open(path); err == nil || !strings.Contains(err.Error(), "upgrade qt") {
+		t.Fatalf("want an upgrade error, got %v", err)
 	}
 }

@@ -24,6 +24,9 @@ type Client struct {
 	BaseURL string
 	Token   string
 	HTTP    *http.Client
+	// Header is sent with every request, the watch stream included (a
+	// local board's X-QT-As, for one).
+	Header http.Header
 }
 
 // New returns a client with a pooled, keep-alive transport.
@@ -37,6 +40,42 @@ func New(baseURL, token string) *Client {
 		IdleConnTimeout:     90 * time.Second,
 	}
 	return &Client{BaseURL: strings.TrimRight(baseURL, "/"), Token: token, HTTP: &http.Client{Transport: tr}}
+}
+
+// NewUnix returns a client for a server on a Unix socket (a local board's
+// daemon). When a dial fails and redial is set, it runs redial (start the
+// daemon again) and dials once more: only a dial is retried, so a request
+// is never sent twice.
+func NewUnix(socket string, redial func() error) *Client {
+	dial := func(ctx context.Context) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "unix", socket)
+	}
+	tr := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			c, err := dial(ctx)
+			if err != nil && redial != nil {
+				if rerr := redial(); rerr != nil {
+					return nil, rerr
+				}
+				return dial(ctx)
+			}
+			return c, err
+		},
+		MaxIdleConns:    16,
+		IdleConnTimeout: 30 * time.Second,
+	}
+	return &Client{BaseURL: "http://qt", HTTP: &http.Client{Transport: tr}}
+}
+
+// setHeaders adds the token and the client's fixed headers.
+func (c *Client) setHeaders(req *http.Request) {
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	for k, v := range c.Header {
+		req.Header[k] = v
+	}
 }
 
 // Error is an API error response.
@@ -101,9 +140,7 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any, opt .
 	if err != nil {
 		return err
 	}
-	if c.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.Token)
-	}
+	c.setHeaders(req)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -292,7 +329,7 @@ func (c *Client) stream(ctx context.Context, query url.Values, at func(uint64), 
 	if err != nil {
 		return false, err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
+	c.setHeaders(req)
 	res, err := c.HTTP.Do(req)
 	if err != nil {
 		return false, err

@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -41,12 +40,12 @@ var (
 )
 
 func loadConfig() error {
-	if dir, err := os.UserConfigDir(); err == nil {
-		if b, err := os.ReadFile(filepath.Join(dir, "qt", "config.json")); err == nil {
-			if err := json.Unmarshal(b, &cfg); err != nil {
-				return fmt.Errorf("config: %w", err)
-			}
-		}
+	g, err := loadGlobal()
+	if err != nil {
+		return err
+	}
+	if l := g.login(); l != nil {
+		cfg = config{URL: l.URL, Token: l.Token}
 	}
 	if v := os.Getenv("QT_URL"); v != "" {
 		cfg.URL = v
@@ -55,7 +54,7 @@ func loadConfig() error {
 		cfg.Token = v
 	}
 	if cfg.URL == "" || cfg.Token == "" {
-		return errors.New("set QT_URL and QT_TOKEN (or ~/.config/qt/config.json with url and token)")
+		return errNotLoggedIn
 	}
 	return nil
 }
@@ -97,7 +96,7 @@ func main() {
 		simpleGet("vocab", "/v1/vocabulary", "Projects, statuses, labels and settings"),
 		simpleGet("stats", "/v1/stats", "Workspace counts: by status, ready, blocked, leased"),
 		historyCmd(),
-		syncCmd(), skillCmd())
+		syncCmd(), skillCmd(), authCmd())
 	root.AddCommand(serverCmds()...)
 	if err := root.Execute(); err != nil {
 		os.Exit(1)

@@ -1,0 +1,300 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/spf13/cobra"
+	"golang.org/x/term"
+
+	"github.com/brendanstennett/quick-ticket/internal/client"
+)
+
+// errNotLoggedIn is qt auth get (and anything hosted) with no login.
+var errNotLoggedIn = errors.New("not logged in: run qt auth login (or set QT_URL and QT_TOKEN)")
+
+func authCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "auth",
+		Short: "Log in to a quick-ticket server (the global login used outside local boards)",
+		// These manage the login itself, so they need no resolved board.
+		PersistentPreRunE: func(*cobra.Command, []string) error { return nil },
+	}
+	cmd.AddCommand(authLoginCmd(), authLogoutCmd(), authGetCmd())
+	return cmd
+}
+
+// me is GET /v1/me.
+type me struct {
+	Principal string `json:"principal"`
+	Workspace string `json:"workspace"`
+	Scope     string `json:"scope"`
+}
+
+// isTTY reports whether r is an interactive terminal.
+func isTTY(r io.Reader) bool {
+	f, ok := r.(*os.File)
+	return ok && term.IsTerminal(int(f.Fd()))
+}
+
+// prompter asks questions on stderr and reads answers from stdin.
+type prompter struct {
+	in  io.Reader
+	br  *bufio.Reader
+	out io.Writer
+}
+
+func newPrompter(cmd *cobra.Command) *prompter {
+	return &prompter{in: cmd.InOrStdin(), br: bufio.NewReader(cmd.InOrStdin()), out: cmd.ErrOrStderr()}
+}
+
+// line asks for a value; an empty answer keeps def.
+func (p *prompter) line(q, def string) string {
+	if def != "" {
+		fmt.Fprintf(p.out, "%s [%s]: ", q, def)
+	} else {
+		fmt.Fprintf(p.out, "%s: ", q)
+	}
+	s, _ := p.br.ReadString('\n')
+	if s = strings.TrimSpace(s); s == "" {
+		return def
+	}
+	return s
+}
+
+// secret asks for a value without echoing it.
+func (p *prompter) secret(q string) (string, error) {
+	fmt.Fprintf(p.out, "%s: ", q)
+	f, ok := p.in.(*os.File)
+	if !ok {
+		return "", errors.New("no terminal to read the token from: pass --token or --token-stdin")
+	}
+	b, err := term.ReadPassword(int(f.Fd()))
+	fmt.Fprintln(p.out)
+	return strings.TrimSpace(string(b)), err
+}
+
+// yes asks a yes/no question; only y/yes agrees.
+func (p *prompter) yes(q string) bool {
+	switch strings.ToLower(p.line(q+" [y/N]", "")) {
+	case "y", "yes":
+		return true
+	}
+	return false
+}
+
+// checkProject resolves prefix (any case) to the board's project prefix.
+func checkProject(c *client.Client, prefix string) (string, error) {
+	var out struct {
+		Projects []struct {
+			Prefix string `json:"prefix"`
+		} `json:"projects"`
+	}
+	if err := c.Do(context.Background(), "GET", "/v1/projects", nil, &out); err != nil {
+		return "", err
+	}
+	var have []string
+	for _, p := range out.Projects {
+		if strings.EqualFold(p.Prefix, prefix) {
+			return p.Prefix, nil
+		}
+		have = append(have, p.Prefix)
+	}
+	if len(have) == 0 {
+		return "", fmt.Errorf("no project %q: this board has no projects yet", prefix)
+	}
+	return "", fmt.Errorf("no project %q (projects: %s)", prefix, strings.Join(have, ", "))
+}
+
+func normalizeURL(raw string) (string, error) {
+	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", fmt.Errorf("server URL %q: want http(s)://host[:port]", raw)
+	}
+	return raw, nil
+}
+
+func authLoginCmd() *cobra.Command {
+	var srvURL, token, project string
+	var tokenStdin bool
+	cmd := &cobra.Command{
+		Use:   "login",
+		Short: "Save a server URL and token (checked first), and optionally a default project",
+		Long: `Saves the login in the user's qt config (~/.config/qt/config.json, mode 0600)
+after checking the token against the server and the project against its
+projects. Prompts for what the flags leave out when run in a terminal.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			g, err := loadGlobal()
+			if err != nil {
+				return err
+			}
+			p := newPrompter(cmd)
+			tty := isTTY(cmd.InOrStdin()) && !tokenStdin
+			def := ""
+			if l := g.login(); l != nil {
+				def = l.URL
+			}
+			if srvURL == "" {
+				if !tty {
+					return errors.New("--url is required (no terminal to ask on)")
+				}
+				srvURL = p.line("Server URL", def)
+			}
+			if srvURL, err = normalizeURL(srvURL); err != nil {
+				return err
+			}
+			switch {
+			case tokenStdin:
+				b, err := io.ReadAll(cmd.InOrStdin())
+				if err != nil {
+					return err
+				}
+				token = strings.TrimSpace(string(b))
+			case token == "" && tty:
+				if token, err = p.secret("Token (qt_..., not echoed)"); err != nil {
+					return err
+				}
+			}
+			if token == "" {
+				return errors.New("no token: pass --token or --token-stdin")
+			}
+			c := client.New(srvURL, token)
+			var who me
+			if err := c.Do(context.Background(), "GET", "/v1/me", nil, &who); err != nil {
+				return fmt.Errorf("checking the token at %s: %w", srvURL, err)
+			}
+			if !cmd.Flags().Changed("project") && tty {
+				project = p.line("Default project prefix (optional)", "")
+			}
+			if project != "" {
+				if project, err = checkProject(c, project); err != nil {
+					return err
+				}
+			}
+			g.setLogin(&login{URL: srvURL, Token: token, Project: project})
+			if err := saveGlobal(g); err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			fmt.Fprintf(out, "Logged in to %s as %s (workspace %s, scope %s)", srvURL, who.Principal, who.Workspace, who.Scope)
+			if project != "" {
+				fmt.Fprintf(out, "; default project %s", project)
+			}
+			fmt.Fprintln(out)
+			return nil
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&srvURL, "url", "", "server URL, e.g. https://qt.example.com")
+	f.StringVar(&token, "token", "", "API token (prefer --token-stdin: flags show up in ps and shell history)")
+	f.BoolVar(&tokenStdin, "token-stdin", false, "read the token from stdin")
+	f.StringVar(&project, "project", "", "default project prefix for repos with no mapping")
+	cmd.MarkFlagsMutuallyExclusive("token", "token-stdin")
+	return cmd
+}
+
+func authLogoutCmd() *cobra.Command {
+	return &cobra.Command{
+		Use: "logout", Short: "Forget the saved login (the token is not revoked on the server)", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			g, err := loadGlobal()
+			if err != nil {
+				return err
+			}
+			l := g.login()
+			if l == nil {
+				return errNotLoggedIn
+			}
+			delete(g.Logins, defaultLoginName)
+			if err := saveGlobal(g); err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Logged out of %s. The token still works until an admin revokes it.\n", l.URL)
+			if os.Getenv("QT_TOKEN") != "" {
+				fmt.Fprintln(cmd.ErrOrStderr(), "(QT_TOKEN is still set in this environment)")
+			}
+			return nil
+		},
+	}
+}
+
+// maskToken keeps enough of a token to tell tokens apart: qt_abcd…wxyz.
+func maskToken(t string) string {
+	body, ok := strings.CutPrefix(t, "qt_")
+	if !ok {
+		return "…"
+	}
+	if len(body) < 12 {
+		return "qt_…"
+	}
+	return "qt_" + body[:4] + "…" + body[len(body)-4:]
+}
+
+func authGetCmd() *cobra.Command {
+	return &cobra.Command{
+		Use: "get", Short: "Show the login: URL, principal, workspace, scope, default project and the masked token", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			g, err := loadGlobal()
+			if err != nil {
+				return err
+			}
+			l := login{}
+			if s := g.login(); s != nil {
+				l = *s
+			}
+			var notes []string
+			if v := os.Getenv("QT_URL"); v != "" {
+				l.URL, notes = v, append(notes, "url from QT_URL")
+			}
+			if v := os.Getenv("QT_TOKEN"); v != "" {
+				l.Token, notes = v, append(notes, "token from QT_TOKEN")
+			}
+			if l.URL == "" || l.Token == "" {
+				return errNotLoggedIn
+			}
+			var who me
+			callErr := client.New(l.URL, l.Token).Do(context.Background(), "GET", "/v1/me", nil, &who)
+			if asJSON {
+				out := map[string]string{"url": l.URL, "token": maskToken(l.Token)}
+				for k, v := range map[string]string{"principal": who.Principal, "workspace": who.Workspace, "scope": who.Scope, "project": l.Project} {
+					if v != "" {
+						out[k] = v
+					}
+				}
+				b, _ := json.Marshal(out)
+				fmt.Fprintln(cmd.OutOrStdout(), string(b))
+			} else {
+				tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
+				row := func(k, v string) {
+					if v != "" {
+						fmt.Fprintf(tw, "%s\t%s\n", k, v)
+					}
+				}
+				row("url", l.URL)
+				row("principal", who.Principal)
+				row("workspace", who.Workspace)
+				row("scope", who.Scope)
+				row("project", l.Project)
+				row("token", maskToken(l.Token))
+				tw.Flush()
+			}
+			if len(notes) > 0 {
+				fmt.Fprintf(cmd.ErrOrStderr(), "(%s)\n", strings.Join(notes, "; "))
+			}
+			if callErr != nil {
+				return fmt.Errorf("checking the login: %w", callErr)
+			}
+			return nil
+		},
+	}
+}

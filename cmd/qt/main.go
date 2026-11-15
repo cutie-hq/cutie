@@ -94,7 +94,7 @@ func main() {
 		simpleGet("vocab", "/v1/vocabulary", "Projects, statuses, labels and settings"),
 		simpleGet("stats", "/v1/stats", "Workspace counts: by status, ready, blocked, leased"),
 		historyCmd(),
-		syncCmd(), skillCmd(), authCmd(), configCmd(), initCmd())
+		syncCmd(), skillCmd(), authCmd(), configCmd(), initCmd(), mcpCmd())
 	root.AddCommand(serverCmds()...)
 	if err := root.Execute(); err != nil {
 		os.Exit(1)

@@ -6,7 +6,7 @@ only half-remembers?
 
 | File | What |
 |---|---|
-| `corpus/<project>.json` | 360 realistic tickets (60 per project, 241 comments), each with a `key`. Every case's target is one of these. |
+| `corpus/<project>.json` | 360 realistic tickets (60 per project, 247 comments), each with a `key`. Every case's target is one of these. |
 | `noise.json.gz` | 15,000 templated tickets that reuse the projects' vocabulary, so common words compete as they do on a real board. |
 | `cases-<writer>.json` | 360 cases per writer: a target, the kind of recollection, the recollection itself, and three queries (a first search and two fallbacks). |
 | `baseline.json` | The last recorded run (`make eval-search EVALFLAGS=-update`). The report shows deltas against it. |

@@ -1202,8 +1202,9 @@ live as ordinary store tests.
   `eval/search/README.md` describes how the data was made.
 - Each query is replayed as:
   - an agent sends it: raw text, page 1 of 50, in the default order;
-  - the web box sends it: `word*` on every word, the final text;
-  - a person types it, one keystroke at a time.
+  - the web box sends it: `word*` on every word, the final text.
+
+  The first search is also typed into the box, one keystroke at a time.
 - It also scores what-if policies straight from `tickets_fts`: BM25 order,
   and an OR fallback.
 - The report shows deltas against `eval/search/baseline.json`
@@ -1227,7 +1228,9 @@ binaries:
   three searches per writer, and lost none.
 - **T-44** changed no agent result. Agents essentially never type `*`: 1
   query in 2,160 did. In the search box, T-44 cut the share of typed
-  queries that blank the board mid-word from 69% to 52%.
+  first searches that blank the board at some keystroke from 69% to 52%.
+  On main nearly all of those (375 of 378) blank because the whole query
+  finds nothing; the other 3 blank only mid-word.
 
 The dominant failure is AND across every word. Agents type four or five
 words, so most first searches find nothing. Ranking alone doesn't help;

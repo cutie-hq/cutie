@@ -107,7 +107,7 @@ func (s *Service) Query(ctx context.Context, a model.Actor, q *QueryParams) (*en
 			// refining the search wouldn't fix it.
 			var me *model.Error
 			if errors.As(err, &me) && me.Code == model.CodeTooBroad {
-				q.Within = roaring.New()
+				q.Within, q.Ranked = roaring.New(), []uint32{} // Ranked: order=relevance is valid here
 				if verr := h.Tenant.Read(func(st *engine.State) error {
 					_, e := st.Run(&q.Query)
 					return e

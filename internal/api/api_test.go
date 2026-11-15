@@ -616,6 +616,10 @@ func TestSearchTooBroad(t *testing.T) {
 	if er := r.body["error"].(map[string]any); er["message"] == "" || er["hint"] == nil {
 		t.Fatalf("broad search error shape: %s", r.raw)
 	}
+	r = e.do(e.agent, "GET", "/v1/tickets?q=zzbroad&order=relevance", nil)
+	if r.code != 422 || r.errCode() != model.CodeTooBroad {
+		t.Fatalf("broad search, order=relevance: %d %s", r.code, r.raw)
+	}
 	// A bad filter is reported ahead of too_broad.
 	r = e.do(e.agent, "GET", "/v1/tickets?q=zzbroad&status=bogus", nil)
 	if r.code != 400 || r.errCode() != model.CodeInvalid {

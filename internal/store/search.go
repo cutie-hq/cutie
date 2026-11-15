@@ -95,18 +95,23 @@ const (
 // worth ORing: a word in no ticket adds nothing, and a word in more than
 // max(1/fallbackCommon of the tickets, the floor) only adds cost. If every
 // word that matches anything is that common, the rarest one stays. A word's
-// ticket count is its stem's in tickets_fts_v; a prefix's is the sum over
-// the stems it starts (an overcount, which is fine here). A phrase (one
-// quoted word the tokenizer splits, such as two-pass) is always kept: it is
-// specific already.
+// ticket count is its stem's in tickets_fts_v. A prefix's is the sum over
+// the stems that start with its own stem, which is what FTS5 matches
+// ("connections"* matches connect…; an overcount, which is fine here). Some
+// terms have no count and are kept: a prefix whose stem starts no stem but
+// that expandPrefixes widened with the workspace's words ("searchi"* OR
+// "searching"), a non-ASCII prefix, and a phrase (one quoted word the
+// tokenizer splits, such as two-pass), which is specific already. If they
+// are all that is kept, they must match something, or the rarest word stays
+// instead.
 func (db *DB) dropCommon(ctx context.Context, raw, terms []string) ([]string, error) {
 	var tickets int64 // max(n): deleted tickets count too, fine for a threshold
 	if err := db.r.QueryRowContext(ctx, `SELECT coalesce(max(n), 0) FROM tickets`).Scan(&tickets); err != nil {
 		return nil, err
 	}
 	limit := max(tickets/fallbackCommon, db.fallbackFloor)
-	count := make([]int64, len(raw)) // -1: always keep
-	var words []string
+	count := make([]int64, len(raw)) // -1: no count, kept
+	var words []string               // a word, or a prefix's text, to stem
 	var at []int
 	for i, t := range raw {
 		inner, prefix := strings.CutSuffix(t, `"*`)
@@ -115,23 +120,12 @@ func (db *DB) dropCommon(ctx context.Context, raw, terms []string) ([]string, er
 		}
 		inner = strings.ReplaceAll(strings.TrimPrefix(inner, `"`), `""`, `"`)
 		tokens := strings.FieldsFunc(inner, func(r rune) bool { return !isTokenRune(r) })
-		switch {
-		case len(tokens) != 1:
+		if len(tokens) != 1 || prefix && strings.ContainsFunc(tokens[0], func(r rune) bool { return r >= 0x80 }) {
 			count[i] = -1
-		case prefix:
-			p := strings.ToLower(tokens[0])
-			if strings.ContainsFunc(p, func(r rune) bool { return r >= 0x80 }) {
-				count[i] = -1
-				continue
-			}
-			hi := p[:len(p)-1] + string(p[len(p)-1]+1)
-			if err := db.r.QueryRowContext(ctx, `SELECT coalesce(sum(doc), 0) FROM tickets_fts_v WHERE term >= ? AND term < ?`, p, hi).Scan(&count[i]); err != nil {
-				return nil, err
-			}
-		default:
-			words = append(words, tokens[0])
-			at = append(at, i)
+			continue
 		}
+		words = append(words, tokens[0])
+		at = append(at, i)
 	}
 	if len(words) > 0 {
 		stems, err := stem(ctx, words)
@@ -139,13 +133,27 @@ func (db *DB) dropCommon(ctx context.Context, raw, terms []string) ([]string, er
 			return nil, err
 		}
 		for j, s := range stems {
-			err := db.r.QueryRowContext(ctx, `SELECT doc FROM tickets_fts_v WHERE term = ?`, s).Scan(&count[at[j]])
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return nil, err
+			i := at[j]
+			if !strings.HasSuffix(raw[i], "*") {
+				err := db.r.QueryRowContext(ctx, `SELECT doc FROM tickets_fts_v WHERE term = ?`, s).Scan(&count[i])
+				if err != nil && !errors.Is(err, sql.ErrNoRows) {
+					return nil, err
+				}
+				continue
+			}
+			if s != "" {
+				hi := s[:len(s)-1] + string(s[len(s)-1]+1)
+				if err := db.r.QueryRowContext(ctx, `SELECT coalesce(sum(doc), 0) FROM tickets_fts_v WHERE term >= ? AND term < ?`, s, hi).Scan(&count[i]); err != nil {
+					return nil, err
+				}
+			}
+			if count[i] == 0 && terms[i] != raw[i] {
+				count[i] = -1 // matches the words expandPrefixes added
 			}
 		}
 	}
 	var keep []string
+	counted := false // keep holds a term with a count
 	rarest := -1
 	for i, c := range count {
 		if c == 0 {
@@ -153,9 +161,21 @@ func (db *DB) dropCommon(ctx context.Context, raw, terms []string) ([]string, er
 		}
 		if c < 0 || c <= limit {
 			keep = append(keep, terms[i])
+			counted = counted || c > 0
 		}
 		if c > 0 && (rarest < 0 || c < count[rarest]) {
 			rarest = i
+		}
+	}
+	if len(keep) > 0 && !counted && rarest >= 0 {
+		// Only terms without a count are left, beside common words: if they
+		// match nothing, fall back to the rarest word rather than to nothing.
+		var one int
+		err := db.r.QueryRowContext(ctx, `SELECT 1 FROM tickets_fts WHERE tickets_fts MATCH ? LIMIT 1`, strings.Join(keep, " OR ")).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
+			keep = nil
+		} else if err != nil {
+			return nil, err
 		}
 	}
 	switch {

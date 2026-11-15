@@ -175,8 +175,9 @@ func TestSearchWordsBackfill(t *testing.T) {
 }
 
 // A search no ticket matches in full falls back to the tickets matching any
-// of its words (T-71), leaving out words too common to tell tickets apart;
-// MatchAll never falls back, MatchAny always matches any word.
+// of its words (T-71), leaving out words too common to tell tickets apart
+// but never a prefix or phrase that matches; MatchAll never falls back,
+// MatchAny always matches any word.
 func TestSearchFallback(t *testing.T) {
 	titles := []string{"lease expiry heap", "websocket reconnect"}
 	for i := range 15 {
@@ -185,9 +186,10 @@ func TestSearchFallback(t *testing.T) {
 	for i := range 15 {
 		titles = append(titles, fmt.Sprintf("padding %d", i)) // padding: 15 of 32
 	}
+	titles = append(titles, "the connections pool", "searching the index")
 	db, _, ns := searchFixture(t, titles...)
-	db.fallbackFloor = 0 // 32 tickets: drop words in more than 3 of them
-	lease, ws, filler := ns[0], ns[1], ns[2:17]
+	db.fallbackFloor = 0 // 34 tickets: drop words in more than 3 of them
+	lease, ws, filler, conn, searching := ns[0], ns[1], ns[2:17], ns[32], ns[33]
 	ctx := context.Background()
 	for _, c := range []struct {
 		q     string
@@ -202,6 +204,13 @@ func TestSearchFallback(t *testing.T) {
 		{"qtnowhere", MatchAuto, nil, false},                         // one word: nothing to fall back to
 		{"filler lease qtnowhere", MatchAuto, []uint32{lease}, true}, // filler is too common to add
 		{"filler padding", MatchAuto, filler, true},                  // all common: the rarest stays
+		// A prefix counts by its stem, as FTS5 matches it ("connect"), and
+		// one past its stem keeps the words it expands to.
+		{"lease connection*", MatchAuto, []uint32{lease, conn}, true},
+		{"lease searchi*", MatchAuto, []uint32{lease, searching}, true},
+		// A phrase has no count: kept alone if it matches, else the rarest.
+		{"filler lease-expiry", MatchAuto, []uint32{lease}, true},
+		{"filler padding no-where", MatchAuto, filler, true},
 	} {
 		r, err := db.SearchWith(ctx, c.q, SearchOpts{Match: c.match, Rank: true})
 		if err != nil {

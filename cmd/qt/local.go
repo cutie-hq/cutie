@@ -49,14 +49,19 @@ const defaultIdleExit = 15 * time.Minute
 
 // sockPath is the daemon's socket for db: next to it, or, when that path is
 // too long for a Unix socket (about 104 bytes), in a per-user runtime dir
-// under a name derived from db.
+// under a name derived from db. Never the shared temp dir while the user
+// has a home: another user could create qt-<uid> there first and swap in
+// their own socket.
 func sockPath(db string) string {
 	if p := db + ".sock"; len(p) < 100 {
 		return p
 	}
 	base := os.Getenv("XDG_RUNTIME_DIR")
 	if base == "" {
-		base = os.TempDir()
+		var err error
+		if base, err = os.UserCacheDir(); err != nil {
+			base = os.TempDir()
+		}
 	}
 	dir := filepath.Join(base, fmt.Sprintf("qt-%d", os.Getuid()))
 	_ = os.MkdirAll(dir, 0o700)

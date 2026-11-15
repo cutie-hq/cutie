@@ -29,7 +29,8 @@ claude mcp add quick-ticket -- qt mcp    # agents: MCP over stdio, same board
 
 `qt init` creates `qt.db` with the default statuses and one project (Main,
 prefix T), and adds `qt.db*` to the `.gitignore` next to it unless git
-already ignores it. Every `qt` command run anywhere in the repo, or in any of
+already ignores all of its files (a `*.db` rule doesn't cover the WAL). Every
+`qt` command run anywhere in the repo, or in any of
 its linked worktrees, finds the main checkout's `qt.db`.
 
 The first command starts a small daemon (`qt serve --db`) that serves the

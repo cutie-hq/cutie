@@ -257,8 +257,8 @@ func TestLocalDaemonLifecycle(t *testing.T) {
 	}
 }
 
-// ignoreBoard adds one line, once, and nothing when git already ignores
-// qt.db.
+// ignoreBoard adds one line, once; it adds nothing only when git already
+// ignores every board file, not just qt.db (a *.db rule leaves the WAL).
 func TestIgnoreBoard(t *testing.T) {
 	dir := newRepo(t, "")
 	os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("bin/"), 0o644)
@@ -272,8 +272,19 @@ func TestIgnoreBoard(t *testing.T) {
 		t.Fatalf(".gitignore: %q", b)
 	}
 	other := newRepo(t, "")
-	os.WriteFile(filepath.Join(other, ".gitignore"), []byte("*.db\n"), 0o644)
-	if p, err := ignoreBoard(other); err != nil || p != "" {
+	os.WriteFile(filepath.Join(other, ".gitignore"), []byte("*.db\n*.db-wal\n"), 0o644)
+	for _, f := range boardFiles {
+		os.WriteFile(filepath.Join(other, f), nil, 0o600)
+	}
+	if p, err := ignoreBoard(other); err != nil || p == "" {
+		t.Fatalf("*.db: %q %v", p, err)
+	}
+	if out := git(t, other, "status", "--porcelain"); out != "?? .gitignore" {
+		t.Fatalf("after *.db: %q", out)
+	}
+	all := newRepo(t, "")
+	os.WriteFile(filepath.Join(all, ".gitignore"), []byte("qt.*\n"), 0o644)
+	if p, err := ignoreBoard(all); err != nil || p != "" {
 		t.Fatalf("already ignored: %q %v", p, err)
 	}
 }

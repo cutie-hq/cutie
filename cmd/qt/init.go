@@ -136,13 +136,24 @@ func stopDaemon(db string) {
 	}
 }
 
+// boardFiles are the files a board keeps next to its .git: the db, its
+// WAL (which holds recent tickets) and the daemon's files.
+var boardFiles = []string{dbName, dbName + "-wal", dbName + "-shm", dbName + ".sock", dbName + ".lock", dbName + ".log"}
+
 // ignoreBoard appends qt.db* (the db, its -wal and -shm, and the daemon's
 // .sock, .lock and .log) to the .gitignore in dir, unless git already
-// ignores qt.db there or the line is present. It returns the file it
-// changed, or "".
+// ignores every one of them there or the line is present. It returns the
+// file it changed, or "".
 func ignoreBoard(dir string) (string, error) {
 	if _, ok := repoAt(dir); ok {
-		if exec.Command("git", "-C", dir, "check-ignore", "-q", dbName).Run() == nil {
+		ignored := true
+		for _, f := range boardFiles {
+			if exec.Command("git", "-C", dir, "check-ignore", "-q", f).Run() != nil {
+				ignored = false
+				break
+			}
+		}
+		if ignored {
 			return "", nil
 		}
 	}

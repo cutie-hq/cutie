@@ -173,3 +173,75 @@ func TestSearchWordsBackfill(t *testing.T) {
 	}
 	ftsIntact(t, db)
 }
+
+// A search no ticket matches in full falls back to the tickets matching any
+// of its words (T-71), leaving out words too common to tell tickets apart;
+// MatchAll never falls back, MatchAny always matches any word.
+func TestSearchFallback(t *testing.T) {
+	titles := []string{"lease expiry heap", "websocket reconnect"}
+	for i := range 15 {
+		titles = append(titles, fmt.Sprintf("filler %d", i)) // filler: 15 of 32 tickets
+	}
+	for i := range 15 {
+		titles = append(titles, fmt.Sprintf("padding %d", i)) // padding: 15 of 32
+	}
+	db, _, ns := searchFixture(t, titles...)
+	db.fallbackFloor = 0 // 32 tickets: drop words in more than 3 of them
+	lease, ws, filler := ns[0], ns[1], ns[2:17]
+	ctx := context.Background()
+	for _, c := range []struct {
+		q     string
+		match string
+		want  []uint32
+		any   bool
+	}{
+		{"lease expiry", MatchAuto, []uint32{lease}, false},          // every word: no fallback
+		{"lease reconnect", MatchAuto, []uint32{lease, ws}, true},    // no ticket has both
+		{"lease reconnect", MatchAll, nil, false},                    // the web box: never any word
+		{"lease expiry", MatchAny, []uint32{lease}, true},            // any word, even when all match
+		{"qtnowhere", MatchAuto, nil, false},                         // one word: nothing to fall back to
+		{"filler lease qtnowhere", MatchAuto, []uint32{lease}, true}, // filler is too common to add
+		{"filler padding", MatchAuto, filler, true},                  // all common: the rarest stays
+	} {
+		r, err := db.SearchWith(ctx, c.q, SearchOpts{Match: c.match, Rank: true})
+		if err != nil {
+			t.Fatalf("%q %s: %v", c.q, c.match, err)
+		}
+		got := r.Hits.ToArray()
+		if !slices.Equal(got, c.want) && !(len(got) == 0 && len(c.want) == 0) || r.Any != c.any {
+			t.Fatalf("%q %s = %v any=%v, want %v any=%v", c.q, c.match, got, r.Any, c.want, c.any)
+		}
+		if len(r.Ranked) != len(got) {
+			t.Fatalf("%q: ranked %v, hits %v", c.q, r.Ranked, got)
+		}
+	}
+}
+
+// Ranked hits come best first: a word in the title outweighs the same word
+// in a long body, and a ticket with more of the words outranks one with fewer.
+func TestSearchRanked(t *testing.T) {
+	db, tn := open(t, filepath.Join(t.TempDir(), "w.db"))
+	t.Cleanup(func() { tn.Close(); db.Close() })
+	project(t, tn, "T", "Main")
+	create := func(title, body string) uint32 {
+		r := do(t, tn, "", func(tx *engine.Tx) (any, error) {
+			return tx.Create(&engine.CreateInput{Title: title, Body: body})
+		})
+		return num(r.Value.(*engine.WriteResult).ID)
+	}
+	inBody := create("unrelated", strings.Repeat("words about other things ", 20)+"quokka")
+	inTitle := create("quokka habitat", "")
+	both := create("quokka migration", "the wombat moved too")
+	ctx := context.Background()
+	r, err := db.SearchWith(ctx, "quokka", SearchOpts{Rank: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(r.Ranked, []uint32{inTitle, both, inBody}) && !slices.Equal(r.Ranked, []uint32{both, inTitle, inBody}) {
+		t.Fatalf("quokka ranked %v, want the title matches (%d, %d) before the body match %d", r.Ranked, inTitle, both, inBody)
+	}
+	r, err = db.SearchWith(ctx, "quokka wombat qtnowhere", SearchOpts{Rank: true})
+	if err != nil || !r.Any || len(r.Ranked) != 3 || r.Ranked[0] != both {
+		t.Fatalf("quokka wombat ranked %v any=%v (%v), want %d first", r.Ranked, r.Any, err, both)
+	}
+}

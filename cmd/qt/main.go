@@ -239,6 +239,9 @@ func lsCmd() *cobra.Command {
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", t.ID, t.Status, p, flag, t.Assignee, t.Title, strings.Join(t.Labels, ","))
 		}
 		tw.Flush()
+		if page.Match == "any" {
+			fmt.Fprintln(os.Stderr, "(no ticket has every word; these have some of them, best first)")
+		}
 		if page.NextCursor != "" {
 			fmt.Fprintf(os.Stderr, "(%d of %d; next: --cursor %s)\n", len(page.Items), page.Total, page.NextCursor)
 		}
@@ -254,7 +257,7 @@ func lsCmd() *cobra.Command {
 	f.StringVar(&assignee, "assignee", "", "name or - for unassigned")
 	f.StringVar(&parent, "parent", "", "children of this ticket")
 	f.StringVarP(&text, "query", "q", "", "full-text search")
-	f.StringVar(&order, "order", "", "n, -n or priority")
+	f.StringVar(&order, "order", "", "relevance (default with -q), n (default otherwise), -n or priority")
 	f.StringVar(&fields, "fields", "", "fields to return (implies --json)")
 	f.IntVar(&limit, "limit", 50, "max results")
 	f.StringVar(&cursor, "cursor", "", "page cursor")

@@ -19,6 +19,7 @@ import (
 	"github.com/brendanstennett/quick-ticket/internal/engine"
 	"github.com/brendanstennett/quick-ticket/internal/model"
 	"github.com/brendanstennett/quick-ticket/internal/skills"
+	"github.com/brendanstennett/quick-ticket/internal/store"
 	"github.com/brendanstennett/quick-ticket/internal/watch"
 	embedded "github.com/brendanstennett/quick-ticket/skills"
 )
@@ -550,7 +551,13 @@ func ParseQuery(v url.Values) (*QueryParams, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &QueryParams{Query: *q, Text: text}, nil
+	match := v.Get("match")
+	switch match {
+	case store.MatchAuto, store.MatchAll, store.MatchAny:
+	default:
+		return nil, model.Invalid("unknown match %q", match).WithHint("all or any; omit it for every word, then any word if none match all")
+	}
+	return &QueryParams{Query: *q, Text: text, Match: match}, nil
 }
 
 func (s *Server) query(w http.ResponseWriter, r *http.Request) error {

@@ -414,8 +414,9 @@ type ticketQuery struct {
 	Ready    bool     `query:"ready" jsonschema:"computed: open, in the ready status, nothing blocking"`
 	Blocked  bool     `query:"blocked" jsonschema:"has unfinished dependencies"`
 	Leased   bool     `query:"leased"`
-	Q        string   `query:"q" jsonschema:"full-text search over title, body and comments; over 10,000 matches is too_broad"`
-	Order    string   `query:"order" enum:"n,-n,priority" jsonschema:"n (oldest first, default), -n, or priority"`
+	Q        string   `query:"q" jsonschema:"full-text search over title, body and comments, words stemmed; word* for prefix. Hits match every word; if none does, those matching any word, best first, with match: any in the response. Over 10,000 every-word matches is too_broad"`
+	Match    string   `query:"match" enum:"all,any" jsonschema:"with q: all = every word only, any = any word; default every word, then any word if no ticket has them all"`
+	Order    string   `query:"order" enum:"n,-n,priority,relevance" jsonschema:"relevance (best match first; the default with q), n (oldest first; the default otherwise), -n, or priority"`
 	Cursor   string   `query:"cursor" jsonschema:"next_cursor from the previous page"`
 	Limit    int      `query:"limit"`
 	Fields   string   `query:"fields" jsonschema:"comma list of fields; +field adds to the defaults; all for everything (not comments)"`

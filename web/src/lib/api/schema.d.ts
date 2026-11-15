@@ -1014,6 +1014,8 @@ export interface components {
             items: components["schemas"]["Ticket"][];
             total: number;
             next_cursor?: string;
+            /** @enum {string} */
+            match?: "any";
         };
         SessionRequest: {
             /** @description API token qt_... */
@@ -1771,10 +1773,12 @@ export interface operations {
                 /** @description has unfinished dependencies */
                 blocked?: boolean;
                 leased?: boolean;
-                /** @description full-text search over title, body and comments; over 10,000 matches is too_broad */
+                /** @description full-text search over title, body and comments, words stemmed; word* for prefix. Hits match every word; if none does, those matching any word, best first, with match: any in the response. Over 10,000 every-word matches is too_broad */
                 q?: string;
-                /** @description n (oldest first, default), -n, or priority */
-                order?: "n" | "-n" | "priority";
+                /** @description with q: all = every word only, any = any word; default every word, then any word if no ticket has them all */
+                match?: "all" | "any";
+                /** @description relevance (best match first; the default with q), n (oldest first; the default otherwise), -n, or priority */
+                order?: "n" | "-n" | "priority" | "relevance";
                 /** @description next_cursor from the previous page */
                 cursor?: string;
                 limit?: number;

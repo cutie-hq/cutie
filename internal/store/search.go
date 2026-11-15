@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 	"sync"
 
@@ -77,6 +78,94 @@ func (db *DB) expandPrefixes(ctx context.Context, terms []string) ([]string, err
 		}
 	}
 	return out, nil
+}
+
+// fallbackCommon: a word in more than 1/fallbackCommon of the tickets
+// (and more than fallbackFloor) is left out of the any-word fallback.
+// Measured on the T-70 eval (20k tickets): at a tenth, ranking loses nothing
+// and the fallback's p99 drops from ~6 ms to ~2.5 ms; at a twentieth it
+// loses 3–5 points. Below the floor, scoring a word's tickets is cheap, so a
+// small workspace keeps every word.
+const (
+	fallbackCommon = 10
+	fallbackFloor  = 1000
+)
+
+// dropCommon keeps the expanded terms (aligned with raw, ftsTerms' output)
+// worth ORing: a word in no ticket adds nothing, and a word in more than
+// max(1/fallbackCommon of the tickets, the floor) only adds cost. If every
+// word that matches anything is that common, the rarest one stays. A word's
+// ticket count is its stem's in tickets_fts_v; a prefix's is the sum over
+// the stems it starts (an overcount, which is fine here). A phrase (one
+// quoted word the tokenizer splits, such as two-pass) is always kept: it is
+// specific already.
+func (db *DB) dropCommon(ctx context.Context, raw, terms []string) ([]string, error) {
+	var tickets int64 // max(n): deleted tickets count too, fine for a threshold
+	if err := db.r.QueryRowContext(ctx, `SELECT coalesce(max(n), 0) FROM tickets`).Scan(&tickets); err != nil {
+		return nil, err
+	}
+	limit := max(tickets/fallbackCommon, db.fallbackFloor)
+	count := make([]int64, len(raw)) // -1: always keep
+	var words []string
+	var at []int
+	for i, t := range raw {
+		inner, prefix := strings.CutSuffix(t, `"*`)
+		if !prefix {
+			inner = strings.TrimSuffix(inner, `"`)
+		}
+		inner = strings.ReplaceAll(strings.TrimPrefix(inner, `"`), `""`, `"`)
+		tokens := strings.FieldsFunc(inner, func(r rune) bool { return !isTokenRune(r) })
+		switch {
+		case len(tokens) != 1:
+			count[i] = -1
+		case prefix:
+			p := strings.ToLower(tokens[0])
+			if strings.ContainsFunc(p, func(r rune) bool { return r >= 0x80 }) {
+				count[i] = -1
+				continue
+			}
+			hi := p[:len(p)-1] + string(p[len(p)-1]+1)
+			if err := db.r.QueryRowContext(ctx, `SELECT coalesce(sum(doc), 0) FROM tickets_fts_v WHERE term >= ? AND term < ?`, p, hi).Scan(&count[i]); err != nil {
+				return nil, err
+			}
+		default:
+			words = append(words, tokens[0])
+			at = append(at, i)
+		}
+	}
+	if len(words) > 0 {
+		stems, err := stem(ctx, words)
+		if err != nil {
+			return nil, err
+		}
+		for j, s := range stems {
+			err := db.r.QueryRowContext(ctx, `SELECT doc FROM tickets_fts_v WHERE term = ?`, s).Scan(&count[at[j]])
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+		}
+	}
+	var keep []string
+	rarest := -1
+	for i, c := range count {
+		if c == 0 {
+			continue
+		}
+		if c < 0 || c <= limit {
+			keep = append(keep, terms[i])
+		}
+		if c > 0 && (rarest < 0 || c < count[rarest]) {
+			rarest = i
+		}
+	}
+	switch {
+	case len(keep) > 0:
+		return keep, nil
+	case rarest >= 0:
+		return []string{terms[rarest]}, nil
+	default:
+		return terms, nil // no word matches anything
+	}
 }
 
 // wordsWithPrefix lists up to expandMax+1 words in the workspace that

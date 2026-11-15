@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -623,6 +624,71 @@ func TestSearchTooBroad(t *testing.T) {
 	r = e.do(e.agent, "GET", "/v1/tickets?q=zznarrow", nil)
 	if r.code != 200 || r.body["total"].(float64) != 1 {
 		t.Fatalf("narrow search: %d %s", r.code, r.raw)
+	}
+}
+
+// With q, hits come best first unless an order is given, and page by
+// position (T-71). A search no ticket has every word of falls back to any
+// word and says so; match=all (the web box) never does.
+func TestSearchRelevance(t *testing.T) {
+	e := newEnv(t)
+	create := func(body string) string {
+		r := e.do(e.agent, "POST", "/v1/tickets", body)
+		if r.code != 201 {
+			t.Fatalf("create: %d %s", r.code, r.raw)
+		}
+		return r.body["id"].(string)
+	}
+	inBody := create(`{"title":"unrelated","body":"` + strings.Repeat("words about other things ", 20) + `quokka"}`)
+	inTitle := create(`{"title":"quokka habitat"}`)
+	other := create(`{"title":"wombat burrow"}`)
+	ids := func(r resp) []string {
+		var out []string
+		for _, it := range r.body["items"].([]any) {
+			out = append(out, it.(map[string]any)["id"].(string))
+		}
+		return out
+	}
+	get := func(path string, code int) resp {
+		t.Helper()
+		r := e.do(e.agent, "GET", path, nil)
+		if r.code != code {
+			t.Fatalf("GET %s: %d %s", path, r.code, r.raw)
+		}
+		return r
+	}
+
+	r := get("/v1/tickets?q=quokka", 200)
+	if got := ids(r); !slices.Equal(got, []string{inTitle, inBody}) || r.body["match"] != nil {
+		t.Fatalf("relevance: %v %s", got, r.raw)
+	}
+	r = get("/v1/tickets?q=quokka&limit=1", 200)
+	next, _ := r.body["next_cursor"].(string)
+	if got := ids(r); !slices.Equal(got, []string{inTitle}) || next == "" {
+		t.Fatalf("page 1: %v %s", got, r.raw)
+	}
+	r = get("/v1/tickets?q=quokka&limit=1&cursor="+next, 200)
+	if got := ids(r); !slices.Equal(got, []string{inBody}) || r.body["next_cursor"] != nil {
+		t.Fatalf("page 2: %v %s", got, r.raw)
+	}
+	if got := ids(get("/v1/tickets?q=quokka&order=n", 200)); !slices.Equal(got, []string{inBody, inTitle}) {
+		t.Fatalf("order=n: %v", got)
+	}
+
+	r = get("/v1/tickets?q=quokka+wombat", 200)
+	if got := ids(r); r.body["match"] != "any" || len(got) != 3 || !slices.Contains(got, other) {
+		t.Fatalf("fallback: %v %s", got, r.raw)
+	}
+	r = get("/v1/tickets?q=quokka+wombat&match=all&order=n", 200)
+	if r.body["total"].(float64) != 0 || r.body["match"] != nil {
+		t.Fatalf("match=all: %s", r.raw)
+	}
+
+	if r := get("/v1/tickets?q=quokka&match=some", 400); r.errCode() != model.CodeInvalid {
+		t.Fatalf("bad match: %s", r.raw)
+	}
+	if r := get("/v1/tickets?order=relevance", 400); r.errCode() != model.CodeInvalid {
+		t.Fatalf("relevance without q: %s", r.raw)
 	}
 }
 

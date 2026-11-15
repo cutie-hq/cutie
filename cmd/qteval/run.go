@@ -72,8 +72,11 @@ type result struct {
 	Page1 bool `json:"page1"`
 	// What-ifs from the index for the same text (agent mode): BM25 order
 	// (title x5) over the AND hits, and BM25 over the words ORed.
+	// AndHits is how many tickets have every word (from the index).
 	RankBM25  int     `json:"rank_bm25,omitempty"`
 	RankOR    int     `json:"rank_or,omitempty"`
+	AndHits   int     `json:"and_hits"`
+	Fallback  bool    `json:"fallback,omitempty"` // the server answered match: any
 	LatMs     float64 `json:"lat_ms,omitempty"`
 	RespBytes int     `json:"resp_bytes,omitempty"`
 	// ui-type: keystrokes until the target is among <= 20 hits (0 = never),
@@ -106,11 +109,14 @@ func errCode(err error) string {
 }
 
 // allHits returns every hit's id in the server's order.
-func allHits(c *client.Client, q string) ([]string, int, error) {
+func allHits(c *client.Client, q string, extra url.Values) ([]string, int, error) {
 	var ids []string
 	cursor := ""
 	for {
 		v := url.Values{"q": {q}, "fields": {"id"}, "limit": {"500"}}
+		for k, x := range extra {
+			v[k] = x
+		}
 		if cursor != "" {
 			v.Set("cursor", cursor)
 		}
@@ -128,7 +134,11 @@ func allHits(c *client.Client, q string) ([]string, int, error) {
 	}
 }
 
-// uiQuery is what web/src/lib/backend/http.ts search() sends: word* on
+// uiParams are the parameters web/src/lib/backend/http.ts search() sends
+// besides q: every word must match, in the board's order.
+var uiParams = url.Values{"match": {"all"}, "order": {"n"}}
+
+// uiQuery is the q that web/src/lib/backend/http.ts search() sends: word* on
 // every word.
 func uiQuery(text string) string {
 	ws := strings.Fields(text)
@@ -170,19 +180,25 @@ func replay(c *client.Client, wi *whatIf, keys map[string]string, s suite) ([]re
 			if err != nil {
 				r.Err = errCode(err)
 			} else {
-				ids, total, err := allHits(c, q)
+				var first struct {
+					Match string `json:"match"`
+				}
+				if err := json.Unmarshal(raw, &first); err != nil {
+					return nil, err
+				}
+				r.Fallback = first.Match == "any"
+				ids, total, err := allHits(c, q, nil)
 				if err != nil {
 					return nil, err
 				}
 				r.Total, r.Rank = total, rankOf(ids, target)
 				r.Page1 = r.Rank >= 1 && r.Rank <= pageSize
 			}
-			if r.Err == "" && r.Total > 0 {
-				if r.RankBM25, err = wi.rank(ftsMatch(q, "AND"), target); err != nil {
-					return nil, err
-				}
+			// What-ifs from the index alone, whatever the server does.
+			if r.AndHits, r.RankBM25, err = wi.rank(ftsMatch(q, "AND"), target); err != nil {
+				return nil, err
 			}
-			if r.RankOR, err = wi.rank(ftsMatch(q, "OR"), target); err != nil {
+			if _, r.RankOR, err = wi.rank(ftsMatch(q, "OR"), target); err != nil {
 				return nil, err
 			}
 			out = append(out, r)
@@ -191,7 +207,7 @@ func replay(c *client.Client, wi *whatIf, keys map[string]string, s suite) ([]re
 			r = base
 			r.Mode = "ui"
 			r.Q = uiQuery(q)
-			if ids, total, err := allHits(c, r.Q); err != nil {
+			if ids, total, err := allHits(c, r.Q, uiParams); err != nil {
 				r.Err = errCode(err)
 			} else {
 				r.Total, r.Rank = total, rankOf(ids, target)
@@ -228,6 +244,9 @@ func typing(c *client.Client, base result, q, target string) (result, error) {
 		r.States++
 		var p page
 		v := url.Values{"q": {s}, "fields": {"id"}, "limit": {fmt.Sprint(uiVisible)}}
+		for k, x := range uiParams {
+			v[k] = x
+		}
 		if err := c.Do(context.Background(), "GET", "/v1/tickets?"+v.Encode(), nil, &p); err != nil {
 			if errCode(err) == "too_broad" {
 				continue
@@ -304,26 +323,26 @@ func openWhatIf(path string) (*whatIf, error) {
 
 func (w *whatIf) close() { w.db.Close() }
 
-// rank is the target's 1-based BM25 rank (title weighted x5) for match, or 0.
-func (w *whatIf) rank(match, target string) (int, error) {
+// rank returns how many tickets match and the target's 1-based BM25 rank
+// among them (title weighted x5), or 0.
+func (w *whatIf) rank(match, target string) (count, rank int, err error) {
 	if match == "" {
-		return 0, nil
+		return 0, 0, nil
 	}
 	rows, err := w.db.Query(`SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH ? ORDER BY bm25(tickets_fts, 5.0, 1.0, 1.0)`, match)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	defer rows.Close()
-	i := 0
 	for rows.Next() {
-		i++
+		count++
 		var n int64
 		if err := rows.Scan(&n); err != nil {
-			return 0, err
+			return 0, 0, err
 		}
-		if w.idOf[n] == target {
-			return i, nil
+		if rank == 0 && w.idOf[n] == target {
+			rank = count
 		}
 	}
-	return 0, rows.Err()
+	return count, rank, rows.Err()
 }

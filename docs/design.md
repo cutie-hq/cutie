@@ -380,7 +380,10 @@ The one exception is the search box, since bodies are not in the snapshot.
   optimistically, rolled back if rejected.
 - The search box matches ids and titles locally as you type, and unions in
   `GET /v1/tickets?q=` (full text over title, body and comments, every word as a
-  prefix, `fields=id`, all pages) 150 ms after typing stops. The index is
+  prefix, `match=all&order=n`, `fields=id`, all pages) 150 ms after typing
+  stops. `match=all` keeps the box to tickets with every word (no any-word
+  fallback, which would fill the board with loose matches), and `order=n`
+  skips the relevance ranking the board doesn't use (T-71). The index is
   porter-stemmed, so whole words match their other forms (`connections`
   finds "connection" and "connected") and a prefix matches stems. A
   half-typed word that runs past its stem (`searchi`, stem `search`) is
@@ -571,7 +574,7 @@ draft above. Where they conflict, this section wins.
 | 6 | Body edits | Full replace. |
 | 7 | Leases | Claim TTL default 5 min, min 5 s, max 1 h; a heartbeat takes no TTL and renews by the lease's own length. Only the holder (or an admin) may heartbeat/release. Any writer may complete/advance; a status change releases the lease. |
 | 8 | Auth | Per-principal workspace API tokens (`qt_...`), sha256-hashed at rest, scopes read/write/admin. 30 s auth cache, so revocation takes up to 30 s. IdP later. |
-| 9 | Search | SQLite FTS5 (porter stemming), terms quoted so user input can't inject FTS syntax; `word*` for prefix. Indexes title, body and comments as **one row per ticket** in `tickets_fts` (rowid = ticket `n`; columns title, body and comments, the comments joined in id order; migration 0006, which replaced 0005's separate `comments_fts` and backfills on the first start). The table is contentless with `contentless_delete=1`: it holds postings only, no copy of the text, and a row is deleted by rowid without its old values. Triggers rebuild a ticket's row (delete, then re-insert from the `ticket_text` view) on ticket insert, title/body update and delete, and on comment insert and delete, so a deleted comment or ticket leaves the index. Words AND across the whole ticket inside one FTS5 `MATCH`: each must appear in its title, body or any comment, and a hit returns the ticket. **Prefixes past the stem** (T-44, migration 0007): FTS5 stems a prefix query's text and a prefix only matches a stem, so `searchi*` (stem `search`) found nothing. A second, small index, `search_words`, holds the workspace's unstemmed vocabulary: contentless (`contentless_delete=1`), `detail='none'`, `unicode61`, one row per text unit (rowid `-n` is a ticket's title and body, rowid = comment id is one comment), so a comment add tokenizes only that comment, never the thread. For each prefix term of 3+ ASCII letters/digits, `Search` lists up to 64 words starting with it (`fts5vocab` range scan), stems them with SQLite's own porter (a pool of at most 4 private in-memory databases, `store.stemPool`, so it always agrees with the index and needs no Go stemmer), and ORs into the term the words whose stem the stem prefix misses: `("searchi"* OR "searching")`, still one `MATCH`, terms joined with an explicit `AND`. The hit set is the stem family of those words (§6.6). Chosen in the T-44 spike over a second full unstemmed index (literal prefixes broke finished words in the search box, `connections*` → "connection"; it doubled the FTS bytes and added ~2 ms p99 to a comment on a long thread) and over sending finished words whole from the UI (a web change, and two half-typed words found nothing): +7% database bytes at 20k tickets / 60k comments; comment add on a 50 × 2 KB thread unchanged within noise (a plain ticket's +0.06 ms p50); a search with a prefix term +0.1–0.5 ms p99 for the vocabulary lookup and stemming, whole-word searches unchanged (see "Benchmarks"). Over 64 words, under 3 letters, non-ASCII or multi-token, a prefix matches stems only, as before. There are no per-word ticket sets to intersect (0005 built one per word, looking each comment hit up to its ticket) and no limit on the number of words. A whole word's postings are skipped through to the next candidate ticket, but a prefix term (`word*`) still reads the postings of every word it expands to, so a prefix costs what its own matches cost, not what the answer costs; only the output stops at the cap. On 20k tickets / 60k comments a search takes 1–2 ms p50 in memory (two-word prefix 1.1 ms, broad prefix 2.2 ms: 9× and 3× faster than 0005's two indexes). **Accepted trade-off** (Brendan, 2026-11-14): adding or deleting a comment re-tokenizes that ticket's whole comment thread, about 11 µs per KB of thread, so a comment on a ticket with 50 × 2 KB comments takes ~1.3 ms p50 / 2.1 ms p99 in memory instead of ~0.12 / 0.21 ms. In absolute terms that is noise next to the search win; if it ever matters, the route is a debounced background re-index outside the commit (see "Benchmarks": CommentAdd). A hit doesn't say where it matched (that would cost a lookup per hit; read the ticket with `+comments`). The index derives from the `comments` table, not the log, so `qt admin verify` compares comment rows, not the index. No semantic search. Capped at 10,000 matches (`store.SearchCap`, a constant): over the cap a search is refused with `too_broad` (422, hint: add words or a longer prefix), never answered with an arbitrary subset, so results and `total` are complete whenever they are returned. Status/label filters apply in memory after FTS, so a broad term with a narrow filter can still be refused; accepted, and filters are not pushed into SQL. |
+| 9 | Search | SQLite FTS5 (porter stemming), terms quoted so user input can't inject FTS syntax; `word*` for prefix. Indexes title, body and comments as **one row per ticket** in `tickets_fts` (rowid = ticket `n`; columns title, body and comments, the comments joined in id order; migration 0006, which replaced 0005's separate `comments_fts` and backfills on the first start). The table is contentless with `contentless_delete=1`: it holds postings only, no copy of the text, and a row is deleted by rowid without its old values. Triggers rebuild a ticket's row (delete, then re-insert from the `ticket_text` view) on ticket insert, title/body update and delete, and on comment insert and delete, so a deleted comment or ticket leaves the index. Words AND across the whole ticket inside one FTS5 `MATCH`: each must appear in its title, body or any comment, and a hit returns the ticket. **Prefixes past the stem** (T-44, migration 0007): FTS5 stems a prefix query's text and a prefix only matches a stem, so `searchi*` (stem `search`) found nothing. A second, small index, `search_words`, holds the workspace's unstemmed vocabulary: contentless (`contentless_delete=1`), `detail='none'`, `unicode61`, one row per text unit (rowid `-n` is a ticket's title and body, rowid = comment id is one comment), so a comment add tokenizes only that comment, never the thread. For each prefix term of 3+ ASCII letters/digits, `Search` lists up to 64 words starting with it (`fts5vocab` range scan), stems them with SQLite's own porter (a pool of at most 4 private in-memory databases, `store.stemPool`, so it always agrees with the index and needs no Go stemmer), and ORs into the term the words whose stem the stem prefix misses: `("searchi"* OR "searching")`, still one `MATCH`, terms joined with an explicit `AND`. The hit set is the stem family of those words (§6.6). Chosen in the T-44 spike over a second full unstemmed index (literal prefixes broke finished words in the search box, `connections*` → "connection"; it doubled the FTS bytes and added ~2 ms p99 to a comment on a long thread) and over sending finished words whole from the UI (a web change, and two half-typed words found nothing): +7% database bytes at 20k tickets / 60k comments; comment add on a 50 × 2 KB thread unchanged within noise (a plain ticket's +0.06 ms p50); a search with a prefix term +0.1–0.5 ms p99 for the vocabulary lookup and stemming, whole-word searches unchanged (see "Benchmarks"). Over 64 words, under 3 letters, non-ASCII or multi-token, a prefix matches stems only, as before. There are no per-word ticket sets to intersect (0005 built one per word, looking each comment hit up to its ticket) and no limit on the number of words. A whole word's postings are skipped through to the next candidate ticket, but a prefix term (`word*`) still reads the postings of every word it expands to, so a prefix costs what its own matches cost, not what the answer costs; only the output stops at the cap. On 20k tickets / 60k comments a search takes 1–2 ms p50 in memory (two-word prefix 1.1 ms, broad prefix 2.2 ms: 9× and 3× faster than 0005's two indexes). **Accepted trade-off** (Brendan, 2026-11-14): adding or deleting a comment re-tokenizes that ticket's whole comment thread, about 11 µs per KB of thread, so a comment on a ticket with 50 × 2 KB comments takes ~1.3 ms p50 / 2.1 ms p99 in memory instead of ~0.12 / 0.21 ms. In absolute terms that is noise next to the search win; if it ever matters, the route is a debounced background re-index outside the commit (see "Benchmarks": CommentAdd). A hit doesn't say where it matched (that would cost a lookup per hit; read the ticket with `+comments`). The index derives from the `comments` table, not the log, so `qt admin verify` compares comment rows, not the index. No semantic search. Capped at 10,000 matches (`store.SearchCap`, a constant): over the cap a search is refused with `too_broad` (422, hint: add words or a longer prefix), never answered with an arbitrary subset, so results and `total` are complete whenever they are returned. Status/label filters apply in memory after FTS, so a broad term with a narrow filter can still be refused; accepted, and filters are not pushed into SQL. **Relevance and the any-word fallback** (T-71, from the T-70 eval: agents search from memory with four or five words, and 48–60% of their first searches matched nothing): with `q` and no `order`, hits come best first, `order=relevance`, BM25 with a title match weighted as five body or comment matches (`bm25(tickets_fts, 5.0, 1.0, 1.0)`), paging by position in the ranked list. `order=n|-n|priority` still page as before and skip the ranking, which costs ~1.5 µs per hit (a one-word search matching 3k tickets: 1.9 → 6.3 ms). When no ticket has every word of a search of two or more, the same search runs with the words ORed, best first, and the response carries `"match":"any"` (omitted otherwise): `match=` is `all` (never fall back; the web box sends it) or `any` (always OR); absent means every word, then any word. The OR leaves out words in no ticket and words in more than max(a tenth of the tickets, 1,000) (`fallbackCommon`, `fallbackFloor`; counts from migration 0008's `tickets_fts_v`, an `fts5vocab` over `tickets_fts`), keeping the rarest if all are that common: on the eval, dropping them loses no relevance and halves the fallback's tail (a twentieth would save another ~1.8 ms p99 for 2–3 points of first-search success; not worth it). A ranked fallback keeps its best 10,000 rather than refusing as `too_broad`; the every-word path still refuses over the cap. Measured: first search finds the ticket (page 1) 46% → 84% (haiku) and 39% → 95% (sonnet), within three searches 74% → 97% and 64% → 100%; first-search zero hits 48–60% → 0%; the search box is unchanged. Cost: every-word searches p50 0.72 / p99 2.0 ms, fallbacks p50 3.2 / p99 7.5 ms (SQLite scoring every OR match is ~85% of it), against 0.42 / 1.2 ms before; a fallback's page is a full one (~7 KB at the default 50) where a miss used to be 22 bytes and a wasted turn. |
 | 10 | UI | None in v1; a web admin (board + list, live over WebSocket) was added afterwards — see §6.6. |
 
 ### Additional semantics
@@ -1176,6 +1179,23 @@ of none. A comment add tokenizes only the new comment once more, so the
 long thread is unchanged within noise. Allocations rise only for
 prefix searches (the word list and the stemming).
 
+**Relevance and the any-word fallback (T-71).** `BenchmarkSearch`'s web-box
+cases now send what the box does (`order=n&match=all`); three agent-shaped
+cases use the defaults. Before is `582be2b`, the benchmark change alone; after
+is T-71. `benchstat`, `-count=10`, mean per op:
+
+| Case | Before | After |
+|---|---|---|
+| Web box: `sess* expi*`, `ser*`, `session expi*`, `narwhal ser*`, `searchi*`, `connections*` | | unchanged within noise (−9% to +2%) |
+| `narwhal` (296 hits, now ranked) | 138 µs | 336 µs |
+| `session expired server` (now ranked) | 1.07 ms | 2.03 ms |
+| `session` (~3k hits, now ranked) | 1.86 ms | 6.35 ms |
+| `narwhal searching connected qtevalabsent` (no ticket has all four) | 71 µs, nothing | 2.32 ms, 1,442 hits ranked |
+
+Ranking costs about 1.5 µs per hit. A fallback is SQLite scoring every OR
+match: in a CPU profile that is ~85% of it, and dropping common words is
+~0.3 ms. The database grows by 0.1%; the vocabulary view stores nothing.
+
 ### Search eval (`make eval-search`)
 
 Benchmarks say how fast search is; the eval says whether it finds the
@@ -1212,7 +1232,7 @@ live as ordinary store tests.
   lost. Latency is printed but never treated as a regression. A run takes
   about a minute.
 
-**Baseline (main at 892aad8, T-44).**
+**Before T-71 (main at 892aad8, T-44).**
 
 | | haiku | sonnet |
 |---|---|---|
@@ -1235,6 +1255,18 @@ binaries:
 The dominant failure is AND across every word. Agents type four or five
 words, so most first searches find nothing. Ranking alone doesn't help;
 the OR fallback does (T-71).
+
+**After T-71** (relevance order and the any-word fallback; §12 row 9):
+
+| | haiku | sonnet |
+|---|---|---|
+| First search finds it (page 1) | 46% → **84%** | 39% → **95%** |
+| Within 3 searches | 74% → **97%** | 64% → **100%** |
+| First search: target in the top 5 | 41% → 73% | 38% → 89% |
+| First search returns zero hits | 48% → 0% | 60% → 0% |
+
+That matches the spike's what-if prediction within a point. No case that
+was found before is lost, and the search box rows are unchanged.
 
 **Using it.**
 - Tune search changes on the haiku cases and judge them on sonnet, so the

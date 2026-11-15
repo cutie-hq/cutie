@@ -42,6 +42,10 @@ type DB struct {
 
 	commitsN atomic.Int64
 
+	// fallbackFloor: the any-word fallback never drops a word in this many
+	// tickets or fewer (tests lower it to exercise the drop).
+	fallbackFloor int64
+
 	closeOnce sync.Once
 	closeErr  error
 
@@ -91,7 +95,7 @@ func OpenSync(path string, mode Sync) (*DB, error) {
 		w.Close()
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
-	db := &DB{path: path, w: w}
+	db := &DB{path: path, w: w, fallbackFloor: fallbackFloor}
 	if err := db.migrate(); err != nil {
 		w.Close()
 		return nil, err
@@ -144,7 +148,7 @@ func OpenReadOnlyDB(path string) (*DB, error) {
 		w.Close()
 		return nil, fmt.Errorf("%s is at schema %d, this binary expects %d; open it with the server first", path, ver, want)
 	}
-	return &DB{path: path, w: w}, nil
+	return &DB{path: path, w: w, fallbackFloor: fallbackFloor}, nil
 }
 
 func latestMigration() (int, error) {
@@ -650,50 +654,123 @@ func (db *DB) Comments(ctx context.Context, n uint32, limit int) ([]model.Commen
 	return out, rows.Err()
 }
 
-// SearchCap is the most matches a full-text search returns; a search
-// matching more is refused rather than truncated. FTS5 stops returning
-// rows after SearchCap+1, though a prefix term's postings are read in full
-// first.
+// SearchCap is the most matches a full-text search returns. A search whose
+// every-word matches number more is refused rather than truncated; FTS5 stops
+// returning rows after SearchCap+1, though a prefix term's postings are read
+// in full first. A ranked any-word fallback keeps its best SearchCap.
 const SearchCap = 10000
 
-// Search runs a full-text query over title, body and comments, returning
-// every matching ticket number. Plain words are ANDed across the ticket: each
-// must appear in its title, body or any of its comments. A prefix (word*)
-// matches stems, plus what the workspace's words starting with it match
-// (expandPrefixes), so a half-typed word finds its tickets. FTS5 syntax is
-// not exposed. Over SearchCap matches it fails with too_broad: there is no useful
-// order to truncate by, so a partial set would be an arbitrary one.
+// Match modes for SearchOpts.
+const (
+	MatchAuto = ""    // every word; if no ticket has them all, any word
+	MatchAll  = "all" // every word only
+	MatchAny  = "any" // any word
+)
+
+// SearchOpts shapes a search.
+type SearchOpts struct {
+	Match string // MatchAuto, MatchAll or MatchAny
+	// Rank orders the hits by relevance: BM25, a title match weighted as
+	// five body or comment matches. It costs about 1 µs per hit.
+	Rank bool
+}
+
+// SearchResult is a search's hits.
+type SearchResult struct {
+	Hits   *roaring.Bitmap
+	Ranked []uint32 // Hits, best first (non-nil when Rank)
+	Any    bool     // matched any word rather than every word
+}
+
+// Search returns every ticket matching every word of q (MatchAll, unranked).
 func (db *DB) Search(ctx context.Context, q string) (*roaring.Bitmap, error) {
-	terms := ftsTerms(q)
-	out := roaring.New()
-	if len(terms) == 0 {
-		return out, nil
-	}
-	terms, err := db.expandPrefixes(ctx, terms)
+	r, err := db.SearchWith(ctx, q, SearchOpts{Match: MatchAll})
 	if err != nil {
 		return nil, err
 	}
-	// One row per ticket holds its title, body and comments (migration
-	// 0006), so FTS5 ANDs the terms across the whole ticket itself. The AND
-	// is explicit: FTS5 rejects an implicit one beside an expanded
-	// prefix's parenthesised OR.
-	rows, err := db.r.QueryContext(ctx, `SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH ? LIMIT ?`,
-		strings.Join(terms, " AND "), SearchCap+1)
+	return r.Hits, nil
+}
+
+// SearchWith runs a full-text query over title, body and comments. Plain
+// words are ANDed across the ticket: each must appear in its title, body or
+// any of its comments. A prefix (word*) matches stems, plus what the
+// workspace's words starting with it match (expandPrefixes), so a half-typed
+// word finds its tickets. FTS5 syntax is not exposed.
+//
+// Over SearchCap every-word matches it fails with too_broad: unranked, there
+// is no useful order to truncate by. With MatchAuto, a search of two or more
+// words that no ticket matches in full falls back to tickets matching any of
+// them (T-71): agents search from memory, a word or two of four is usually
+// off, and zero hits costs them a turn. The fallback leaves out words in more
+// than a tenth of the tickets (fallbackCommon), so ranking stays cheap.
+func (db *DB) SearchWith(ctx context.Context, q string, o SearchOpts) (*SearchResult, error) {
+	raw := ftsTerms(q)
+	if len(raw) == 0 {
+		r := &SearchResult{Hits: roaring.New()}
+		if o.Rank {
+			r.Ranked = []uint32{}
+		}
+		return r, nil
+	}
+	terms, err := db.expandPrefixes(ctx, raw)
+	if err != nil {
+		return nil, err
+	}
+	if o.Match != MatchAny {
+		// One row per ticket holds its title, body and comments (migration
+		// 0006), so FTS5 ANDs the terms across the whole ticket itself. The
+		// AND is explicit: FTS5 rejects an implicit one beside an expanded
+		// prefix's parenthesised OR.
+		r, err := db.match(ctx, strings.Join(terms, " AND "), o.Rank, false)
+		if err != nil || !r.Hits.IsEmpty() || o.Match == MatchAll || len(terms) < 2 {
+			return r, err
+		}
+	}
+	if len(terms) > 1 {
+		if terms, err = db.dropCommon(ctx, raw, terms); err != nil {
+			return nil, err
+		}
+	}
+	r, err := db.match(ctx, strings.Join(terms, " OR "), o.Rank, o.Rank)
+	if r != nil {
+		r.Any = true
+	}
+	return r, err
+}
+
+// match runs one MATCH. Ranked, it orders by BM25; keepBest keeps the best
+// SearchCap of a larger result instead of refusing it as too_broad.
+func (db *DB) match(ctx context.Context, expr string, rank, keepBest bool) (*SearchResult, error) {
+	sql := `SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH ?`
+	if rank {
+		sql += ` ORDER BY bm25(tickets_fts, 5.0, 1.0, 1.0)`
+	}
+	rows, err := db.r.QueryContext(ctx, sql+` LIMIT ?`, expr, SearchCap+1)
 	if err != nil {
 		return nil, model.Invalid("search: %v", err)
 	}
 	defer rows.Close()
+	out := &SearchResult{Hits: roaring.New()}
+	if rank {
+		out.Ranked = []uint32{}
+	}
 	for rows.Next() {
 		var n uint32
 		if err := rows.Scan(&n); err != nil {
 			return nil, err
 		}
-		out.Add(n)
+		if keepBest && out.Hits.GetCardinality() == SearchCap {
+			break
+		}
+		out.Hits.Add(n)
+		if rank {
+			out.Ranked = append(out.Ranked, n)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if out.GetCardinality() > SearchCap {
+	if out.Hits.GetCardinality() > SearchCap {
 		return nil, model.Errf(model.CodeTooBroad, "search matches over %d tickets", SearchCap).
 			WithHint("add words or a longer prefix")
 	}

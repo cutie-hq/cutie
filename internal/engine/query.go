@@ -24,7 +24,8 @@ type Query struct {
 	Blocked    *bool
 	Leased     *bool
 	Within     *roaring.Bitmap // pre-filter (e.g. full-text matches)
-	Order      string          // "n" (default), "-n", "priority"
+	Ranked     []uint32        // Within, best first: what order "relevance" pages through
+	Order      string          // "n" (default), "-n", "priority", "relevance"
 	Cursor     string
 	Limit      int
 	Fields     Fields // from ParseFields; zero renders the id only
@@ -34,6 +35,9 @@ type QueryResult struct {
 	Items      []View `json:"items"`
 	Total      uint64 `json:"total"`
 	NextCursor string `json:"next_cursor,omitempty"`
+	// Match is "any" when no ticket matched every word of the text and these
+	// match some of them, best first; omitted otherwise.
+	Match string `json:"match,omitempty" enum:"any"`
 }
 
 // compile turns q's filter clauses into a fresh bitmap the caller may mutate.
@@ -217,8 +221,30 @@ func (s *State) Run(q *Query) (*QueryResult, error) {
 			p := int(s.tickets[page[limit-1]].Priority)
 			next = strconv.Itoa(p) + "." + strconv.FormatUint(uint64(page[limit-1]), 10)
 		}
+	case "relevance":
+		// cursor = the position in Ranked to resume at.
+		if q.Ranked == nil {
+			return nil, model.Invalid("order relevance needs a full-text search").WithHint("add q, or order by n, -n or priority")
+		}
+		i := 0
+		if q.Cursor != "" {
+			v, err := strconv.Atoi(q.Cursor)
+			if err != nil || v < 0 {
+				return nil, model.Invalid("bad cursor")
+			}
+			i = v
+		}
+		for ; i < len(q.Ranked) && len(page) <= limit; i++ {
+			if b.Contains(q.Ranked[i]) {
+				page = append(page, q.Ranked[i])
+			}
+		}
+		if len(page) > limit {
+			page = page[:limit]
+			next = strconv.Itoa(i - 1) // the first one this page didn't take
+		}
 	default:
-		return nil, model.Invalid("unknown order %q", q.Order).WithHint("n, -n or priority")
+		return nil, model.Invalid("unknown order %q", q.Order).WithHint("n, -n, priority or relevance")
 	}
 	for _, n := range page {
 		res.Items = append(res.Items, s.view(s.tickets[n], fields))

@@ -377,17 +377,17 @@ export class HttpBackend implements Backend {
 
 	/** Every page of GET /v1/tickets?q=, ids only (the board already has the rows). */
 	async search(text: string, signal?: AbortSignal): Promise<number[]> {
-		// word* on every term. The server's index is porter-stemmed, so a
-		// whole word ("searching") and a prefix of its stem ("sear") match,
-		// but a half-typed word past the stem ("searchi") matches nothing
-		// until it is complete.
+		// word* on every term (the server expands a half-typed word past its
+		// stem, T-44). match=all: the box filters the board, so it shows
+		// tickets with every word, never the any-word fallback agents get;
+		// order=n: the board has its own order, so skip the ranking (T-71).
 		const words = text.trim().split(/\s+/).filter(Boolean);
 		if (!words.length) return [];
 		const fts = words.map((w) => (w.endsWith('*') ? w : `${w}*`)).join(' ');
 		const out: number[] = [];
 		let cursor = '';
 		do {
-			const q = new URLSearchParams({ q: fts, fields: 'id', limit: '500' });
+			const q = new URLSearchParams({ q: fts, match: 'all', order: 'n', fields: 'id', limit: '500' });
 			if (cursor) q.set('cursor', cursor);
 			const r = await this.req<QueryResult>('GET', `/v1/tickets?${q}`, undefined, signal);
 			for (const v of r.items) {

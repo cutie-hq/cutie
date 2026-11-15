@@ -43,7 +43,8 @@ var metricOrder = []struct{ key, label string }{
 	{"ui.keystrokes_p50", "Search box, typing: keystrokes to find it, median"},
 	{"ui.typing_blank_queries", "Search box, typing: queries that show an empty board at some point"},
 	{"ui.typing_blank_states", "Search box, typing: box states with an empty board"},
-	{"whatif.today.first_top5", "What-if, today's order: first search top 5"},
+	{"agent.first_fallback", "First search: fell back to any word (match: any)"},
+	{"whatif.today.first_top5", "First search: target in the top 5, in the server's order"},
 	{"whatif.bm25.first_top5", "What-if, AND + BM25: first search top 5"},
 	{"whatif.fallback.first_top1", "What-if, AND + BM25, OR when AND finds nothing: first search top 1"},
 	{"whatif.fallback.first_top5", "What-if, AND + BM25, OR when AND finds nothing: first search top 5"},
@@ -58,7 +59,7 @@ func valueOnly(key string) bool { return strings.HasSuffix(key, "_p50") }
 
 func summarize(st loadStats, suites []suite, rs []result) *summary {
 	s := &summary{Load: st, Writers: map[string]*writerSum{}, Latency: map[string]float64{}}
-	var lat []float64
+	var lat, latAll, latAny []float64
 	for _, su := range suites {
 		w := &writerSum{Metrics: map[string][2]int{}}
 		s.Writers[su.writer] = w
@@ -75,6 +76,11 @@ func summarize(st loadStats, suites []suite, rs []result) *summary {
 			case "agent":
 				agent[r.Case] = append(agent[r.Case], r)
 				lat = append(lat, r.LatMs)
+				if r.Fallback {
+					latAny = append(latAny, r.LatMs)
+				} else {
+					latAll = append(latAll, r.LatMs)
+				}
 			case "ui":
 				if r.Attempt == 1 {
 					ui[r.Case] = r
@@ -110,6 +116,7 @@ func summarize(st loadStats, suites []suite, rs []result) *summary {
 		count("agent.first_any", func(c string) bool { return first(c).Rank > 0 }, all)
 		count("agent.first_zero", func(c string) bool { return first(c).Err == "" && first(c).Total == 0 }, all)
 		count("agent.first_too_broad", func(c string) bool { return first(c).Err == "too_broad" }, all)
+		count("agent.first_fallback", func(c string) bool { return first(c).Fallback }, all)
 		var hits, bytes, keys []int
 		for _, c := range all {
 			if first(c).Err == "" {
@@ -146,10 +153,7 @@ func summarize(st loadStats, suites []suite, rs []result) *summary {
 		}
 		bm25 := func(r result) int { return r.RankBM25 }
 		fallback := func(r result) int {
-			if r.Err != "" {
-				return 0
-			}
-			if r.Total == 0 {
+			if r.AndHits == 0 {
 				return r.RankOR
 			}
 			return r.RankBM25
@@ -171,15 +175,21 @@ func summarize(st loadStats, suites []suite, rs []result) *summary {
 			}
 		}
 	}
-	sort.Float64s(lat)
-	if len(lat) > 0 {
+	for _, l := range []struct {
+		prefix string
+		xs     []float64
+	}{{"", lat}, {"all_", latAll}, {"any_", latAny}} {
+		sort.Float64s(l.xs)
+		if len(l.xs) == 0 {
+			continue
+		}
 		for _, p := range []struct {
 			k string
 			q float64
 		}{{"p50", .5}, {"p90", .9}, {"p99", .99}} {
-			s.Latency[p.k] = round2(lat[int(p.q*float64(len(lat)-1)+.5)])
+			s.Latency[l.prefix+p.k] = round2(l.xs[int(p.q*float64(len(l.xs)-1)+.5)])
 		}
-		s.Latency["max"] = round2(lat[len(lat)-1])
+		s.Latency[l.prefix+"max"] = round2(l.xs[len(l.xs)-1])
 	}
 	return s
 }
@@ -277,6 +287,10 @@ func report(w io.Writer, now, base *summary, suites []suite) {
 		fmt.Fprintf(w, " (baseline p50 %.2f, p99 %.2f)", base.Latency["p50"], base.Latency["p99"])
 	}
 	fmt.Fprintln(w)
+	if _, ok := now.Latency["any_p50"]; ok {
+		fmt.Fprintf(w, "\nBy path: every word matched p50 %.2f / p99 %.2f ms; fell back to any word p50 %.2f / p99 %.2f ms\n",
+			now.Latency["all_p50"], now.Latency["all_p99"], now.Latency["any_p50"], now.Latency["any_p99"])
+	}
 
 	if base == nil {
 		return

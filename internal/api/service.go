@@ -14,6 +14,7 @@ import (
 	"github.com/brendanstennett/quick-ticket/internal/control"
 	"github.com/brendanstennett/quick-ticket/internal/engine"
 	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/brendanstennett/quick-ticket/internal/store"
 	"github.com/brendanstennett/quick-ticket/internal/tenant"
 	"github.com/brendanstennett/quick-ticket/internal/watch"
 )
@@ -85,20 +86,28 @@ func (s *Service) Get(ctx context.Context, a model.Actor, id string, f engine.Fi
 type QueryParams struct {
 	engine.Query
 	Text string
+	// Match is how Text's words must match: store.MatchAuto (every word,
+	// or any word when no ticket has them all), MatchAll or MatchAny.
+	Match string
 }
 
+// Query runs q. With text and no explicit order, hits come best first
+// (order relevance); with an order, they come in that order unranked.
 func (s *Service) Query(ctx context.Context, a model.Actor, q *QueryParams) (*engine.QueryResult, error) {
 	h, err := s.handle(ctx, a, model.ScopeRead)
 	if err != nil {
 		return nil, err
 	}
+	anyWord := false
 	if strings.TrimSpace(q.Text) != "" {
-		if q.Within, err = h.DB.Search(ctx, q.Text); err != nil {
+		rank := q.Order == "" || q.Order == "relevance"
+		var r *store.SearchResult
+		if r, err = h.DB.SearchWith(ctx, q.Text, store.SearchOpts{Match: q.Match, Rank: rank}); err != nil {
 			// A bad filter (unknown status, ...) outranks too_broad:
 			// refining the search wouldn't fix it.
 			var me *model.Error
 			if errors.As(err, &me) && me.Code == model.CodeTooBroad {
-				q.Within = roaring.New()
+				q.Within, q.Ranked = roaring.New(), []uint32{} // Ranked: order=relevance is valid here
 				if verr := h.Tenant.Read(func(st *engine.State) error {
 					_, e := st.Run(&q.Query)
 					return e
@@ -108,6 +117,10 @@ func (s *Service) Query(ctx context.Context, a model.Actor, q *QueryParams) (*en
 			}
 			return nil, err
 		}
+		q.Within, anyWord = r.Hits, r.Any
+		if rank {
+			q.Order, q.Ranked = "relevance", r.Ranked
+		}
 	}
 	var res *engine.QueryResult
 	err = h.Tenant.Read(func(st *engine.State) error {
@@ -115,6 +128,9 @@ func (s *Service) Query(ctx context.Context, a model.Actor, q *QueryParams) (*en
 		res, err = st.Run(&q.Query)
 		return err
 	})
+	if res != nil && anyWord {
+		res.Match = store.MatchAny
+	}
 	return res, err
 }
 

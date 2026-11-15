@@ -457,18 +457,32 @@ func BenchmarkSearch(b *testing.B) {
 	})
 	for _, c := range []struct {
 		name, q string
+		// ui sends what the web search box does: every word as a prefix,
+		// match=all and order=n (it filters the board; order is the
+		// board's). The rest are agent-shaped: whole words, defaults.
+		ui      bool
 		mayMiss bool // finds nothing while prefixes stop at the stem (T-44)
 	}{
-		{name: "two-word-prefix", q: "sess* expi*"}, // what the web search box sends
-		{name: "broad-prefix", q: "ser*"},
+		{name: "two-word-prefix", q: "sess* expi*", ui: true},
+		{name: "broad-prefix", q: "ser*", ui: true},
 		{name: "comment-only", q: "narwhal"},
-		{name: "mixed", q: "session expi*"}, // a whole word and a prefix
-		{name: "rare-plus-broad", q: "narwhal ser*"},
-		{name: "mid-word-prefix", q: "searchi*", mayMiss: true}, // past the stem "search"
-		{name: "finished-word-prefix", q: "connections*"},       // must still find "connected"
+		{name: "mixed", q: "session expi*", ui: true}, // a whole word and a prefix
+		{name: "rare-plus-broad", q: "narwhal ser*", ui: true},
+		{name: "mid-word-prefix", q: "searchi*", ui: true, mayMiss: true}, // past the stem "search"
+		{name: "finished-word-prefix", q: "connections*", ui: true},       // must still find "connected"
+		{name: "agent-words", q: "session expired server"},
+		{name: "agent-broad-word", q: "session"},
+		// Not every word matches together: zero hits, or (T-71) the
+		// tickets matching any of them, best first.
+		{name: "agent-no-full-match", q: "narwhal searching connected qtevalabsent", mayMiss: true},
 	} {
 		b.Run(c.name, func(b *testing.B) {
-			q, err := api.ParseQuery(url.Values{"q": {c.q}})
+			v := url.Values{"q": {c.q}}
+			if c.ui {
+				v.Set("order", "n")
+				v.Set("match", "all")
+			}
+			q, err := api.ParseQuery(v)
 			if err != nil {
 				b.Fatal(err)
 			}

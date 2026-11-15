@@ -35,6 +35,10 @@ var (
 	globalFlag bool
 	// asFlag names the local actor (--as).
 	asFlag string
+	// asOnlyLocal, when set, makes --as against a server a warning instead
+	// of an error: qt mcp --as is one config line for every repo, some of
+	// them on a server.
+	asOnlyLocal bool
 )
 
 // errNoBoard is a run with nothing resolved.
@@ -94,6 +98,10 @@ func localTarget(g *globalConfig, db, via string) (*target, error) {
 	if err := control.ValidName(as); err != nil {
 		return nil, fmt.Errorf("actor %q (--as, QT_AS or $USER): use 1-64 of a-z 0-9 - _ .", as)
 	}
+	db, err := canonDB(db)
+	if err != nil {
+		return nil, err
+	}
 	t := &target{local: true, db: db, as: as, via: via}
 	t.setProject(g, nil)
 	return t, nil
@@ -102,7 +110,10 @@ func localTarget(g *globalConfig, db, via string) (*target, error) {
 // hostedTarget is the global login, with QT_URL / QT_TOKEN overriding.
 func hostedTarget(g *globalConfig, via string) (*target, error) {
 	if asFlag != "" {
-		return nil, errors.New("--as works only on a local board: on a server the token is the identity")
+		if !asOnlyLocal {
+			return nil, errors.New("--as works only on a local board: on a server the token is the identity")
+		}
+		fmt.Fprintf(os.Stderr, "qt: --as %s ignored: this repo uses a server, where the token is the identity\n", asFlag)
 	}
 	envURL, envTok := os.Getenv("QT_URL"), os.Getenv("QT_TOKEN")
 	t := &target{via: via}

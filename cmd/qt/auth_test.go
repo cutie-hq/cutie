@@ -14,12 +14,13 @@ import (
 	"github.com/brendanstennett/quick-ticket/internal/api"
 	"github.com/brendanstennett/quick-ticket/internal/control"
 	"github.com/brendanstennett/quick-ticket/internal/engine"
+	"github.com/brendanstennett/quick-ticket/internal/mcp"
 	"github.com/brendanstennett/quick-ticket/internal/model"
 	"github.com/brendanstennett/quick-ticket/internal/tenant"
 )
 
-// hostedEnv is a server with projects T and OPS and an admin token for
-// root; the user config lives in a temp dir.
+// hostedEnv is a server (API and MCP) with projects T and OPS and an admin
+// token for root; the user config lives in a temp dir.
 func hostedEnv(t *testing.T) (srvURL, tok string) {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -45,7 +46,7 @@ func hostedEnv(t *testing.T) (srvURL, tok string) {
 			t.Fatal(err)
 		}
 	}
-	srv := httptest.NewServer((&api.Server{Svc: svc}).Handler())
+	srv := httptest.NewServer((&api.Server{Svc: svc, MCP: mcp.Handler(svc, nil)}).Handler())
 	t.Cleanup(func() { srv.Close(); reg.Close(); ctl.Close() })
 	return srv.URL, tok
 }

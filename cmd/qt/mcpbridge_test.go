@@ -265,3 +265,18 @@ func TestBridgeNoBoard(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+// qt mcp --as is one config line for every repo: on a server's board it is
+// ignored with a note, not an error.
+func TestBridgeAsOnServer(t *testing.T) {
+	srvURL, tok := hostedEnv(t)
+	dir := t.TempDir()
+	qtIn(t, dir, nil, tok, "auth", "login", "--url", srvURL, "--token-stdin").ok(t, "login")
+	r := qtIn(t, dir, nil, rpcInit+"\n", "mcp", "--as", "impl-1").ok(t, "mcp")
+	if !strings.Contains(r.out, `"serverInfo":{"name":"quick-ticket"`) || !strings.Contains(r.err, "--as impl-1 ignored") {
+		t.Fatalf("%+v", r)
+	}
+	if r := qtIn(t, dir, nil, "", "me", "--as", "impl-1"); r.code == 0 || !strings.Contains(r.err, "--as works only on a local board") {
+		t.Fatalf("CLI --as on a server: %+v", r)
+	}
+}

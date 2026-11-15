@@ -35,6 +35,7 @@ session's default project. It never creates a board: run qt init first.`,
 		Args:              cobra.NoArgs,
 		PersistentPreRunE: func(*cobra.Command, []string) error { return nil },
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			asOnlyLocal = true
 			t, err := resolveTarget()
 			if errors.Is(err, errNoBoard) {
 				return errors.New("no quick-ticket board here: run qt init (or qt auth login for a server); qt mcp never creates one")

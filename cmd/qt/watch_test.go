@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -142,5 +143,74 @@ func TestWatchLine(t *testing.T) {
 	e = client.Event{Seq: 9, Type: "lease.acquired", ID: "T-12", Actor: "alice", Data: json.RawMessage(`{"holder":"alice"}`)}
 	if got := watchLine(e); !strings.HasPrefix(got, "9 ") || !strings.Contains(got, `lease.acquired   T-12   alice {"holder":"alice"}`) {
 		t.Fatalf("other events keep their line: %q", got)
+	}
+}
+
+// cursorNow is the board's current cursor.
+func cursorNow(t *testing.T, c *client.Client) string {
+	t.Helper()
+	ch, err := c.Changes(context.Background(), nil, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strconv.FormatUint(ch.Cursor, 10)
+}
+
+// --until ID[:STATUS] waits for the ticket to get there: at once when it
+// already is, on the event that takes it there, or fails at --timeout.
+func TestWatchUntil(t *testing.T) {
+	agent, _ := watchEnv(t)
+	ctx := context.Background()
+	if out, _, err := runWatch("--until", "t-1:todo"); err != nil || out != "T-1 todo\n" {
+		t.Fatalf("already there: %q %v", out, err)
+	}
+	if _, _, err := runWatch("--until", "T-1:nope"); err == nil || !strings.Contains(err.Error(), "statuses: backlog, todo") {
+		t.Fatalf("unknown status: %v", err)
+	}
+	if _, errOut, err := runWatch("--until", "T-1", "--timeout", "300ms"); err == nil || err.Error() != "T-1 is not done or cancelled yet" || !strings.HasPrefix(errOut, "(next: --since ") {
+		t.Fatalf("timeout: %q %v", errOut, err)
+	}
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		agent.Do(ctx, "PATCH", "/v1/tickets/T-1", map[string]any{"status": "in_progress"}, nil)
+		agent.Complete(ctx, "T-1", "")
+	}()
+	out, errOut, err := runWatch("--until", "T-1", "--timeout", "10s")
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	last := lines[len(lines)-1] // the event, or the state if the watch started late
+	if err != nil || !(strings.Contains(last, `"status":"done"`) || last == "T-1 done") || !strings.HasPrefix(errOut, "(next: --since ") {
+		t.Fatalf("until done: %q %q %v", out, errOut, err)
+	}
+}
+
+// --label shows the events of tickets with the labels, including the one
+// that adds them; the default project filters unless --all-projects.
+func TestWatchLabels(t *testing.T) {
+	agent, _ := watchEnv(t)
+	ctx := context.Background()
+	agent.Create(ctx, map[string]any{"title": "labelled", "labels": []string{"area:x"}}) // T-2
+	since := cursorNow(t, agent)
+	comment(t, agent, "skip me") // on T-1, unlabelled
+	if err := agent.Do(ctx, "POST", "/v1/tickets/T-2/comments", map[string]string{"body": "keep"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, err := runWatch("--label", "area:*", "--since", since, "--once", "--timeout", "5s"); err != nil || out != "T-2 agent-1: keep\n" {
+		t.Fatalf("label: %q %v", out, err)
+	}
+	since = cursorNow(t, agent)
+	if err := agent.Do(ctx, "PATCH", "/v1/tickets/T-1", map[string]any{"add_labels": []string{"area:y"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, err := runWatch("--label", "area:*", "--since", since, "--once", "--timeout", "5s"); err != nil || !strings.Contains(out, "ticket.updated   T-1") {
+		t.Fatalf("label added: %q %v", out, err)
+	}
+
+	tgt.project = "NOPE"
+	defer func() { tgt.project = "" }()
+	if _, _, err := runWatch("--once", "--timeout", "2s"); err == nil || !strings.Contains(err.Error(), "NOPE") {
+		t.Fatalf("default project: %v", err)
+	}
+	if _, _, err := runWatch("--all-projects", "--since", "1", "--once", "--timeout", "5s"); err != nil {
+		t.Fatalf("--all-projects: %v", err)
 	}
 }

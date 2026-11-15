@@ -1,0 +1,355 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"os/signal"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/brendanstennett/quick-ticket/internal/client"
+)
+
+func watchCmd() *cobra.Command {
+	var since, project, until string
+	var types, ids, notActors, labels []string
+	var once, all bool
+	var timeout time.Duration
+	cmd := &cobra.Command{Use: "watch", Short: "Stream changes (SSE); reconnects on drop", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		c, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+		if timeout > 0 {
+			var cancelT context.CancelFunc
+			c, cancelT = context.WithTimeout(c, timeout)
+			defer cancelT()
+		}
+		cl := server()
+		var u *untilCond
+		if until != "" {
+			var err error
+			if u, err = parseUntil(c, cl, until); err != nil {
+				return err
+			}
+			if !containsFold(ids, u.id) {
+				ids = append(ids, u.id)
+			}
+		}
+		// The default project applies unless the watch names tickets or a
+		// project itself.
+		if project == "" && !all && len(ids) == 0 {
+			project = tgt.project
+		}
+		q := url.Values{}
+		if len(types) > 0 {
+			q.Set("types", strings.Join(types, ","))
+		}
+		if len(ids) > 0 {
+			q.Set("ids", strings.Join(ids, ","))
+		}
+		if project != "" {
+			q.Set("project", project)
+		}
+		if len(notActors) > 0 {
+			q.Set("exclude_actors", strings.Join(notActors, ","))
+		}
+		// --until and --label read state before streaming: start the stream
+		// from the cursor taken before that read, so nothing in between is
+		// missed.
+		if since == "" && (u != nil || len(labels) > 0) {
+			ch, err := cl.Changes(c, nil, 0, 0)
+			if err != nil {
+				return err
+			}
+			since = strconv.FormatUint(ch.Cursor, 10)
+		}
+		if since != "" {
+			q.Set("since", since)
+		}
+		var lf *labelFilter
+		if len(labels) > 0 {
+			var err error
+			if lf, err = newLabelFilter(c, cl, labels); err != nil {
+				return err
+			}
+		}
+		out := cmd.OutOrStdout()
+		show := func(e client.Event) {
+			if asJSON {
+				b, _ := json.Marshal(e)
+				fmt.Fprintln(out, string(b))
+			} else {
+				fmt.Fprintln(out, watchLine(e))
+			}
+		}
+		if u != nil {
+			done, err := u.now(c, cl)
+			if err != nil {
+				return err
+			}
+			if done != "" {
+				fmt.Fprintf(out, "%s %s\n", u.id, done)
+				fmt.Fprintf(cmd.ErrOrStderr(), "(next: --since %s)\n", since)
+				return nil
+			}
+		}
+		cur, known, err := cl.Follow(c, q, func(e client.Event) error {
+			if lf != nil && !lf.keep(e) {
+				return nil
+			}
+			show(e)
+			if u != nil {
+				done, err := u.event(e)
+				if err != nil {
+					return err
+				}
+				if done {
+					return errWatchOnce
+				}
+				return nil
+			}
+			if once {
+				return errWatchOnce
+			}
+			return nil
+		})
+		if client.Code(err) == "cursor_reset" {
+			return fmt.Errorf("%w: re-read the tickets you follow, then watch again without --since", err)
+		}
+		stopped := errors.Is(err, errWatchOnce)
+		if err != nil && !stopped {
+			return err
+		}
+		if !once && timeout == 0 && u == nil {
+			return nil
+		}
+		if !known {
+			return errors.New("timed out before the server answered")
+		}
+		fmt.Fprintf(cmd.ErrOrStderr(), "(next: --since %d)\n", cur)
+		if u != nil && !stopped {
+			return fmt.Errorf("%s is not %s yet", u.id, u.want())
+		}
+		return nil
+	}}
+	f := cmd.Flags()
+	f.StringVar(&since, "since", "", "resume after this cursor")
+	f.StringSliceVar(&types, "types", nil, "event types or prefixes (ticket, lease, comment.added...)")
+	f.StringSliceVar(&ids, "ids", nil, "only these tickets")
+	f.StringVar(&project, "project", "", "only this project's tickets (its prefix; default: the repo's or login's project, unless --ids)")
+	f.BoolVar(&all, "all-projects", false, "every project, not just the default one")
+	f.StringSliceVarP(&labels, "label", "l", nil, "only tickets with these labels (all must match; key:* and prefix* allowed)")
+	f.StringSliceVar(&notActors, "exclude-actor", nil, "drop events by this principal (repeatable; me = you)")
+	f.BoolVar(&once, "once", false, "exit after the first matching event, printing the cursor to resume from")
+	f.DurationVar(&timeout, "timeout", 0, "exit after this long (e.g. 14m), printing the cursor to resume from")
+	f.StringVar(&until, "until", "", "exit 0 when a ticket reaches a status: ID[:STATUS] (default: done or cancelled); with --timeout, exit 1 if it doesn't")
+	return cmd
+}
+
+// errWatchOnce stops qt watch after the event it waited for.
+var errWatchOnce = errors.New("once")
+
+// watchLine is one event as qt watch prints it: a comment as "T-12 alice:
+// <body on one line, cut at 200 runes>", anything else as seq, time, type,
+// id, actor and data.
+func watchLine(e client.Event) string {
+	if e.Type == "comment.added" {
+		var d struct {
+			Body string `json:"body"`
+		}
+		if json.Unmarshal(e.Data, &d) == nil {
+			body := strings.Join(strings.Fields(d.Body), " ")
+			if r := []rune(body); len(r) > 200 {
+				body = string(r[:200]) + "…"
+			}
+			return e.ID + " " + e.Actor + ": " + body
+		}
+	}
+	return fmt.Sprintf("%d %s %-16s %-6s %s %s", e.Seq, e.TS.Local().Format("15:04:05"), e.Type, e.ID, e.Actor, e.Data)
+}
+
+func containsFold(list []string, s string) bool {
+	for _, v := range list {
+		if strings.EqualFold(v, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// --- --until ---------------------------------------------------------------
+
+// untilCond is --until ID[:STATUS]: the ticket reaching STATUS, or with no
+// status any status in the done or cancelled category.
+type untilCond struct {
+	id       string
+	status   string            // "" = finished
+	category map[string]string // status name → category
+}
+
+func (u *untilCond) want() string {
+	if u.status != "" {
+		return u.status
+	}
+	return "done or cancelled"
+}
+
+func parseUntil(ctx context.Context, c *client.Client, v string) (*untilCond, error) {
+	id, status, _ := strings.Cut(v, ":")
+	if id == "" {
+		return nil, fmt.Errorf("--until %q: want ID or ID:STATUS", v)
+	}
+	var st struct {
+		Statuses []struct {
+			Name     string `json:"name"`
+			Category string `json:"category"`
+		} `json:"statuses"`
+	}
+	if err := c.Do(ctx, "GET", "/v1/statuses", nil, &st); err != nil {
+		return nil, err
+	}
+	u := &untilCond{id: id, category: map[string]string{}}
+	var names []string
+	for _, s := range st.Statuses {
+		u.category[s.Name] = s.Category
+		names = append(names, s.Name)
+		if strings.EqualFold(s.Name, status) {
+			u.status = s.Name
+		}
+	}
+	if status != "" && u.status == "" {
+		return nil, fmt.Errorf("--until %s: no status %q (statuses: %s)", v, status, strings.Join(names, ", "))
+	}
+	return u, nil
+}
+
+// reached reports whether a ticket in status is where --until waits for.
+func (u *untilCond) reached(status string) bool {
+	if u.status != "" {
+		return status == u.status
+	}
+	c := u.category[status]
+	return c == "done" || c == "cancelled"
+}
+
+// now checks the ticket's current status (and canonicalises its id); it
+// returns the status when it is already there.
+func (u *untilCond) now(ctx context.Context, c *client.Client) (string, error) {
+	t, err := c.Get(ctx, url.PathEscape(u.id), "")
+	if err != nil {
+		return "", err
+	}
+	if t.ID != "" {
+		u.id = t.ID
+	}
+	if u.reached(t.Status) {
+		return t.Status, nil
+	}
+	return "", nil
+}
+
+// event reports whether e brings the ticket to the status.
+func (u *untilCond) event(e client.Event) (bool, error) {
+	if !strings.EqualFold(e.ID, u.id) {
+		return false, nil
+	}
+	if e.Type == "ticket.deleted" {
+		return true, fmt.Errorf("%s was deleted", u.id)
+	}
+	var d struct {
+		Status string `json:"status"`
+	}
+	if json.Unmarshal(e.Data, &d) == nil && d.Status != "" {
+		return u.reached(d.Status), nil
+	}
+	return false, nil
+}
+
+// --- --label -------------------------------------------------------------
+
+// labelFilter keeps the events of tickets whose labels match every pattern.
+// The server's change feed has no label filter, so qt keeps the matching
+// set itself: read once, then updated from each event's labels.
+type labelFilter struct {
+	patterns []string
+	member   map[string]bool
+}
+
+func newLabelFilter(ctx context.Context, c *client.Client, patterns []string) (*labelFilter, error) {
+	lf := &labelFilter{patterns: patterns, member: map[string]bool{}}
+	v := url.Values{"limit": {"500"}, "category": {"todo", "active", "done", "cancelled"}}
+	for _, p := range patterns {
+		v.Add("label", p)
+	}
+	for {
+		page, err := c.Query(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range page.Items {
+			lf.member[t.ID] = true
+		}
+		if page.NextCursor == "" {
+			return lf, nil
+		}
+		v.Set("cursor", page.NextCursor)
+	}
+}
+
+func (lf *labelFilter) matches(labels []string) bool {
+	for _, p := range lf.patterns {
+		hit := false
+		for _, l := range labels {
+			if pre, ok := strings.CutSuffix(p, "*"); ok {
+				hit = strings.HasPrefix(strings.ToLower(l), strings.ToLower(pre))
+			} else {
+				hit = strings.EqualFold(l, p)
+			}
+			if hit {
+				break
+			}
+		}
+		if !hit {
+			return false
+		}
+	}
+	return true
+}
+
+// keep reports whether to show e, keeping the set current: an event that
+// takes a ticket into or out of the set is shown.
+func (lf *labelFilter) keep(e client.Event) bool {
+	if e.ID == "" {
+		return false
+	}
+	before := lf.member[e.ID]
+	after := before
+	switch e.Type {
+	case "ticket.created", "ticket.updated":
+		var d struct {
+			Labels *[]string `json:"labels"`
+		}
+		if json.Unmarshal(e.Data, &d) == nil && (d.Labels != nil || e.Type == "ticket.created") {
+			var ls []string
+			if d.Labels != nil {
+				ls = *d.Labels
+			}
+			after = lf.matches(ls)
+		}
+	case "ticket.deleted":
+		after = false
+	}
+	if after {
+		lf.member[e.ID] = true
+	} else {
+		delete(lf.member, e.ID)
+	}
+	return before || after
+}

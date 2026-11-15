@@ -2,7 +2,8 @@
 
 A hosted, headless ticketing service for teams of agents. Small schema,
 dependency-driven scheduling, atomic claims with leases, and very low
-latency. Design: [`docs/design.md`](docs/design.md).
+latency. It also runs with no server at all, as a local board next to a
+repo. Design: [`docs/design.md`](docs/design.md).
 
 ## Build & test
 
@@ -14,14 +15,70 @@ make build     # bin/qt (CLI + server + admin), bin/qtload, bin/qtchaos, bin/qts
 make test      # go test -race ./...
 make test-web  # Playwright smoke suite for the web UI (web/e2e; needs Node 22, and once: cd web && npx playwright install chromium)
 make release   # make web + make build: a qt binary with the web UI inside (needs Node 22)
+make run       # build, then serve a throwaway workspace (data/run) and print its URL and an admin token
 ```
 
-## Run
+## Local board (no server, no login)
+
+```sh
+qt init                  # qt.db next to the repo's .git (asks first; --yes, --path, --name, --prefix for scripts)
+qt new "Token store"     # T-1
+qt claim                 # leases the next ready ticket, as $USER (--as / QT_AS for agents)
+claude mcp add quick-ticket -- qt mcp    # agents: MCP over stdio, same board
+```
+
+`qt init` creates `qt.db` with the default statuses and one project (Main,
+prefix T), and adds `qt.db*` to the `.gitignore` next to it unless git
+already ignores it. Every `qt` command run anywhere in the repo, or in any of
+its linked worktrees, finds the main checkout's `qt.db`.
+
+The first command starts a small daemon (`qt serve --db`) that serves the
+board on a Unix socket next to it (`qt.db.sock`, mode 0600; its lock is
+`qt.db.lock` and its log `qt.db.log`). Every `qt` process and `qt mcp`
+session goes through it, so claims stay atomic across processes. It needs no
+token: the socket's file mode is the boundary, every caller is an admin, and
+`--as` / `QT_AS` (default `$USER`) names who holds a lease or writes a
+comment. It exits after 15 idle minutes (`QT_DAEMON_IDLE`) and the next
+command starts it again; a `qt` of another version replaces it, so keep one
+`qt` on your PATH. `qt admin verify` (no workspace) checks the local board.
+
+### Which board qt uses
+
+First match wins:
+
+1. `--global`: the server login (`qt auth login`), even inside a repo with a `qt.db`;
+2. `QT_URL`/`QT_TOKEN` (a server) or `QT_DB` (a local board);
+3. a `qt.db` found from the working directory up to the repo's top, then in the main checkout;
+4. the login, with the repo's project (`qt config set project`) or the login's default project;
+5. nothing: in a terminal qt offers to create a local board; otherwise it says to run `qt init`.
+
+`qt config show` prints what it resolved and why. A project is never
+required: the repo's (or login's) project is the default for `qt new` and
+filters `qt claim`, `qt ls` and `qt watch`; `--project` overrides it and
+`--all-projects` widens it. On a branch named after a ticket
+(`t-65-pinnable-labels`), `qt get`, `claim`, `done`, `advance`, `release`,
+`heartbeat` and `comment` take that ticket when no id is given (`qt claim
+--next` claims the next one instead).
+
+## Run a server
 
 ```sh
 bin/qt admin create-workspace acme
 bin/qt admin create-token acme root --scope admin      # prints the token once
 bin/qt serve --addr :8080                               # metrics on 127.0.0.1:9090 (--pprof adds /debug/pprof)
+```
+
+Log the CLI in once (`~/.config/qt/config.json`, mode 0600; `QT_URL` and
+`QT_TOKEN` still override it), and map a repo to a project if you like. The
+mapping lives in your config, not the repo, and every clone and worktree of
+the repo (same origin) shares it:
+
+```sh
+qt auth login            # prompts for the URL, the token (not echoed) and a default project; checks them first
+qt auth login --url https://qt.example.com --token-stdin --project AUTH < token-file   # non-interactive
+qt auth get              # URL, principal, workspace, scope, project, token masked (qt_abcd…wxyz)
+qt config set project AUTH   # this repo's default project
+qt auth logout           # forgets the login (doesn't revoke the token)
 ```
 
 A ticket belongs to a project, which owns its id prefix (AUTH in AUTH-12)
@@ -30,7 +87,6 @@ prefix, so an admin creates the first project (or several), here or in the
 web UI's Settings:
 
 ```sh
-export QT_URL=http://localhost:8080 QT_TOKEN=qt_...
 qt projects add AUTH "Auth service"   # admin; qt projects lists them
 qt new "Token store" -l area:auth     # AUTH-1 (with several projects: --project AUTH)
 qt new "Session API" -l area:auth -d AUTH-1
@@ -44,6 +100,8 @@ qt plan AUTH-1 ; qt ls --ready ; qt watch
 qt claim --project OPS ; qt ls --project OPS ; qt watch --project OPS   # one project's tickets
 qt watch --ids AUTH-2 --types comment.added --exclude-actor me --once --timeout 14m
                          # wait for someone else's comment; prints "(next: --since N)" to resume
+qt watch --until AUTH-2 --timeout 1h   # exit 0 once AUTH-2 is done or cancelled (AUTH-2:in_review for a status)
+qt watch --label area:auth             # only tickets with the label (key:* and prefix* too)
 qt sync &                # local replica: get/ls/plan skip the network
 ```
 
@@ -52,12 +110,22 @@ need their prefix. Dependencies, parents and links may cross projects, and
 `claim_next` waits on them like any other. Data from before projects is not
 migrated: wipe such a workspace rather than upgrade it.
 
-MCP (streamable HTTP) is served at `/mcp` with the same bearer token:
+MCP (streamable HTTP) is served at `/mcp` with the same bearer token.
+`qt mcp` serves it over stdio instead, with whatever board `qt` resolves in
+the agent's working directory (a local board, or the login's server with the
+repo's project as the session's default), so one config line works in every
+repo:
 
 ```sh
+claude mcp add quick-ticket -- qt mcp            # add --as <agent> to give each session its own lease identity (local boards)
 claude mcp add --transport http quick-ticket http://localhost:8080/mcp \
-  --header "Authorization: Bearer $QT_TOKEN"
+  --header "Authorization: Bearer $QT_TOKEN"     # direct, without qt
 ```
+
+An `X-QT-Project: <prefix>` header on the MCP session's first request makes
+that project the default for `create_ticket`, `batch` creates, `claim_next`
+and `query_tickets` (`project: "*"` means every project); `qt mcp` sends the
+repo's project.
 
 ### Agent skills
 

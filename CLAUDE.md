@@ -83,6 +83,7 @@ gofmt -l internal cmd
 make web          # build web/ into internal/ui/dist (embedded by qt)
 make release      # web + build: qt with the UI inside
 make dev          # qt serve + qtsim agents + Vite on :5180 (scripts/dev.sh)
+make run          # qt serve on a throwaway workspace (data/run); prints URL + admin token
 make openapi      # regenerate docs/openapi.json + web/src/lib/api/schema.d.ts
 make openapi-check  # fail if either generated file is stale
 
@@ -102,7 +103,7 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 
 | Path | What |
 |---|---|
-| `cmd/qt` | CLI, `serve`, `admin` (one binary) |
+| `cmd/qt` | CLI, `serve`, `admin` (one binary); local boards (`init.go`: `qt init`; `local.go`: the `qt serve --db` socket daemon), `qt mcp` stdio bridge (`mcpbridge.go`), the board resolution chain (`target.go`) |
 | `cmd/qtload` | load generator; verifies invariants from the event log |
 | `cmd/qtchaos` | fault-injection harness (kill/stop/term, network faults, torn replica caches) |
 | `cmd/qtsim` | dev data: seeds realistic tickets, runs paced agents and a triage bot |
@@ -158,6 +159,13 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   no `Sec-Fetch-Site` on WS handshakes, so **proxies must preserve `Host`**
   (the Vite proxy deliberately has no `changeOrigin`).
 - `/v1/ws` re-authenticates before each batch/ping; revocation closes with 4401.
+- **Local boards** (`qt init`, a `qt.db` next to the repo) are served by a
+  `qt serve --db` daemon on a Unix socket only: no token, admin scope, actor
+  from `X-QT-As`. Only `api.Server.LocalHandler` reads that header; never
+  give that handler to a TCP listener. One daemon per db (flock on
+  `qt.db.lock`) keeps the single writer across processes.
+- MCP's `X-QT-Project` header (initialize request) sets a session's default
+  project; it grants nothing.
 
 ## Web UI (`web/`)
 

@@ -75,7 +75,7 @@ mapping lives in your config, not the repo, and every clone and worktree of
 the repo (same origin) shares it:
 
 ```sh
-qt auth login            # prompts for the URL, the token (not echoed) and a default project; checks them first
+qt auth login            # prompts for the URL, the token (shown as *) and a default project (its prefix or name); checks them first
 qt auth login --url https://qt.example.com --token-stdin --project AUTH < token-file   # non-interactive
 qt auth get              # URL, principal, workspace, scope, project, token masked (qt_abcd…wxyz)
 qt config set project AUTH   # this repo's default project

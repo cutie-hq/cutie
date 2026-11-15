@@ -70,16 +70,103 @@ func (p *prompter) line(q, def string) string {
 	return s
 }
 
-// secret asks for a value without echoing it.
+// secret asks for a value, echoing a * per character typed or pasted.
 func (p *prompter) secret(q string) (string, error) {
 	fmt.Fprintf(p.out, "%s: ", q)
 	f, ok := p.in.(*os.File)
 	if !ok {
 		return "", errors.New("no terminal to read the token from: pass --token or --token-stdin")
 	}
-	b, err := term.ReadPassword(int(f.Fd()))
+	s, err := readMasked(f, p.out)
 	fmt.Fprintln(p.out)
-	return strings.TrimSpace(string(b)), err
+	return strings.TrimSpace(s), err
+}
+
+// readMasked reads a line from the terminal f in raw mode, writing a * to out
+// for each character. Backspace erases, Ctrl-U clears, Ctrl-C aborts, and
+// escape sequences (arrow keys, bracketed-paste markers) are skipped.
+func readMasked(f *os.File, out io.Writer) (string, error) {
+	fd := int(f.Fd())
+	old, err := term.MakeRaw(fd)
+	if err != nil {
+		return "", err
+	}
+	defer term.Restore(fd, old)
+	var line []rune
+	const (
+		plain = iota
+		esc   // after ESC
+		seq   // inside ESC [ … or ESC O …, until the final byte
+	)
+	state := plain
+	br := bufio.NewReader(f)
+	for {
+		r, _, err := br.ReadRune()
+		if err != nil {
+			return "", err
+		}
+		switch state {
+		case esc:
+			state = plain
+			if r == '[' || r == 'O' {
+				state = seq
+			}
+			continue
+		case seq:
+			if r >= 0x40 && r <= 0x7e {
+				state = plain
+			}
+			continue
+		}
+		switch {
+		case r == '\r' || r == '\n':
+			return string(line), nil
+		case r == 0x1b:
+			state = esc
+		case r == 3: // Ctrl-C
+			return "", errors.New("interrupted")
+		case r == 4 && len(line) == 0: // Ctrl-D
+			return "", io.EOF
+		case r == 0x7f || r == '\b':
+			if len(line) > 0 {
+				line = line[:len(line)-1]
+				io.WriteString(out, "\b \b")
+			}
+		case r == 0x15: // Ctrl-U
+			io.WriteString(out, strings.Repeat("\b \b", len(line)))
+			line = line[:0]
+		case r < 0x20:
+		default:
+			line = append(line, r)
+			io.WriteString(out, "*")
+		}
+	}
+}
+
+type projectInfo struct {
+	Prefix string `json:"prefix"`
+	Name   string `json:"name"`
+}
+
+func listProjects(c *client.Client) ([]projectInfo, error) {
+	var out struct {
+		Projects []projectInfo `json:"projects"`
+	}
+	err := c.Do(context.Background(), "GET", "/v1/projects", nil, &out)
+	return out.Projects, err
+}
+
+// projectList renders projects as "T (Main), OPS (Operations)", leaving out
+// a name that just repeats the prefix.
+func projectList(ps []projectInfo) string {
+	s := make([]string, len(ps))
+	for i, p := range ps {
+		s[i] = p.Prefix
+		if p.Name != "" && !strings.EqualFold(p.Name, p.Prefix) {
+			s[i] += " (" + p.Name + ")"
+		}
+	}
+	return strings.Join(s, ", ")
 }
 
 // yes asks a yes/no question; only y/yes agrees.
@@ -91,27 +178,31 @@ func (p *prompter) yes(q string) bool {
 	return false
 }
 
-// checkProject resolves prefix (any case) to the board's project prefix.
+// checkProject resolves a project's prefix (any case) to the board's prefix.
+// The project's name is accepted too.
 func checkProject(c *client.Client, prefix string) (string, error) {
-	var out struct {
-		Projects []struct {
-			Prefix string `json:"prefix"`
-		} `json:"projects"`
-	}
-	if err := c.Do(context.Background(), "GET", "/v1/projects", nil, &out); err != nil {
+	ps, err := listProjects(c)
+	if err != nil {
 		return "", err
 	}
-	var have []string
-	for _, p := range out.Projects {
-		if strings.EqualFold(p.Prefix, prefix) {
+	return matchProject(ps, prefix)
+}
+
+func matchProject(ps []projectInfo, s string) (string, error) {
+	for _, p := range ps {
+		if strings.EqualFold(p.Prefix, s) {
 			return p.Prefix, nil
 		}
-		have = append(have, p.Prefix)
 	}
-	if len(have) == 0 {
-		return "", fmt.Errorf("no project %q: this board has no projects yet", prefix)
+	for _, p := range ps {
+		if strings.EqualFold(p.Name, s) {
+			return p.Prefix, nil
+		}
 	}
-	return "", fmt.Errorf("no project %q (projects: %s)", prefix, strings.Join(have, ", "))
+	if len(ps) == 0 {
+		return "", fmt.Errorf("no project %q: this board has no projects yet", s)
+	}
+	return "", fmt.Errorf("no project %q; give its ticket prefix (projects: %s)", s, projectList(ps))
 }
 
 func normalizeURL(raw string) (string, error) {
@@ -161,7 +252,7 @@ projects. Prompts for what the flags leave out when run in a terminal.`,
 				}
 				token = strings.TrimSpace(string(b))
 			case token == "" && tty:
-				if token, err = p.secret("Token (qt_..., not echoed)"); err != nil {
+				if token, err = p.secret("Token (qt_...)"); err != nil {
 					return err
 				}
 			}
@@ -173,12 +264,20 @@ projects. Prompts for what the flags leave out when run in a terminal.`,
 			if err := c.Do(context.Background(), "GET", "/v1/me", nil, &who); err != nil {
 				return fmt.Errorf("checking the token at %s: %w", srvURL, err)
 			}
-			if !cmd.Flags().Changed("project") && tty {
-				project = p.line("Default project prefix (optional)", "")
-			}
-			if project != "" {
-				if project, err = checkProject(c, project); err != nil {
+			if project != "" || tty {
+				ps, err := listProjects(c)
+				if err != nil {
 					return err
+				}
+				if !cmd.Flags().Changed("project") && tty && len(ps) > 0 {
+					fmt.Fprintf(p.out, "Projects: %s\n", projectList(ps))
+					ex := ps[0].Prefix
+					project = p.line(fmt.Sprintf("Default project: its ticket prefix, e.g. %s for %s-12 (blank for none)", ex, ex), "")
+				}
+				if project != "" {
+					if project, err = matchProject(ps, project); err != nil {
+						return err
+					}
 				}
 			}
 			g.setLogin(&login{URL: srvURL, Token: token, Project: project})

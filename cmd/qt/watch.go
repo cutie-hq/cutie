@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -156,23 +157,137 @@ func watchCmd() *cobra.Command {
 // errWatchOnce stops qt watch after the event it waited for.
 var errWatchOnce = errors.New("once")
 
-// watchLine is one event as qt watch prints it: a comment as "T-12 alice:
-// <body on one line, cut at 200 runes>", anything else as seq, time, type,
-// id, actor and data.
+// watchLine is one event as qt watch prints it: "15:04:05 T-12 alice <what
+// happened>", e.g. "commented: <body on one line, cut at 200 runes>",
+// "created "Title" (todo, p1)", "updated status=done assignee=bob". Events
+// that aren't about one ticket (projects, statuses, settings) print their
+// type and data. --json prints the raw event.
 func watchLine(e client.Event) string {
-	if e.Type == "comment.added" {
-		var d struct {
-			Body string `json:"body"`
+	head := e.TS.Local().Format("15:04:05") + " "
+	if e.ID != "" {
+		head += e.ID + " "
+	}
+	head += e.Actor + " "
+	var d map[string]any
+	_ = json.Unmarshal(e.Data, &d)
+	str := func(k string) string { s, _ := d[k].(string); return s }
+	until := func() string {
+		if t, err := time.Parse(time.RFC3339Nano, str("expires_at")); err == nil {
+			return " until " + t.Local().Format("15:04:05")
 		}
-		if json.Unmarshal(e.Data, &d) == nil {
-			body := strings.Join(strings.Fields(d.Body), " ")
-			if r := []rune(body); len(r) > 200 {
-				body = string(r[:200]) + "…"
+		return ""
+	}
+	of := func() string {
+		if h := str("holder"); h != "" && h != e.Actor {
+			return " of " + h
+		}
+		return ""
+	}
+	switch e.Type {
+	case "comment.added":
+		return head + "commented: " + oneLine(str("body"), 200)
+	case "comment.deleted":
+		return head + "deleted comment " + fmt.Sprint(d["comment"])
+	case "ticket.created":
+		s := head + "created " + strconv.Quote(oneLine(str("title"), 120))
+		var meta []string
+		if v := str("status"); v != "" {
+			meta = append(meta, v)
+		}
+		if v, ok := d["priority"].(float64); ok {
+			meta = append(meta, fmt.Sprintf("p%d", int(v)))
+		}
+		if len(meta) > 0 {
+			s += " (" + strings.Join(meta, ", ") + ")"
+		}
+		return s
+	case "ticket.updated":
+		return head + "updated " + changedFields(d)
+	case "ticket.deleted":
+		return head + "deleted"
+	case "lease.acquired":
+		return head + "leased " + str("status") + until()
+	case "lease.renewed":
+		return head + "renewed the lease" + of() + until()
+	case "lease.released":
+		s := head + "released the lease" + of()
+		if r := str("reason"); r != "" && r != "released" {
+			s += " (" + strings.ReplaceAll(r, "_", " ") + ")"
+		}
+		return s
+	case "lease.expired":
+		return head + "lease" + of() + " expired"
+	}
+	return head + e.Type + " " + string(e.Data)
+}
+
+// changedFields renders a ticket.updated payload as "status=done
+// assignee=bob labels=a,b body", in a fixed order; bookkeeping fields
+// (version, status_id) are left out and a long body is just named.
+func changedFields(d map[string]any) string {
+	order := []string{"title", "status", "priority", "assignee", "labels", "parent", "depends_on", "links", "meta", "body"}
+	seen := map[string]bool{"version": true, "status_id": true}
+	var parts []string
+	add := func(k string, v any) {
+		seen[k] = true
+		switch x := v.(type) {
+		case string:
+			switch {
+			case k == "body":
+				parts = append(parts, "body")
+			case x == "":
+				parts = append(parts, k+"=-")
+			case k == "title":
+				parts = append(parts, k+"="+strconv.Quote(oneLine(x, 80)))
+			default:
+				parts = append(parts, k+"="+x)
 			}
-			return e.ID + " " + e.Actor + ": " + body
+		case float64:
+			parts = append(parts, fmt.Sprintf("%s=%d", k, int(x)))
+		case []any:
+			s := make([]string, 0, len(x))
+			for _, el := range x {
+				if str, ok := el.(string); ok {
+					s = append(s, str)
+				} else {
+					b, _ := json.Marshal(el)
+					s = append(s, string(b))
+				}
+			}
+			if len(s) == 0 {
+				parts = append(parts, k+"=-")
+			} else {
+				parts = append(parts, k+"="+strings.Join(s, ","))
+			}
+		default:
+			parts = append(parts, k)
 		}
 	}
-	return fmt.Sprintf("%d %s %-16s %-6s %s %s", e.Seq, e.TS.Local().Format("15:04:05"), e.Type, e.ID, e.Actor, e.Data)
+	for _, k := range order {
+		if v, ok := d[k]; ok {
+			add(k, v)
+		}
+	}
+	var rest []string
+	for k := range d {
+		if !seen[k] {
+			rest = append(rest, k)
+		}
+	}
+	sort.Strings(rest)
+	for _, k := range rest {
+		add(k, d[k])
+	}
+	return strings.Join(parts, " ")
+}
+
+// oneLine collapses whitespace and cuts s at max runes.
+func oneLine(s string, max int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > max {
+		s = string(r[:max]) + "…"
+	}
+	return s
 }
 
 func containsFold(list []string, s string) bool {

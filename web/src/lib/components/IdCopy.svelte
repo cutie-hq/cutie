@@ -27,6 +27,8 @@
 	/** A holder the button handed focus back to: its next Tab moves on. */
 	let passTab: HTMLElement | null = null;
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	/** The fallback copy's scratch textarea: its focus is ours, not the user's. */
+	let scratch: HTMLTextAreaElement | null = null;
 
 	const idOf = (el: HTMLElement) => el.dataset.tid ?? fmtId(Number(el.dataset.ticket));
 
@@ -68,7 +70,7 @@
 
 	function focusin(e: FocusEvent) {
 		const t = e.target as HTMLElement;
-		if (btn.contains(t)) return;
+		if (btn.contains(t) || t === scratch) return;
 		if (t !== passTab) passTab = null;
 		const was = holder;
 		holder = null;
@@ -107,18 +109,18 @@
 		}
 		const focused = document.activeElement as HTMLElement | null;
 		try {
-			const ta = document.createElement('textarea');
+			const ta = (scratch = document.createElement('textarea'));
 			ta.value = text;
 			ta.setAttribute('readonly', '');
 			ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
 			(btn.parentNode ?? document.body).appendChild(ta);
 			ta.select();
-			const ok = document.execCommand('copy');
-			ta.remove();
-			return ok;
+			return document.execCommand('copy');
 		} catch {
 			return false;
 		} finally {
+			scratch?.remove();
+			scratch = null;
 			focused?.focus();
 		}
 	}

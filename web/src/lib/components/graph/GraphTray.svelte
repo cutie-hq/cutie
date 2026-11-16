@@ -3,6 +3,7 @@
 	// tickets. The header carries derived progress, never a status of its own.
 	import { board } from '$lib/store.svelte';
 	import { fmtId } from '$lib/types';
+	import TicketId from '$lib/components/TicketId.svelte';
 	import EpicProgress from '../EpicProgress.svelte';
 	import Layers from '@lucide/svelte/icons/layers';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -52,7 +53,7 @@
 			onpointerleave={() => onhover(null)}
 		>
 			<Layers class="size-3.5 shrink-0" />
-			<span class="tnum shrink-0 text-[12px] text-muted-ink">{fmtId(b.n)}</span>
+			<TicketId n={b.n} class="shrink-0 text-[12px] text-muted-ink" />
 			<span class="truncate text-[13px] font-semibold">{t?.title}</span>
 		</button>
 		{#if pr}

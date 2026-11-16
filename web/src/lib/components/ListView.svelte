@@ -2,7 +2,8 @@
 	import { untrack } from 'svelte';
 	import { board, LIST_ROW, registerCard, type ListSort } from '$lib/store.svelte';
 	import { dnd, draggable, dropzone, type Zone } from '$lib/dnd.svelte';
-	import { fmtId, statusLabel } from '$lib/types';
+	import { statusLabel } from '$lib/types';
+	import TicketId from '$lib/components/TicketId.svelte';
 	import { ago } from '$lib/utils';
 	import VirtualList from './VirtualList.svelte';
 	import PriorityGlyph from './PriorityGlyph.svelte';
@@ -121,7 +122,7 @@
 									style:grid-template-columns={COLS}
 								>
 									<PriorityGlyph p={t.priority} />
-									<span class="tnum text-muted-ink">{fmtId(t.n)}</span>
+									<TicketId n={t.n} class="text-muted-ink" />
 									<span class="flex min-w-0 items-center gap-1.5">
 										{#if pr}<Layers class="size-3.5 shrink-0" aria-label="Epic" />{/if}
 										<span class="truncate font-medium" class:line-through={st?.category === 'cancelled'}>{t.title}</span>

@@ -30,6 +30,12 @@ test('edit title, body, priority, status and labels in the panel', async ({ page
 	const p = await open(page, t, id);
 	const got = () => ticketJson(api, id);
 
+	// The id's copy button (shown on hover) puts the bare id on the clipboard.
+	await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+	await p.locator('header [data-tid]').hover();
+	await page.getByRole('button', { name: `Copy ${id}` }).click();
+	await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(id);
+
 	await p.getByRole('textbox', { name: 'Title' }).fill(`Edited ${t}`);
 	await p.getByRole('textbox', { name: 'Title' }).press('Enter');
 	await expect.poll(async () => (await got()).title).toBe(`Edited ${t}`);

@@ -8,6 +8,7 @@
 	import { unkept, when } from '$lib/stash';
 	import { bodyTooBig, BODY_LIMIT_HINT } from '$lib/limits';
 	import { fmtId, PRIORITIES, statusLabel, type Change, type Comment } from '$lib/types';
+	import TicketId from '$lib/components/TicketId.svelte';
 	import { ago } from '$lib/utils';
 	import LabelPicker from './LabelPicker.svelte';
 	import TicketPicker from './TicketPicker.svelte';
@@ -54,7 +55,7 @@
 	const plan = $derived(pr ? board.plan(n) : null);
 
 	/** What a plan row says about a ticket: who holds it, or why it can't start. */
-	function rowState(x: number): { text: string; cls: string } {
+	function rowState(x: number): { text: string; cls: string; waits?: number; more?: number } {
 		const r = board.tickets.get(x);
 		if (!r) return { text: '', cls: '' };
 		const st = board.statusById.get(r.status_id);
@@ -65,7 +66,7 @@
 		// Done and cancelled rows don't wait, even on a dependency that was reopened.
 		if (board.satisfies(r.status_id)) return { text: st ? statusLabel(st) : '', cls: 'text-muted-ink' };
 		const b = board.blockedBy(r);
-		if (b.length) return { text: `Waits on ${fmtId(b[0])}${b.length > 1 ? ` +${b.length - 1}` : ''}`, cls: 'text-muted-ink' };
+		if (b.length) return { text: 'Waits on', waits: b[0], more: b.length - 1, cls: 'text-muted-ink' };
 		return { text: st ? statusLabel(st) : '', cls: 'text-muted-ink' };
 	}
 
@@ -333,7 +334,7 @@
 {#if t}
 	<header class="flex h-12 shrink-0 items-center gap-2 border-b border-hairline px-4">
 		<span class="h-3.5 w-[3px] rounded-full" style:background="var(--cat-{status?.category})"></span>
-		<span class="tnum font-medium">{fmtId(n)}</span>
+		<TicketId {n} class="font-medium" />
 		<span class="text-muted-ink">v{t.version}</span>
 		{#if board.pending.has(n)}<span class="text-[12px] text-signal">Saving...</span>{/if}
 		<div class="ml-auto flex items-center gap-0.5">
@@ -364,7 +365,7 @@
 				{#each crumbs as c (c)}
 					<button class="inline-flex max-w-56 items-center gap-1 hover:text-ink" onclick={() => board.openTicket(c)}>
 						<Layers class="size-3.5 shrink-0" />
-						<span class="tnum shrink-0">{fmtId(c)}</span>
+						<TicketId n={c} class="shrink-0" />
 						<span class="truncate">{board.tickets.get(c)?.title}</span>
 					</button>
 					<ChevronRight class="size-3.5 shrink-0" />
@@ -518,7 +519,7 @@
 						{@const pt = board.tickets.get(t.parent)}
 						<div class="group flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-accent/60">
 							<Layers class="size-3.5 shrink-0 text-muted-ink" />
-							<button class="tnum shrink-0 text-muted-ink hover:text-ink hover:underline" onclick={() => board.openTicket(t.parent!)}>{fmtId(t.parent)}</button>
+							<button class="tnum shrink-0 text-muted-ink hover:text-ink hover:underline" onclick={() => board.openTicket(t.parent!)}><TicketId n={t.parent} /></button>
 							<span class="truncate">{pt?.title}</span>
 							{#if board.canWrite}
 								<button
@@ -555,7 +556,7 @@
 						{@const ds = dt ? board.statusById.get(dt.status_id) : undefined}
 						<div class="group flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-accent/60">
 							<span class="size-2 shrink-0 rounded-full" style:background="var(--cat-{ds?.category})" title={ds ? statusLabel(ds) : ''}></span>
-							<button class="tnum shrink-0 text-muted-ink hover:text-ink hover:underline" onclick={() => board.openTicket(d)}>{fmtId(d)}</button>
+							<button class="tnum shrink-0 text-muted-ink hover:text-ink hover:underline" onclick={() => board.openTicket(d)}><TicketId n={d} /></button>
 							<span class="truncate" class:text-muted-ink={board.satisfies(dt?.status_id ?? 0)}>{dt?.title}</span>
 							{#if board.canWrite}
 								<button
@@ -593,7 +594,7 @@
 							<button
 								class="tnum inline-flex items-center gap-1 text-[12.5px] text-muted-ink hover:text-ink hover:underline"
 								title={other ? `In epic ${fmtId(dp!)} ${board.tickets.get(dp!)?.title ?? ''}` : undefined}
-								onclick={() => board.openTicket(d)}>{fmtId(d)}{#if other}<Layers class="size-3" />{/if}</button
+								onclick={() => board.openTicket(d)}><TicketId n={d} />{#if other}<Layers class="size-3" />{/if}</button
 							>
 						{/each}
 						{#if dependents.length > 12}<span class="text-[12.5px] text-muted-ink">and {dependents.length - 12} more</span>{/if}
@@ -616,14 +617,14 @@
 				<button class="relative flex w-full items-center gap-2 py-1.5 pr-2.5 pl-3.5 text-left hover:bg-accent/60" onclick={() => board.openTicket(x)}>
 					<span class="absolute inset-y-1.5 left-1 w-[3px] rounded-full" style:background="var(--cat-{board.statusById.get(r.status_id)?.category})"></span>
 					{#if board.isEpic(x)}<Layers class="size-3.5 shrink-0" />{:else}<PriorityGlyph p={r.priority} />{/if}
-					<span class="tnum shrink-0 text-[12px] text-muted-ink">{fmtId(x)}</span>
+					<TicketId n={x} class="shrink-0 text-[12px] text-muted-ink" />
 					<span class="min-w-0 flex-1 truncate">{r.title}</span>
 					{#if r.parent && r.parent !== n}
 						<span class="tnum inline-flex shrink-0 items-center gap-0.5 text-[11.5px] text-muted-ink" title="In {board.tickets.get(r.parent)?.title ?? ''}">
-							<Layers class="size-3" />{fmtId(r.parent)}
+							<Layers class="size-3" /><TicketId n={r.parent} />
 						</span>
 					{/if}
-					<span class="shrink-0 text-[12px] {s.cls}">{s.text}</span>
+					<span class="shrink-0 text-[12px] {s.cls}">{s.text}{#if s.waits}&nbsp;<TicketId n={s.waits} />{#if s.more}&nbsp;+{s.more}{/if}{/if}</span>
 				</button>
 			</li>
 		{/if}

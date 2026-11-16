@@ -16,6 +16,8 @@
 	import CreateDialog from '$lib/components/CreateDialog.svelte';
 	import CommandPalette from '$lib/components/CommandPalette.svelte';
 	import FirstProject from '$lib/components/FirstProject.svelte';
+	import IdCopy from '$lib/components/IdCopy.svelte';
+	import IdText from '$lib/components/IdText.svelte';
 
 	let { children } = $props();
 
@@ -62,7 +64,8 @@
 		lastOpen = cur;
 		if (prev === null || prev === cur) return;
 		if (!drafts.tickets().includes(prev)) return;
-		toast(`${fmtId(prev)} has unsaved changes`, {
+		toast(IdText, {
+			componentProps: { n: prev, after: ' has unsaved changes' },
 			description: 'Your draft is kept. Reopen the ticket to save or cancel it.',
 			action: { label: 'Open', onClick: () => board.openTicket(prev) }
 		});
@@ -128,6 +131,7 @@
 </script>
 
 <svelte:window onkeydown={onKey} onbeforeunload={onBeforeUnload} />
+<IdCopy />
 
 <div class="flex h-dvh">
 	<Rail />

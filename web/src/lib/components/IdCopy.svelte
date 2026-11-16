@@ -52,7 +52,7 @@
 
 	function hide() {
 		if (btn.hidden) return;
-		if (btn.matches(':focus-visible')) return; // a mouse click leaves focus too, and must not pin it
+		if (btn.contains(document.activeElement)) return;
 		btn.hidden = true;
 		anchor = null;
 	}
@@ -84,6 +84,7 @@
 		if (e.key !== 'Tab' || e.shiftKey || !holder || btn.hidden) return;
 		if (document.activeElement !== holder || passTab === holder) return;
 		e.preventDefault();
+		e.stopPropagation(); // a dialog's focus trap would also act on this Tab and wrap focus away
 		btn.focus();
 	}
 
@@ -132,6 +133,8 @@
 	}
 
 	const stop = (e: Event) => e.stopPropagation();
+	/** A click must not move focus: it would leave a picker's search box, or drop to the body once the button hides. */
+	const keepFocus = (e: Event) => e.preventDefault();
 
 	$effect(() => {
 		const passive = { passive: true };
@@ -147,6 +150,7 @@
 		btn.addEventListener('click', onclick);
 		btn.addEventListener('keydown', onkey);
 		btn.addEventListener('pointerdown', stop);
+		btn.addEventListener('mousedown', keepFocus);
 		return () => {
 			document.removeEventListener('pointerover', over);
 			document.removeEventListener('focusin', focusin);

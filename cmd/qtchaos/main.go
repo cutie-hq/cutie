@@ -34,6 +34,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -61,7 +62,53 @@ var (
 	lockDB   = flag.Bool("lock", false, "instead of signalling the server, hold the workspace's SQLite write lock from another connection (forces commit failures)")
 	seed     = flag.Uint64("seed", uint64(time.Now().UnixNano()), "random seed (fault schedule and workload)")
 	scenario = flag.String("scenario", "", "run a targeted scenario instead: restore | evict")
+	keep     = flag.Bool("keep", false, "keep the work dir qtchaos made even when the run passes")
 )
+
+// madeDir is the work dir qtchaos created itself; empty when -dir was given,
+// which is never removed.
+var madeDir string
+
+// cur is the running server, stopped by quit before the work dir goes.
+var cur atomic.Pointer[server]
+
+var quitOnce sync.Once
+
+// quit stops the server and exits. The work dir qtchaos made is removed
+// unless keepDir, -keep or a recorded failure asks to keep it for inspection.
+func quit(code int, keepDir bool) {
+	quitOnce.Do(func() {
+		if s := cur.Load(); s != nil {
+			s.stop()
+			s.mu.Lock()
+			d := s.done
+			s.mu.Unlock()
+			if d != nil {
+				<-d
+			}
+		}
+		if madeDir != "" {
+			if keepDir || *keep || failures.Load() > 0 {
+				fmt.Println("work dir kept:", madeDir)
+			} else {
+				// In-process goroutines (replica, watcher) may still be
+				// writing on an interrupt; retry briefly.
+				var err error
+				for i := 0; i < 5; i++ {
+					if err = os.RemoveAll(madeDir); err == nil {
+						break
+					}
+					time.Sleep(100 * time.Millisecond)
+				}
+				if err != nil {
+					fmt.Fprintln(os.Stderr, "qtchaos: removing work dir:", err)
+				}
+			}
+		}
+		os.Exit(code)
+	})
+	select {} // another goroutine is exiting
+}
 
 var failures atomic.Int64
 
@@ -73,7 +120,7 @@ func failf(format string, a ...any) {
 func must(err error) {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "qtchaos:", err)
-		os.Exit(2)
+		quit(2, true)
 	}
 }
 
@@ -82,8 +129,15 @@ func main() {
 	if *dir == "" {
 		d, err := os.MkdirTemp("", "qtchaos-")
 		must(err)
-		*dir = d
+		*dir, madeDir = d, d
 	}
+	sigc := make(chan os.Signal, 1)
+	signal.Notify(sigc, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-sigc
+		fmt.Println("\ninterrupted")
+		quit(130, false)
+	}()
 	fmt.Println("work dir:", *dir, "seed:", *seed)
 	data := filepath.Join(*dir, "data")
 	bin, err := filepath.Abs(*qtBin)
@@ -100,8 +154,8 @@ func main() {
 	must(json.Unmarshal(run(bin, "admin", "--data", data, "create-token", "chaos", "chaos-admin", "--scope", "admin"), &tok))
 
 	srv := &server{bin: bin, data: data, addr: freeAddr(), log: filepath.Join(*dir, "server.log")}
+	cur.Store(srv)
 	srv.start()
-	defer srv.stop()
 	// Two projects (there is no default): creates alternate between them and
 	// batches depend across them, so recovery covers per-project numbering.
 	for _, p := range projects {
@@ -111,10 +165,10 @@ func main() {
 	switch *scenario {
 	case "restore":
 		scenarioRestore(srv, tok.Token, ws.ID)
-		return
+		quit(0, false)
 	case "evict":
 		scenarioEvict(srv, tok.Token)
-		return
+		quit(0, false)
 	}
 
 	wp := newProxy(srv.addr) // writers + watcher
@@ -245,9 +299,10 @@ func main() {
 	}
 	if n := failures.Load(); n > 0 {
 		fmt.Printf("\n%d FAILURES (logs in %s)\n", n, *dir)
-		os.Exit(1)
+		quit(1, true)
 	}
 	fmt.Println("\nPASS")
+	quit(0, false)
 }
 
 func waitFor(what string, ok func() bool, d time.Duration) {
@@ -956,7 +1011,7 @@ func scenarioRestore(srv *server, token, wsID string) {
 	rp := checkFeed(context.Background(), c, s3)
 	compareReplica(context.Background(), c, &replicaRunner{r: r}, rp)
 	if failures.Load() > 0 {
-		os.Exit(1)
+		quit(1, true)
 	}
 	fmt.Println("PASS")
 }
@@ -989,7 +1044,7 @@ func scenarioEvict(srv *server, token string) {
 		}
 	}
 	if failures.Load() > 0 {
-		os.Exit(1)
+		quit(1, true)
 	}
 	fmt.Println("PASS")
 }

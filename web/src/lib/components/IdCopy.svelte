@@ -185,7 +185,7 @@
 		bind:this={btn}
 		type="button"
 		hidden
-		class="absolute z-[60] inline-flex size-[18px] cursor-pointer items-center justify-center rounded bg-surface text-muted-ink ring-1 ring-hairline hover:text-ink before:absolute before:inset-y-0 before:-left-1 before:w-1 before:content-['']"
+		class="absolute z-[60] inline-flex size-[18px] cursor-pointer items-center justify-center rounded bg-surface text-muted-ink ring-1 ring-hairline hover:text-ink before:absolute before:inset-y-0 before:-left-[4px] before:w-[4px] before:content-['']"
 		aria-label="Copy {id}"
 		title={copied ? 'Copied' : `Copy ${id}`}
 	>

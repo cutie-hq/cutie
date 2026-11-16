@@ -73,6 +73,7 @@ human-first product.
 ## Commands
 
 ```sh
+./setup-worktree.sh  # bootstrap a fresh checkout or worktree (web deps); idempotent, silent
 make build        # bin/qt, bin/qtload, bin/qtchaos, bin/qtsim, bin/qteval
 make test         # go test -race ./...   — always via make (see below)
 make test-web     # Playwright UI smoke suite (web/e2e): builds, serves a temp workspace; < ~30 s

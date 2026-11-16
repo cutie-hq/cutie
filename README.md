@@ -240,6 +240,8 @@ bin/qt admin verify acme   # event replay == stored projections
 # then check no acked write was lost or duplicated, the feed is gap-free,
 # the replica matches the server and verify passes.
 bin/qtchaos -duration 60s                  # also: -sync normal, -lock, -seed N
+                                           # the temp work dir is removed on PASS and
+                                           # kept (path printed) on FAIL or with -keep
 bin/qtchaos -scenario restore              # server restored from an older backup
 
 # Search relevance: replay blind agent queries over a fixed 20k-ticket corpus

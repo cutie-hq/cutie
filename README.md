@@ -92,8 +92,8 @@ qt projects add AUTH "Auth service"   # admin; qt projects lists them
 qt new "Token store" -l area:auth     # AUTH-1 (with several projects: --project AUTH)
 qt new "Session API" -l area:auth -d AUTH-1
 qt claim                 # leases AUTH-1; it stays in todo (the lease shows it's taken)
-qt claim AUTH-2          # hand-pick: leases every id named, or none and says why ("blocked by AUTH-1")
-qt done AUTH-1           # → "unblocked": ["AUTH-2"]
+qt claim AUTH-2          # hand-pick: leases every id named, or none and says why ("blocked by AUTH-1"; still exits 0)
+qt done AUTH-1           # → "AUTH-1 → done (v2)" then "unblocked: AUTH-2"
 qt claim AUTH-2          # ...work it, then:
 qt advance AUTH-2 --to in_review   # hand off to a named stage (default: the next one)
 qt rm AUTH-9             # admin: permanently delete (prompts; prefer cancelling); --comment N deletes a comment (yours, or any as admin)
@@ -105,6 +105,11 @@ qt watch --until AUTH-2 --timeout 1h   # exit 0 once AUTH-2 is done or cancelled
 qt watch --label area:auth             # only tickets with the label (key:* and prefix* too)
 qt sync &                # local replica: get/ls/plan skip the network
 ```
+
+Every command prints terse text (a ticket as a header line plus what is
+set, a write as one line saying what happened); `--json` prints the
+server's JSON response instead. The output is the same whether or not
+stdout is a terminal.
 
 With one project a bare number (`qt get 12`) is enough; with several, ids
 need their prefix. Dependencies, parents and links may cross projects, and

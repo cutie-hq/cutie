@@ -87,7 +87,7 @@ func watchCmd() *cobra.Command {
 				b, _ := json.Marshal(e)
 				fmt.Fprintln(out, string(b))
 			} else {
-				fmt.Fprintln(out, watchLine(e))
+				fmt.Fprintln(out, eventLine(e, clock))
 			}
 		}
 		if u != nil {
@@ -157,13 +157,13 @@ func watchCmd() *cobra.Command {
 // errWatchOnce stops qt watch after the event it waited for.
 var errWatchOnce = errors.New("once")
 
-// watchLine is one event as qt watch prints it: "15:04:05 T-12 alice <what
-// happened>", e.g. "commented: <body on one line, cut at 200 runes>",
+// eventLine is one event as qt watch and qt history print it: "<time> T-12
+// alice <what happened>" (layout formats the time), e.g. "commented: <body on one line, cut at 200 runes>",
 // "created "Title" (todo, p1)", "updated status=done assignee=bob". Events
 // that aren't about one ticket (projects, statuses, settings) print their
 // type and data. --json prints the raw event.
-func watchLine(e client.Event) string {
-	head := e.TS.Local().Format("15:04:05") + " "
+func eventLine(e client.Event, layout string) string {
+	head := e.TS.Local().Format(layout) + " "
 	if e.ID != "" {
 		head += e.ID + " "
 	}
@@ -173,7 +173,7 @@ func watchLine(e client.Event) string {
 	str := func(k string) string { s, _ := d[k].(string); return s }
 	until := func() string {
 		if t, err := time.Parse(time.RFC3339Nano, str("expires_at")); err == nil {
-			return " until " + t.Local().Format("15:04:05")
+			return " until " + t.Local().Format(clock)
 		}
 		return ""
 	}
@@ -225,8 +225,10 @@ func watchLine(e client.Event) string {
 // assignee=bob labels=a,b body", in a fixed order; bookkeeping fields
 // (version, status_id) are left out and a long body is just named.
 func changedFields(d map[string]any) string {
-	order := []string{"title", "status", "priority", "assignee", "labels", "parent", "depends_on", "links", "meta", "body"}
-	seen := map[string]bool{"version": true, "status_id": true}
+	seen := map[string]bool{}
+	for k := range bookkeeping {
+		seen[k] = true
+	}
 	var parts []string
 	add := func(k string, v any) {
 		seen[k] = true
@@ -263,7 +265,7 @@ func changedFields(d map[string]any) string {
 			parts = append(parts, k)
 		}
 	}
-	for _, k := range order {
+	for _, k := range fieldOrder {
 		if v, ok := d[k]; ok {
 			add(k, v)
 		}
@@ -280,6 +282,13 @@ func changedFields(d map[string]any) string {
 	}
 	return strings.Join(parts, " ")
 }
+
+// fieldOrder is the order changed ticket fields are named in; bookkeeping
+// fields are never named.
+var (
+	fieldOrder  = []string{"title", "status", "priority", "assignee", "labels", "parent", "depends_on", "links", "meta", "body"}
+	bookkeeping = map[string]bool{"version": true, "status_id": true}
+)
 
 // oneLine collapses whitespace and cuts s at max runes.
 func oneLine(s string, max int) string {

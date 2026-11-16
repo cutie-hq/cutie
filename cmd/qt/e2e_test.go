@@ -98,7 +98,7 @@ func TestHostedRepoProject(t *testing.T) {
 		t.Fatalf("set project: %q", r.out)
 	}
 	qtIn(t, repo, nil, "", "new", "first").ok(t, "new")
-	if r := qtIn(t, repo, nil, "", "new", "--project", "T", "other").ok(t, "new T"); !strings.Contains(r.out, `"T-1"`) {
+	if r := qtIn(t, repo, nil, "", "new", "--project", "T", "other").ok(t, "new T"); r.out != "created T-1\n" {
 		t.Fatalf("new --project T: %s", r.out)
 	}
 	if r := qtIn(t, repo, nil, "", "ls").ok(t, "ls"); !strings.Contains(r.out, "OPS-1") || strings.Contains(r.out, "T-1") {
@@ -107,7 +107,7 @@ func TestHostedRepoProject(t *testing.T) {
 	if r := qtIn(t, repo, nil, "", "ls", "--all-projects").ok(t, "ls all"); !strings.Contains(r.out, "OPS-1") || !strings.Contains(r.out, "T-1") {
 		t.Fatalf("ls --all-projects: %s", r.out)
 	}
-	if r := qtIn(t, repo, nil, "", "claim").ok(t, "claim"); !strings.Contains(r.out, `"OPS-1"`) {
+	if r := qtIn(t, repo, nil, "", "claim").ok(t, "claim"); !strings.HasPrefix(r.out, "OPS-1 ") {
 		t.Fatalf("claim: %s", r.out)
 	}
 	if r := qtIn(t, repo, nil, "", "config", "show").ok(t, "show"); !strings.Contains(r.out, "project  OPS (repo git.example.com/team/app)") {
@@ -117,10 +117,10 @@ func TestHostedRepoProject(t *testing.T) {
 	// A worktree on a ticket branch: same repo identity, id from the branch.
 	wt := filepath.Join(filepath.Dir(repo), "wt")
 	git(t, repo, "worktree", "add", "-q", "-b", "t-1-other", wt)
-	if r := qtIn(t, wt, nil, "", "get", "-f", "id,title").ok(t, "get"); !strings.Contains(r.out, `"title": "other"`) || r.err != "(T-1 from branch t-1-other)\n" {
+	if r := qtIn(t, wt, nil, "", "get", "-f", "id,title").ok(t, "get"); r.out != "T-1  other\n" || r.err != "(T-1 from branch t-1-other)\n" {
 		t.Fatalf("get from branch: %q %q", r.out, r.err)
 	}
-	if r := qtIn(t, wt, nil, "", "claim").ok(t, "claim branch"); !strings.Contains(r.out, `"T-1"`) {
+	if r := qtIn(t, wt, nil, "", "claim").ok(t, "claim branch"); !strings.HasPrefix(r.out, "T-1 ") {
 		t.Fatalf("claim from branch: %s", r.out)
 	}
 	qtIn(t, wt, nil, "", "comment", "from the branch").ok(t, "comment")
@@ -128,10 +128,10 @@ func TestHostedRepoProject(t *testing.T) {
 	if r := qtIn(t, wt, nil, "", "comment", "T-1"); r.code == 0 || !strings.Contains(r.err, "missing comment text: qt comment T-1 \"<text>\"") {
 		t.Fatalf("comment with only an id: %+v", r)
 	}
-	if r := qtIn(t, wt, nil, "", "get", "-f", "comments").ok(t, "comments"); strings.Count(r.out, `"author"`) != 1 {
+	if r := qtIn(t, wt, nil, "", "get", "-f", "comments").ok(t, "comments"); strings.Count(r.out, "\n#") != 1 || !strings.Contains(r.out, "\n  from the branch\n") {
 		t.Fatalf("one comment, the branch's: %s", r.out)
 	}
-	if r := qtIn(t, wt, nil, "", "claim", "--next").ok(t, "claim --next"); !strings.Contains(r.out, `"ticket": null`) {
+	if r := qtIn(t, wt, nil, "", "claim", "--next").ok(t, "claim --next"); r.out != "nothing to claim\n" {
 		t.Fatalf("claim --next (OPS has nothing left): %s", r.out)
 	}
 	if r := qtIn(t, wt, nil, "", "claim", "T-1", "--label", "x"); r.code == 0 || !strings.Contains(r.err, "--label applies only to qt claim without ids") {

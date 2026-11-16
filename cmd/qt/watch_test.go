@@ -158,7 +158,7 @@ func TestWatchLine(t *testing.T) {
 			want += c.id + " "
 		}
 		want += "alice " + c.want
-		if got := watchLine(e); got != want {
+		if got := eventLine(e, clock); got != want {
 			t.Errorf("%s:\n got %q\nwant %q", c.typ, got, want)
 		}
 	}

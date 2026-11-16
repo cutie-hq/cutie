@@ -79,7 +79,7 @@ func TestLocalConcurrentClaims(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			results[i] = qtIn(t, repo, nil, "", "claim", "--as", fmt.Sprintf("agent-%d", i))
+			results[i] = qtIn(t, repo, nil, "", "claim", "--json", "--as", fmt.Sprintf("agent-%d", i))
 		}()
 	}
 	wg.Wait()
@@ -126,7 +126,7 @@ func TestLocalConcurrentClaims(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			results[i] = qtIn(t, repo, nil, "", "claim", "T-4", "--as", fmt.Sprintf("b-%d", i))
+			results[i] = qtIn(t, repo, nil, "", "claim", "T-4", "--json", "--as", fmt.Sprintf("b-%d", i))
 		}()
 	}
 	wg.Wait()
@@ -168,10 +168,10 @@ func TestLocalResolution(t *testing.T) {
 	// --global: the login, even here.
 	srvURL, tok := hostedEnv(t)
 	qtIn(t, repo, nil, tok, "auth", "login", "--url", srvURL, "--token-stdin").ok(t, "login")
-	if r := qtIn(t, repo, nil, "", "--global", "me").ok(t, "--global me"); !strings.Contains(r.out, `"principal": "root"`) {
+	if r := qtIn(t, repo, nil, "", "--global", "me").ok(t, "--global me"); !strings.HasPrefix(r.out, "root (admin) ") {
 		t.Fatalf("--global: %s", r.out)
 	}
-	if r := qtIn(t, repo, nil, "", "me", "--as", "impl-1").ok(t, "me"); !strings.Contains(r.out, `"principal": "impl-1"`) {
+	if r := qtIn(t, repo, nil, "", "me", "--as", "impl-1").ok(t, "me"); !strings.HasPrefix(r.out, "impl-1 (admin) ") {
 		t.Fatalf("local wins over the login: %s", r.out)
 	}
 	if r := qtIn(t, repo, nil, "", "--global", "me", "--as", "x"); r.code == 0 || !strings.Contains(r.err, "--as works only on a local board") {
@@ -186,7 +186,7 @@ func TestLocalResolution(t *testing.T) {
 	qtIn(t, other, nil, "", "init", "--yes", "--prefix", "OPS").ok(t, "init other")
 	otherDB := filepath.Join(other, "qt.db")
 	t.Cleanup(func() { stopDaemon(otherDB) })
-	if r := qtIn(t, repo, []string{"QT_DB=" + otherDB}, "", "new", "x").ok(t, "QT_DB new"); !strings.Contains(r.out, `"OPS-1"`) {
+	if r := qtIn(t, repo, []string{"QT_DB=" + otherDB}, "", "new", "x").ok(t, "QT_DB new"); r.out != "created OPS-1\n" {
 		t.Fatalf("QT_DB: %s", r.out)
 	}
 	if r := qtIn(t, repo, []string{"QT_DB=" + otherDB, "QT_URL=" + srvURL}, "", "me"); r.code == 0 || !strings.Contains(r.err, "unset one") {

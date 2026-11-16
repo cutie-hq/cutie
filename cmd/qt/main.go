@@ -23,6 +23,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/brendanstennett/quick-ticket/internal/client"
+	"github.com/brendanstennett/quick-ticket/internal/engine"
 	"github.com/brendanstennett/quick-ticket/internal/model"
 	"github.com/brendanstennett/quick-ticket/internal/replica"
 )
@@ -84,16 +85,16 @@ func main() {
 	root.PersistentFlags().BoolVar(&globalFlag, "global", false, "use the global login (qt auth login) even where a local board is found")
 	root.PersistentFlags().StringVar(&asFlag, "as", "", "local board: act as this name (lease holder, comment author; env QT_AS, default $USER)")
 	root.PersistentFlags().BoolVar(&noReplica, "no-replica", false, "always read from the server (read-your-writes)")
-	root.PersistentFlags().BoolVar(&asJSON, "json", false, "print raw JSON")
+	root.PersistentFlags().BoolVar(&asJSON, "json", false, "print the server's JSON instead of text")
 	root.AddCommand(meCmd(), claimCmd(), getCmd(), lsCmd(), newCmd(), editCmd(),
 		transitionCmd("advance", "Hand off to the next status, or --to a named one (releases your lease)"),
 		transitionCmd("done", "Complete a ticket; prints what it unblocked"),
 		releaseCmd(), heartbeatCmd(), commentCmd(), rmCmd(), planCmd(), watchCmd(), batchCmd(),
-		simpleGet("labels", "/v1/labels", "List labels with usage counts"),
+		simpleGet("labels", "/v1/labels", "List labels with usage counts", as(labelsText)),
 		projectsCmd(),
-		simpleGet("statuses", "/v1/statuses", "List statuses"),
-		simpleGet("vocab", "/v1/vocabulary", "Projects, statuses, labels and settings"),
-		simpleGet("stats", "/v1/stats", "Workspace counts: by status, ready, blocked, leased"),
+		simpleGet("statuses", "/v1/statuses", "List statuses", as(statusesText)),
+		simpleGet("vocab", "/v1/vocabulary", "Projects, statuses, labels and settings", as(vocabText)),
+		simpleGet("stats", "/v1/stats", "Workspace counts: by status, ready, blocked, leased", as(statsText)),
 		historyCmd(),
 		syncCmd(), skillCmd(), authCmd(), configCmd(), initCmd(), mcpCmd())
 	root.AddCommand(serverCmds()...)
@@ -114,31 +115,36 @@ func printJSON(raw json.RawMessage) error {
 	return enc.Encode(v)
 }
 
-func call(c *client.Client, method, path string, in any, opt ...client.Req) error {
+// call does one request and prints the response: as text by default, or
+// the server's JSON with --json.
+func call(c *client.Client, method, path string, in any, text show) error {
 	var out json.RawMessage
-	if err := c.Do(ctx(), method, path, in, &out, opt...); err != nil {
+	if err := c.Do(ctx(), method, path, in, &out); err != nil {
 		return err
 	}
-	return printJSON(out)
+	if asJSON {
+		return printJSON(out)
+	}
+	return text(out)
 }
 
 func meCmd() *cobra.Command {
 	return &cobra.Command{Use: "me", Short: "Show the authenticated principal", RunE: func(*cobra.Command, []string) error {
-		return call(server(), "GET", "/v1/me", nil)
+		return call(server(), "GET", "/v1/me", nil, as(meText))
 	}}
 }
 
-func simpleGet(use, path, short string) *cobra.Command {
+func simpleGet(use, path, short string, text show) *cobra.Command {
 	return &cobra.Command{Use: use, Short: short, RunE: func(*cobra.Command, []string) error {
-		return call(server(), "GET", path, nil)
+		return call(server(), "GET", path, nil, text)
 	}}
 }
 
 func projectsCmd() *cobra.Command {
-	cmd := simpleGet("projects", "/v1/projects", "List projects (each owns a ticket id prefix)")
+	cmd := simpleGet("projects", "/v1/projects", "List projects (each owns a ticket id prefix)", as(projectsText))
 	cmd.AddCommand(&cobra.Command{Use: "add <PREFIX> <name>", Short: "Create a project (admin): its prefix starts every ticket id, e.g. AUTH-12",
 		Args: cobra.ExactArgs(2), RunE: func(_ *cobra.Command, a []string) error {
-			return call(server(), "POST", "/v1/projects", map[string]string{"prefix": a[0], "name": a[1]})
+			return call(server(), "POST", "/v1/projects", map[string]string{"prefix": a[0], "name": a[1]}, as(projectCreatedText))
 		}})
 	return cmd
 }
@@ -160,15 +166,20 @@ func claimCmd() *cobra.Command {
 			if r.Project == "" && !all {
 				r.Project = tgt.project
 			}
-			return call(server(), "POST", "/v1/claim", r)
+			return call(server(), "POST", "/v1/claim", r, as(claimText))
 		}
 		for _, f := range append(nextFlags, "next") {
 			if cmd.Flags().Changed(f) {
 				return fmt.Errorf("--%s applies only to qt claim without ids", f)
 			}
 		}
-		return call(server(), "POST", "/v1/tickets/claim", client.ClaimIDsRequest{IDs: a, TTL: r.TTL})
+		return call(server(), "POST", "/v1/tickets/claim", client.ClaimIDsRequest{IDs: a, TTL: r.TTL}, as(claimIDsText))
 	}}
+	cmd.Long = `Lease the given tickets (all or none), else the branch's ticket, else (or
+with --next) the next claimable one, and print each leased ticket.
+
+Claiming ids that can't all be leased leases none and prints why for each
+("not claimed (nothing leased):"); it still exits 0.`
 	cmd.Flags().BoolVar(&next, "next", false, "claim the next claimable ticket even on a branch named after one")
 	cmd.Flags().BoolVar(&all, "all-projects", false, "claim from every project, not just the default one")
 	cmd.Flags().StringVar(&r.Project, "project", "", "only this project's tickets (its prefix; default: the repo's or login's project)")
@@ -187,7 +198,7 @@ func getCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return call(reader(), "GET", "/v1/tickets/"+id+"?fields="+url.QueryEscape(fields), nil)
+		return call(reader(), "GET", "/v1/tickets/"+id+"?fields="+url.QueryEscape(fields), nil, as(ticketText))
 	}}
 	cmd.Flags().StringVarP(&fields, "fields", "f", "all", "fields: all, default, +body, +comments, ...")
 	return cmd
@@ -239,8 +250,18 @@ func lsCmd() *cobra.Command {
 		if err := c.Do(ctx(), "GET", "/v1/tickets?"+v.Encode(), nil, &raw); err != nil {
 			return err
 		}
-		if asJSON || fields != "" {
+		if asJSON {
 			return printJSON(raw)
+		}
+		if fields != "" {
+			var page struct {
+				Items []engine.View `json:"items"`
+			}
+			if err := json.Unmarshal(raw, &page); err != nil {
+				return err
+			}
+			ticketsText(os.Stdout, page.Items)
+			return nil
 		}
 		var page client.Page
 		if err := json.Unmarshal(raw, &page); err != nil {
@@ -279,7 +300,7 @@ func lsCmd() *cobra.Command {
 	f.StringVar(&parent, "parent", "", "children of this ticket")
 	f.StringVarP(&text, "query", "q", "", "full-text search over title, body and comments: words stemmed, word* for prefix, no other operators")
 	f.StringVar(&order, "order", "", "relevance (default with -q), n (default otherwise), -n or priority")
-	f.StringVar(&fields, "fields", "", "fields to return (implies --json)")
+	f.StringVar(&fields, "fields", "", "fields to return; prints each ticket as qt get does")
 	f.IntVar(&limit, "limit", 50, "max results")
 	f.StringVar(&cursor, "cursor", "", "page cursor")
 	return cmd
@@ -325,7 +346,7 @@ func newCmd() *cobra.Command {
 		put("labels", labels, len(labels) > 0)
 		put("depends_on", deps, len(deps) > 0)
 		put("priority", priority, cmd.Flags().Changed("priority"))
-		return call(server(), "POST", "/v1/tickets", in)
+		return call(server(), "POST", "/v1/tickets", in, as(createdText))
 	}}
 	f := cmd.Flags()
 	f.StringVar(&project, "project", "", "project prefix (default: the repo's or login's project; required when there are several and no default)")
@@ -378,7 +399,7 @@ func editCmd() *cobra.Command {
 				in[k] = v
 			}
 		}
-		return call(server(), "PATCH", "/v1/tickets/"+a[0], in)
+		return call(server(), "PATCH", "/v1/tickets/"+a[0], in, as(editText))
 	}}
 	f := cmd.Flags()
 	f.StringVar(&title, "title", "", "")
@@ -408,7 +429,7 @@ func transitionCmd(use, short string) *cobra.Command {
 		if to != "" {
 			in = map[string]string{"to": to}
 		}
-		return call(server(), "POST", "/v1/tickets/"+id+"/"+path, in)
+		return call(server(), "POST", "/v1/tickets/"+id+"/"+path, in, as(transitionText))
 	}}
 	if use == "advance" {
 		cmd.Flags().StringVar(&to, "to", "", "target status (default: the next one)")
@@ -422,7 +443,7 @@ func releaseCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return call(server(), "POST", "/v1/tickets/"+id+"/release", nil)
+		return call(server(), "POST", "/v1/tickets/"+id+"/release", nil, as(releasedText))
 	}}
 }
 
@@ -432,7 +453,7 @@ func heartbeatCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return call(server(), "POST", "/v1/tickets/"+id+"/heartbeat", nil)
+		return call(server(), "POST", "/v1/tickets/"+id+"/heartbeat", nil, as(heartbeatText))
 	}}
 }
 
@@ -446,7 +467,7 @@ func commentCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return call(server(), "POST", "/v1/tickets/"+id+"/comments", map[string]string{"body": a[len(a)-1]})
+		return call(server(), "POST", "/v1/tickets/"+id+"/comments", map[string]string{"body": a[len(a)-1]}, as(commentedText))
 	}}
 }
 
@@ -459,7 +480,7 @@ func rmCmd() *cobra.Command {
 			if !yes && !confirm(fmt.Sprintf("Delete comment %d on %s? This cannot be undone. [y/N] ", comment, a[0])) {
 				return errNotDeleted
 			}
-			return call(c, "DELETE", fmt.Sprintf("/v1/tickets/%s/comments/%d", url.PathEscape(a[0]), comment), nil)
+			return call(c, "DELETE", fmt.Sprintf("/v1/tickets/%s/comments/%d", url.PathEscape(a[0]), comment), nil, as(deletedText))
 		}
 		var t struct {
 			ID      string `json:"id"`
@@ -472,7 +493,7 @@ func rmCmd() *cobra.Command {
 		if !yes && !confirm(fmt.Sprintf("Delete %s %q? This cannot be undone. Cancel it instead to keep it. [y/N] ", t.ID, t.Title)) {
 			return errNotDeleted
 		}
-		return call(c, "DELETE", "/v1/tickets/"+url.PathEscape(t.ID)+"?if_version="+strconv.FormatUint(t.Version, 10), nil)
+		return call(c, "DELETE", "/v1/tickets/"+url.PathEscape(t.ID)+"?if_version="+strconv.FormatUint(t.Version, 10), nil, as(deletedText))
 	}}
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "skip the confirmation prompt")
 	cmd.Flags().Uint64Var(&comment, "comment", 0, "delete this comment (by id) instead of the ticket; your own needs write scope, anyone's needs admin")
@@ -553,7 +574,18 @@ func batchCmd() *cobra.Command {
 		if strings.HasPrefix(body, "[") {
 			body = `{"ops":` + body + `}`
 		}
-		return call(server(), "POST", "/v1/batch", json.RawMessage(body))
+		// The op kinds, in order, say how to print each result.
+		var req struct {
+			Ops []struct {
+				Op string `json:"op"`
+			} `json:"ops"`
+		}
+		_ = json.Unmarshal([]byte(body), &req)
+		ops := make([]string, len(req.Ops))
+		for i, o := range req.Ops {
+			ops[i] = o.Op
+		}
+		return call(server(), "POST", "/v1/batch", json.RawMessage(body), batchText(ops))
 	}}
 	cmd.Flags().StringVarP(&file, "file", "f", "-", "batch JSON file (- for stdin)")
 	return cmd
@@ -608,7 +640,7 @@ func historyCmd() *cobra.Command {
 			return err
 		}
 		for _, e := range h.Events {
-			fmt.Printf("%s  %-16s %-12s %s\n", e.TS.Local().Format("2006-01-02 15:04:05"), e.Type, e.Actor, e.Data)
+			fmt.Println(eventLine(e, "2006-01-02 15:04:05"))
 		}
 		if h.NextCursor != 0 {
 			fmt.Fprintf(os.Stderr, "(more: --since %d)\n", h.NextCursor)

@@ -655,6 +655,19 @@ draft above. Where they conflict, this section wins.
   second one in the same batch isn't lost). It reconnects from the last
   cursor after a drop, and exits non-zero on `cursor_reset` or when it
   never reached the server (so a dead server isn't a quiet one).
+- **CLI output: text by default, the server's JSON with `--json`** (T-76).
+  One rule for every `qt` command that prints a server response, so a
+  human never gets a JSON blob by accident and a script always knows what
+  `--json` gives it. The text is terse (agents read it too) and never
+  depends on whether stdout is a terminal. A ticket (`get`, `claim`,
+  `ls --fields`) is a header (`T-12 [in_progress] p1 v5 ready  Title`) built
+  from whatever fields came back, then one line per set relation, the body
+  and the comments. A write is one line: `created T-75`, `T-12 updated:
+  status, assignee (v6)` (names from the server's `changed`, never values
+  rebuilt from the request), `T-12 → in_review (v6)`, plus `unblocked: …`
+  when the server returns it. `qt history` uses `qt watch`'s line format
+  with a date. A `qt claim <ids>` that can't lease them all leases none,
+  prints why for each, and still exits 0, as before.
 - **A local board is the server behind a Unix socket** (T-69). `qt init`
   puts a `qt.db` next to the main checkout's `.git` (gitignored with one
   `qt.db*` line), so a repo needs no server, login or token. Several

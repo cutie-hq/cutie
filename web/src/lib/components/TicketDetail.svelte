@@ -4,7 +4,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Textarea } from '$lib/components/ui/textarea';
 	import { board } from '$lib/store.svelte';
-	import { drafts, editForm, commentForm, type DraftField } from '$lib/drafts.svelte';
+	import { drafts, editForm, commentForm, type Draft, type DraftField } from '$lib/drafts.svelte';
 	import { unkept, when } from '$lib/stash';
 	import { bodyTooBig, BODY_LIMIT_HINT } from '$lib/limits';
 	import { fmtId, PRIORITIES, statusLabel, type Change, type Comment } from '$lib/types';
@@ -207,7 +207,7 @@
 				const id = n;
 				if (field === 'body') {
 					if (bodyTooBig(d.value)) {
-						overLimit = id; // keep the draft and the editor; the hint shows until the next submit
+						overLimit = d; // keep the draft and the editor; the hint shows until the next submit
 						return false;
 					}
 					overLimit = null;
@@ -256,8 +256,8 @@
 	});
 	const titleEd = editor('title');
 	const bodyEd = editor('body');
-	/** The ticket whose last description save was refused as over the size limit. */
-	let overLimit = $state<number | null>(null);
+	/** The description draft whose last save was refused as over the size limit; a new draft starts without the hint. */
+	let overLimit = $state<Draft | null>(null);
 	$effect(() => {
 		titleEd.resolve();
 		bodyEd.resolve();
@@ -674,7 +674,7 @@
 					><PencilLine class="size-3.5" />Unsaved draft{#if ed.draft?.from}{` · from ${when(ed.draft.from)}`}{/if}</span
 				>
 			{/if}
-			{#if ed.field === 'body' && overLimit === n}
+			{#if overLimit === ed.draft}
 				<span class="text-destructive" role="alert">{BODY_LIMIT_HINT}</span>
 			{/if}
 			{#if ed.unkept}
@@ -697,7 +697,7 @@
 		<div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border border-signal/40 bg-muted px-3 py-2 text-[12.5px]" role="status">
 			<PencilLine class="size-3.5 shrink-0 text-signal" />
 			<span class="min-w-0 flex-1"
-				>You have an unsaved edit from {when(ed.draft?.from ?? 0)}, made before this {ed.field === 'title' ? 'title' : 'description'} changed.{#if ed.field === 'body' && overLimit === n}
+				>You have an unsaved edit from {when(ed.draft?.from ?? 0)}, made before this {ed.field === 'title' ? 'title' : 'description'} changed.{#if overLimit === ed.draft}
 					<span class="text-destructive" role="alert">{BODY_LIMIT_HINT}</span>{/if}</span
 			>
 			<div class="flex gap-2">

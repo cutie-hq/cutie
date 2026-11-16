@@ -55,7 +55,7 @@
 	const plan = $derived(pr ? board.plan(n) : null);
 
 	/** What a plan row says about a ticket: who holds it, or why it can't start. */
-	function rowState(x: number): { text: string; cls: string } {
+	function rowState(x: number): { text: string; cls: string; waits?: number; more?: number } {
 		const r = board.tickets.get(x);
 		if (!r) return { text: '', cls: '' };
 		const st = board.statusById.get(r.status_id);
@@ -66,7 +66,7 @@
 		// Done and cancelled rows don't wait, even on a dependency that was reopened.
 		if (board.satisfies(r.status_id)) return { text: st ? statusLabel(st) : '', cls: 'text-muted-ink' };
 		const b = board.blockedBy(r);
-		if (b.length) return { text: `Waits on ${fmtId(b[0])}${b.length > 1 ? ` +${b.length - 1}` : ''}`, cls: 'text-muted-ink' };
+		if (b.length) return { text: 'Waits on', waits: b[0], more: b.length - 1, cls: 'text-muted-ink' };
 		return { text: st ? statusLabel(st) : '', cls: 'text-muted-ink' };
 	}
 
@@ -624,7 +624,7 @@
 							<Layers class="size-3" /><TicketId n={r.parent} />
 						</span>
 					{/if}
-					<span class="shrink-0 text-[12px] {s.cls}">{s.text}</span>
+					<span class="shrink-0 text-[12px] {s.cls}">{s.text}{#if s.waits}&nbsp;<TicketId n={s.waits} />{#if s.more}&nbsp;+{s.more}{/if}{/if}</span>
 				</button>
 			</li>
 		{/if}

@@ -4,6 +4,7 @@
 	import { board } from '$lib/store.svelte';
 	import { fmtId } from '$lib/types';
 	import TicketDetail from './TicketDetail.svelte';
+	import TicketId from './TicketId.svelte';
 
 	/**
 	 * The full view: the ticket over a dimmed board, linkable as /tickets/AUTH-n.
@@ -42,7 +43,7 @@
 			<TicketDetail {n} view="full" />
 		{:else}
 			<div class="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
-				<p class="text-[15px] font-semibold">{fmtId(n)} not found</p>
+				<p class="text-[15px] font-semibold"><TicketId {n} /> not found</p>
 				<p class="text-muted-ink">It may have been deleted, or the link has a typo.</p>
 				<Button variant="outline" size="sm" class="mt-2" onclick={() => board.closeTicket()}>Back to the board</Button>
 			</div>

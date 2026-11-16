@@ -1,12 +1,12 @@
 import { tick, untrack } from 'svelte';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { toast } from 'svelte-sonner';
+import IdText from '$lib/components/IdText.svelte';
 import type { Backend } from '$lib/backend/transport';
 import { MockBackend } from '$lib/backend/mock';
 import {
 	ApiError,
 	CATEGORY_ORDER,
-	fmtId,
 	idMatcher,
 	type Change,
 	type Label,
@@ -617,7 +617,7 @@ class BoardStore {
 		if (this.selected === n) this.selected = null;
 		if (this.open === n) {
 			this.closeTicket();
-			if (remote) toast(`${fmtId(n)} was deleted`, { description: 'Someone else deleted the ticket you had open.' });
+			if (remote) toast(IdText, { componentProps: { n, after: ' was deleted' }, description: 'Someone else deleted the ticket you had open.' });
 		}
 	}
 
@@ -853,7 +853,8 @@ class BoardStore {
 			// Our own text edit lands before its live change, which then looks unchanged.
 			if (patch.title !== undefined || patch.body !== undefined) this.search(true);
 			if (prev.lease && opt.status_id !== prev.status_id) {
-				toast(`Released ${prev.lease.holder}’s lease on ${fmtId(n)}.`, {
+				toast(IdText, {
+					componentProps: { before: `Released ${prev.lease.holder}’s lease on `, n, after: '.' },
 					description: 'A status change ends the lease; the agent will pick up other work.'
 				});
 			}
@@ -874,7 +875,8 @@ class BoardStore {
 			this.tickets.set(t.n, t);
 			this.rev++;
 			this.search(true);
-			toast.success(`Created ${fmtId(t.n)}`, {
+			toast.success(IdText, {
+				componentProps: { before: 'Created ', n: t.n },
 				description: t.title,
 				action: { label: 'Open', onClick: () => this.openTicket(t.n) }
 			});
@@ -903,7 +905,7 @@ class BoardStore {
 			await this.backend.deleteTicket(n, t.version);
 			this.forget(n, false);
 			this.rev++;
-			toast.success(`Deleted ${fmtId(n)}`, { description: t.title });
+			toast.success(IdText, { componentProps: { before: 'Deleted ', n }, description: t.title });
 			return true;
 		} catch (e) {
 			this.fail(e, n);
@@ -997,7 +999,8 @@ class BoardStore {
 			if (e.code === 'version_conflict' && n !== undefined) this.bump(n);
 			if (e.code === 'unauthorized') this.link = 'signed-out';
 		} else {
-			toast.error(n ? `Could not save ${fmtId(n)}.` : 'Something went wrong.', { description: String(e) });
+			if (n) toast.error(IdText, { componentProps: { before: 'Could not save ', n, after: '.' }, description: String(e) });
+			else toast.error('Something went wrong.', { description: String(e) });
 		}
 	}
 

@@ -35,9 +35,7 @@
 		for (const n of roots.sort((a, b) => a - b)) visit(n, 0);
 		return out;
 	});
-	const epicText = $derived(
-		board.epicFilter !== null ? `In ${fmtId(board.epicFilter)} ${board.tickets.get(board.epicFilter)?.title ?? ''}` : board.hideEpics ? 'Epics hidden' : 'Epics'
-	);
+	const epicText = $derived(board.hideEpics ? 'Epics hidden' : 'Epics');
 
 	const labelText = $derived(
 		board.labelFilter.length === 0
@@ -113,7 +111,9 @@
 	<Popover.Root>
 		<Popover.Trigger class="{chip} max-w-64" data-on={board.epicFilter !== null || board.hideEpics}>
 			<Layers class="size-3.5 shrink-0" />
-			<span class="truncate">{epicText}</span>
+			<span class="truncate"
+				>{#if board.epicFilter !== null}In <TicketId n={board.epicFilter} /> {board.tickets.get(board.epicFilter)?.title ?? ''}{:else}{epicText}{/if}</span
+			>
 			<ChevronDown class="size-3 shrink-0" />
 		</Popover.Trigger>
 		<Popover.Content class="w-80 p-0" align="start">

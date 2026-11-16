@@ -4,11 +4,12 @@
 	// laid out in a worker, read-only.
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { board } from '$lib/store.svelte';
-	import { fmtId, statusLabel, type Status } from '$lib/types';
+	import { statusLabel, type Status } from '$lib/types';
 	import { graph } from '$lib/graph/state.svelte';
 	import { LayoutClient } from '$lib/graph/client';
 	import { criticalPairs, edgePath, type LBox, type LNode, type Layout, type Row } from '$lib/graph/layout';
 	import GraphNode from './GraphNode.svelte';
+	import TicketId from '../TicketId.svelte';
 	import GraphTray from './GraphTray.svelte';
 	import Check from '@lucide/svelte/icons/check';
 	import X from '@lucide/svelte/icons/x';
@@ -450,7 +451,7 @@
 		</button>
 		{#if graph.focus !== null}
 			<span class="inline-flex h-8 items-center gap-1 rounded-md border border-ink/40 bg-surface pr-1 pl-2.5 text-[12.5px]">
-				Chain of {fmtId(graph.focus)}
+				Chain of <TicketId n={graph.focus} />
 				<button class="rounded p-1 text-muted-ink hover:text-ink" onclick={() => (graph.focus = null)} aria-label="Show everything again"><X class="size-3.5" /></button>
 			</span>
 		{/if}

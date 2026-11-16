@@ -3,7 +3,7 @@
 	import * as Popover from '$lib/components/ui/popover';
 	import * as Command from '$lib/components/ui/command';
 	import { board } from '$lib/store.svelte';
-	import { fmtId, idMatcher, type Ticket } from '$lib/types';
+	import { idMatcher, type Ticket } from '$lib/types';
 	import TicketId from '$lib/components/TicketId.svelte';
 
 	let {

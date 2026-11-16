@@ -9,13 +9,14 @@
 	 * ticket link, or the id of the card, row or option being hovered) and
 	 * beside the id in a focused control, so cards carry no button, state or
 	 * listener of their own, and the button is never nested inside the
-	 * button or link that holds the id. Inside a dialog or popover it moves
-	 * into that container, so the focus trap and outside-click leave it be.
+	 * button or link that holds the id. Inside a dialog, popover or toast it
+	 * moves into that container, so the focus trap and outside-click leave it
+	 * be and it stacks above the container.
 	 */
 
 	const ID = '[data-tid], a[data-ticket]';
 	const HOLDER = 'button, [role="button"], [role="option"]';
-	const HOST = '[data-slot="dialog-content"], [data-slot="popover-content"]';
+	const HOST = '[data-slot="dialog-content"], [data-slot="popover-content"], [data-sonner-toast]';
 
 	let btn: HTMLButtonElement;
 	let id = $state('');
@@ -51,7 +52,7 @@
 
 	function hide() {
 		if (btn.hidden) return;
-		if (btn.contains(document.activeElement)) return;
+		if (btn.matches(':focus-visible')) return; // a mouse click leaves focus too, and must not pin it
 		btn.hidden = true;
 		anchor = null;
 	}

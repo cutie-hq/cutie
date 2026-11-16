@@ -2,7 +2,7 @@
 	import { untrack } from 'svelte';
 	import { board, LIST_ROW, registerCard, type ListSort } from '$lib/store.svelte';
 	import { dnd, draggable, dropzone, type Zone } from '$lib/dnd.svelte';
-	import { fmtId, statusLabel } from '$lib/types';
+	import { statusLabel } from '$lib/types';
 	import TicketId from '$lib/components/TicketId.svelte';
 	import { ago } from '$lib/utils';
 	import VirtualList from './VirtualList.svelte';

@@ -211,7 +211,11 @@ func (s *Server) serveOpenAPI(w http.ResponseWriter, _ *http.Request) {
 const specDescription = "Headless ticketing for teams of agents.\n\n" +
 	"Authenticate with `Authorization: Bearer qt_...`. The web UI uses the `qt_session` cookie " +
 	"from POST /v1/session; cookie-authenticated writes must be same-origin. MCP " +
-	"(streamable HTTP, bearer only) is served at /mcp and is not described here.\n\n" +
+	"(streamable HTTP, bearer only) is served at /mcp and is not described here; an " +
+	"`X-QT-Project: <prefix>` header on its initialize request gives the session a default " +
+	"project for creates, claim_next and query_tickets.\n\n" +
+	"A local board (`qt init`) is served on a Unix socket next to its qt.db: no token, admin " +
+	"scope, and the `X-QT-As` header names the actor. Only that socket reads `X-QT-As`.\n\n" +
 	"Responses are terse: empty values are omitted, never sent as null, and ticket " +
 	"reads return a small default field set unless `fields=` asks for more. " +
 	"Request bodies are strict: unknown fields are rejected.\n\n" +

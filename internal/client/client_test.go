@@ -3,6 +3,8 @@ package client_test
 import (
 	"context"
 	"errors"
+	"net"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
@@ -120,5 +122,36 @@ func TestFollowStops(t *testing.T) {
 	}
 	if err := c.Watch(ctx, url.Values{"since": {"99"}}, func(client.Event) error { return nil }); client.Code(err) != model.CodeCursorReset {
 		t.Fatalf("Watch: want cursor_reset, got %v", err)
+	}
+}
+
+// NewUnix talks to a server on a Unix socket, sends its fixed headers and no
+// bearer, and on a failed dial runs redial (which starts the server) and
+// dials again.
+func TestNewUnixRedials(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "s.sock")
+	var got http.Header
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+		w.Write([]byte(`{"principal":"x"}`))
+	})}
+	t.Cleanup(func() { srv.Close() })
+	redials := 0
+	c := client.NewUnix(sock, func() error {
+		redials++
+		ln, err := net.Listen("unix", sock)
+		if err != nil {
+			return err
+		}
+		go srv.Serve(ln)
+		return nil
+	})
+	c.Header = http.Header{"X-Qt-As": {"impl-1"}}
+	var out struct{ Principal string }
+	if err := c.Do(context.Background(), "GET", "/v1/me", nil, &out); err != nil || out.Principal != "x" {
+		t.Fatalf("%v %+v", err, out)
+	}
+	if redials != 1 || got.Get("X-QT-As") != "impl-1" || got.Get("Authorization") != "" {
+		t.Fatalf("redials %d, headers %v", redials, got)
 	}
 }

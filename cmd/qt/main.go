@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -24,48 +23,45 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/brendanstennett/quick-ticket/internal/client"
+	"github.com/brendanstennett/quick-ticket/internal/model"
 	"github.com/brendanstennett/quick-ticket/internal/replica"
 )
 
 var version = "dev"
 
-type config struct {
-	URL   string `json:"url"`
-	Token string `json:"token"`
-}
-
 var (
-	cfg       config
 	noReplica bool
 	asJSON    bool
 )
 
-func loadConfig() error {
-	if dir, err := os.UserConfigDir(); err == nil {
-		if b, err := os.ReadFile(filepath.Join(dir, "qt", "config.json")); err == nil {
-			if err := json.Unmarshal(b, &cfg); err != nil {
-				return fmt.Errorf("config: %w", err)
-			}
+// loadTarget resolves the board for commands that talk to one.
+func loadTarget(cmd *cobra.Command) error {
+	switch cmd.Name() {
+	case "help", "completion", cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd:
+		return nil
+	}
+	t, err := resolveTarget()
+	if errors.Is(err, errNoBoard) && isTTY(os.Stdin) && isTTY(os.Stderr) {
+		t, err = offerInit(cmd)
+	}
+	if err != nil {
+		return err
+	}
+	if t.local {
+		if err := ensureDaemon(t.db, true, false); err != nil {
+			return err
 		}
 	}
-	if v := os.Getenv("QT_URL"); v != "" {
-		cfg.URL = v
-	}
-	if v := os.Getenv("QT_TOKEN"); v != "" {
-		cfg.Token = v
-	}
-	if cfg.URL == "" || cfg.Token == "" {
-		return errors.New("set QT_URL and QT_TOKEN (or ~/.config/qt/config.json with url and token)")
-	}
+	tgt = t
 	return nil
 }
 
-func server() *client.Client { return client.New(cfg.URL, cfg.Token) }
+func server() *client.Client { return tgt.client() }
 
 // reader prefers a fresh local replica (zero network RTT) for reads.
 func reader() *client.Client {
-	if !noReplica {
-		_, sock := replica.Paths(cfg.URL, cfg.Token)
+	if !noReplica && !tgt.local {
+		_, sock := replica.Paths(tgt.url, tgt.token)
 		if c := replica.LocalClient(sock, time.Minute); c != nil {
 			return c
 		}
@@ -83,8 +79,10 @@ func main() {
 	}
 	root := &cobra.Command{
 		Use: "qt", Short: "quick-ticket CLI", Version: version, SilenceUsage: true,
-		PersistentPreRunE: func(*cobra.Command, []string) error { return loadConfig() },
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error { return loadTarget(cmd) },
 	}
+	root.PersistentFlags().BoolVar(&globalFlag, "global", false, "use the global login (qt auth login) even where a local board is found")
+	root.PersistentFlags().StringVar(&asFlag, "as", "", "local board: act as this name (lease holder, comment author; env QT_AS, default $USER)")
 	root.PersistentFlags().BoolVar(&noReplica, "no-replica", false, "always read from the server (read-your-writes)")
 	root.PersistentFlags().BoolVar(&asJSON, "json", false, "print raw JSON")
 	root.AddCommand(meCmd(), claimCmd(), getCmd(), lsCmd(), newCmd(), editCmd(),
@@ -97,7 +95,7 @@ func main() {
 		simpleGet("vocab", "/v1/vocabulary", "Projects, statuses, labels and settings"),
 		simpleGet("stats", "/v1/stats", "Workspace counts: by status, ready, blocked, leased"),
 		historyCmd(),
-		syncCmd(), skillCmd())
+		syncCmd(), skillCmd(), authCmd(), configCmd(), initCmd(), mcpCmd())
 	root.AddCommand(serverCmds()...)
 	if err := root.Execute(); err != nil {
 		os.Exit(1)
@@ -147,18 +145,33 @@ func projectsCmd() *cobra.Command {
 
 func claimCmd() *cobra.Command {
 	var r client.ClaimRequest
-	cmd := &cobra.Command{Use: "claim [id...]", Short: "Atomically lease the next claimable ticket, or every given id (all or none)", RunE: func(cmd *cobra.Command, a []string) error {
+	var next, all bool
+	nextFlags := []string{"project", "all-projects", "status", "label", "assignee", "parent"}
+	cmd := &cobra.Command{Use: "claim [id...]", Short: "Lease the given tickets (all or none), else the branch's ticket, else (or with --next) the next claimable one", RunE: func(cmd *cobra.Command, a []string) error {
+		for _, f := range nextFlags {
+			next = next || cmd.Flags().Changed(f)
+		}
+		if len(a) == 0 && !next {
+			if id, err := ticketArg(nil); err == nil {
+				a = []string{id}
+			}
+		}
 		if len(a) == 0 {
+			if r.Project == "" && !all {
+				r.Project = tgt.project
+			}
 			return call(server(), "POST", "/v1/claim", r)
 		}
-		for _, f := range []string{"project", "status", "label", "assignee", "parent"} {
+		for _, f := range append(nextFlags, "next") {
 			if cmd.Flags().Changed(f) {
 				return fmt.Errorf("--%s applies only to qt claim without ids", f)
 			}
 		}
 		return call(server(), "POST", "/v1/tickets/claim", client.ClaimIDsRequest{IDs: a, TTL: r.TTL})
 	}}
-	cmd.Flags().StringVar(&r.Project, "project", "", "only this project's tickets (its prefix)")
+	cmd.Flags().BoolVar(&next, "next", false, "claim the next claimable ticket even on a branch named after one")
+	cmd.Flags().BoolVar(&all, "all-projects", false, "claim from every project, not just the default one")
+	cmd.Flags().StringVar(&r.Project, "project", "", "only this project's tickets (its prefix; default: the repo's or login's project)")
 	cmd.Flags().StringVar(&r.Status, "status", "", "stage queue (default: ready status)")
 	cmd.Flags().StringSliceVarP(&r.Labels, "label", "l", nil, "required labels (key:* allowed)")
 	cmd.Flags().StringVar(&r.Assignee, "assignee", "", "me, - (unassigned) or a name")
@@ -169,8 +182,12 @@ func claimCmd() *cobra.Command {
 
 func getCmd() *cobra.Command {
 	var fields string
-	cmd := &cobra.Command{Use: "get <id>", Short: "Show a ticket", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
-		return call(reader(), "GET", "/v1/tickets/"+a[0]+"?fields="+url.QueryEscape(fields), nil)
+	cmd := &cobra.Command{Use: "get [id]", Short: "Show a ticket (default: the one the branch is named after)", Args: cobra.MaximumNArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+		id, err := ticketArg(a)
+		if err != nil {
+			return err
+		}
+		return call(reader(), "GET", "/v1/tickets/"+id+"?fields="+url.QueryEscape(fields), nil)
 	}}
 	cmd.Flags().StringVarP(&fields, "fields", "f", "all", "fields: all, default, +body, +comments, ...")
 	return cmd
@@ -179,7 +196,7 @@ func getCmd() *cobra.Command {
 func lsCmd() *cobra.Command {
 	v := url.Values{}
 	var statuses, labels, categories []string
-	var ready, blocked bool
+	var ready, blocked, all bool
 	var project, assignee, parent, text, order, fields, cursor string
 	var limit int
 	cmd := &cobra.Command{Use: "ls", Short: "List tickets", RunE: func(cmd *cobra.Command, _ []string) error {
@@ -202,6 +219,9 @@ func lsCmd() *cobra.Command {
 			if val != "" {
 				v.Set(k, val)
 			}
+		}
+		if project == "" && !all {
+			project = tgt.project
 		}
 		set("project", project)
 		set("assignee", assignee)
@@ -248,7 +268,8 @@ func lsCmd() *cobra.Command {
 		return nil
 	}}
 	f := cmd.Flags()
-	f.StringVar(&project, "project", "", "only this project's tickets (its prefix)")
+	f.StringVar(&project, "project", "", "only this project's tickets (its prefix; default: the repo's or login's project)")
+	f.BoolVar(&all, "all-projects", false, "every project, not just the default one")
 	f.StringSliceVarP(&statuses, "status", "s", nil, "status names")
 	f.StringSliceVarP(&labels, "label", "l", nil, "labels (all must match; key:* allowed)")
 	f.StringSliceVar(&categories, "category", nil, "todo, active, done, cancelled")
@@ -293,6 +314,9 @@ func newCmd() *cobra.Command {
 				in[k] = v
 			}
 		}
+		if project == "" {
+			project = tgt.project
+		}
 		put("project", project, project != "")
 		put("body", b, b != "")
 		put("status", status, status != "")
@@ -304,7 +328,7 @@ func newCmd() *cobra.Command {
 		return call(server(), "POST", "/v1/tickets", in)
 	}}
 	f := cmd.Flags()
-	f.StringVar(&project, "project", "", "project prefix (required when there are several)")
+	f.StringVar(&project, "project", "", "project prefix (default: the repo's or login's project; required when there are several and no default)")
 	f.StringVarP(&body, "body", "b", "", "body (markdown)")
 	f.StringVar(&bodyFile, "body-file", "", "read body from file (- for stdin)")
 	f.StringVar(&status, "status", "", "initial status")
@@ -375,12 +399,16 @@ func editCmd() *cobra.Command {
 func transitionCmd(use, short string) *cobra.Command {
 	path := map[string]string{"advance": "advance", "done": "complete"}[use]
 	var to string
-	cmd := &cobra.Command{Use: use + " <id>", Short: short, Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+	cmd := &cobra.Command{Use: use + " [id]", Short: short, Args: cobra.MaximumNArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+		id, err := ticketArg(a)
+		if err != nil {
+			return err
+		}
 		var in any
 		if to != "" {
 			in = map[string]string{"to": to}
 		}
-		return call(server(), "POST", "/v1/tickets/"+a[0]+"/"+path, in)
+		return call(server(), "POST", "/v1/tickets/"+id+"/"+path, in)
 	}}
 	if use == "advance" {
 		cmd.Flags().StringVar(&to, "to", "", "target status (default: the next one)")
@@ -389,20 +417,36 @@ func transitionCmd(use, short string) *cobra.Command {
 }
 
 func releaseCmd() *cobra.Command {
-	return &cobra.Command{Use: "release <id>", Short: "Give up your lease", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
-		return call(server(), "POST", "/v1/tickets/"+a[0]+"/release", nil)
+	return &cobra.Command{Use: "release [id]", Short: "Give up your lease", Args: cobra.MaximumNArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+		id, err := ticketArg(a)
+		if err != nil {
+			return err
+		}
+		return call(server(), "POST", "/v1/tickets/"+id+"/release", nil)
 	}}
 }
 
 func heartbeatCmd() *cobra.Command {
-	return &cobra.Command{Use: "heartbeat <id>", Short: "Extend your lease by its own length (the ttl it was claimed with)", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
-		return call(server(), "POST", "/v1/tickets/"+a[0]+"/heartbeat", nil)
+	return &cobra.Command{Use: "heartbeat [id]", Short: "Extend your lease by its own length (the ttl it was claimed with)", Args: cobra.MaximumNArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+		id, err := ticketArg(a)
+		if err != nil {
+			return err
+		}
+		return call(server(), "POST", "/v1/tickets/"+id+"/heartbeat", nil)
 	}}
 }
 
 func commentCmd() *cobra.Command {
-	return &cobra.Command{Use: "comment <id> <text>", Short: "Add a comment", Args: cobra.ExactArgs(2), RunE: func(_ *cobra.Command, a []string) error {
-		return call(server(), "POST", "/v1/tickets/"+a[0]+"/comments", map[string]string{"body": a[1]})
+	return &cobra.Command{Use: "comment [id] <text>", Short: "Add a comment (default ticket: the one the branch is named after)", Args: cobra.RangeArgs(1, 2), RunE: func(_ *cobra.Command, a []string) error {
+		// A lone ticket id is a comment missing its text, not one saying "T-12".
+		if _, _, err := model.SplitID(a[0]); len(a) == 1 && err == nil {
+			return fmt.Errorf("missing comment text: qt comment %s \"<text>\" (or qt comment \"<text>\" on the ticket's branch)", a[0])
+		}
+		id, err := ticketArg(a[:len(a)-1])
+		if err != nil {
+			return err
+		}
+		return call(server(), "POST", "/v1/tickets/"+id+"/comments", map[string]string{"body": a[len(a)-1]})
 	}}
 }
 
@@ -498,95 +542,6 @@ func planCmd() *cobra.Command {
 	}}
 }
 
-func watchCmd() *cobra.Command {
-	var since, project string
-	var types, ids, notActors []string
-	var once bool
-	var timeout time.Duration
-	cmd := &cobra.Command{Use: "watch", Short: "Stream changes (SSE); reconnects on drop", RunE: func(cmd *cobra.Command, _ []string) error {
-		q := url.Values{}
-		if since != "" {
-			q.Set("since", since)
-		}
-		if len(types) > 0 {
-			q.Set("types", strings.Join(types, ","))
-		}
-		if len(ids) > 0 {
-			q.Set("ids", strings.Join(ids, ","))
-		}
-		if project != "" {
-			q.Set("project", project)
-		}
-		if len(notActors) > 0 {
-			q.Set("exclude_actors", strings.Join(notActors, ","))
-		}
-		c, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer cancel()
-		if timeout > 0 {
-			var cancelT context.CancelFunc
-			c, cancelT = context.WithTimeout(c, timeout)
-			defer cancelT()
-		}
-		out := cmd.OutOrStdout()
-		cur, known, err := server().Follow(c, q, func(e client.Event) error {
-			if asJSON {
-				b, _ := json.Marshal(e)
-				fmt.Fprintln(out, string(b))
-			} else {
-				fmt.Fprintln(out, watchLine(e))
-			}
-			if once {
-				return errWatchOnce
-			}
-			return nil
-		})
-		if client.Code(err) == "cursor_reset" {
-			return fmt.Errorf("%w: re-read the tickets you follow, then watch again without --since", err)
-		}
-		if err != nil && !errors.Is(err, errWatchOnce) {
-			return err
-		}
-		if once || timeout > 0 {
-			if !known {
-				return errors.New("timed out before the server answered")
-			}
-			fmt.Fprintf(cmd.ErrOrStderr(), "(next: --since %d)\n", cur)
-		}
-		return nil
-	}}
-	f := cmd.Flags()
-	f.StringVar(&since, "since", "", "resume after this cursor")
-	f.StringSliceVar(&types, "types", nil, "event types or prefixes (ticket, lease, comment.added...)")
-	f.StringSliceVar(&ids, "ids", nil, "only these tickets")
-	f.StringVar(&project, "project", "", "only this project's tickets (its prefix)")
-	f.StringSliceVar(&notActors, "exclude-actor", nil, "drop events by this principal (repeatable; me = this token's)")
-	f.BoolVar(&once, "once", false, "exit after the first matching event, printing the cursor to resume from")
-	f.DurationVar(&timeout, "timeout", 0, "exit after this long (e.g. 14m), printing the cursor to resume from")
-	return cmd
-}
-
-// errWatchOnce stops qt watch --once after its first event.
-var errWatchOnce = errors.New("once")
-
-// watchLine is one event as qt watch prints it: a comment as "T-12 alice:
-// <body on one line, cut at 200 runes>", anything else as seq, time, type,
-// id, actor and data.
-func watchLine(e client.Event) string {
-	if e.Type == "comment.added" {
-		var d struct {
-			Body string `json:"body"`
-		}
-		if json.Unmarshal(e.Data, &d) == nil {
-			body := strings.Join(strings.Fields(d.Body), " ")
-			if r := []rune(body); len(r) > 200 {
-				body = string(r[:200]) + "…"
-			}
-			return e.ID + " " + e.Actor + ": " + body
-		}
-	}
-	return fmt.Sprintf("%d %s %-16s %-6s %s %s", e.Seq, e.TS.Local().Format("15:04:05"), e.Type, e.ID, e.Actor, e.Data)
-}
-
 func batchCmd() *cobra.Command {
 	var file string
 	cmd := &cobra.Command{Use: "batch -f <file|->", Short: "Apply an atomic batch ({\"ops\":[...]} or a bare array)", RunE: func(*cobra.Command, []string) error {
@@ -606,8 +561,11 @@ func batchCmd() *cobra.Command {
 
 func syncCmd() *cobra.Command {
 	return &cobra.Command{Use: "sync", Short: "Run a local replica; reads (get, ls, plan) then skip the network", RunE: func(*cobra.Command, []string) error {
+		if tgt.local {
+			return errors.New("a local board needs no replica: its daemon already serves reads from memory")
+		}
 		log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-		cache, sock := replica.Paths(cfg.URL, cfg.Token)
+		cache, sock := replica.Paths(tgt.url, tgt.token)
 		r, err := replica.Open(server(), cache, log)
 		if err != nil {
 			return err

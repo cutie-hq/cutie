@@ -26,8 +26,10 @@ func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	name := a.Workspace
-	if ws, err := s.Svc.Ctl.Workspace(a.Workspace); err == nil {
-		name = ws.Name
+	if s.Svc.Ctl != nil {
+		if ws, err := s.Svc.Ctl.Workspace(a.Workspace); err == nil {
+			name = ws.Name
+		}
 	}
 	out := snapshotResp{v.(*engine.Board), s.Svc.Me(a), name, s.version()}
 	writeJSONCompressed(w, r, out)

@@ -3,7 +3,7 @@ export GOFLAGS := -tags=sqlite_fts5
 
 BIN := bin
 
-.PHONY: all build web web-build release docker test test-web test-short race bench eval-search lint vet clean dev openapi openapi-check
+.PHONY: all build web web-build release docker test test-web test-short race bench eval-search lint vet clean dev run openapi openapi-check
 
 all: build
 
@@ -50,6 +50,11 @@ docker:
 # dev runs qt serve + simulated agents + the Vite dev server (see scripts/dev.sh).
 dev: build
 	scripts/dev.sh
+
+# run serves a throwaway workspace (data/run) and prints its URL and token
+# (see scripts/run.sh).
+run: build
+	scripts/run.sh
 
 test:
 	go test -race ./...

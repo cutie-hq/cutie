@@ -1,0 +1,337 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/brendanstennett/quick-ticket/internal/client"
+	"github.com/brendanstennett/quick-ticket/internal/control"
+)
+
+// target is the board a command talks to, resolved once per run.
+type target struct {
+	local      bool
+	db         string // local: the qt.db
+	as         string // local: the actor (X-QT-As)
+	url, token string // hosted
+	via        string // how the board was found, for qt config show
+
+	project     string // default project prefix ("" = none)
+	projectFrom string // where project came from
+	repo        string // repo identity, when looked up
+}
+
+// tgt is this run's board (set by resolveTarget).
+var tgt *target
+
+var (
+	// globalFlag forces the global login even when a local board is found.
+	globalFlag bool
+	// asFlag names the local actor (--as).
+	asFlag string
+	// asOnlyLocal, when set, makes --as against a server a warning instead
+	// of an error: qt mcp --as is one config line for every repo, some of
+	// them on a server.
+	asOnlyLocal bool
+)
+
+// errNoBoard is a run with nothing resolved.
+var errNoBoard = errors.New("no quick-ticket board here: run qt init to create one next to the repo, or qt auth login to use a server")
+
+// resolveTarget finds the board, first match wins:
+//  1. --global: the global login (QT_URL / QT_TOKEN override its fields);
+//  2. QT_URL / QT_TOKEN (a server) or QT_DB (a local board);
+//  3. a qt.db found from the working directory (findLocalDB): a local file
+//     wins over the login;
+//  4. the repo's project mapping plus the global login;
+//  5. the global login with its default project.
+//
+// Nothing found is errNoBoard.
+func resolveTarget() (*target, error) {
+	g, err := loadGlobal()
+	if err != nil {
+		return nil, err
+	}
+	envURL, envTok, envDB := os.Getenv("QT_URL"), os.Getenv("QT_TOKEN"), os.Getenv("QT_DB")
+	hostedEnv := envURL != "" || envTok != ""
+	switch {
+	case globalFlag:
+		return hostedTarget(g, "--global")
+	case envDB != "" && hostedEnv:
+		return nil, errors.New("QT_DB names a local board and QT_URL/QT_TOKEN a server: unset one")
+	case envDB != "":
+		db, err := canonDB(envDB)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := os.Stat(db); err != nil {
+			return nil, fmt.Errorf("QT_DB=%s: no board there (qt init --path %s creates one)", envDB, filepath.Dir(db))
+		}
+		return localTarget(g, db, "QT_DB")
+	case hostedEnv:
+		return hostedTarget(g, "QT_URL/QT_TOKEN")
+	}
+	if db, how, ok := findLocalDB(); ok {
+		return localTarget(g, db, how)
+	}
+	if g.login() != nil {
+		return hostedTarget(g, "global login")
+	}
+	return nil, errNoBoard
+}
+
+// localTarget is a local board and the actor to use on it.
+func localTarget(g *globalConfig, db, via string) (*target, error) {
+	as := asFlag
+	if as == "" {
+		as = os.Getenv("QT_AS")
+	}
+	if as == "" {
+		as = fallbackActor()
+	}
+	if err := control.ValidName(as); err != nil {
+		return nil, fmt.Errorf("actor %q (--as, QT_AS or $USER): use 1-64 of a-z 0-9 - _ .", as)
+	}
+	db, err := canonDB(db)
+	if err != nil {
+		return nil, err
+	}
+	t := &target{local: true, db: db, as: as, via: via}
+	t.setProject(g, nil)
+	return t, nil
+}
+
+// hostedTarget is the global login, with QT_URL / QT_TOKEN overriding.
+func hostedTarget(g *globalConfig, via string) (*target, error) {
+	if asFlag != "" {
+		if !asOnlyLocal {
+			return nil, errors.New("--as works only on a local board: on a server the token is the identity")
+		}
+		fmt.Fprintf(os.Stderr, "qt: --as %s ignored: this repo uses a server, where the token is the identity\n", asFlag)
+	}
+	envURL, envTok := os.Getenv("QT_URL"), os.Getenv("QT_TOKEN")
+	t := &target{via: via}
+	l := g.login()
+	if l != nil {
+		t.url, t.token = l.URL, l.Token
+	}
+	if envURL != "" {
+		t.url = envURL
+	}
+	if envTok != "" {
+		t.token = envTok
+	}
+	if t.url == "" || t.token == "" {
+		return nil, errNotLoggedIn
+	}
+	t.setProject(g, l)
+	return t, nil
+}
+
+// setProject picks the default project: the repo's mapping, else the
+// login's default when the target is that login's server.
+func (t *target) setProject(g *globalConfig, l *login) {
+	if len(g.Repos) > 0 {
+		if r, ok := currentRepo(); ok {
+			t.repo = r.identity()
+			if p := g.repoProject(t.repo); p != "" {
+				t.project, t.projectFrom = p, "repo "+t.repo
+				return
+			}
+		}
+	}
+	if l != nil && l.Project != "" && l.URL == t.url {
+		t.project, t.projectFrom = l.Project, "global login"
+	}
+}
+
+// client returns a client for the board.
+func (t *target) client() *client.Client {
+	if t.local {
+		return localClient(t.db, t.as)
+	}
+	return client.New(t.url, t.token)
+}
+
+// findLocalDB looks for a qt.db from the working directory up. Inside a
+// git repo the walk stops at the work tree's top and then tries the main
+// checkout, so a linked worktree uses the main checkout's board and a
+// stray qt.db above the repo never captures it. Outside git it walks to /.
+func findLocalDB() (db, how string, ok bool) {
+	wd, err := os.Getwd()
+	if err != nil {
+		return "", "", false
+	}
+	if real, err := filepath.EvalSymlinks(wd); err == nil {
+		wd = real
+	}
+	r, inGit := repoAt(wd)
+	for d := wd; ; {
+		if p := filepath.Join(d, dbName); isFile(p) {
+			return p, "found from " + wd, true
+		}
+		parent := filepath.Dir(d)
+		if (inGit && d == r.top) || parent == d {
+			break
+		}
+		d = parent
+	}
+	if inGit {
+		if p := filepath.Join(r.mainCheckout(), dbName); isFile(p) {
+			return p, "the main checkout's board", true
+		}
+	}
+	return "", "", false
+}
+
+// defaultBoardDir is where qt init puts a board: next to the main
+// checkout's .git, else the working directory.
+func defaultBoardDir() (string, error) {
+	wd, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	if r, ok := repoAt(wd); ok {
+		return r.mainCheckout(), nil
+	}
+	return wd, nil
+}
+
+func isFile(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.Mode().IsRegular()
+}
+
+// --- git ---------------------------------------------------------------------
+
+// gitRepo locates the repo around a directory.
+type gitRepo struct {
+	top    string // the work tree's top level
+	common string // the git common dir (the main checkout's .git for a linked worktree)
+}
+
+// currentRepo is the repo around the working directory.
+func currentRepo() (gitRepo, bool) {
+	wd, err := os.Getwd()
+	if err != nil {
+		return gitRepo{}, false
+	}
+	return repoAt(wd)
+}
+
+// repoAt runs git rev-parse in dir; ok is false outside a work tree (or
+// without git).
+func repoAt(dir string) (gitRepo, bool) {
+	out, err := exec.Command("git", "-C", dir, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir").Output()
+	if err != nil {
+		return gitRepo{}, false
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) != 2 {
+		return gitRepo{}, false
+	}
+	return gitRepo{top: lines[0], common: lines[1]}, true
+}
+
+// mainCheckout is the directory holding the main checkout's .git: a linked
+// worktree resolves to the checkout it was added from. Submodules and
+// other layouts keep their own top level.
+func (r gitRepo) mainCheckout() string {
+	if filepath.Base(r.common) == ".git" {
+		return filepath.Dir(r.common)
+	}
+	return r.top
+}
+
+// identity names the repo the same way in every clone and worktree: its
+// normalized origin (or only) remote, else its git common dir.
+func (r gitRepo) identity() string {
+	out, _ := exec.Command("git", "-C", r.top, "config", "--get-regexp", `^remote\..*\.url$`).Output()
+	remotes := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		k, v, ok := strings.Cut(line, " ")
+		if !ok {
+			continue
+		}
+		name := strings.TrimSuffix(strings.TrimPrefix(k, "remote."), ".url")
+		remotes[name] = v
+	}
+	if u, ok := remotes["origin"]; ok {
+		return normalizeRemote(u)
+	}
+	if len(remotes) == 1 {
+		for _, u := range remotes {
+			return normalizeRemote(u)
+		}
+	}
+	return r.common
+}
+
+// normalizeRemote maps a remote URL to host/path, so that
+// git@host:a/b.git, https://host/a/b and ssh://git@host:22/a/b/ are one
+// repo: scheme, user and port dropped, host lowercased, .git and trailing
+// slashes stripped.
+func normalizeRemote(raw string) string {
+	raw = strings.TrimSpace(raw)
+	var host, path string
+	if u, err := url.Parse(raw); err == nil && u.Scheme != "" && u.Host != "" {
+		host, path = u.Hostname(), u.Path
+	} else if at, rest, ok := strings.Cut(raw, ":"); ok && !strings.Contains(at, "/") {
+		// scp-like: [user@]host:path
+		if _, h, ok := strings.Cut(at, "@"); ok {
+			at = h
+		}
+		host, path = at, rest
+	} else {
+		path = strings.TrimPrefix(raw, "file://") // a local path remote
+	}
+	path = strings.TrimRight(path, "/")
+	path = strings.TrimSuffix(path, ".git")
+	path = strings.Trim(path, "/")
+	if host == "" {
+		return "/" + path
+	}
+	return strings.ToLower(host) + "/" + path
+}
+
+// --- ticket ids from the branch ------------------------------------------
+
+// branchID matches a branch named after a ticket: t-65-pinnable-labels → T-65.
+var branchID = regexp.MustCompile(`(?i)^([a-z][a-z0-9]*)-([0-9]+)(?:-|$)`)
+
+// branchTicket is the ticket the current branch is named after.
+func branchTicket() (id, branch string, ok bool) {
+	out, err := exec.Command("git", "rev-parse", "--abbrev-ref", "HEAD").Output()
+	if err != nil {
+		return "", "", false
+	}
+	branch = strings.TrimSpace(string(out))
+	m := branchID.FindStringSubmatch(branch)
+	if m == nil {
+		return "", branch, false
+	}
+	return strings.ToUpper(m[1]) + "-" + m[2], branch, true
+}
+
+// ticketArg is the ticket a command means: its argument, else the one the
+// branch is named after (said on stderr).
+func ticketArg(args []string) (string, error) {
+	if len(args) > 0 {
+		return args[0], nil
+	}
+	id, branch, ok := branchTicket()
+	if !ok {
+		if branch != "" {
+			return "", fmt.Errorf("no ticket id given, and branch %q isn't named after one (like t-12-fix-login)", branch)
+		}
+		return "", errors.New("no ticket id given (and not on a git branch to take it from)")
+	}
+	fmt.Fprintf(os.Stderr, "(%s from branch %s)\n", id, branch)
+	return id, nil
+}

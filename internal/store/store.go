@@ -195,6 +195,13 @@ func (db *DB) migrate() error {
 	if err := db.w.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil {
 		return err
 	}
+	// A newer binary wrote this database: running on a schema we don't know
+	// could corrupt it, so refuse rather than skip the migrations.
+	if latest, err := latestMigration(); err != nil {
+		return err
+	} else if ver > latest {
+		return fmt.Errorf("%s is at schema %d, newer than this qt (schema %d): upgrade qt", db.path, ver, latest)
+	}
 	entries, err := fs.ReadDir(migrations, "migrations")
 	if err != nil {
 		return err

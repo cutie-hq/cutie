@@ -509,6 +509,9 @@ hot-path regressions in "Benchmarks".
   evaluation is O(1). No per-ticket ACLs.
 - Principals are humans and agents; both can be assignees and lease holders.
 - Token format, identity provider, and agent-identity model: TBD (§11).
+- **Local boards** (`qt init`) take no token: the daemon's Unix socket
+  (0600) is the boundary, every caller is an admin, and the `X-QT-As`
+  header names the actor. Only the socket's handler reads it (§12).
 - **Browser sessions.** `POST /v1/session {token}` validates a token and
   sets it as the `qt_session` cookie (HttpOnly, SameSite=Strict, Secure
   over TLS). No server-side session state: revoking the token ends the
@@ -643,12 +646,98 @@ draft above. Where they conflict, this section wins.
   commanders poll `wait_for_changes` with it on every wake. On a board where
   everyone shares one principal, excluding `me` would drop the humans'
   comments too, so the team rule there is to exclude nothing and judge every
-  comment. `qt watch` prints a comment as `T-12 alice: <body>` (one line, cut
-  at 200 runes); with `--once` or `--timeout` it exits 0 and prints `(next:
+  comment. `qt watch` prints every event as one line, `15:04:05 T-12 alice
+  <what happened>`: a comment as `commented: <body>` (one line, cut at
+  200 runes), a create as `created "Title" (todo, p1)`, an update as the
+  changed fields (`updated status=done assignee=bob`); `--json` prints the
+  raw events. With `--once` or `--timeout` it exits 0 and prints `(next:
   --since N)` on stderr (with `--once`, N is the delivered event, so a
   second one in the same batch isn't lost). It reconnects from the last
   cursor after a drop, and exits non-zero on `cursor_reset` or when it
   never reached the server (so a dead server isn't a quiet one).
+- **A local board is the server behind a Unix socket** (T-69). `qt init`
+  puts a `qt.db` next to the main checkout's `.git` (gitignored with one
+  `qt.db*` line), so a repo needs no server, login or token. Several
+  processes share it (concurrent `qt` calls, one `qt mcp` per agent
+  session), and opening the engine in each would break the single writer:
+  atomic `claim_next`, `seq` and `version` would collide. So the first `qt`
+  call starts `qt serve --db`, which serves the unchanged `api.Service`,
+  `/v1`, `/mcp` and watch hub on `qt.db.sock` (0600) and nothing on TCP;
+  every later call and `qt mcp` goes through it, and the engine has no local
+  mode. The only server hooks are a registry path option (one id → one
+  file; any other id is not_found) and `api.Server.LocalHandler`.
+  - *Election:* an flock on `qt.db.lock`. A daemon that can't take it waits
+    while the holder starts or stops, and exits 0 once the socket answers.
+    The winner removes a stale socket and opens the db at once, so
+    migrations run once per daemon start, under the lock. A db newer than
+    the binary is refused ("upgrade qt"); the store now refuses that
+    everywhere, which also makes a rolled-back server refuse a newer
+    workspace instead of running on it.
+  - *Lifecycle:* the CLI asks `GET /local/info` (one ~0.1 ms socket round
+    trip); no daemon → start one detached (`Setsid`, logging to
+    `qt.db.log`); another version → `POST /local/shutdown`, then start its
+    own. The socket client re-runs this on a failed dial and redials once,
+    so streams and later calls survive the idle exit (15 min with nothing in
+    flight, `QT_DAEMON_IDLE`). Only dials are retried: a request that
+    reached the daemon is never sent twice. `qt mcp` accepts any daemon
+    version: a long-lived session on an old binary and a newer CLI would
+    otherwise replace each other's daemon on every call. Two CLIs of
+    different versions still do, so keep one `qt` on the PATH.
+  - *Identity:* no token; the socket's file mode is the boundary and every
+    caller is an admin. The actor (lease holder, author, event actor) is
+    `X-QT-As`, from `--as`, `QT_AS` or `$USER`, so `qt mcp --as impl-7`
+    gives an agent session its own leases. `LocalHandler` reads the header
+    and puts the actor in a context value that `authenticate` checks first;
+    `Handler()`, which `qt serve` gives its TCP listener, never reads
+    `X-QT-As`, and no request can set a context value, so the header can't
+    be spoofed over TCP. A local board has no tokens, sessions or web UI
+    (those routes answer `invalid`); the UI is a follow-up.
+  - *Why a daemon, not SQLite locking:* the engine's speed and semantics
+    come from one in-memory writer per workspace (§7); a per-process engine
+    over a shared file would need cross-process cache invalidation, and a
+    socket round trip is noise next to process start-up.
+- **One resolution chain for the CLI and `qt mcp`** (T-69). First match:
+  `--global` (the login), `QT_URL`/`QT_TOKEN` or `QT_DB`, a `qt.db` found
+  upward from the working directory (a local file wins over the login), the
+  login with the repo's project, the login with its default project; nothing
+  → offer `qt init` in a terminal, else say to run it (`qt mcp` never
+  creates a board). The walk stops at the work tree's top and then tries the
+  main checkout (parent of `git rev-parse --git-common-dir`), so a linked
+  worktree uses the main checkout's board and a stray `~/qt.db` can't
+  capture every repo. The login and repo mappings live in the user config
+  (`logins` keyed by name with a default, `repos` keyed by identity; shaped
+  for several logins, one used today), never in the repo. A repo's identity
+  is its origin (or only) remote normalized to `host/path`, so every clone
+  and worktree shares a mapping; with no remote, its git common dir.
+  Projects are chosen by prefix and never required: the repo's (or login's)
+  project is the default for `new` and the filter for `claim`, `ls` and
+  `watch`, and `--all-projects` widens it. A branch named after a ticket
+  (`t-65-…`) supplies the id to `get`, `claim`, `done`, `advance`,
+  `release`, `heartbeat` and `comment`; `qt claim --next` (or any
+  claim-next filter) claims the next ticket instead.
+- **`qt mcp` is a stdio bridge, and the session's project is a header**
+  (T-69). It relays JSON-RPC lines to the resolved board's `/mcp` (the
+  daemon's socket, or the login's server with its bearer), so one MCP config
+  line works in every repo. It keeps the client's `initialize`, and when the
+  server has forgotten the session (daemon idle exit or replacement, server
+  restart, the SDK's 30-minute timeout) it opens a new one and retries the
+  call once, invisibly to the agent. The repo's project travels as
+  `X-QT-Project` on the initialize request: the MCP layer resolves it once
+  per session and fills it into `create_ticket`, `batch` creates,
+  `claim_next` and `query_tickets` when they leave `project` out (`"*"`
+  means every project), and says so in the instructions. Rewriting tool
+  arguments in the bridge was rejected: the server knows the projects and
+  can say when the prefix is stale (then there is no default, rather than a
+  broken session). The header grants nothing, so it is honoured on TCP too.
+- **`qt watch` waits for states and labels client-side** (T-69). `--until
+  ID[:STATUS]` exits 0 when the ticket is in that status (default: any done
+  or cancelled status), at once if it already is: one call for "wait for
+  T-12". `--label` keeps the events of tickets with the labels; the feed has
+  no label filter, so qt reads the matching set once and keeps it current
+  from each event's labels (`ticket.created` carries them, `ticket.updated`
+  carries the full new list). Both read state first, so the stream starts
+  from the cursor taken before that read. With a default project the watch
+  is filtered to it unless `--ids`, `--project` or `--all-projects`.
 - **Skills install over MCP, and upgrades are merged by the agent.** Most
   hosted users have only an MCP URL and a token, so the server serves the
   embedded skills (`get_skills`, the `install-skills` prompt, `GET

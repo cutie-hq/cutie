@@ -34,6 +34,7 @@ type entry struct {
 
 type Registry struct {
 	dir      string
+	path     func(id string) string
 	sync     store.Sync
 	observer engine.Observer
 	log      *slog.Logger
@@ -50,14 +51,20 @@ type Options struct {
 	Logger   *slog.Logger
 	IdleTTL  time.Duration // default 30m
 	Sync     store.Sync    // default full
+	// Path, when set, maps a workspace id to its database file instead of
+	// <data>/tenants/<id>.db; "" means no such workspace. A local daemon uses
+	// it to serve one qt.db and nothing else.
+	Path func(id string) string
 }
 
 func NewRegistry(dataDir string, o Options) (*Registry, error) {
 	dir := filepath.Join(dataDir, "tenants")
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return nil, err
+	if o.Path == nil {
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			return nil, err
+		}
 	}
-	r := &Registry{dir: dir, sync: o.Sync, observer: o.Observer, log: o.Logger, idle: o.IdleTTL,
+	r := &Registry{dir: dir, path: o.Path, sync: o.Sync, observer: o.Observer, log: o.Logger, idle: o.IdleTTL,
 		entries: map[string]*entry{}, stop: make(chan struct{}), done: make(chan struct{})}
 	if r.log == nil {
 		r.log = slog.Default()
@@ -69,8 +76,13 @@ func NewRegistry(dataDir string, o Options) (*Registry, error) {
 	return r, nil
 }
 
-// Path returns the database path for a workspace id.
-func (r *Registry) Path(id string) string { return filepath.Join(r.dir, id+".db") }
+// Path returns the database path for a workspace id ("" if it has none).
+func (r *Registry) Path(id string) string {
+	if r.path != nil {
+		return r.path(id)
+	}
+	return filepath.Join(r.dir, id+".db")
+}
 
 // Get returns the open workspace, opening (or reloading) it if needed.
 func (r *Registry) Get(ctx context.Context, id string) (*Handle, error) {
@@ -136,7 +148,11 @@ func (r *Registry) reload(id string, old *entry) {
 
 func (r *Registry) open(id string, hub *watch.Hub) (*Handle, error) {
 	start := time.Now()
-	db, err := store.OpenSync(r.Path(id), r.sync)
+	path := r.Path(id)
+	if path == "" {
+		return nil, model.NotFound("workspace %q not found", id)
+	}
+	db, err := store.OpenSync(path, r.sync)
 	if err != nil {
 		return nil, err
 	}

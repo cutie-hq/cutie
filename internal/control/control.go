@@ -96,7 +96,8 @@ func hashToken(raw string) string {
 	return hex.EncodeToString(h[:])
 }
 
-func validName(s string) error {
+// ValidName checks a workspace or principal name: 1-64 of a-z 0-9 - _ .
+func ValidName(s string) error {
 	if s == "" || len(s) > 64 {
 		return model.Invalid("name must be 1-64 characters")
 	}
@@ -111,7 +112,7 @@ func validName(s string) error {
 // CreateWorkspace registers a workspace. Its tenant database is created
 // lazily on first use.
 func (c *Control) CreateWorkspace(name string) (*Workspace, error) {
-	if err := validName(name); err != nil {
+	if err := ValidName(name); err != nil {
 		return nil, err
 	}
 	w := &Workspace{ID: randID("ws_", 9), Name: name, CreatedAt: time.Now().UTC()}
@@ -161,7 +162,7 @@ func (c *Control) Workspaces() ([]Workspace, error) {
 // CreateToken mints a token for principal in workspace. The raw token is
 // returned once and only its hash is stored.
 func (c *Control) CreateToken(workspaceID, principal string, scope model.Scope) (string, *TokenInfo, error) {
-	if err := validName(principal); err != nil {
+	if err := ValidName(principal); err != nil {
 		return "", nil, err
 	}
 	if scope < model.ScopeRead || scope > model.ScopeAdmin {

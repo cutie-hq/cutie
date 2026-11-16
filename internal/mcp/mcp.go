@@ -25,6 +25,12 @@ import (
 // Version is reported to MCP clients.
 var Version = "dev"
 
+// ProjectHeader names a session's default project (a prefix). A client
+// sends it on the initialize request, e.g. `qt mcp` from the repo's mapped
+// project; tools that take a project use it when the call leaves project
+// out. It only fills in an argument the caller could pass itself.
+const ProjectHeader = "X-QT-Project"
+
 // Handler returns the streamable-HTTP MCP handler. It must be mounted
 // behind api.Server's auth (which puts the actor in the request context).
 func Handler(svc *api.Service, log *slog.Logger) http.Handler {
@@ -33,7 +39,7 @@ func Handler(svc *api.Service, log *slog.Logger) http.Handler {
 		if !ok {
 			return nil
 		}
-		return newServer(r.Context(), svc, a)
+		return newServer(r.Context(), svc, a, r.Header.Get(ProjectHeader))
 	}, &sdk.StreamableHTTPOptions{
 		Logger:         log,
 		SessionTimeout: 30 * time.Minute,
@@ -73,13 +79,28 @@ Agent skills for working this board: run the install-skills prompt, or ask to in
 type srv struct {
 	svc   *api.Service
 	actor model.Actor
+	// project is the session's default project (canonical prefix), from
+	// ProjectHeader; "" for none.
+	project string
 }
 
-func newServer(ctx context.Context, svc *api.Service, a model.Actor) *sdk.Server {
+// proj is the project a call means: its own, else the session default;
+// "*" is every project.
+func (s *srv) proj(p string) string {
+	switch p {
+	case "":
+		return s.project
+	case "*":
+		return ""
+	}
+	return p
+}
+
+func newServer(ctx context.Context, svc *api.Service, a model.Actor, project string) *sdk.Server {
 	s := &srv{svc: svc, actor: a}
 	vocab := ""
 	if v, err := svc.Vocabulary(ctx, a); err == nil {
-		vocab = describe(v)
+		vocab = describe(v, s.defaultProject(v, strings.TrimSpace(project)))
 	}
 	server := sdk.NewServer(&sdk.Implementation{Name: "quick-ticket", Version: Version},
 		&sdk.ServerOptions{Instructions: instructions + vocab})
@@ -129,7 +150,27 @@ const batchDesc = `Apply several operations atomically (all or nothing). ops is 
   {"op":"advance","id":"...","to":"in_review"}   (to is optional; default: the next status)
 Refs ($name) defined by a create can be used as id, parent or depends_on in later ops.`
 
-func describe(v *api.Vocabulary) string {
+// defaultProject sets the session's default project from the client's
+// header and returns the line that tells the agent about it. A prefix the
+// workspace doesn't have leaves no default (a stale client setting must not
+// break the session) and says so.
+func (s *srv) defaultProject(v *api.Vocabulary, want string) string {
+	if want == "" {
+		return ""
+	}
+	for _, p := range v.Projects {
+		if strings.EqualFold(p.Prefix, want) {
+			s.project = p.Prefix
+			if len(v.Projects) == 1 {
+				return "" // the only project is the default anyway
+			}
+			return "\nDefault project (set by this client): " + p.Prefix + ". create_ticket, batch creates, claim_next and query_tickets use it when you leave project out; project \"*\" means every project."
+		}
+	}
+	return "\nThis client asked for default project " + want + ", which this workspace doesn't have: there is no default project."
+}
+
+func describe(v *api.Vocabulary, project string) string {
 	var sts []string
 	for _, s := range v.Statuses {
 		sts = append(sts, s.Name+"("+s.Category.String()+")")
@@ -154,8 +195,12 @@ func describe(v *api.Vocabulary) string {
 		for _, p := range v.Projects {
 			ps = append(ps, p.Prefix+" ("+p.Name+")")
 		}
-		out += "\nProjects (ticket id prefixes): " + strings.Join(ps, ", ") + ". Name one when creating a ticket."
+		out += "\nProjects (ticket id prefixes): " + strings.Join(ps, ", ") + "."
+		if !strings.HasPrefix(project, "\nDefault project") {
+			out += " Name one when creating a ticket."
+		}
 	}
+	out += project
 	out += "\nStatuses in order: " + strings.Join(sts, ", ") + ". Ready status: " + v.Settings.ReadyStatus + "."
 	if len(labels) > 0 {
 		out += "\nKnown labels (reuse these): " + strings.Join(labels, ", ") + "."
@@ -218,7 +263,7 @@ func byID(id string, fn func(tx *engine.Tx, n uint32) (any, error)) func(tx *eng
 // --- tool inputs ----------------------------------------------------------
 
 type claimIn struct {
-	Project    string   `json:"project,omitempty" jsonschema:"only this project's tickets (its prefix, e.g. AUTH); default: the whole workspace"`
+	Project    string   `json:"project,omitempty" jsonschema:"only this project's tickets (its prefix, e.g. AUTH); default: the session's default project, else the whole workspace; * for every project"`
 	Status     string   `json:"status,omitempty" jsonschema:"stage queue to claim from (default: the ready status)"`
 	Labels     []string `json:"labels,omitempty" jsonschema:"all must match; key:* matches any value"`
 	Assignee   string   `json:"assignee,omitempty" jsonschema:"me, - (unassigned) or a principal name"`
@@ -227,7 +272,7 @@ type claimIn struct {
 }
 
 func (s *srv) claim(ctx context.Context, in claimIn) (any, error) {
-	ci := engine.ClaimInput{Project: in.Project, Status: in.Status, Labels: in.Labels, Assignee: in.Assignee, Parent: in.Parent,
+	ci := engine.ClaimInput{Project: s.proj(in.Project), Status: in.Status, Labels: in.Labels, Assignee: in.Assignee, Parent: in.Parent,
 		TTL: time.Duration(in.TTLSeconds) * time.Second}
 	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.Claim(&ci) })
 }
@@ -293,7 +338,7 @@ func (s *srv) get(ctx context.Context, in getIn) (any, error) {
 }
 
 type queryIn struct {
-	Project  string   `json:"project,omitempty" jsonschema:"only this project's tickets (its prefix, e.g. AUTH); default: the whole workspace"`
+	Project  string   `json:"project,omitempty" jsonschema:"only this project's tickets (its prefix, e.g. AUTH); default: the session's default project, else the whole workspace; * for every project"`
 	Status   []string `json:"status,omitempty" jsonschema:"any of these statuses"`
 	Category []string `json:"category,omitempty" jsonschema:"any of todo, active, done, cancelled"`
 	Labels   []string `json:"labels,omitempty" jsonschema:"all must match; key:* matches any value"`
@@ -314,7 +359,7 @@ func (s *srv) query(ctx context.Context, in queryIn) (any, error) {
 		return nil, err
 	}
 	q := &api.QueryParams{Text: in.Text, Query: engine.Query{
-		Project: in.Project, Statuses: in.Status, Categories: in.Category, Labels: in.Labels, Assignee: in.Assignee,
+		Project: s.proj(in.Project), Statuses: in.Status, Categories: in.Category, Labels: in.Labels, Assignee: in.Assignee,
 		Parent: in.Parent, Ready: in.Ready, Blocked: in.Blocked, Fields: f &^ engine.FComments,
 		Order: in.Order, Cursor: in.Cursor, Limit: in.Limit,
 	}}
@@ -327,7 +372,7 @@ type linkIn struct {
 }
 
 type createIn struct {
-	Project   string         `json:"project,omitempty" jsonschema:"project prefix, e.g. AUTH; required when the workspace has several projects"`
+	Project   string         `json:"project,omitempty" jsonschema:"project prefix, e.g. AUTH; default: the session's default project; required when the workspace has several projects and there is no default"`
 	Title     string         `json:"title"`
 	Body      string         `json:"body,omitempty" jsonschema:"the full task spec (markdown)"`
 	Status    string         `json:"status,omitempty"`
@@ -357,6 +402,7 @@ func (c *createIn) toEngine() (*engine.CreateInput, error) {
 }
 
 func (s *srv) create(ctx context.Context, in createIn) (any, error) {
+	in.Project = s.proj(in.Project)
 	ci, err := in.toEngine()
 	if err != nil {
 		return nil, err
@@ -413,6 +459,11 @@ func (s *srv) batch(ctx context.Context, in batchIn) (any, error) {
 	var ops []engine.BatchOp
 	if err := json.Unmarshal(raw, &ops); err != nil {
 		return nil, model.Invalid("%v", err)
+	}
+	for _, op := range ops {
+		if op.Create != nil {
+			op.Create.Project = s.proj(op.Create.Project)
+		}
 	}
 	return s.write(ctx, "", model.ScopeWrite, func(tx *engine.Tx) (any, error) { return tx.Batch(ops) })
 }

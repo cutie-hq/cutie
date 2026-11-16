@@ -121,14 +121,20 @@ func openControl(dataDir string) (*control.Control, error) {
 }
 
 func serveCmd(dataDir *string) *cobra.Command {
-	var addr, internalAddr, level, syncMode, backupDir string
-	var idle, backupEvery time.Duration
+	var addr, internalAddr, level, syncMode, backupDir, localDB string
+	var idle, backupEvery, idleExit time.Duration
 	var backupKeep int
-	var enablePprof, noUI bool
+	var enablePprof, noUI, create bool
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the API server",
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if localDB != "" {
+				if cmd.Flags().Changed("addr") {
+					return errors.New("--db serves a local board on its Unix socket only; --addr is for qt serve --data")
+				}
+				return serveLocal(cmd.Context(), localDB, create, idleExit)
+			}
 			var lv slog.Level
 			if err := lv.UnmarshalText([]byte(level)); err != nil {
 				return err
@@ -222,6 +228,17 @@ func serveCmd(dataDir *string) *cobra.Command {
 	cmd.Flags().DurationVar(&backupEvery, "backup-every", 15*time.Minute, "snapshot interval")
 	cmd.Flags().IntVar(&backupKeep, "backup-keep", 8, "snapshots to keep per workspace")
 	cmd.Flags().StringVar(&syncMode, "sync", envOr("QT_SYNC", "full"), "durability: full (fsync per commit; survives power loss) or normal (survives process crash only)")
+	// The local daemon: qt starts it itself (see local.go).
+	cmd.Flags().StringVar(&localDB, "db", "", "serve this local board (qt.db) on the Unix socket next to it")
+	cmd.Flags().BoolVar(&create, "create", false, "with --db: create the board (qt init)")
+	idleDefault := defaultIdleExit
+	if d, err := time.ParseDuration(os.Getenv("QT_DAEMON_IDLE")); err == nil && d > 0 {
+		idleDefault = d
+	}
+	cmd.Flags().DurationVar(&idleExit, "idle-exit", idleDefault, "with --db: exit after this long with no requests (env QT_DAEMON_IDLE)")
+	for _, f := range []string{"db", "create", "idle-exit"} {
+		cmd.Flags().MarkHidden(f)
+	}
 	return cmd
 }
 
@@ -332,12 +349,28 @@ func adminCmd(dataDir *string) *cobra.Command {
 		},
 	})
 
-	cmd.AddCommand(&cobra.Command{
-		Use:   "verify <workspace>",
+	var verifyDB string
+	verifyCmd := &cobra.Command{
+		Use:   "verify [workspace]",
 		Short: "Replay the event log and check it reproduces the stored projections",
-		Long:  "Safe to run against a live server's data directory (read-only use of the tenant DB).",
-		Args:  cobra.ExactArgs(1),
+		Long: "Safe to run against a live server's data directory (read-only use of the tenant DB).\n" +
+			"With no workspace it verifies a local board: --db, QT_DB, or the qt.db found from here.",
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				db := verifyDB
+				if db == "" {
+					db = os.Getenv("QT_DB")
+				}
+				if db == "" {
+					found, _, ok := findLocalDB()
+					if !ok {
+						return errors.New("no workspace given and no local board found (pass a workspace, or --db)")
+					}
+					db = found
+				}
+				return verify(db)
+			}
 			ctl, err := openControl(*dataDir)
 			if err != nil {
 				return err
@@ -349,7 +382,9 @@ func adminCmd(dataDir *string) *cobra.Command {
 			}
 			return verify(filepath.Join(*dataDir, "tenants", w.ID+".db"))
 		},
-	})
+	}
+	verifyCmd.Flags().StringVar(&verifyDB, "db", "", "a local board's qt.db")
+	cmd.AddCommand(verifyCmd)
 
 	cmd.AddCommand(&cobra.Command{
 		Use: "backup <workspace> <dest-file>", Short: "Write a consistent snapshot of a workspace (VACUUM INTO)", Args: cobra.ExactArgs(2),

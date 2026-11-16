@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -44,9 +46,9 @@ func watchEnv(t *testing.T) (agent, fred *client.Client) {
 	}
 	srv := httptest.NewServer((&api.Server{Svc: svc}).Handler())
 	t.Cleanup(func() { srv.Close(); reg.Close(); ctl.Close() })
-	prev := cfg
-	cfg = config{URL: srv.URL, Token: agentTok}
-	t.Cleanup(func() { cfg = prev })
+	prev := tgt
+	tgt = &target{url: srv.URL, token: agentTok}
+	t.Cleanup(func() { tgt = prev })
 	agent, fred = client.New(srv.URL, agentTok), client.New(srv.URL, fredTok)
 	if _, err := agent.Create(context.Background(), map[string]any{"title": "t"}); err != nil {
 		t.Fatal(err)
@@ -69,8 +71,11 @@ func runWatch(args ...string) (stdout, stderr string, err error) {
 	cmd.SetArgs(args)
 	cmd.SilenceErrors, cmd.SilenceUsage = true, true
 	err = cmd.Execute()
-	return o.String(), e.String(), err
+	// Lines start with the event's local time; drop it so tests can compare.
+	return clockRE.ReplaceAllString(o.String(), ""), e.String(), err
 }
+
+var clockRE = regexp.MustCompile(`(?m)^\d\d:\d\d:\d\d `)
 
 // --exclude-actor me drops this token's comments; --once prints the first
 // outside one as a readable line and the cursor to resume from (its seq).
@@ -80,12 +85,12 @@ func TestWatchOnceExcludesMe(t *testing.T) {
 	comment(t, fred, "please also\n\nhandle   the retry case") // seq 4
 	comment(t, fred, "+1")                                     // seq 5
 	out, errOut, err := runWatch("--since", "2", "--types", "comment.added", "--exclude-actor", "me", "--once", "--timeout", "5s")
-	if err != nil || out != "T-1 fred: please also handle the retry case\n" || errOut != "(next: --since 4)\n" {
+	if err != nil || out != "T-1 fred commented: please also handle the retry case\n" || errOut != "(next: --since 4)\n" {
 		t.Fatalf("got %q %q %v", out, errOut, err)
 	}
 	// Resuming from it delivers the next one.
 	out, errOut, err = runWatch("--since", "4", "--types", "comment.added", "--exclude-actor", "me", "--once", "--timeout", "5s")
-	if err != nil || out != "T-1 fred: +1\n" || errOut != "(next: --since 5)\n" {
+	if err != nil || out != "T-1 fred commented: +1\n" || errOut != "(next: --since 5)\n" {
 		t.Fatalf("resume: got %q %q %v", out, errOut, err)
 	}
 	// --json is the raw event.
@@ -124,9 +129,9 @@ func TestWatchCursorReset(t *testing.T) {
 func TestWatchUnreachable(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close()
-	prev := cfg
-	cfg = config{URL: srv.URL, Token: "qt_x"}
-	t.Cleanup(func() { cfg = prev })
+	prev := tgt
+	tgt = &target{url: srv.URL, token: "qt_x"}
+	t.Cleanup(func() { tgt = prev })
 	_, errOut, err := runWatch("--since", "5", "--once", "--timeout", "500ms")
 	if err == nil || strings.Contains(errOut, "next:") {
 		t.Fatalf("want an error and no cursor, got %q %v", errOut, err)
@@ -134,13 +139,96 @@ func TestWatchUnreachable(t *testing.T) {
 }
 
 func TestWatchLine(t *testing.T) {
+	ts := time.Date(2026, 11, 15, 16, 45, 39, 0, time.Local)
+	exp := ts.Add(30 * time.Minute).UTC().Format(time.RFC3339Nano)
 	long := strings.Repeat("é", 250)
-	e := client.Event{Seq: 9, Type: "comment.added", ID: "T-12", Actor: "alice", Data: json.RawMessage(`{"body":"` + long + `","comment":3}`)}
-	if got, want := watchLine(e), "T-12 alice: "+strings.Repeat("é", 200)+"…"; got != want {
-		t.Fatalf("truncation: got %q", got)
+	for _, c := range []struct{ typ, id, data, want string }{
+		{"comment.added", "T-12", `{"body":"` + long + `","comment":3}`, "commented: " + strings.Repeat("é", 200) + "…"},
+		{"comment.added", "T-12", `{"body":"two\n  lines","comment":3}`, "commented: two lines"},
+		{"ticket.created", "T-75", `{"priority":2,"status":"backlog","status_id":1,"title":"Another","version":1}`, `created "Another" (backlog, p2)`},
+		{"ticket.updated", "T-75", `{"status":"done","status_id":5,"assignee":"","labels":["a","b"],"body":"x","version":2}`, "updated status=done assignee=- labels=a,b body"},
+		{"ticket.deleted", "T-75", `{"version":1}`, "deleted"},
+		{"lease.acquired", "T-12", `{"holder":"alice","status":"todo","status_id":2,"expires_at":"` + exp + `"}`, "leased todo until 17:15:39"},
+		{"lease.released", "T-12", `{"holder":"bob","reason":"status_changed"}`, "released the lease of bob (status changed)"},
+		{"project.created", "", `{"prefix":"OPS"}`, `project.created {"prefix":"OPS"}`},
+	} {
+		e := client.Event{Seq: 9, TS: ts, Type: c.typ, ID: c.id, Actor: "alice", Data: json.RawMessage(c.data)}
+		want := "16:45:39 "
+		if c.id != "" {
+			want += c.id + " "
+		}
+		want += "alice " + c.want
+		if got := watchLine(e); got != want {
+			t.Errorf("%s:\n got %q\nwant %q", c.typ, got, want)
+		}
 	}
-	e = client.Event{Seq: 9, Type: "lease.acquired", ID: "T-12", Actor: "alice", Data: json.RawMessage(`{"holder":"alice"}`)}
-	if got := watchLine(e); !strings.HasPrefix(got, "9 ") || !strings.Contains(got, `lease.acquired   T-12   alice {"holder":"alice"}`) {
-		t.Fatalf("other events keep their line: %q", got)
+}
+
+// cursorNow is the board's current cursor.
+func cursorNow(t *testing.T, c *client.Client) string {
+	t.Helper()
+	ch, err := c.Changes(context.Background(), nil, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strconv.FormatUint(ch.Cursor, 10)
+}
+
+// --until ID[:STATUS] waits for the ticket to get there: at once when it
+// already is, on the event that takes it there, or fails at --timeout.
+func TestWatchUntil(t *testing.T) {
+	agent, _ := watchEnv(t)
+	ctx := context.Background()
+	if out, _, err := runWatch("--until", "t-1:todo"); err != nil || out != "T-1 todo\n" {
+		t.Fatalf("already there: %q %v", out, err)
+	}
+	if _, _, err := runWatch("--until", "T-1:nope"); err == nil || !strings.Contains(err.Error(), "statuses: backlog, todo") {
+		t.Fatalf("unknown status: %v", err)
+	}
+	if _, errOut, err := runWatch("--until", "T-1", "--timeout", "300ms"); err == nil || err.Error() != "T-1 is not done or cancelled yet" || !strings.HasPrefix(errOut, "(next: --since ") {
+		t.Fatalf("timeout: %q %v", errOut, err)
+	}
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		agent.Do(ctx, "PATCH", "/v1/tickets/T-1", map[string]any{"status": "in_progress"}, nil)
+		agent.Complete(ctx, "T-1", "")
+	}()
+	out, errOut, err := runWatch("--until", "T-1", "--timeout", "10s")
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	last := lines[len(lines)-1] // the event, or the state if the watch started late
+	if err != nil || !(last == "T-1 agent-1 updated status=done" || last == "T-1 done") || !strings.HasPrefix(errOut, "(next: --since ") {
+		t.Fatalf("until done: %q %q %v", out, errOut, err)
+	}
+}
+
+// --label shows the events of tickets with the labels, including the one
+// that adds them; the default project filters unless --all-projects.
+func TestWatchLabels(t *testing.T) {
+	agent, _ := watchEnv(t)
+	ctx := context.Background()
+	agent.Create(ctx, map[string]any{"title": "labelled", "labels": []string{"area:x"}}) // T-2
+	since := cursorNow(t, agent)
+	comment(t, agent, "skip me") // on T-1, unlabelled
+	if err := agent.Do(ctx, "POST", "/v1/tickets/T-2/comments", map[string]string{"body": "keep"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, err := runWatch("--label", "area:*", "--since", since, "--once", "--timeout", "5s"); err != nil || out != "T-2 agent-1 commented: keep\n" {
+		t.Fatalf("label: %q %v", out, err)
+	}
+	since = cursorNow(t, agent)
+	if err := agent.Do(ctx, "PATCH", "/v1/tickets/T-1", map[string]any{"add_labels": []string{"area:y"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, err := runWatch("--label", "area:*", "--since", since, "--once", "--timeout", "5s"); err != nil || !strings.HasPrefix(out, "T-1 agent-1 updated labels=") {
+		t.Fatalf("label added: %q %v", out, err)
+	}
+
+	tgt.project = "NOPE"
+	defer func() { tgt.project = "" }()
+	if _, _, err := runWatch("--once", "--timeout", "2s"); err == nil || !strings.Contains(err.Error(), "NOPE") {
+		t.Fatalf("default project: %v", err)
+	}
+	if _, _, err := runWatch("--all-projects", "--since", "1", "--once", "--timeout", "5s"); err != nil {
+		t.Fatalf("--all-projects: %v", err)
 	}
 }

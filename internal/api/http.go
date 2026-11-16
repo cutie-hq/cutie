@@ -156,6 +156,9 @@ const SessionCookie = "qt_session"
 // cookie-authenticated requests need cross-site protection that bearer
 // requests do not.
 func (s *Server) authenticate(r *http.Request, allowCookie bool) (a model.Actor, viaCookie bool, err error) {
+	if a, ok := localActor(r); ok {
+		return a, false, nil
+	}
 	if h := r.Header.Get("Authorization"); h != "" {
 		tok, ok := strings.CutPrefix(h, "Bearer ")
 		if !ok || strings.TrimSpace(tok) == "" {
@@ -279,7 +282,11 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	a, err := s.Svc.Ctl.Authenticate(strings.TrimSpace(in.Token))
+	ctl, err := s.ctl()
+	if err != nil {
+		return err
+	}
+	a, err := ctl.Authenticate(strings.TrimSpace(in.Token))
 	if err != nil {
 		return err
 	}
@@ -1079,8 +1086,12 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) error {
+	ctl, err := s.ctl()
+	if err != nil {
+		return err
+	}
 	a := actor(r)
-	ts, err := s.Svc.Ctl.Tokens(a.Workspace)
+	ts, err := ctl.Tokens(a.Workspace)
 	if err != nil {
 		return err
 	}
@@ -1098,7 +1109,11 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	raw, info, err := s.Svc.Ctl.CreateToken(a.Workspace, in.Principal, sc)
+	ctl, err := s.ctl()
+	if err != nil {
+		return err
+	}
+	raw, info, err := ctl.CreateToken(a.Workspace, in.Principal, sc)
 	if err != nil {
 		return err
 	}
@@ -1110,8 +1125,12 @@ func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &struct{}{}); err != nil {
 		return err
 	}
+	ctl, err := s.ctl()
+	if err != nil {
+		return err
+	}
 	a := actor(r)
-	if err := s.Svc.Ctl.RevokeToken(a.Workspace, r.PathValue("id")); err != nil {
+	if err := ctl.RevokeToken(a.Workspace, r.PathValue("id")); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

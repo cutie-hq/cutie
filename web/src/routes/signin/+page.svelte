@@ -29,6 +29,11 @@
 	async function submit(e: Event) {
 		e.preventDefault();
 		if (!token.trim() || busy) return;
+		if (!navigator.cookieEnabled) {
+			// The session is a cookie; without it the board bounces back here.
+			error = 'This browser blocks cookies for this site, and signing in needs one. Allow cookies here, then try again.';
+			return;
+		}
 		busy = true;
 		error = '';
 		try {

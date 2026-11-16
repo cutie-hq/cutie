@@ -17,6 +17,8 @@
 	const ID = '[data-tid], a[data-ticket]';
 	const HOLDER = 'button, [role="button"], [role="option"]';
 	const HOST = '[data-slot="dialog-content"], [data-slot="popover-content"], [data-sonner-toast]';
+	/** Space between the id and the button; the button's ::before spans it so the pointer can cross. */
+	const GAP = 4;
 
 	let btn: HTMLButtonElement;
 	let id = $state('');
@@ -48,7 +50,7 @@
 		btn.hidden = false;
 		const o = btn.getBoundingClientRect();
 		const r = el.getBoundingClientRect();
-		btn.style.left = `${r.right - o.left}px`;
+		btn.style.left = `${r.right + GAP - o.left}px`;
 		btn.style.top = `${r.top + r.height / 2 - o.height / 2 - o.top}px`;
 	}
 
@@ -183,7 +185,7 @@
 		bind:this={btn}
 		type="button"
 		hidden
-		class="absolute z-[60] inline-flex size-[18px] cursor-pointer items-center justify-center rounded bg-surface text-muted-ink ring-1 ring-hairline hover:text-ink"
+		class="absolute z-[60] inline-flex size-[18px] cursor-pointer items-center justify-center rounded bg-surface text-muted-ink ring-1 ring-hairline hover:text-ink before:absolute before:inset-y-0 before:-left-1 before:w-1 before:content-['']"
 		aria-label="Copy {id}"
 		title={copied ? 'Copied' : `Copy ${id}`}
 	>

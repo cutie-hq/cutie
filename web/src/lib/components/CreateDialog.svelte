@@ -104,11 +104,12 @@
 			<Dialog.Title>New ticket</Dialog.Title>
 			<Dialog.Description>Agents read the description as their spec, so say what done looks like.</Dialog.Description>
 		</Dialog.Header>
-		<form class="flex flex-col gap-3" onsubmit={submit}>
+		<form class="flex min-w-0 flex-col gap-3" onsubmit={submit}>
 			<Input bind:value={title} placeholder="Title" aria-label="Title" autofocus />
 			<Textarea
 				bind:value={body}
 				rows={5}
+				class="max-h-[50vh]"
 				placeholder="Description"
 				aria-label="Description"
 				onkeydown={(e) => {

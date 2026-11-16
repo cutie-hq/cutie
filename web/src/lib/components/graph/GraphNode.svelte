@@ -2,6 +2,7 @@
 	// One ticket on the graph, or a collapsed epic (drawn on a second sheet).
 	import { board } from '$lib/store.svelte';
 	import { fmtId, statusLabel } from '$lib/types';
+	import TicketId from '$lib/components/TicketId.svelte';
 	import PriorityGlyph from '../PriorityGlyph.svelte';
 	import EpicProgress from '../EpicProgress.svelte';
 	import Layers from '@lucide/svelte/icons/layers';
@@ -73,7 +74,7 @@
 
 			<span class="relative flex items-center gap-1.5 text-[12px] leading-4 text-muted-ink">
 				{#if r.kind === 'epic'}<Layers class="size-3.5 shrink-0 text-ink" />{:else}<PriorityGlyph p={t.priority} />{/if}
-				<span class="tnum">{fmtId(r.n)}</span>
+				<TicketId n={r.n} />
 				<span class="ml-auto flex min-w-0 items-center gap-1 text-[11.5px]">
 					{#if stub}
 						<span class="truncate">{project?.name ?? ''}</span>

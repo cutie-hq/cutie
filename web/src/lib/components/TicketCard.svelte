@@ -2,6 +2,7 @@
 	import { board, registerCard } from '$lib/store.svelte';
 	import { dnd, draggable } from '$lib/dnd.svelte';
 	import { fmtId } from '$lib/types';
+	import TicketId from '$lib/components/TicketId.svelte';
 	import LeaseBar from './LeaseBar.svelte';
 	import PriorityGlyph from './PriorityGlyph.svelte';
 	import LabelChip from './LabelChip.svelte';
@@ -57,7 +58,7 @@
 
 		<div class="relative flex items-center gap-1.5 text-[12px] text-muted-ink">
 			<PriorityGlyph p={t.priority} />
-			<span class="tnum">{fmtId(n)}</span>
+			<TicketId {n} />
 			{#if board.pending.has(n)}
 				<span class="size-1.5 animate-pulse rounded-full bg-signal" title="Saving"></span>
 			{/if}

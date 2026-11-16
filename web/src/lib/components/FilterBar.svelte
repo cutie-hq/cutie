@@ -11,6 +11,7 @@
 	import Pin from '@lucide/svelte/icons/pin';
 	import { pins } from '$lib/pins.svelte';
 	import { fmtId } from '$lib/types';
+	import TicketId from '$lib/components/TicketId.svelte';
 
 	const chip =
 		'inline-flex h-8 items-center gap-1.5 rounded-md border border-hairline bg-surface px-2.5 text-[12.5px] text-muted-ink hover:text-ink data-[on=true]:border-ink/40 data-[on=true]:text-ink';
@@ -132,7 +133,7 @@
 						<Command.Item value="{fmtId(e.n)} {et?.title ?? ''}" onSelect={() => (board.epicFilter = board.epicFilter === e.n ? null : e.n)}>
 							<Check class="size-3.5 shrink-0 {board.epicFilter === e.n ? '' : 'invisible'}" />
 							<span class="flex min-w-0 items-center gap-1.5" style:padding-left="{e.depth * 14}px">
-								<span class="tnum shrink-0 text-muted-ink">{fmtId(e.n)}</span>
+								<TicketId n={e.n} class="shrink-0 text-muted-ink" />
 								<span class="truncate">{et?.title}</span>
 							</span>
 						</Command.Item>

@@ -5,6 +5,7 @@
 	import * as Command from '$lib/components/ui/command';
 	import { board } from '$lib/store.svelte';
 	import { fmtId, idMatcher, statusLabel, type Ticket } from '$lib/types';
+	import TicketId from '$lib/components/TicketId.svelte';
 
 	let q = $state('');
 
@@ -69,7 +70,7 @@
 				{#each tickets as t (t.n)}
 					{@const s = board.statusById.get(t.status_id)}
 					<Command.Item value="t{t.n}" onSelect={() => run(() => board.openTicket(t.n))}>
-						<span class="tnum w-14 shrink-0 text-muted-ink">{fmtId(t.n)}</span>
+						<TicketId n={t.n} class="w-14 shrink-0 text-muted-ink" />
 						<span class="truncate">{t.title}</span>
 						<span class="ml-auto shrink-0 text-[12px] text-muted-ink">{s ? statusLabel(s) : ''}</span>
 					</Command.Item>

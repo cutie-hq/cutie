@@ -16,6 +16,7 @@
 	import CreateDialog from '$lib/components/CreateDialog.svelte';
 	import CommandPalette from '$lib/components/CommandPalette.svelte';
 	import FirstProject from '$lib/components/FirstProject.svelte';
+	import IdCopy from '$lib/components/IdCopy.svelte';
 
 	let { children } = $props();
 
@@ -128,6 +129,7 @@
 </script>
 
 <svelte:window onkeydown={onKey} onbeforeunload={onBeforeUnload} />
+<IdCopy />
 
 <div class="flex h-dvh">
 	<Rail />

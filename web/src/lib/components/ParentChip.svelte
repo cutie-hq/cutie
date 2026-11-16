@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { board } from '$lib/store.svelte';
 	import { fmtId } from '$lib/types';
+	import TicketId from '$lib/components/TicketId.svelte';
 	import Layers from '@lucide/svelte/icons/layers';
 
 	/**
@@ -22,6 +23,6 @@
 	}}
 >
 	<Layers class="size-3 shrink-0" />
-	<span class="tnum shrink-0">{fmtId(n)}</span>
+	<TicketId {n} class="shrink-0" />
 	{#if !short && title}<span class="truncate">{title}</span>{/if}
 </button>

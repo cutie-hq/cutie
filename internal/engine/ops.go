@@ -15,7 +15,7 @@ import (
 // Limits.
 const (
 	MaxTitle        = 500
-	MaxBody         = 1 << 20
+	MaxBody         = 512 << 10 // new writes only: replay accepts older, larger bodies
 	MaxMeta         = 64 << 10
 	MaxComment      = 64 << 10
 	MaxLabel        = 64
@@ -154,6 +154,15 @@ func validTitle(s string) error {
 	}
 	if utf8.RuneCountInString(s) > MaxTitle {
 		return model.Invalid("title longer than %d characters", MaxTitle)
+	}
+	return nil
+}
+
+// validBody guards new writes only; replay never checks it, so older, larger
+// bodies still load. The web UI checks the same limit (web/src/lib/limits.ts).
+func validBody(s string) error {
+	if len(s) > MaxBody {
+		return model.Invalid("body larger than %d bytes (512 KiB)", MaxBody).WithHint("link to large logs or files instead")
 	}
 	return nil
 }
@@ -309,8 +318,8 @@ func (tx *Tx) create(r refs, in *CreateInput) (*model.Ticket, error) {
 	if err := validTitle(in.Title); err != nil {
 		return nil, err
 	}
-	if len(in.Body) > MaxBody {
-		return nil, model.Invalid("body larger than %d bytes", MaxBody)
+	if err := validBody(in.Body); err != nil {
+		return nil, err
 	}
 	proj, err := s.createProject(in.Project)
 	if err != nil {
@@ -424,8 +433,8 @@ func (tx *Tx) update(r refs, n uint32, in *UpdateInput) (*WriteResult, error) {
 		t.Title = *in.Title
 	}
 	if in.Body != nil {
-		if len(*in.Body) > MaxBody {
-			return nil, model.Invalid("body larger than %d bytes", MaxBody)
+		if err := validBody(*in.Body); err != nil {
+			return nil, err
 		}
 		t.Body = *in.Body
 	}

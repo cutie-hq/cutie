@@ -113,6 +113,10 @@ set, a write as one line saying what happened); `--json` prints the
 server's JSON response instead. The output is the same whether or not
 stdout is a terminal.
 
+A ticket's body holds up to 512 KiB (UTF-8) and a comment up to 64 KiB;
+a larger write is refused as `invalid` (link to large logs or files
+instead). Bodies written under the earlier 1 MiB limit still load.
+
 With one project a bare number (`qt get 12`) is enough; with several, ids
 need their prefix. Dependencies, parents and links may cross projects, and
 `claim_next` waits on them like any other. Data from before projects is not

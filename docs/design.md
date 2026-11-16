@@ -1071,6 +1071,20 @@ draft above. Where they conflict, this section wins.
   no declared length is cut off at the cap (`http.MaxBytesHandler`), so the
   MCP SDK's read fails rather than buffering it. A size cap, not throttling:
   the largest real MCP call (a skill's files for a merge check) is ~50 KB.
+- **A ticket body is capped at 512 KiB** (T-66; `engine.MaxBody`, UTF-8
+  bytes), down from 1 MiB: a 1 MiB body is ~250k tokens, more than an
+  agent's context, so one `get_ticket +body` could break the agent reading
+  it. 512 KiB never blocks real content (specs, plans, stack traces); it
+  guards against accidental dumps. Over it, create and update get 400
+  `invalid` ("body larger than 524288 bytes (512 KiB)", hint "link to large
+  logs or files instead"). Comments keep their 64 KiB cap
+  (`engine.MaxComment`). Only new writes are checked: replay and
+  `qt admin verify` load older, larger bodies. The web UI measures a body's
+  UTF-8 length once on Save / Create (never per keystroke) and refuses it
+  there, keeping the draft, because the optimistic patch rendered a
+  multi-MB body before the server's 400 and froze the tab for minutes. Its
+  copy of the limit, `MAX_BODY` in `web/src/lib/limits.ts`, is pinned to
+  `engine.MaxBody` by `TestWebBodyLimit`.
 - **Client replica** (`qt sync`): replays the event stream into the same
   engine locally (with a JSONL cache) instead of copying rows, so derived
   fields like `ready` stay exact; reads go over a unix socket.

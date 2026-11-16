@@ -8,6 +8,7 @@
 	import { board } from '$lib/store.svelte';
 	import { drafts, NEW_TICKET } from '$lib/drafts.svelte';
 	import { unkept, when } from '$lib/stash';
+	import { bodyTooBig, BODY_LIMIT_HINT } from '$lib/limits';
 	import { PRIORITIES, statusLabel, type Priority } from '$lib/types';
 	import LabelPicker from './LabelPicker.svelte';
 	import PriorityGlyph from './PriorityGlyph.svelte';
@@ -21,6 +22,8 @@
 	let labels = $state<string[]>([]);
 	let another = $state(false);
 	let saving = $state(false);
+	/** The last Create was refused: the body is over the server's limit. */
+	let overLimit = $state(false);
 
 	const st = $derived(board.statusById.get(Number(status)));
 	const proj = $derived(board.projectById.get(Number(project)));
@@ -80,12 +83,16 @@
 		priority = 2;
 		status = '1';
 		restoredAt = 0;
+		overLimit = false;
 		drafts.setNewTicket(form());
 	}
 
 	async function submit(e: Event | null = null) {
 		e?.preventDefault();
 		if (!title.trim() || saving) return;
+		// Measured on submit only, never per keystroke; refused before the create renders it.
+		overLimit = bodyTooBig(body);
+		if (overLimit) return;
 		saving = true;
 		const t = await board.create({ project: Number(project), title, body, status_id: Number(status), priority, labels });
 		saving = false;
@@ -116,6 +123,7 @@
 					if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit();
 				}}
 			/>
+			{#if overLimit}<p class="-mt-1.5 text-[12px] text-destructive" role="alert">{BODY_LIMIT_HINT}</p>{/if}
 			<div class="flex flex-wrap items-center gap-2">
 				{#if board.projects.length > 1}
 					<Select.Root type="single" bind:value={project}>

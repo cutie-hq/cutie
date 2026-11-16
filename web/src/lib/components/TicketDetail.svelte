@@ -4,8 +4,9 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Textarea } from '$lib/components/ui/textarea';
 	import { board } from '$lib/store.svelte';
-	import { drafts, editForm, commentForm, type DraftField } from '$lib/drafts.svelte';
+	import { drafts, editForm, commentForm, type Draft, type DraftField } from '$lib/drafts.svelte';
 	import { unkept, when } from '$lib/stash';
+	import { bodyTooBig, BODY_LIMIT_HINT } from '$lib/limits';
 	import { fmtId, PRIORITIES, statusLabel, type Change, type Comment } from '$lib/types';
 	import { ago } from '$lib/utils';
 	import LabelPicker from './LabelPicker.svelte';
@@ -172,6 +173,7 @@
 				return drafts.open(n, field, saved());
 			},
 			cancel() {
+				if (field === 'body') overLimit = null;
 				drafts.close(n, field);
 			},
 			/** Carry on from the draft over the field's current value (Review → Edit my version). */
@@ -187,19 +189,35 @@
 				if (pointerHeld) addEventListener('pointerup', () => setTimeout(() => closeIfClean(id)), { once: true, capture: true });
 				else closeIfClean(id);
 			},
-			/** Save; `replace` overwrites a field that changed since the draft began, and only then. */
-			async save(replace = false) {
+			/**
+			 * Save; `replace` overwrites a field that changed since the draft began, and only then.
+			 * Returns false when the description is over the server's limit: measured here, once,
+			 * never per keystroke, and refused before the optimistic patch would render it.
+			 */
+			save(replace = false): boolean {
 				const d = this.draft;
-				if (!d) return;
-				if (!this.dirty) return drafts.close(n, field);
-				if (!this.canSave) return;
+				if (!d) return true;
+				if (!this.dirty) {
+					drafts.close(n, field);
+					return true;
+				}
+				if (!this.canSave) return true;
 				// Re-check the base now: a stale draft never silently clobbers a newer edit.
-				if (saved() !== d.base && !replace) return;
+				if (saved() !== d.base && !replace) return true;
 				const id = n;
+				if (field === 'body') {
+					if (bodyTooBig(d.value)) {
+						overLimit = d; // keep the draft and the editor; the hint shows until the next submit
+						return false;
+					}
+					overLimit = null;
+				}
 				drafts.close(id, field);
-				const ok = await board.patch(id, field === 'title' ? { title: text(d.value) } : { body: d.value });
-				// A failed save (a version conflict, say) keeps the draft for the user to resolve.
-				if (!ok && !drafts.get(id, field)) drafts.restore(id, field, d);
+				board.patch(id, field === 'title' ? { title: text(d.value) } : { body: d.value }).then((ok) => {
+					// A failed save (a version conflict, say) keeps the draft for the user to resolve.
+					if (!ok && !drafts.get(id, field)) drafts.restore(id, field, d);
+				});
+				return true;
 			},
 			keydown(e: KeyboardEvent) {
 				const el = e.currentTarget as HTMLElement;
@@ -215,7 +233,7 @@
 					e.preventDefault();
 					if (this.dirty && !this.canSave) return; // an empty title: stay and fix it
 					if (this.theirs !== undefined) return; // changed elsewhere: only the Replace button overwrites
-					this.save();
+					if (!this.save()) return; // over the size limit: stay in the editor
 					el.blur();
 				}
 			}
@@ -238,6 +256,8 @@
 	});
 	const titleEd = editor('title');
 	const bodyEd = editor('body');
+	/** The description draft whose last save was refused as over the size limit; a new draft starts without the hint. */
+	let overLimit = $state<Draft | null>(null);
 	$effect(() => {
 		titleEd.resolve();
 		bodyEd.resolve();
@@ -654,6 +674,9 @@
 					><PencilLine class="size-3.5" />Unsaved draft{#if ed.draft?.from}{` · from ${when(ed.draft.from)}`}{/if}</span
 				>
 			{/if}
+			{#if overLimit === ed.draft}
+				<span class="text-destructive" role="alert">{BODY_LIMIT_HINT}</span>
+			{/if}
 			{#if ed.unkept}
 				<span class="text-expiring">{ed.unkept === 'too-big' ? 'Too large to keep across a reload' : 'Browser storage unavailable: lost on reload'}</span>
 			{/if}
@@ -674,7 +697,8 @@
 		<div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border border-signal/40 bg-muted px-3 py-2 text-[12.5px]" role="status">
 			<PencilLine class="size-3.5 shrink-0 text-signal" />
 			<span class="min-w-0 flex-1"
-				>You have an unsaved edit from {when(ed.draft?.from ?? 0)}, made before this {ed.field === 'title' ? 'title' : 'description'} changed.</span
+				>You have an unsaved edit from {when(ed.draft?.from ?? 0)}, made before this {ed.field === 'title' ? 'title' : 'description'} changed.{#if overLimit === ed.draft}
+					<span class="text-destructive" role="alert">{BODY_LIMIT_HINT}</span>{/if}</span
 			>
 			<div class="flex gap-2">
 				<Button size="sm" variant="outline" onclick={() => ed.cancel()}>Discard</Button>

@@ -266,7 +266,7 @@ func capBody(next http.Handler) http.Handler {
 	capped := http.MaxBytesHandler(next, maxBodyBytes)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ContentLength > maxBodyBytes {
-			writeErr(w, model.Invalid("body larger than %d bytes", maxBodyBytes))
+			writeErr(w, model.Invalid("request body larger than %d bytes", maxBodyBytes))
 			return
 		}
 		capped.ServeHTTP(w, r)
@@ -388,7 +388,7 @@ func decode(r *http.Request, v any) error {
 		return model.Invalid("read body: %v", err)
 	}
 	if len(body) > maxBodyBytes {
-		return model.Invalid("body larger than %d bytes", maxBodyBytes)
+		return model.Invalid("request body larger than %d bytes", maxBodyBytes)
 	}
 	if len(bytes.TrimSpace(body)) == 0 {
 		return nil

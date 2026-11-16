@@ -8,9 +8,11 @@ repo. Design: [`docs/design.md`](docs/design.md).
 ## Build & test
 
 Requires Go 1.25+ and a C compiler (CGO for `mattn/go-sqlite3`; FTS5 is
-enabled with the `sqlite_fts5` build tag, which the Makefile sets).
+enabled with the `sqlite_fts5` build tag, which the Makefile sets). The web UI
+needs Node 22.
 
 ```sh
+./setup-worktree.sh  # once per fresh checkout or worktree: installs web/ dependencies (safe to re-run)
 make build     # bin/qt (CLI + server + admin), bin/qtload, bin/qtchaos, bin/qtsim, bin/qteval
 make test      # go test -race ./...
 make test-web  # Playwright smoke suite for the web UI (web/e2e; needs Node 22, and once: cd web && npx playwright install chromium)

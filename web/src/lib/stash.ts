@@ -1,4 +1,5 @@
 import { SvelteMap } from 'svelte/reactivity';
+import { blocked } from '$lib/storage-guard';
 
 /**
  * Unsaved drafts kept in this browser's localStorage, so a reload or a
@@ -38,6 +39,7 @@ const timers = new Map<string, ReturnType<typeof setTimeout>>();
 export const unkept = new SvelteMap<string, 'too-big' | 'unavailable'>();
 
 function storage(): Storage | null {
+	if (blocked) return null; // the stand-in keeps nothing across a reload
 	try {
 		return window.localStorage;
 	} catch {

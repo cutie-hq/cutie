@@ -26,9 +26,26 @@
 		}
 	}
 
+	/**
+	 * The browser refuses this site's cookies. Chrome keeps
+	 * `navigator.cookieEnabled` true even then, so also try setting one.
+	 */
+	function cookiesBlocked(): boolean {
+		if (!navigator.cookieEnabled) return true;
+		document.cookie = 'qt_cookie_probe=1; path=/; SameSite=Strict';
+		const kept = document.cookie.includes('qt_cookie_probe=1');
+		document.cookie = 'qt_cookie_probe=; path=/; max-age=0; SameSite=Strict';
+		return !kept;
+	}
+
 	async function submit(e: Event) {
 		e.preventDefault();
 		if (!token.trim() || busy) return;
+		if (cookiesBlocked()) {
+			// The session is a cookie; without it the board bounces back here.
+			error = 'This browser blocks cookies for this site, and signing in needs one. Allow cookies here, then try again.';
+			return;
+		}
 		busy = true;
 		error = '';
 		try {

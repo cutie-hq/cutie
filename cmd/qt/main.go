@@ -255,12 +255,16 @@ func lsCmd() *cobra.Command {
 		}
 		if fields != "" {
 			var page struct {
-				Items []engine.View `json:"items"`
+				Items      []engine.View `json:"items"`
+				Total      uint64        `json:"total"`
+				NextCursor string        `json:"next_cursor"`
+				Match      string        `json:"match"`
 			}
 			if err := json.Unmarshal(raw, &page); err != nil {
 				return err
 			}
 			ticketsText(os.Stdout, page.Items)
+			pageHints(len(page.Items), page.Total, page.NextCursor, page.Match)
 			return nil
 		}
 		var page client.Page
@@ -280,12 +284,7 @@ func lsCmd() *cobra.Command {
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", t.ID, t.Status, p, flag, t.Assignee, t.Title, strings.Join(t.Labels, ","))
 		}
 		tw.Flush()
-		if page.Match == "any" {
-			fmt.Fprintln(os.Stderr, "(no ticket has every word; these have some of them, best first)")
-		}
-		if page.NextCursor != "" {
-			fmt.Fprintf(os.Stderr, "(%d of %d; next: --cursor %s)\n", len(page.Items), page.Total, page.NextCursor)
-		}
+		pageHints(len(page.Items), page.Total, page.NextCursor, page.Match)
 		return nil
 	}}
 	f := cmd.Flags()
@@ -498,6 +497,17 @@ func rmCmd() *cobra.Command {
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "skip the confirmation prompt")
 	cmd.Flags().Uint64Var(&comment, "comment", 0, "delete this comment (by id) instead of the ticket; your own needs write scope, anyone's needs admin")
 	return cmd
+}
+
+// pageHints tells stderr that qt ls fell back to any-word matches or has
+// more pages.
+func pageHints(n int, total uint64, next, match string) {
+	if match == "any" {
+		fmt.Fprintln(os.Stderr, "(no ticket has every word; these have some of them, best first)")
+	}
+	if next != "" {
+		fmt.Fprintf(os.Stderr, "(%d of %d; next: --cursor %s)\n", n, total, next)
+	}
 }
 
 // errNotDeleted makes an unconfirmed qt rm exit non-zero, so a script can't

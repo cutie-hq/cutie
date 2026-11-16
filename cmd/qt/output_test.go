@@ -136,8 +136,8 @@ func TestCLIOutput(t *testing.T) {
 	if r := run("vocab"); !strings.Contains(r.out, "\nstatuses: backlog(todo), todo(todo), in_progress(active), in_review(active), done(done), cancelled(cancelled)\n") {
 		t.Errorf("vocab: %q", r.out)
 	}
-	if r := run("ls", "--fields", "id,title", "--limit", "2"); r.out != "T-1  made\nT-2  made\n" {
-		t.Errorf("ls --fields: %q", r.out)
+	if r := run("ls", "--fields", "id,title", "--limit", "2"); r.out != "T-1  made\nT-2  made\n" || !strings.HasPrefix(r.err, "(2 of ") || !strings.Contains(r.err, "; next: --cursor ") {
+		t.Errorf("ls --fields: %q %q", r.out, r.err)
 	}
 	// Refused: says why for each, leases nothing, still exits 0.
 	dep2 := newTicket()

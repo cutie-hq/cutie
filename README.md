@@ -93,7 +93,7 @@ qt new "Token store" -l area:auth     # AUTH-1 (with several projects: --project
 qt new "Session API" -l area:auth -d AUTH-1
 qt claim                 # leases AUTH-1; it stays in todo (the lease shows it's taken)
 qt claim AUTH-2          # hand-pick: leases every id named, or none and says why ("blocked by AUTH-1"; still exits 0)
-qt done AUTH-1           # → "AUTH-1 → done (v3)" then "unblocked: AUTH-2"
+qt done AUTH-1           # → "AUTH-1 → done (v2)" then "unblocked: AUTH-2"
 qt claim AUTH-2          # ...work it, then:
 qt advance AUTH-2 --to in_review   # hand off to a named stage (default: the next one)
 qt rm AUTH-9             # admin: permanently delete (prompts; prefer cancelling); --comment N deletes a comment (yours, or any as admin)

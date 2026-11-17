@@ -55,7 +55,7 @@
 		title="Show {statusLabel(status)}"
 	>
 		<span class="h-3.5 w-[3px] rounded-full" style:background="var(--cat-{status.category})"></span>
-		<span class="tnum text-[12px]">{total?.all ?? 0}</span>
+		<span class="tnum text-[12px]">{board.filtering ? ids.length : (total?.all ?? 0)}</span>
 		<span class="text-[13px] font-semibold [writing-mode:vertical-rl]">{statusLabel(status)}</span>
 	</button>
 {:else}

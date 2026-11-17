@@ -216,7 +216,10 @@ Over MCP, `list_labels(in, not_in)` does the same.
 A board, list and graph view of a workspace, live over a WebSocket. The
 left rail picks the project in view (or all of them); the graph draws
 another project's tickets that one depends on, or that depend on it, as
-dashed stub cards. Epics
+dashed stub cards. While the search box or a filter is active, a
+collapsed lane's rail shows how many of its tickets match (0 included)
+instead of the lane total, so a hit hiding in Done is visible; expanded
+lanes show "N of M". Epics
 (tickets with children) show their progress on the board, and the ticket
 panel shows the parent chain and an epic's plan in `get_plan`'s waves. The
 graph draws tickets as cards, dependencies as arrows and epics as nested

@@ -37,7 +37,8 @@ its linked worktrees, finds the main checkout's `qt.db`.
 
 The first command starts a small daemon (`qt serve --db`) that serves the
 board on a Unix socket next to it (`qt.db.sock`, mode 0600; its lock is
-`qt.db.lock` and its log `qt.db.log`). Every `qt` process and `qt mcp`
+`qt.db.lock`, its log `qt.db.log`, and attachment bytes go in
+`qt.db.blobs/`). Every `qt` process and `qt mcp`
 session goes through it, so claims stay atomic across processes. It needs no
 token: the socket's file mode is the boundary, every caller is an admin, and
 `--as` / `QT_AS` (default `$USER`) names who holds a lease or writes a
@@ -274,10 +275,13 @@ VERSION=...` when building without make, since `.git` is not in the build
 context) into both `qt` and the UI. `make build` and `make web` stamp it
 too. The web UI shows the server's version at the bottom of the left rail
 and under Settings → About, and flags a tab whose UI build differs from the
-server's. Builds without git info report `dev`. All state is SQLite under `/data`
-(`system.db` plus one database per workspace under `tenants/`); mount a host
-directory there. It must be a local filesystem (SQLite WAL does not work
-over NFS/SMB). The container runs as uid/gid 1000, the first user on most
+server's. Builds without git info report `dev`. All state is under `/data`:
+SQLite (`system.db` plus one database per workspace under `tenants/`) and
+attachment bytes under `blobs/` (`<workspace id>/<sha256[:2]>/<rest>`,
+nothing to configure); mount a host directory there. It must be a local
+filesystem (SQLite WAL does not work over NFS/SMB). An optional S3 backend,
+selected only when `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` are both
+set, is planned; until it lands, `AWS_*` is ignored. The container runs as uid/gid 1000, the first user on most
 Linux hosts, so a directory you created works as-is (on macOS, Docker
 Desktop ignores bind-mount ownership). If the directory belongs to someone
 else, set `QT_UID`/`QT_GID` (Compose) or `--user`, or `chown 1000:1000` it.

@@ -700,6 +700,8 @@ draft above. Where they conflict, this section wins.
     version: a long-lived session on an old binary and a newer CLI would
     otherwise replace each other's daemon on every call. Two CLIs of
     different versions still do, so keep one `qt` on the PATH.
+  - *Blobs:* the daemon opens `qt.db.blobs/` beside the db (see "Blob
+    store" below); `qt init` needs no extra ignore line for it.
   - *Identity:* no token; the socket's file mode is the boundary and every
     caller is an admin. The actor (lease holder, author, event actor) is
     `X-QT-As`, from `--as`, `QT_AS` or `$USER`, so `qt mcp --as impl-7`
@@ -1095,6 +1097,35 @@ draft above. Where they conflict, this section wins.
   fields like `ready` stay exact; reads go over a unix socket.
 - **Backups:** `--backup-dir` writes periodic `VACUUM INTO` snapshots of
   workspaces that changed; the deploy ships them to S3 (in-region).
+- **Blob store** (T-81, for attachments, T-13): file bytes never sit in RAM
+  whole and never enter the event log. `internal/blob.Store` is the
+  contract: `Put(ctx, ws, r) (Info, error)` streams and returns the sha256
+  (lowercase hex) and size it computed while streaming; `Get(ctx, ws, sum)`
+  returns an `io.ReadCloser` and `Info` (`blob.ErrNotFound` if absent);
+  `Delete` is idempotent; `Exists`. `ws` is the workspace id (the one that
+  names `tenants/<id>.db`) and blobs are immutable and content-addressed
+  within it, so a repeated Put dedupes. A malformed `ws` or `sum` is
+  `blob.ErrInvalid`. No paths, URLs or pre-signed URLs in the contract, so
+  another backend implements it unchanged. Callers write the blob first and
+  the event second, so a crash leaves an orphan, never a dangling reference,
+  and the `Tenant` writer never does blob IO. The size cap belongs to the
+  caller (T-13). The default and only backend today is `blob.FS`:
+  `<data>/blobs/<ws>/<sum[:2]>/<sum[2:]>`, opened by `qt serve` at startup
+  (nothing to configure, no extra process or port). For a local board it is
+  `qt.db.blobs/` next to `qt.db`, which the existing `qt.db*` ignore line
+  already covers. A Put streams into `<ws>/.tmp-*`, fsyncs it, renames it
+  into place and fsyncs the directory (always, whatever `--sync` says,
+  because the referencing event commits after it), so a hash path only ever
+  holds complete bytes; a crash leaves only a `.tmp-*` file. If the hash
+  already exists, the temp file is discarded and the stored file is left
+  alone. Delete leaves empty shard directories, because removing one would
+  race a concurrent Put. Garbage collection (T-13) sweeps by `(ws, sum)` and
+  stale `.tmp-*` by mtime. `--backup-dir` snapshots cover SQLite only;
+  whether backups and `qt sync` include blobs is T-13's call. The CLI,
+  `qt admin`, `qt sync`, qtload and qtchaos open no store. **S3 is T-82**:
+  selected only when `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` are
+  both set, with `AWS_ENDPOINT_URL` (and path-style) as config, never as the
+  trigger. Until then `qt serve` ignores `AWS_*` entirely.
 - **Watch:** SSE and long-poll for agents and the CLI; a WebSocket
   (`/v1/ws`, `coder/websocket`) for the web UI, fed by the same hub (§6.6).
 - **Web UI:** SvelteKit + shadcn-svelte in `web/`, built into

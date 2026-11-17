@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/brendanstennett/quick-ticket/internal/api"
+	"github.com/brendanstennett/quick-ticket/internal/blob"
 	"github.com/brendanstennett/quick-ticket/internal/control"
 	"github.com/brendanstennett/quick-ticket/internal/engine"
 	"github.com/brendanstennett/quick-ticket/internal/mcp"
@@ -162,7 +163,11 @@ func serveCmd(dataDir *string) *cobra.Command {
 			if reg, err = tenant.NewRegistry(*dataDir, tenant.Options{Observer: m, Logger: log, IdleTTL: idle, Sync: store.Sync(syncMode)}); err != nil {
 				return err
 			}
-			svc := &api.Service{Ctl: ctl, Reg: reg}
+			blobs, err := blob.NewFS(filepath.Join(*dataDir, "blobs"))
+			if err != nil {
+				return err
+			}
+			svc := &api.Service{Ctl: ctl, Reg: reg, Blobs: blobs}
 			mcp.Version = version
 			srv := &api.Server{Svc: svc, Log: log, Metrics: m, MCP: mcp.Handler(svc, log), Version: version}
 			if !noUI {

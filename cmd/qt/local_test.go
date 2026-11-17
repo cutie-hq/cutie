@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -215,6 +216,13 @@ func TestLocalDaemonLifecycle(t *testing.T) {
 	ln.Close()
 	os.WriteFile(db+".lock", []byte(`{"pid":1,"version":"old"}`), 0o600)
 	qtIn(t, repo, nil, "", "ls").ok(t, "ls over a stale socket")
+	// The daemon opens its blob store beside the db, inside the qt.db* ignore.
+	if fi, err := os.Stat(db + ".blobs"); err != nil || !fi.IsDir() {
+		t.Fatalf("qt.db.blobs: %v", err)
+	}
+	if err := exec.Command("git", "-C", repo, "check-ignore", "-q", "qt.db.blobs").Run(); err != nil {
+		t.Fatalf("qt.db.blobs is not ignored: %v", err)
+	}
 
 	// Another version replaces it.
 	old, _ := getInfo(sock)

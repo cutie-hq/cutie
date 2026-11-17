@@ -8,7 +8,8 @@ package main
 //
 // Files next to the db: qt.db.sock (the socket, 0600), qt.db.lock (an
 // flock elects the daemon; it also holds the daemon's pid and version, for
-// people), qt.db.log (the daemon's log).
+// people), qt.db.log (the daemon's log), qt.db.blobs/ (attachment bytes,
+// see internal/blob).
 
 import (
 	"bytes"
@@ -32,6 +33,7 @@ import (
 	"time"
 
 	"github.com/brendanstennett/quick-ticket/internal/api"
+	"github.com/brendanstennett/quick-ticket/internal/blob"
 	"github.com/brendanstennett/quick-ticket/internal/client"
 	"github.com/brendanstennett/quick-ticket/internal/mcp"
 	"github.com/brendanstennett/quick-ticket/internal/tenant"
@@ -277,7 +279,11 @@ func serveLocal(ctx context.Context, db string, create bool, idle time.Duration)
 		return err
 	}
 
-	svc := &api.Service{Reg: reg}
+	blobs, err := blob.NewFS(db + ".blobs")
+	if err != nil {
+		return err
+	}
+	svc := &api.Service{Reg: reg, Blobs: blobs}
 	mcp.Version = version
 	srv := &api.Server{Svc: svc, Log: log, MCP: mcp.Handler(svc, log), Version: version}
 	stop := make(chan struct{})

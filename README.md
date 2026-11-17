@@ -37,7 +37,8 @@ its linked worktrees, finds the main checkout's `qt.db`.
 
 The first command starts a small daemon (`qt serve --db`) that serves the
 board on a Unix socket next to it (`qt.db.sock`, mode 0600; its lock is
-`qt.db.lock` and its log `qt.db.log`). Every `qt` process and `qt mcp`
+`qt.db.lock`, its log `qt.db.log`, and attachment bytes go in
+`qt.db.blobs/`). Every `qt` process and `qt mcp`
 session goes through it, so claims stay atomic across processes. It needs no
 token: the socket's file mode is the boundary, every caller is an admin, and
 `--as` / `QT_AS` (default `$USER`) names who holds a lease or writes a

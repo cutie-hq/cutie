@@ -79,7 +79,8 @@ func (s *FS) Put(ctx context.Context, ws string, r io.Reader) (Info, error) {
 	if _, err := os.Lstat(final); err == nil {
 		os.Remove(tmp) // already stored: dedupe
 		done = true
-		return info, nil
+		// The Put that stored it may not have synced its rename yet.
+		return info, syncDir(filepath.Dir(final))
 	}
 	if err := ctx.Err(); err != nil {
 		return Info{}, err

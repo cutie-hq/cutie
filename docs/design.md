@@ -412,8 +412,8 @@ The one exception is the search box, since bodies are not in the snapshot.
   "Benchmarks").
   Id-shaped queries (including a bare `T-`) and one-character queries stay
   local. The ticket picker and the command palette stay title/id only.
-  While any filter is active (the box, labels, assignee, priority, epic),
-  a collapsed lane's rail shows its matching count — 0 included — instead
+  While any filter is active (the box, labels, assignee, priority, epic,
+  hide-epics), a collapsed lane's rail shows its matching count — 0 included — instead
   of the lane total, so a hit hiding in a collapsed lane is visible; the
   expanded header's "N of M" is unchanged (T-45).
 

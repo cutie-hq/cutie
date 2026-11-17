@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/RoaringBitmap/roaring/v2"
+	"github.com/brendanstennett/quick-ticket/internal/blob"
 	"github.com/brendanstennett/quick-ticket/internal/control"
 	"github.com/brendanstennett/quick-ticket/internal/engine"
 	"github.com/brendanstennett/quick-ticket/internal/model"
@@ -22,6 +23,8 @@ import (
 type Service struct {
 	Ctl *control.Control
 	Reg *tenant.Registry
+	// Blobs holds attachment bytes, keyed by workspace id (T-13).
+	Blobs blob.Store
 }
 
 func (s *Service) handle(ctx context.Context, a model.Actor, need model.Scope) (*tenant.Handle, error) {

@@ -29,9 +29,9 @@ RUN mkdir /out/data
 # Runtime: glibc (for the cgo build), no shell.
 #
 # All state lives in QT_DATA (/data): system.db plus one SQLite database
-# per workspace under tenants/ (each with -wal/-shm files). Mount a host
-# directory or volume there; it must be on a local filesystem (SQLite WAL
-# does not work over NFS/SMB).
+# per workspace under tenants/ (each with -wal/-shm files), and attachment
+# bytes under blobs/. Mount a host directory or volume there; it must be on
+# a local filesystem (SQLite WAL does not work over NFS/SMB).
 #
 # Runs as 1000:1000, the first user on most Linux hosts, so a directory you
 # created is writable as-is (Docker Desktop on macOS ignores bind-mount

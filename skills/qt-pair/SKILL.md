@@ -35,8 +35,9 @@ changes; they look at the running app and decide. Two common entries:
 4. **Record `BASE`**, the literal SHA of the branch's HEAD now. Review of this
    session's work diffs against it: for a finished branch that is just your
    changes, for a new branch it is everything.
-5. **Start the dev stack** from that worktree, the way the repo's instruction file says,
-   as a background job of your harness, so you can restart it when it needs to.
+5. **Start the dev stack** from that worktree, the way the repo's instruction
+   file says, as a background job of your harness, so you can restart it when it
+   needs to.
    If its default ports are taken, use its overrides for free ones; put its data
    where it says scratch data goes. Give the human the URL.
 
@@ -67,8 +68,8 @@ changes; they look at the running app and decide. Two common entries:
 
 ## Hand on
 
-When the human says they're done, run the repo's checks (its instruction file), then post
-**one outcome comment** and move the ticket:
+When the human says they're done, run the repo's checks (its instruction file),
+then post **one outcome comment** and move the ticket:
 
 - **Built** (the change is meant to ship): the comment names the commits, the
   checks with counts, and `Review BASE: <BASE>`. Then

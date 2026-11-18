@@ -30,14 +30,15 @@ changes; they look at the running app and decide. Two common entries:
    qt-commander skill) and use the path it returns, never a guessed one;
    otherwise use plain `git worktree add`. A new worktree gets the qt-commander
    skill's *Worktree setup* rule, run before anything else in it; with `none`
-   (or no rule), bootstrap it as the repo's CLAUDE.md / README says.
+   (or no rule), bootstrap it as the repo's instruction file (CLAUDE.md,
+   AGENTS.md) or README says.
 4. **Record `BASE`**, the literal SHA of the branch's HEAD now. Review of this
    session's work diffs against it: for a finished branch that is just your
    changes, for a new branch it is everything.
-5. **Start the dev stack** from that worktree, the way the repo's CLAUDE.md says,
+5. **Start the dev stack** from that worktree, the way the repo's instruction file says,
    as a background job of your harness, so you can restart it when it needs to.
    If its default ports are taken, use its overrides for free ones; put its data
-   where CLAUDE.md says scratch data goes. Give the human the URL.
+   where it says scratch data goes. Give the human the URL.
 
    > Start anything long-lived as a background job of your harness. Never `&`,
    > `nohup` or `( ... & )`. Stop what you started through the harness that
@@ -66,7 +67,7 @@ changes; they look at the running app and decide. Two common entries:
 
 ## Hand on
 
-When the human says they're done, run the repo's checks (CLAUDE.md), then post
+When the human says they're done, run the repo's checks (its instruction file), then post
 **one outcome comment** and move the ticket:
 
 - **Built** (the change is meant to ship): the comment names the commits, the

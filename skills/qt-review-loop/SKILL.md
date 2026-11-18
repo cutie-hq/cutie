@@ -51,7 +51,7 @@ runs the same loop with no board steps.
    the human. If everything left is contested, stop.
 5. **Fix** every 🔴, 🟠 and 🟡 with the minimal change, most severe first. Leave 🔵.
    If you disagree with a finding, skip it and record why.
-6. **Verify** with the repo's own checks (its CLAUDE.md / README). Never commit a red
+6. **Verify** with the repo's own checks (its CLAUDE.md / AGENTS.md / README). Never commit a red
    pass.
 7. **Commit**: `fix(review): pass n — <summary>`, listing each fix as
    `file:line — headline`, plus the repo's commit trailers. Then apply each 🔧 exactly

@@ -1,0 +1,48 @@
+# qt-commander worker agent: Claude Code
+
+How to drive a Claude Code worker. The backend gives it a place to run and
+delivers keys and prompts; this file says what to send.
+
+- **Kind:** `claude`.
+- **Instruction file:** CLAUDE.md.
+- **Stage skills:** it finds skills installed in the project or for the user.
+  Brief a stage skill as its command (`/qt-review-loop T-12 <START>`); when the
+  worktree has no copy of it (installed but gitignored), give its absolute path
+  from your checkout instead, with "read it and follow it".
+
+## start
+
+Launch args, after the backend's `--`:
+
+```bash
+--name impl-t12 --permission-mode plan --model <model> --effort <effort>
+```
+
+- **Pass both `--model` and `--effort`, every time**, from the team's model rows.
+  A spawned agent otherwise gets its user's last `/model` choice, not yours.
+- **`--name` = the agent name**, so the session title matches the address.
+- Impl starts with `--permission-mode plan`; review and QA with `auto`; a
+  pairing agent with neither, in the default mode.
+- Check: the response's `argv` carries every flag. Without them the start still
+  succeeds, in the default mode.
+
+## gates
+
+- **Plan dialog** (impl's plan gate): the plan is in a plan file the dialog
+  names. Option 1 approves and continues in auto mode: that is the move from
+  planning to building. To approve with changes, send `esc`, then send the
+  feedback as a prompt; the agent revises and shows the dialog again.
+- **Question form:** a tab bar of questions plus a Submit tab. `left`/`right`
+  switch tabs, `up`/`down` move, `enter` selects. It offers Submit while
+  questions are still unanswered, so read the screen after each key. Report
+  every question and its options to the human.
+- **Permission prompts:** answer ones that match the approved plan; anything
+  unexpected goes to the human.
+- **Ghost text** (predicted input shown in the box) looks like typing but isn't.
+  Ignore it.
+- A backend that reads status may see the plan dialog as `idle`, not `blocked`;
+  Herdr's watcher also matches it on screen.
+
+## stop
+
+Send `/exit` as a prompt, then confirm the agent is gone.

@@ -1,6 +1,6 @@
 ---
 name: qt-review-loop
-description: Review a ticket's branch until it is clean - each pass a fresh reviewer runs qt-review, then fix 🔴🟠🟡, verify, commit, repeat while it finds 🔴/🟠 (max 5) - then file pre-existing defects as linked tickets and hand the ticket on. Use for "review T-12", a review stage on the board, or a qt-commander review worker.
+description: Review a ticket's branch until it is clean - each pass runs qt-review in this session, then fix 🔴🟠🟡, verify, commit, repeat while it finds 🔴/🟠 (max 5) - then file pre-existing defects as linked tickets and hand the ticket on. Use for "review T-12", a review stage on the board, or a qt-commander review worker.
 ---
 
 # Review loop
@@ -36,13 +36,15 @@ runs the same loop with no board steps.
 
 ## Each pass (n = 1..5)
 
-1. **Review in a fresh subagent** that has never seen your fixes (that is the
-   point). Prompt it only: "Use the qt-review skill. Repo: <path>. BASE: <sha>.
-   Pass <n>." Run it on the model and effort your brief names; with none, on
-   your strongest model at its highest effort (e.g. Opus, xhigh). Effort is the
-   setting that most changes how much a review finds.
-2. **Parse the tally** (`🔴 a` `🟠 b` `🟡 c` `🔵 d`). If it's missing, ask once more,
-   then stop.
+1. **Review in this session**: follow the qt-review skill yourself, against
+   BASE, for pass <n>. This session is fresh against the implementation; keep it
+   fresh against your own fixes too:
+   - Re-read `git diff BASE` in full each pass and judge the code as it stands,
+     not your memory of the last pass.
+   - Treat your own fix commits as new code under review, held to the same bar.
+   - Don't soften a finding because you introduced the code it's in.
+2. **Write the tally** (`🔴 a` `🟠 b` `🟡 c` `🔵 d`) and the findings list before
+   fixing anything, so the pass's judgement is fixed before you touch the code.
 3. **Exit clean** when a + b + c = 0.
 4. **Stall check:** a 🔴/🟠 you already fixed in an earlier pass, reported again for
    the same defect, gets one materially different fix or is marked *contested* for

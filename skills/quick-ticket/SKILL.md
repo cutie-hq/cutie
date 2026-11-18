@@ -34,10 +34,20 @@ hard-code a status name another team might not have.
    *now*: hold several when you really are (tickets done as one change), and
    `release` any you've stopped touching, because a lease blocks everyone else
    from claiming it.
-3. **Read the comments before you start** (`fields: "+comments"`). A comment headed
+3. **Read the comments before you start** (`fields: "+comments"`), and again at
+   natural checkpoints (before you commit, before you report): someone may have
+   changed the spec since. A comment headed
    `Plan (approved by …)` is the agreed plan: build from the latest one rather than
    re-planning. Earlier outcome comments say what a previous stage did.
-4. **Move it yourself when the stage is done, in one call.** Nothing advances
+4. **Tell a colleague when your work overlaps theirs.** Once you know what your
+   change touches, and it touches shared code (an interface, a schema, a common
+   file), look at what else is active: `query_tickets(category: ["active"],
+   text: "<the area>")`. If another active ticket overlaps (the same files or
+   interfaces, duplicated work, or a decision that changes theirs), comment on
+   **that** ticket in one call: your ticket id, what overlaps, and what you're
+   doing or need from them. It must make sense without your session. Post
+   nothing for incidental contact, and keep working your own ticket.
+5. **Move it yourself when the stage is done, in one call.** Nothing advances
    automatically.
    - `complete` moves the ticket to done.
    - `advance` hands it to the next stage and releases your lease so that
@@ -47,13 +57,15 @@ hard-code a status name another team might not have.
      `in_progress`, not review.
    - **Started by a commander?** It holds the lease and moves the ticket: don't
      claim, heartbeat, advance or release. Do your stage, comment the outcome,
-     and report.
+     and report. It may relay other people's comments mid-stage: they take
+     precedence over the body where they conflict. One that contradicts work
+     you've already done: stop and report the conflict, don't silently rework.
    - Both return `unblocked`: tickets that just became claimable. Dependents
      unblock when a ticket reaches done, or earlier at any status the team
      marked `satisfies_deps` (e.g. review, for stacked PRs).
    - Solo or small teams can just `complete`. Teams with review or QA columns
      `advance` through them.
-5. **Can't finish?** `add_comment` saying where you got to and what's left, then
+6. **Can't finish?** `add_comment` saying where you got to and what's left, then
    `release`. Work that needs to go back a stage: comment why, then
    `advance(id, to: "<that status>")`; transitions are open.
 
@@ -99,7 +111,7 @@ near-duplicates. They are `key:value`:
 - `area:` the part of the system (`area:api`, `area:web`).
 - `found-in:review` / `found-in:qa`: filed by a review or QA pass about a defect
   the change didn't cause. Such tickets link `relates` to the ticket being worked.
-- `qa:required`: this ticket must go through QA before review.
+- `qa:required`: this ticket must go through QA (after review) before it closes.
 
 ## Keep responses cheap
 

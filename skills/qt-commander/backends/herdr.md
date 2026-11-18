@@ -15,7 +15,7 @@ the traps met when one agent session drives others.
 | workspace | `herdr worktree create` → a linked workspace for the ticket |
 | start | a new tab in that workspace, then `herdr agent start` |
 | send | `herdr agent prompt` (no `--wait`) |
-| watch | `herdr-phase-done.sh` beside this file, as a harness background job |
+| watch | `herdr-phase-done.sh` beside this file, run for you by qt-commander's `watch.sh` |
 | gate | `herdr agent read --source visible`, then `herdr agent send-keys` |
 | stop | create the next tab first, then `/exit` the agent and `herdr tab close` |
 | list | `herdr agent list` (name, status, cwd) |
@@ -64,7 +64,8 @@ herdr agent start impl-t12 --kind claude --pane <pane> -- \
    inline double-quoted string. Briefs are full of backticks, and an unquoted
    heredoc runs them in your shell.
 2. `herdr agent prompt <name> "$(cat "$brief")"`, **without** `--wait`.
-3. Then, in a **separate** call, start **watch**.
+3. Then, in a **separate** call, re-arm qt-commander's `watch.sh` with this
+   worker as a `--worker`.
 
 Never put a blocking call last in a compound command, and never escape one with
 `&`: the agent then works with nothing watching it. `agent prompt --wait` is not a
@@ -76,18 +77,21 @@ anyone" reads as creating an unsupervised agent and gets refused.
 ## watch
 
 ```bash
-bash <this file's dir>/herdr-phase-done.sh <agent> --worktree <path> --base <START>
-# --max defaults to 840 s: it wakes you (TIMEOUT) under half the lease, to heartbeat
+bash <this file's dir>/herdr-phase-done.sh <agent> --worktree <path> --base <START> --max <S>
 ```
 
-Run it as a background job of your harness. It samples every 30 s and counts a
-worker at rest when it is `done`/`idle` with no running shell and an unchanged pane
-for 3 samples in a row.
+qt-commander's `watch.sh` runs one per `--worker` (with `--max` past its own
+clock) and prefixes its line with `WORKER <agent>`; run it directly only in the
+no-`qt`-CLI fallback, with `--max 840` so you wake to heartbeat. It samples every 5 s and counts a
+worker at rest when it is `done`/`idle` with no gate on screen, no running shell
+and an unchanged pane for 20 s (`--quiet`). Herdr reports Claude's plan dialog as
+`idle`, not `blocked`, so the script also looks for gate prompts at the bottom of
+the screen.
 
 | Outcome | Meaning | Do |
 |---|---|---|
 | FINISHED | at rest; prints the commits since base and the report's tail | check the board, read the report |
-| BLOCKED | blocked on 2 samples | **gate** |
+| BLOCKED | a gate on 2 samples (Herdr's `blocked`, or a plan dialog / question on screen) | **gate** |
 | IDLE-WITH-SHELL | idle and unchanged for 10 minutes but a shell is still listed | read the pane: a kept server (finished) or a long job (re-arm) |
 | TIMEOUT | still working after `--max` seconds | re-arm |
 | GONE | the agent is not listed | find out why |

@@ -37,8 +37,8 @@ herdr worktree create --cwd "$(git rev-parse --show-toplevel)" --branch t-12-slu
 - One tab per stage, labelled with the stage. `worktree create` labels the root
   tab with a sequence number: rename it before the first worker
   (`herdr tab rename <tab> <stage>`); later tabs take `--label <stage>` at
-  creation. Agent names are `<stage>-t<n>`
-  (`impl-t12`, `qa-t12`, `rev-t12`): unique among live agents, matching
+  creation. Agent names are `<stage>-<id>`, the id lowercased without its dash
+  (`impl-t12`, `qa-t12`, `rev-crm3`): unique among live agents, matching
   `[a-z][a-z0-9_-]{0,31}`.
 
 ## start

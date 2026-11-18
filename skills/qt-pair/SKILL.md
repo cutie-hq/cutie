@@ -22,9 +22,10 @@ changes; they look at the running app and decide. Two common entries:
    review or QA stage) and claim it again there. A done ticket refuses a claim:
    reopen it with that `advance` first, then claim it there. Heartbeat as you
    work; if the lease lapsed while the human was away, claim it again.
-3. **The worktree:** the ticket's branch is `t-<n>-<slug>`. If `git worktree
-   list` shows it checked out, work there. Otherwise `git fetch origin --prune`
-   and create one: from the existing branch, or a new branch from
+3. **The worktree:** the ticket's branch is `<id>-<slug>`, the id lowercased
+   (`t-12-filter-bar`). If `git worktree list` shows it checked out, work
+   there. Otherwise `git fetch origin --prune` and create one: from the
+   existing branch, or a new branch from
    `origin/<default branch>`. When `HERDR_ENV` is `1`, create it the way the
    Herdr backend's *workspace* operation does (`backends/herdr.md` in the
    qt-commander skill) and use the path it returns, never a guessed one;

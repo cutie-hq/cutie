@@ -166,9 +166,11 @@ Below, *the repo's instruction file* means the one your agents read
 ## 2. Per ticket: worktree and implement
 
 1. `git fetch origin --prune`, then **workspace**: a worktree for branch
-   `t-<n>-<slug>` from `origin/<default branch>`. Check that its HEAD equals the
-   base you just fetched (an existing branch keeps its own HEAD; bring it up to
-   date first). Record **`START`**, the literal SHA.
+   `<id>-<slug>`, the ticket id lowercased (`t-12-fix-login`,
+   `crm-3-csv-export`: the form `qt` reads a ticket from), from
+   `origin/<default branch>`. Check that its HEAD equals the base you just
+   fetched (an existing branch keeps its own HEAD; bring it up to date first).
+   Record **`START`**, the literal SHA.
    - **A dependency not merged yet** (done at close-out before the human merges,
      or only past a `satisfies_deps` stage): its code isn't on the default branch. Base this ticket on
      the dependency's branch instead and stack its merge request on that branch,
@@ -183,9 +185,10 @@ Below, *the repo's instruction file* means the one your agents read
    - A good setup command installs what a fresh checkout lacks (gitignored
      dependencies, generated files), is idempotent and safe to rerun in an
      existing worktree, and is quiet on success, so its output means something.
-3. **start** the impl worker (`impl-t<n>`) **in its agent's real plan mode**,
-   verified as the adapter says: "plan first" in a brief is not a gate. **send**
-   its brief (below), and re-arm `watch.sh` with it as a `--worker` (*Waiting*).
+3. **start** the impl worker (`impl-<id>`: the id lowercased without its
+   dash, `impl-t12`, `impl-crm3`) **in its agent's real plan mode**, verified
+   as the adapter says: "plan first" in a brief is not a gate. **send** its
+   brief (below), and re-arm `watch.sh` with it as a `--worker` (*Waiting*).
 4. **Plan gate.** When it blocks at the plan gate, read the plan it presents (a
    plan file it names, or the plan in the gate itself), **and open the files it
    touches**. Then surface to the human: what the plan gets
@@ -377,10 +380,10 @@ by turn in the live app, in an agent they talk to directly. Offer it:
 When the human takes it up:
 1. **stop** the ticket's workers and `release` its lease. The pairing agent
    claims the ticket and moves it itself.
-2. **start** an agent named `pair-t<n>` at the Implement setting, in build (not
-   plan) mode, in the ticket's worktree when one exists (after close-out,
-   create one on the branch and run *Worktree setup* in it, as in step 2 of
-   *Per ticket*). **send** it `/qt-pair T-n`, focus it for the human,
+2. **start** an agent named `pair-<id>` (`pair-t12`) at the Implement
+   setting, in build (not plan) mode, in the ticket's worktree when one exists
+   (after close-out, create one on the branch and run *Worktree setup* in it,
+   as in step 2 of *Per ticket*). **send** it `/qt-pair T-n`, focus it for the human,
    and drop the ticket from `watch.sh` (re-arm without it).
 3. The pairing ends with the ticket in a review stage (built, `Review BASE` in
    its outcome comment) or back in the ready status (decided). Either way,

@@ -180,6 +180,11 @@ func TestGetSkills(t *testing.T) {
 	if !strings.Contains(fresh.How, `"==> <skill>/<path> <=="`) {
 		t.Fatalf("how is escaped: %q", fresh.How)
 	}
+	// The install interview drafts the worktree setup rule, assuming no
+	// script name.
+	if !strings.Contains(fresh.How, "worktree setup command") || strings.Contains(fresh.How, "setup-worktree") {
+		t.Fatalf("how lacks the worktree setup step: %q", fresh.How)
+	}
 
 	// No SKILL.md but a differing local file where upstream writes one: never
 	// "new" (write over it), always "merge", as the CLI refuses too.

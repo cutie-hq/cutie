@@ -5,7 +5,7 @@ description: Drive quick-ticket tickets through the team's board with worker age
 
 # qt-commander
 
-`/qt-commander T-4 T-7 [with QA] [fully auto] [backend: <name>] [impl: <model> <effort>]` takes hand-picked tickets from the
+`/qt-commander T-4 T-7 [with QA] [fully auto] [backend: <name>] [workers: <kind>] [impl: <model> <effort>]` takes hand-picked tickets from the
 board to open merge requests, in **the repo this session runs in**.
 `/qt-commander auto [max N] [labels a:b,...]` keeps up to N tickets moving from
 the ready queue instead (*Auto mode*). You spawn, brief, watch and gate.
@@ -379,7 +379,8 @@ When the human takes it up:
    claims the ticket and moves it itself.
 2. **start** an agent named `pair-t<n>` at the Implement setting, in build (not
    plan) mode, in the ticket's worktree when one exists (after close-out,
-   create one on the branch). **send** it `/qt-pair T-n`, focus it for the human,
+   create one on the branch and run *Worktree setup* in it, as in step 2 of
+   *Per ticket*). **send** it `/qt-pair T-n`, focus it for the human,
    and drop the ticket from `watch.sh` (re-arm without it).
 3. The pairing ends with the ticket in a review stage (built, `Review BASE` in
    its outcome comment) or back in the ready status (decided). Either way,

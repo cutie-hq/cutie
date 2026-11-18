@@ -33,6 +33,9 @@
 # --renew    seconds between renewals; keep it well under the lease ttl
 #            (default 600 for qt-commander's 1800 s leases)
 # --max      quiet wake-up; long by default, since renewing no longer needs you
+#
+# Runs on bash 3.2 (macOS): no associative arrays, and every array that can be
+# empty expands as ${a[@]+"${a[@]}"}, since `set -u` rejects it before 4.4.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 ids=""; since=""; exclude=(); backend=""; max=3600; renew=600; workers=()
@@ -58,7 +61,7 @@ fi
 
 tmp=$(mktemp -d); pids=()
 cleanup() {
-  for p in "${pids[@]}"; do kill "$p" 2>/dev/null; done
+  for p in ${pids[@]+"${pids[@]}"}; do kill "$p" 2>/dev/null; done
   rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -67,7 +70,7 @@ done_line() { echo "next: --since $1"; }
 
 # board: comments, plus lease renewal (by qt itself when it has --hold)
 hold=(); qt watch --help 2>/dev/null | grep -q -- '--hold' && hold=(--hold)
-qt watch --ids "$ids" --types comment.added "${exclude[@]}" "${hold[@]}" \
+qt watch --ids "$ids" --types comment.added ${exclude[@]+"${exclude[@]}"} ${hold[@]+"${hold[@]}"} \
   --once --timeout "$((max + 60))s" --since "$since" >"$tmp/board" 2>&1 &
 pids+=($!); board_pid=$!
 
@@ -90,11 +93,11 @@ if [ ${#hold[@]} -eq 0 ]; then
 fi
 
 # workers: one backend watcher each, outliving --max so the clock decides
-declare -A wpid
-for w in "${workers[@]}"; do
+wnames=(); wpids=()
+for w in ${workers[@]+"${workers[@]}"}; do
   IFS='|' read -r name wt base <<<"$w"
   bash "$phase" "$name" --worktree "$wt" --base "$base" --max "$((max + 120))" >"$tmp/w-$name" 2>&1 &
-  wpid[$name]=$!; pids+=($!)
+  wnames+=("$name"); wpids+=($!); pids+=($!)
 done
 
 start=$(date +%s)
@@ -115,10 +118,13 @@ while :; do
     fi
     exit 0
   fi
-  for name in "${!wpid[@]}"; do
-    if ! kill -0 "${wpid[$name]}" 2>/dev/null; then
+  i=0
+  while [ "$i" -lt ${#wpids[@]} ]; do
+    if ! kill -0 "${wpids[$i]}" 2>/dev/null; then
+      name=${wnames[$i]}
       printf 'WORKER %s ' "$name"; cat "$tmp/w-$name"; done_line "$since"; exit 0
     fi
+    i=$((i + 1))
   done
   if [ $(( $(date +%s) - start )) -ge "$max" ]; then
     echo "TIMEOUT: nothing for ${max}s; leases renewed"; done_line "$since"; exit 0

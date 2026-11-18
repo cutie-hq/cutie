@@ -7,45 +7,54 @@
 # Why sample instead of trusting one status read:
 #   - `done`/`idle` also show between turns while a background shell (a test
 #     run, a dev server start) is still going, so one sample fires early.
+#   - Herdr reports Claude's plan dialog ("Would you like to proceed?") as
+#     `idle`, not `blocked`, so the pane itself is checked for a gate.
 #   - a single `blocked` sample can be stale, taken the instant a gate closed.
 #   - a watcher must never die silently: on --max it says TIMEOUT so you re-arm.
 #
-# At rest = on --dwell consecutive samples: status done/idle, no
+# At rest = for --quiet seconds: status done/idle, no gate on screen, no
 # "esc to interrupt" and no "N shell(s)" in the pane footer, and the pane text
-# unchanged since the previous sample.
+# unchanged.
 #
 # Outcomes (first line):
 #   FINISHED         at rest; prints commits since --base and the report tail
-#   BLOCKED          blocked on 2 consecutive samples; prints the visible gate
-#   IDLE-WITH-SHELL  idle, pane unchanged for --shell-dwell samples, a shell
+#   BLOCKED          a gate on 2 consecutive samples (Herdr's `blocked`, or a
+#                    plan dialog / question on screen); prints the visible gate
+#   IDLE-WITH-SHELL  idle, pane unchanged for --shell-quiet seconds, a shell
 #                    still listed: a kept server (finished) or a long job
 #   TIMEOUT          --max seconds passed; still working (re-arm)
 #   GONE             the agent is no longer listed (2 samples)
 #   ERROR            herdr's agent list couldn't be read for 5 samples
 #
-# usage: herdr-phase-done.sh <agent> [--worktree PATH --base SHA] [--interval 30]
-#                      [--dwell 3] [--shell-dwell 20] [--max 840] [--report 60]
+# usage: herdr-phase-done.sh <agent> [--worktree PATH --base SHA] [--interval 5]
+#                      [--quiet 20] [--shell-quiet 600] [--max 840] [--report 60]
 #
+# Samples are cheap (one socket call and one pane read), so the interval is
+# short; --quiet is what guards against firing between turns.
 # --max defaults to 840 s, under half of qt-commander's 1800 s lease, so the
 # commander wakes in time to heartbeat even while a worker is still busy.
-# --shell-dwell (20 x 30 s = 600 s) must stay under --max / --interval, or
-# IDLE-WITH-SHELL could never fire.
+# --shell-quiet must stay under --max, or IDLE-WITH-SHELL could never fire.
 set -u
-agent="${1:?usage: herdr-phase-done.sh <agent> [--worktree PATH --base SHA] [--interval S] [--dwell N] [--shell-dwell N] [--max S] [--report N]}"
+agent="${1:?usage: herdr-phase-done.sh <agent> [--worktree PATH --base SHA] [--interval S] [--quiet S] [--shell-quiet S] [--max S] [--report N]}"
 shift
-wt=""; base=""; every=30; need=3; shell_need=20; max=840; report=60
+wt=""; base=""; every=5; quiet=20; shell_quiet=600; max=840; report=60
 while [ $# -gt 0 ]; do
   case "$1" in
     --worktree) wt="$2"; shift 2 ;;
     --base) base="$2"; shift 2 ;;
     --interval) every="$2"; shift 2 ;;
-    --dwell) need="$2"; shift 2 ;;
-    --shell-dwell) shell_need="$2"; shift 2 ;;
+    --quiet) quiet="$2"; shift 2 ;;
+    --shell-quiet) shell_quiet="$2"; shift 2 ;;
     --max) max="$2"; shift 2 ;;
     --report) report="$2"; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
+
+# Gate prompts Herdr may not classify as `blocked`, matched against the bottom
+# of the visible screen only (so a worker quoting one in its output doesn't
+# count once it has scrolled up).
+gate_re='Would you like to proceed\?|Do you want to proceed\?|Do you want to make this edit|Enter to select · ↑/↓ to navigate'
 
 # status prints the agent's state, "gone" if it isn't listed, or "unknown" if
 # the list call itself failed (one failed call must not read as GONE).
@@ -60,8 +69,9 @@ a = [x for x in agents if x.get('name') == sys.argv[1]]
 print(a[0]['agent_status'] if a else 'gone')" "$agent" 2>/dev/null || echo unknown
 }
 recent() { herdr agent read "$agent" --source recent --lines "$1" 2>/dev/null; }
-mid_turn() { recent 4 | grep -q 'esc to interrupt'; }
-has_shell() { recent 4 | grep -q -E '[0-9]+ (shells?|monitors?)([ ,·]|$)'; }
+visible() { herdr agent read "$agent" --source visible 2>/dev/null; }
+# bottom N non-blank lines of a screen
+bottom() { grep -v -E '^[[:space:]│]*$' | tail -"$1"; }
 
 details() {
   if [ -n "$wt" ]; then
@@ -77,8 +87,11 @@ details() {
   recent "$report" | grep -v -E '^[[:space:]│]*$'
 }
 
-start=$(date +%s); run=0; still=0; blocked=0; gone=0; unknown=0; prev=""
+start=$(date +%s); gated=0; gone=0; unknown=0; prev=""
+since=""        # when the pane was last seen changing (or busy)
+shell_since=""  # when the idle-with-shell stretch began
 while :; do
+  now=$(date +%s)
   st=$(status)
   [ "$st" = gone ] && gone=$((gone + 1)) || gone=0
   [ "$st" = unknown ] && unknown=$((unknown + 1)) || unknown=0
@@ -86,35 +99,46 @@ while :; do
     echo "ERROR: can't read $agent's status from herdr (5 samples): check herdr is running and python3 is installed"
     exit 0
   fi
-  case "$st" in
-    gone)
-      run=0; still=0; blocked=0
-      if [ "$gone" -ge 2 ]; then echo "GONE: $agent is no longer listed"; exit 0; fi ;;
-    blocked)
-      run=0; still=0; blocked=$((blocked + 1))
-      if [ "$blocked" -ge 2 ]; then
-        echo "BLOCKED: $agent is at a gate"
-        herdr agent read "$agent" --source visible 2>/dev/null | grep -v -E '^[[:space:]│]*$' | tail -40
+  if [ "$st" = gone ]; then
+    since=""; shell_since=""; gated=0
+    if [ "$gone" -ge 2 ]; then echo "GONE: $agent is no longer listed"; exit 0; fi
+  else
+    screen=$(visible)
+    foot=$(printf '%s\n' "$screen" | bottom 25)
+    if [ "$st" = blocked ] || printf '%s\n' "$foot" | grep -q -E "$gate_re"; then
+      gated=$((gated + 1)); since=""; shell_since=""
+      if [ "$gated" -ge 2 ]; then
+        echo "BLOCKED: $agent is at a gate (herdr status: $st)"
+        printf '%s\n' "$screen" | bottom 40
         exit 0
-      fi ;;
-    done|idle)
-      blocked=0
-      cur=$(recent 25 | cksum)
-      if mid_turn || [ "$cur" != "$prev" ]; then run=0; still=0
-      elif has_shell; then run=0; still=$((still + 1))
-      else run=$((run + 1)); still=0; fi
-      prev="$cur"
-      if [ "$run" -ge "$need" ]; then
-        echo "FINISHED: $agent ($st, no running shell, pane unchanged for $need checks)"
-        details; exit 0
       fi
-      if [ "$still" -ge "$shell_need" ]; then
-        echo "IDLE-WITH-SHELL: $agent idle, pane unchanged for $shell_need checks, a shell still listed - read the pane: kept server (finished) or long job (re-arm)"
-        details; exit 0
-      fi ;;
-    *) blocked=0; run=0; still=0; prev="" ;;
-  esac
-  if [ $(( $(date +%s) - start )) -ge "$max" ]; then
+    else
+      gated=0
+      case "$st" in
+        done|idle)
+          tail4=$(printf '%s\n' "$foot" | tail -4)
+          cur=$(printf '%s' "$foot" | cksum)
+          if printf '%s' "$tail4" | grep -q 'esc to interrupt' || [ "$cur" != "$prev" ]; then
+            since=$now; shell_since=""
+          elif printf '%s' "$tail4" | grep -q -E '[0-9]+ (shells?|monitors?)([ ,·]|$)'; then
+            since=$now; shell_since=${shell_since:-$now}
+          else
+            shell_since=""; since=${since:-$now}
+          fi
+          prev="$cur"
+          if [ -z "$shell_since" ] && [ $((now - since)) -ge "$quiet" ]; then
+            echo "FINISHED: $agent ($st, no running shell, pane unchanged for $((now - since))s)"
+            details; exit 0
+          fi
+          if [ -n "$shell_since" ] && [ $((now - shell_since)) -ge "$shell_quiet" ]; then
+            echo "IDLE-WITH-SHELL: $agent idle for $((now - shell_since))s with a shell still listed - read the pane: kept server (finished) or long job (re-arm)"
+            details; exit 0
+          fi ;;
+        *) since=""; shell_since=""; prev="" ;;
+      esac
+    fi
+  fi
+  if [ $((now - start)) -ge "$max" ]; then
     echo "TIMEOUT: $agent still $st after ${max}s - re-arm this watcher"
     details | tail -15; exit 0
   fi

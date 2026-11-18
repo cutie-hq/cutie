@@ -509,8 +509,14 @@ func TestEmbeddedSkills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) == 0 {
-		t.Fatal("no embedded skills")
+	names := map[string]bool{}
+	for _, s := range list {
+		names[s.Name] = true
+	}
+	for _, want := range []string{"quick-ticket", "qt-commander", "qt-review", "qt-review-loop", "qt-qa", "qt-pair"} {
+		if !names[want] {
+			t.Errorf("skill %s is not shipped (have %v)", want, names)
+		}
 	}
 	for _, s := range list {
 		md, err := embedded.FS.ReadFile(s.Name + "/SKILL.md")

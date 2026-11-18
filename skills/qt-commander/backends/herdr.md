@@ -13,11 +13,11 @@ the traps met when one agent session drives others.
 | Operation | Herdr |
 |---|---|
 | workspace | `herdr worktree create` → a linked workspace for the ticket |
-| start | a new tab in that workspace, then `herdr agent start` |
+| start | a new tab in that workspace, then `herdr agent start --kind <kind>` with the agent adapter's launch args |
 | send | `herdr agent prompt` (no `--wait`) |
-| watch | `herdr-phase-done.sh` beside this file, as a harness background job |
+| watch | `herdr-phase-done.sh` beside this file, run for you by qt-commander's `watch.sh` |
 | gate | `herdr agent read --source visible`, then `herdr agent send-keys` |
-| stop | create the next tab first, then `/exit` the agent and `herdr tab close` |
+| stop | create the next tab first, then the adapter's exit and `herdr tab close` |
 | list | `herdr agent list` (name, status, cwd) |
 | teardown | `herdr worktree remove`, while one tab is still open |
 
@@ -34,24 +34,26 @@ herdr worktree create --cwd "$(git rev-parse --show-toplevel)" --branch t-12-slu
 
 - **An existing branch** is checked out where it is, and `--base` is ignored. Read
   `git -C <path> log --oneline -1` before dispatching.
-- One tab per stage, labelled with the stage. Agent names are `<stage>-t<n>`
-  (`impl-t12`, `qa-t12`, `rev-t12`): unique among live agents, matching
+- One tab per stage, labelled with the stage. `worktree create` labels the root
+  tab with a sequence number: rename it before the first worker
+  (`herdr tab rename <tab> <stage>`); later tabs take `--label <stage>` at
+  creation. Agent names are `<stage>-<id>`, the id lowercased without its dash
+  (`impl-t12`, `qa-t12`, `rev-crm3`): unique among live agents, matching
   `[a-z][a-z0-9_-]{0,31}`.
 
 ## start
 
 ```bash
-herdr agent start impl-t12 --kind claude --pane <pane> -- \
-  --name impl-t12 --permission-mode plan --model <model> --effort <effort>
+herdr agent start impl-t12 --kind <kind> --pane <pane> -- <the adapter's launch args>
 ```
 
+- `<kind>` is the worker's agent (`claude`, `opencode`): its adapter,
+  `../agents/<kind>.md`, gives the launch args for plan or auto mode, an
+  explicit model and effort, and any steps before the start and checks after
+  it. Send no brief until those checks pass.
 - **The agent's own flags go after `--`.** Without them the start succeeds and the
   agent comes up in its default mode, and you find out much later when it stalls on
   approvals. Check `argv` in the response.
-- **Pass both `--model` and `--effort`, every time**, from the team's Models rows.
-  A spawned agent gets the user's last `/model` choice, not yours.
-- **`--name` = the agent name**, so the session title matches the address.
-- Impl starts with `--permission-mode plan`; QA and review with `auto`.
 - `agent_pane_busy` straight after creating a tab means the shell isn't ready:
   wait a few seconds and retry on the same pane.
 - Confirm the agent is in `herdr agent list` **with the cwd you meant**. A worker
@@ -64,7 +66,8 @@ herdr agent start impl-t12 --kind claude --pane <pane> -- \
    inline double-quoted string. Briefs are full of backticks, and an unquoted
    heredoc runs them in your shell.
 2. `herdr agent prompt <name> "$(cat "$brief")"`, **without** `--wait`.
-3. Then, in a **separate** call, start **watch**.
+3. Then, in a **separate** call, re-arm qt-commander's `watch.sh` with this
+   worker as a `--worker`.
 
 Never put a blocking call last in a compound command, and never escape one with
 `&`: the agent then works with nothing watching it. `agent prompt --wait` is not a
@@ -76,18 +79,21 @@ anyone" reads as creating an unsupervised agent and gets refused.
 ## watch
 
 ```bash
-bash <this file's dir>/herdr-phase-done.sh <agent> --worktree <path> --base <START>
-# --max defaults to 840 s: it wakes you (TIMEOUT) under half the lease, to heartbeat
+bash <this file's dir>/herdr-phase-done.sh <agent> --worktree <path> --base <START> --max <S>
 ```
 
-Run it as a background job of your harness. It samples every 30 s and counts a
-worker at rest when it is `done`/`idle` with no running shell and an unchanged pane
-for 3 samples in a row.
+qt-commander's `watch.sh` runs one per `--worker` (with `--max` past its own
+clock) and prefixes its line with `WORKER <agent>`; run it directly only in the
+no-`qt`-CLI fallback, with `--max 840` so you wake to heartbeat. It samples every 5 s and counts a
+worker at rest when it is `done`/`idle` with no gate on screen, no running shell
+and an unchanged pane for 20 s (`--quiet`). Herdr reports some agents' gates as
+`idle`, not `blocked` (the adapter says which), so the script also looks for
+gate prompts at the bottom of the screen.
 
 | Outcome | Meaning | Do |
 |---|---|---|
 | FINISHED | at rest; prints the commits since base and the report's tail | check the board, read the report |
-| BLOCKED | blocked on 2 samples | **gate** |
+| BLOCKED | a gate on 2 samples (Herdr's `blocked`, or a gate prompt on screen) | **gate** |
 | IDLE-WITH-SHELL | idle and unchanged for 10 minutes but a shell is still listed | read the pane: a kept server (finished) or a long job (re-arm) |
 | TIMEOUT | still working after `--max` seconds | re-arm |
 | GONE | the agent is not listed | find out why |
@@ -98,8 +104,8 @@ while a background shell runs.
 
 ## gate
 
-`blocked` covers the plan dialog, a question form and ordinary permission prompts.
-Never send keys on the status alone:
+`blocked` covers plan gates, question forms and permission prompts. Never send
+keys on the status alone:
 
 - Read it with `herdr agent read <name> --source visible` (other sources fail while
   blocked).
@@ -107,15 +113,10 @@ Never send keys on the status alone:
   your key:
   `herdr agent read <name> --source visible | grep -q '<expected text>' && herdr agent send-keys <name> enter`.
   A gate belongs to the human or to you, never both at once.
-- **Plan dialog:** option 1 approves and continues in auto mode. To approve with
-  changes, send `esc`, then send the feedback with `agent prompt`; the agent
-  revises and shows the dialog again.
-- **Question form:** a tab bar of questions plus a Submit tab. `left`/`right` switch
-  tabs, `up`/`down` move, `enter` selects. It offers Submit while questions are
-  still unanswered, so read the pane after each key. Report every question and its
-  options to the human.
-- **Ghost text** (predicted input shown in the box) looks like typing but isn't.
-  Ignore it.
+- What each gate looks like, and the keys that answer it (approve, approve with
+  changes, pick options, move from plan to build), are in the worker's agent
+  adapter. Send keys with `herdr agent send-keys`, and feedback with
+  `herdr agent prompt`.
 
 ## stop
 
@@ -124,8 +125,9 @@ committing on a branch that has moved on.
 
 1. Create the next stage's tab **first**: closing a workspace's last tab closes the
    workspace.
-2. Ask any follow-up questions, then `herdr agent prompt <name> "/exit"`, confirm
-   the pane is back at a shell, and `herdr tab close <tab>`.
+2. Ask any follow-up questions, then exit the agent as its adapter says, confirm
+   it's gone (`herdr agent get <name>` reports agent_not_found, or the pane is
+   back at a shell), and `herdr tab close <tab>`.
 
 ## teardown
 

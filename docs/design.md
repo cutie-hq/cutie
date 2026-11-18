@@ -621,7 +621,8 @@ draft above. Where they conflict, this section wins.
   routed, runs after review, so it probes the code that ships; a board with
   no QA status runs it in the review status. Every
   ticket goes through the commander, which **holds the lease** from before the
-  worker is spawned until close-out: it heartbeats on every wake, makes every
+  worker is spawned until close-out: its single wait, `watch.sh`, renews the
+  leases while it waits on workers and comments, and it makes every
   move (`advance` then re-claim at each stage, `complete` after pushing and
   opening the merge request), and re-spawns a dead worker without losing the
   ticket. Workers never touch leases or status; they do one stage and report.
@@ -634,6 +635,31 @@ draft above. Where they conflict, this section wins.
   workflow. The backend is a personal choice, so it is **detected per session**
   from each backend's preconditions (Herdr: `HERDR_ENV=1`), never set in the
   team's repo; team rules are edited in place in the repo-scoped skill copy.
+  A team rule names the **worktree setup** command (any command, or `none`),
+  which the commander runs once per new worktree before the first worker; a
+  failure stops the ticket. The install interview finds an existing one or
+  offers to draft one (idempotent, quiet on success, safe to rerun).
+- **One commander for every worker agent; agents are adapters** (T-52 Phase
+  C). An OpenCode fork of qt-commander was run on real tickets, then diffed
+  against the Claude Code copy: the watchers were identical, half the
+  SKILL.md diff was drift (sections the fork never received), and every real
+  difference was how a worker agent is launched (model, effort, plan mode),
+  gated (plan approval, the move to building), and stopped, plus which
+  instruction file it reads. Those don't depend on the backend, so each agent
+  is an `agents/<kind>.md` beside SKILL.md (`claude`, `opencode`), and
+  SKILL.md stays harness-neutral. Workers run on the commander's own agent
+  unless the command names another. One installed copy serves both, since
+  OpenCode reads `.claude/skills`. The implement worker starts in its agent's
+  real plan mode, verified, because a "plan first" brief is not a gate. The
+  shipped skills carry nothing about this repo: they install into any
+  repository with a board.
+- **`qt-pair` is an implement stage a human steers.** The pairing agent runs
+  where the human talks to it, owns its dev stack, claims and moves the
+  ticket itself, and hands it on either built (to review, its outcome
+  comment naming `Review BASE`) or decided (back to the ready status, with a
+  decision comment). The commander offers it at close-out for visible
+  changes and at the plan gate for problems without a clear solution, and
+  picks the ticket up again from either end.
 - **Outside comments reach the worker through its commander** (T-38). The
   case: Brendan and Fred each run a commander on their own token, and their
   workers share it. Brendan's agent spots that its ticket overlaps Fred's and

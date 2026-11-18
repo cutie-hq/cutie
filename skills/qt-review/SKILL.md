@@ -32,9 +32,9 @@ The reader must know within five seconds whether they need to act. Open with the
 tally and the must-fix list, before any prose:
 
 ```
-`🔴 2` `🟠 3` `🟡 1` `🔵 4` — 12 files, ~400 lines. `make vet` clean, 1 targeted test run.
+`🔴 2` `🟠 3` `🟡 1` `🔵 4` — 12 files, ~400 lines. lint clean, 1 targeted test run.
 
-**Must fix:** `api/store.go:64` · `api/drive.go:249`
+**Must fix:** `app/store.py:64` · `app/drive.py:249`
 ```
 
 The tally line is always first, even when every count is 0, because callers parse
@@ -56,7 +56,7 @@ who trusts 🔴 enough to stop. An empty review is a valid result.
 ### Finding shape
 
 ```markdown
-🔴 **`path/file.go:60-70` — the defect, as one sentence.**
+🔴 **`path/file.py:60-70` — the defect, as one sentence.**
 Why it is wrong, in at most two sentences.
 > optional: one line of real, observed evidence (error text, failing assertion)
 

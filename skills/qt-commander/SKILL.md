@@ -5,12 +5,12 @@ description: Drive quick-ticket tickets through the team's board with worker age
 
 # qt-commander
 
-`/qt-commander T-4 T-7 [with QA] [fully auto] [backend: <name>] [impl: <model> <effort>]` takes hand-picked tickets from the
+`/qt-commander T-4 T-7 [with QA] [fully auto] [backend: <name>] [workers: <kind>] [impl: <model> <effort>]` takes hand-picked tickets from the
 board to open merge requests, in **the repo this session runs in**.
 `/qt-commander auto [max N] [labels a:b,...]` keeps up to N tickets moving from
 the ready queue instead (*Auto mode*). You spawn, brief, watch and gate.
 **Workers do the work; you never do.** You judge plans against the code and run
-the terminal gate, so run this session on a strong model (e.g. Opus, high).
+the terminal gate, so run this session on a strong model at high effort.
 
 - **The board is the config.** The pipeline comes from `describe_workspace`; the
   team's choices are the *Team rules* below. This installed copy is the team's:
@@ -24,7 +24,9 @@ the terminal gate, so run this session on a strong model (e.g. Opus, high).
   Nothing is written to disk.
 - **Workers run through a pluggable backend** (*Backends* below). This file is
   the workflow and is the same for every backend; `backends/<name>.md` beside it
-  says how to do each step with that tool. Read it before the first dispatch.
+  says how to do each step with that tool, and `agents/<kind>.md` says how to
+  drive each kind of worker agent (*Worker agents*). Read both before the first
+  dispatch.
 
 ## Team rules (customise here)
 
@@ -38,19 +40,26 @@ the board and the repo, and an upgrade merge keeps them.
 | Active column | the first active status with no stage skill (e.g. `in_progress`); `none` keeps tickets in the ready status while worked |
 | Implement | Opus, medium |
 | QA | Opus, high |
-| Review | reviewer passes on Opus, xhigh; the worker applying fixes at the Implement setting |
+| Review | Opus, xhigh: the review worker runs every pass and every fix in its own session |
 | Conflict resolution | Opus, high |
-| Merge request | as the repo's CLAUDE.md / README says |
+| Outside comments: exclude | `me`: your own comments and your workers' (they share your token) are never relayed |
+| Worktree setup | `none`: workers bootstrap as the repo's instruction file / README says |
+| Merge request | as the repo's instruction file / README says |
+
+A team whose workers run on more than one kind of agent gives a model row one
+value per agent, keyed by its adapter's name (`claude: Opus, high · opencode:
+<model>, high`).
 
 **Models are always explicit.** Start every worker with both the model and the
-effort from these rows. Never rely on the session default: an agent started
-without them gets whatever its user last picked in `/model`.
+effort from these rows, the way its agent adapter says. Never rely on a session
+default: a worker started without them runs on whatever its agent last used.
 - **Per run:** `impl: <model> <effort>` on the command overrides Implement.
 - **Hard ticket** (a wide refactor, a tricky design): you may raise Implement's
   effort for it. Say so in the plan-gate summary, so the human sees it before
   work starts.
 - **Per person:** someone who can't or won't use these (say, no Opus on their
-  plan) states their own in their user-level CLAUDE.md, which wins over the rows.
+  plan) states their own in their user-level instruction file, which wins over
+  the rows.
 
 ## The pipeline
 
@@ -78,12 +87,11 @@ A team that wants QA visible adds an active status after review (e.g. `in_qa`).
 - **Claim before you spawn**: `claim(ids: ["T-n"], ttl_seconds: 1800)` (it claims the ticket in whatever status it sits).
   A refusal says why (leased by someone else, blocked, a container): report it and
   don't start that ticket.
-- **Keep them alive**: `heartbeat(T-n)` every lease you hold **each time you
-  wake**; it renews the lease by the 1800 s it was claimed with.
-  The backend's **watch** wakes you at least every half lease, so a lease only
-  lapses if you're gone. Then the ticket stays, unleased, in the column it was
-  in (the ready status, the Active column or a stage), and recovery picks it up
-  (*Waiting*).
+- **Keep them alive** with `watch.sh` (*Waiting*): while it runs it renews every
+  lease you hold, by the 1800 s each was claimed with, so you never heartbeat
+  by hand. A lease only lapses if you're gone (the job dies with your session).
+  Then the ticket stays, unleased, in the column it was in (the ready status,
+  the Active column or a stage), and recovery picks it up (*Waiting*).
 - **Hand off between stages** in two calls (none when the next stage runs in the
   same status, as QA does on a board without a QA status: keep the lease): `advance(T-n, to: "<next stage>")`
   (it releases the lease), then claim it again from that stage. If that claim is
@@ -102,10 +110,10 @@ implements them, with no change to this file:
 | Operation | What it must do |
 |---|---|
 | **workspace** | Create a worktree for a ticket's branch from a given base in this repo, and return its path. |
-| **start** | Start a named worker agent in that worktree with a permission mode (plan or auto), a model and an effort. Verify it really started, in that directory. |
+| **start** | Start a named worker agent in that worktree, in plan or auto mode, with a model and an effort, as its agent adapter says. Verify it really started, in that directory and that mode. |
 | **send** | Deliver a brief to a worker without blocking on it. |
-| **watch** | Run as a background job and wake you when the worker has *finished*, is *blocked* at a gate, or has *gone*, and in any case at least every half lease (so you can heartbeat). Never poll from your own turns. |
-| **gate** | Show a blocked worker's gate (plan dialog, question, permission prompt), and answer it: approve, approve with feedback, or pick options. |
+| **watch** | A script `backends/<name>-phase-done.sh <agent> --worktree PATH --base SHA --max S` that exits with one line starting `FINISHED`, `BLOCKED` (at a gate), `GONE`, `ERROR` or `TIMEOUT` (at `--max`), plus any outcome the backend documents, then details. Never polls from your turns. You don't run it yourself: `watch.sh` runs one per live worker. |
+| **gate** | Show a blocked worker's gate (plan gate, question, permission prompt), and answer it with the keys its agent adapter gives: approve, approve with feedback, or pick options. |
 | **stop** | Exit a worker and close its place, after the next stage's place exists. |
 | **list** | Live workers and their directories, for recovery. |
 | **teardown** | Remove a ticket's worktree and keep its branch. |
@@ -115,7 +123,26 @@ implements them, with no change to this file:
 the backend whose preconditions hold in this session. If several hold, ask which.
 If none hold, stop and list the backends that exist. `backend: <name>` on the
 command overrides detection. Someone who always wants a particular one says so in
-their own user-level CLAUDE.md, never in the repo.
+their own user-level instruction file, never in the repo.
+
+## Worker agents
+
+The backend gives a worker a place to run; the **agent** is what runs there.
+Workers run on the same agent as you (you know which one you are) unless the
+command says `workers: <kind>`. Each agent has an adapter beside this file,
+`agents/<kind>.md`: `claude` (Claude Code) and `opencode` (OpenCode) so far. It
+says how to:
+
+- start the agent in plan or auto mode with an explicit model and effort, and
+  verify both before the brief;
+- recognise its gates and answer them, including approving a plan and moving
+  the worker from planning to building;
+- exit it;
+- which instruction file it reads, and how it loads a stage skill.
+
+A new agent is one more adapter, with no change to this file or the backends.
+Below, *the repo's instruction file* means the one your agents read
+(CLAUDE.md, AGENTS.md).
 
 ## 1. Intake
 
@@ -128,30 +155,50 @@ their own user-level CLAUDE.md, never in the repo.
   picked ticket is claimed when any `advance` or `complete` of yours lists it in
   `unblocked` (on a board that marks review `satisfies_deps`, that's the advance
   into review).
+- **Back from pairing** (*Pairing*): a ticket in a review stage whose latest
+  outcome comment names `Review BASE`. Claim it there, use its existing worktree,
+  take that BASE as `START`, and begin at *Review*. A ticket in the ready status
+  with a kept prototype branch starts at implement on that branch, with `START` =
+  `git merge-base` of the branch and `origin/<default branch>`, so review covers the
+  prototype too.
 - Note `git status` of this checkout. You never touch it beyond `git fetch`.
 
 ## 2. Per ticket: worktree and implement
 
 1. `git fetch origin --prune`, then **workspace**: a worktree for branch
-   `t-<n>-<slug>` from `origin/<default branch>`. Check that its HEAD equals the
-   base you just fetched (an existing branch keeps its own HEAD; bring it up to
-   date first). Record **`START`**, the literal SHA.
+   `<id>-<slug>`, the ticket id lowercased (`t-12-fix-login`,
+   `crm-3-csv-export`: the form `qt` reads a ticket from), from
+   `origin/<default branch>`. Check that its HEAD equals the base you just
+   fetched (an existing branch keeps its own HEAD; bring it up to date first).
+   Record **`START`**, the literal SHA.
    - **A dependency not merged yet** (done at close-out before the human merges,
      or only past a `satisfies_deps` stage): its code isn't on the default branch. Base this ticket on
      the dependency's branch instead and stack its merge request on that branch,
      saying so in the merge request and at the plan gate. Never build a
      dependent without the code it depends on.
-2. Bootstrap the worktree as the repo's CLAUDE.md / README says (installs,
-   generated files), or tell the worker to.
-3. **start** the impl worker (`impl-t<n>`) **in plan mode**, **send** its brief
-   (below), and **watch** it.
-4. **Plan gate.** When it blocks at the plan dialog, read the plan file it names,
-   **and open the files it touches**. Then surface to the human: what the plan gets
+2. **Set up the worktree** with the team rule's *Worktree setup*: run that
+   command in the new worktree as a background job of your harness, and start
+   the first worker only after it exits 0. Every stage shares this worktree, so
+   it runs once per ticket. A failure stops the ticket: report it with the last
+   lines of its output. With `none`, tell the worker to bootstrap as the repo's
+   instruction file / README says.
+   - A good setup command installs what a fresh checkout lacks (gitignored
+     dependencies, generated files), is idempotent and safe to rerun in an
+     existing worktree, and is quiet on success, so its output means something.
+3. **start** the impl worker (`impl-<id>`: the id lowercased without its
+   dash, `impl-t12`, `impl-crm3`) **in its agent's real plan mode**, verified
+   as the adapter says: "plan first" in a brief is not a gate. **send** its
+   brief (below), and re-arm `watch.sh` with it as a `--worker` (*Waiting*).
+4. **Plan gate.** When it blocks at the plan gate, read the plan it presents (a
+   plan file it names, or the plan in the gate itself), **and open the files it
+   touches**. Then surface to the human: what the plan gets
    wrong about the code, what it leaves undecided, what it doesn't know from the
    ticket's comments, and your recommendation. Prefer the simpler solution; a new
    component for a rare trigger needs a reason why a small guard can't do it.
-   - On approval: answer the dialog, then post the plan to the ticket as a comment
-     headed `Plan (approved by <who>)`. A re-dispatched worker builds from it.
+   - On approval: post the plan to the ticket as a comment headed
+     `Plan (approved by <who>)`, then approve at the gate as the adapter says
+     (on some agents that includes switching the worker to build mode, and
+     verifying it). A re-dispatched worker builds from the plan comment.
    - With changes: dismiss, send the feedback, re-arm, review the revision.
 
 ## 3. Review, then QA (only when routed)
@@ -166,9 +213,9 @@ ticket) and check its commits are on the branch. Then you decide:
 - **Stage failed** (review hit its cap with 🔴 open, QA found breakage it couldn't
   fix): send it back (*Leases*), **stop** the worker, tear down, and report.
 
-- Review brief: `/qt-review-loop T-n <START>`, plus "run each reviewer pass on
-  <Review model and effort>". Start the review worker itself at the Implement
-  setting: the effort goes into finding defects, not into typing fixes.
+- Review brief: `/qt-review-loop T-n <START>`. Start the review worker at the
+  Review setting. It is fresh against the implementation (it never saw it being
+  built) and runs the whole loop, reviews and fixes, in its own session.
 - QA brief: `/qt-qa T-n`, BASE = `START`. Provenance only; never your hunches
   about where bugs are. QA's own fixes are small and come with a test; your
   terminal gate checks them.
@@ -183,9 +230,15 @@ A worker starts with zero context. Every brief carries:
   any decision, blocker or spec change the next stage must know, as it happens,
   and one outcome comment when your stage is done. Then report: passed, or
   failed and why."**;
+- "If your change overlaps another active ticket, comment on that ticket
+  yourself (the quick-ticket skill's step 4) and mention it in your report.";
 - the worktree path, the branch and **`START`** (literal SHA);
-- "follow the repo's CLAUDE.md / AGENTS.md; run its checks; commit with its
+- "follow the repo's instruction file; run its checks; commit with its
   conventions";
+- the stage skill, in the form the adapter gives: its command
+  (`/qt-review-loop T-n <START>`) for a worker that finds skills in the
+  worktree; otherwise its absolute path from your checkout, with "read it and
+  follow it" (skills installed but gitignored aren't in a worktree);
 - "do not push, merge or open a merge request";
 - **minimal change**: "change only what this ticket needs. A defect you didn't
   cause: fix it only if trivial (🔧, its own commit, at most 3), otherwise report it
@@ -209,24 +262,88 @@ mechanism, not just its name.
 
 ## Waiting
 
-After each **send**, **watch** the worker: a background job that wakes you when it
-finishes, blocks at a gate or goes away. **On every wake, heartbeat your leases
-first.** **Re-watch after every interaction** with a worker. Don't loop on
-`wait_for_changes` from your own turns: each call costs a turn, and it can't see a
-plan gate.
+You wait on **one** background job of your harness at a time, `watch.sh` beside
+this file (never `&`):
 
-**While a gate waits for the human**, nothing else wakes you, so keep a background
-timer of your harness running (about 14 minutes for a 30-minute lease, never
-`&`). On each wake, heartbeat and re-arm it, until the gate is answered.
+```bash
+bash <this dir>/watch.sh --ids <every ticket you hold> --since H [--exclude-actor me] \
+  [--backend <name> --worker <agent> <worktree> <START>...]
+```
+
+`--backend` is the one you chose (*Backends*); `watch.sh` itself knows no backend.
+
+It renews every lease in `--ids` while it runs, wakes you on an outside comment
+on them (*Outside comments*), runs the backend's **watch** for each `--worker`,
+and exits on the first of these with one line, then details, then
+`next: --since N`:
+
+| First line | Do |
+|---|---|
+| `WORKER <agent> <outcome>` | the backend's outcome table (FINISHED, BLOCKED → **gate**, GONE, ...) |
+| `COMMENT <event>` | *Outside comments* |
+| `LEASE-LOST <id>: <why>` | someone else has it or it moved: stop that ticket's worker, report it, don't fight over it |
+| `TIMEOUT` | nothing happened in `--max` (default an hour); leases were renewed |
+| `ERROR <what>` | fix (qt down, bad args), then re-arm |
+
+- **Re-arm after every wake** with every ticket you still hold and every live
+  worker, from `--since` = the `next` it printed (after handling a comment,
+  that's your new `H`). A worker blocked at a gate is left out until you've
+  answered it; the leases are still renewed, so a gate can wait on the human as
+  long as it needs.
+- **Stop the running `watch.sh` before you advance, complete or release any
+  ticket**, then re-arm: it would report the lease you just gave up as lost.
+- Don't loop on `wait_for_changes` from your own turns: each call costs a turn,
+  and it can't see a plan gate.
 
 **After a restart or compaction**, rebuild state before anything else:
 `query_tickets` on the ready status, the Active column and the stage statuses
 (`fields: "+lease"`),
 plus the backend's **list** (live workers and their worktrees). Heartbeat what you
-still hold. An unleased ticket there with a worktree of yours is one whose lease
+still hold, then arm `watch.sh`. An unleased ticket there with a worktree of yours is one whose lease
 lapsed: claim it again from the column it's in. A live worker carries on; with
 none, re-dispatch that stage. In a status that review and QA share, the outcome
 comments say which stage the ticket reached.
+
+## Outside comments
+
+Other people comment on the tickets you run. Say alice's agent notices its
+ticket overlaps bob's and comments on bob's ticket instead of messaging bob.
+bob's commander has to get that to the worker building it. Each person runs on
+their own token and their workers share it, so `--exclude-actor me` drops your
+own comments and your workers', and keeps everyone else's. The team rule
+*Outside comments: exclude* says what to exclude (`none` drops nothing).
+
+- **`watch.sh` delivers them**: `COMMENT 16:45:39 T-12 alice commented: <body>`,
+  for any ticket in its `--ids`, minus what the team rule excludes.
+- **Keep a handled-through cursor `H`:** the `--since` you arm `watch.sh` with.
+  The first time, take the `cursor` that `wait_for_changes()` returns at once
+  with no arguments. After every wake, `H` = the `next: --since N` it printed.
+  Comments are only delivered after `H`, so re-arming never drops or repeats one.
+- **No `qt` CLI** (MCP only): `watch.sh` can't run. Fall back to the backend's
+  phase-done watcher per worker with `--max 840`, and on every wake
+  `heartbeat` each lease and call
+  `wait_for_changes(since, types: ["comment.added"], ids, exclude_actors: ["me"], wait_seconds: 1)`
+  (drop `exclude_actors` if the rule is none), keeping its cursor.
+- **Judge each comment:** does it change what the worker should build? A "+1",
+  a question to someone else or your own worker's note doesn't: ignore it. If
+  it does, read it whole (`get_ticket`, `+comments`) and **send** it to that
+  ticket's live worker:
+
+  > Outside comment on T-12 from alice (comment 214), relayed by the commander:
+  > <the comment, verbatim>
+  > It takes precedence over the ticket body where they conflict. If it
+  > contradicts work you have already done, stop and report the conflict to
+  > me; don't rework silently.
+
+  - A worker at a gate gets it through the gate's answer (approve with
+    feedback), never as a message typed into the gate.
+  - A worker that has already reported doesn't get it: weigh it at the
+    hand-off (send the ticket back, or put it in the next stage's brief).
+  - A worker that reports a conflict with work already done is at a **gate**:
+    take it to the human with your recommendation.
+  - Comment on the ticket only when the relay changes the approved plan.
+- **`cursor_reset`:** re-read the live tickets' comments, then start the job
+  again without `--since`.
 
 ## 4. Close-out (run it, don't ask)
 
@@ -239,14 +356,38 @@ Per ticket, after the last stage reports:
 2. **Red**: send it back (*Leases*), stop and report.
 3. **Green**: `git fetch`, rebase onto the fresh base (conflicts: hand them to a
    worker, never resolve by taking one side wholesale), re-run the fast checks,
-   `git push -u origin <branch>`, and open the merge request the repo's way.
+   `git push -u origin <branch>`, and open the merge request the repo's way (one
+   already open for the branch, as after pairing, updates with the push).
 4. `complete(T-n)` with **one** close-out comment holding only what no worker
    knows: the merge request, what your terminal gate ran (with counts), and
    anything left open. The workers' own comments already carry their commits,
    findings, 🔧 and 📋; don't restate them.
 5. **stop** any remaining workers, then **teardown**. **The branch survives.**
 6. **Report**: per ticket, the merge request, the counts, what wasn't run, what
-   you answered under `fully auto`.
+   you answered under `fully auto`. For a change people will see, offer to start
+   a pairing session on it before merge (*Pairing*).
+
+## Pairing
+
+`/qt-pair` (a skill beside this one) is an implement stage the human steers turn
+by turn in the live app, in an agent they talk to directly. Offer it:
+
+- **at close-out**, for a change people will see, so the human can adjust it
+  hands-on before merge;
+- **at intake or the plan gate**, when a ticket names a problem (often UI)
+  without a clear solution, as an alternative to approving a plan.
+
+When the human takes it up:
+1. **stop** the ticket's workers and `release` its lease. The pairing agent
+   claims the ticket and moves it itself.
+2. **start** an agent named `pair-<id>` (`pair-t12`) at the Implement
+   setting, in build (not plan) mode, in the ticket's worktree when one exists
+   (after close-out, create one on the branch and run *Worktree setup* in it,
+   as in step 2 of *Per ticket*). **send** it `/qt-pair T-n`, focus it for the human,
+   and drop the ticket from `watch.sh` (re-arm without it).
+3. The pairing ends with the ticket in a review stage (built, `Review BASE` in
+   its outcome comment) or back in the ready status (decided). Either way,
+   `/qt-commander T-n` picks it up from there (*Intake*).
 
 ## Auto mode
 
@@ -263,7 +404,7 @@ gates, close-out) is the same per ticket.
   again. Without that list you'd claim the same ticket straight back.
 - **A slot frees** when its ticket finishes close-out or goes back to the ready
   status. A ticket you sent back goes on the passed-over list too: it needs a
-  human's look before another attempt, not an immediate retry. Each worker's **watch** is what wakes you to refill; stay in this one
+  human's look before another attempt, not an immediate retry. `watch.sh` (one job, every live worker) is what wakes you to refill; stay in this one
   session rather than re-invoking the skill.
 - **Gates queue.** When several workers wait at gates, surface them to the human
   one at a time, most urgent ticket first. While any gate waits, start no new
@@ -275,7 +416,7 @@ gates, close-out) is the same per ticket.
 
 ## Gates stop; close-out doesn't
 
-A gate is a choice about what gets built: a plan dialog, a worker's question, an
+A gate is a choice about what gets built: a plan gate, a worker's question, an
 ambiguity at intake. **Surface it with your recommendation and wait.**
 `fully auto` (that exact phrase only) means take the recommended option and report
 afterwards.

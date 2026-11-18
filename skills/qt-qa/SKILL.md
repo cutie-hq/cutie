@@ -32,7 +32,7 @@ the team's or qt-commander's call.
   the BASE commit. Read the ticket for what the change is *for*; nobody tells you
   where the bugs are, and you don't go looking in the diff.
 - **Probing, not reading.** Build real state, run the real app or server the way
-  the repo's CLAUDE.md / README says to run it (dev server, CLI, browser
+  the repo's CLAUDE.md / AGENTS.md / README says to run it (dev server, CLI, browser
   automation), and watch what actually happens. Try the flow the ticket describes,
   then its neighbours: empty and huge inputs, repeat actions, reloads and
   reconnects, two clients at once, permissions, errors.

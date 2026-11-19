@@ -10,7 +10,6 @@
 
 stages:
   - test
-  - release
   - build
 
 variables:
@@ -81,9 +80,13 @@ test-web:
 # pipelines racing for the same N is safe: the API refuses a duplicate tag
 # (409), and the loser recounts and retries. VERSION (tag+sha) and TAG reach
 # later jobs through the dotenv artifact. The tag's own pipeline runs nothing
-# here (every job is limited to branches), so tagging cannot loop.
+# here (every job is limited to branches), so tagging cannot loop. It sits in
+# the build stage and orders itself with needs:, because a deployment that
+# includes this file replaces its stages list, so a new stage would not exist.
+# Needing the test jobs means only a commit that passed them is tagged.
 release:
-  stage: release
+  stage: build
+  needs: [test, test-web]
   image: alpine:3.22
   variables:
     GIT_DEPTH: 1
@@ -117,6 +120,7 @@ release:
 # needs mount() for its user namespace).
 build-image:
   stage: build
+  needs: [test, test-web, release]
   image:
     name: moby/buildkit:v0.34.1-rootless
     entrypoint: [""]

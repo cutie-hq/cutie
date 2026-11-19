@@ -215,7 +215,8 @@ func TestGetSkills(t *testing.T) {
 		t.Fatalf("how is escaped: %q", fresh.How)
 	}
 	for _, want := range []string{"names = [that skill]", "qt skill install", "--user", "--dir", "v1.2.0",
-		".opencode/skills", "~/.config/opencode/skills", "still new in another"} {
+		"which harness(s)", ".opencode/skills", "~/.config/opencode/skills",
+		"still new in another", "wherever its docs say"} {
 		if !strings.Contains(fresh.How, want) {
 			t.Fatalf("how lacks %q: %q", want, fresh.How)
 		}
@@ -328,13 +329,14 @@ func TestInstallSkillsPrompt(t *testing.T) {
 			t.Fatalf("scope %q: %s", scope, text)
 		}
 	}
-	// Every scope names OpenCode's own directory, not just .claude/skills.
+	// The prompt speaks in harnesses (Claude Code, OpenCode, etc.), with
+	// the directories as parenthetical facts.
 	p, err := sess.GetPrompt(ctx, &sdk.GetPromptParams{Name: "install-skills", Arguments: map[string]string{"scope": "repo"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if text := p.Messages[0].Content.(*sdk.TextContent).Text; !strings.Contains(text, ".opencode/skills") {
-		t.Fatalf("repo scope lacks OpenCode's directory: %s", text)
+	if text := p.Messages[0].Content.(*sdk.TextContent).Text; !strings.Contains(text, "harness") || !strings.Contains(text, ".opencode/skills") {
+		t.Fatalf("repo scope lacks the harness framing: %s", text)
 	}
 	if _, err := sess.GetPrompt(ctx, &sdk.GetPromptParams{Name: "install-skills", Arguments: map[string]string{"scope": "team"}}); err == nil {
 		t.Fatal("bad scope accepted")

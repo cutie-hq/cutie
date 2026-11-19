@@ -150,10 +150,12 @@ as plain files you own, not a plugin, so edit them to match your conventions.
 `/mcp__quick-ticket__install-skills` (other MCP clients list `install-skills`
 in their prompt menu), or just ask the agent to install the quick-ticket
 skills. It asks whether to install into this repo (committed for the team) or
-globally, and where if you use OpenCode: `.claude/skills` is universal
-(Claude Code and OpenCode both read it), or OpenCode's own default
-(`.opencode/skills` in a repo, `~/.config/opencode/skills` globally) — one or
-the other, never both. A repo install also drafts the skills' *customise
+globally, and which harness(s) will load them (Claude Code, OpenCode, etc.):
+each harness reads its own skills directory (OpenCode's: `.opencode/skills`
+in a repo, `~/.config/opencode/skills` globally), and `.claude/skills` is
+shared — Claude Code and OpenCode both read it — so a repo with more than
+one harness installs once there; one directory or the other, never both. A
+repo install also drafts the skills' *customise
 here* sections (commander's team rules, label conventions) from your board and
 the repo's CLAUDE.md, and confirms them with you. Run it again to upgrade: the
 agent merges your team's edits into the new versions and shows you the result.

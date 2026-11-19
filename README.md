@@ -204,9 +204,9 @@ your edits, or take the new version with `qt skill install <name> --force`.
 Files removed upstream are never deleted, and a plain `install` never
 overwrites a file you added at a path a newer skill uses. If a teammate's
 newer `qt` installed a skill, an older `qt` leaves it alone ("newer"). This
-needs semver release builds (`vX.Y.Z`); `dev` builds and bare commit
-versions can't be ordered, so keep teammates on the same `qt` until you tag
-releases.
+needs release builds, semver (`vX.Y.Z`) or CalVer (`YYYY.MM.DD.N`, what CI
+tags); `dev` builds and bare commit versions can't be ordered, so keep
+teammates on the same `qt` until you use release builds.
 
 The HTTP API is described by an OpenAPI 3.1 document generated from the
 code: `GET /v1/openapi.json`, also committed as
@@ -279,7 +279,9 @@ make eval-search                           # EVALFLAGS=-update records a new bas
 image with the web UI embedded. The build stamps the short git commit
 (`VERSION`, from `git describe --always --dirty`; pass `--build-arg
 VERSION=...` when building without make, since `.git` is not in the build
-context) into both `qt` and the UI. `make build` and `make web` stamp it
+context) into both `qt` and the UI. On the default branch CI tags each merge
+`YYYY.MM.DD.N` (UTC date, N the nth release that day) and builds the image
+as `<tag>+<short sha>`, also pushed as `:<tag>`; no manual tagging. `make build` and `make web` stamp it
 too. The web UI shows the server's version at the bottom of the left rail
 and under Settings → About, and flags a tab whose UI build differs from the
 server's. Builds without git info report `dev`. All state is under `/data`:

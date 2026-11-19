@@ -336,22 +336,27 @@ func (st *State) check(get getter, md []byte, version, upHash string, tracked ma
 	return nil
 }
 
-// newerVersion reports whether installed is a strictly newer semver than
-// running. Unparseable versions (e.g. "dev") never count as newer.
+// newerVersion reports whether installed is a strictly newer release than
+// running. Releases are semver (vX.Y.Z) or CalVer (YYYY.MM.DD.N); build
+// metadata (+sha) and prerelease suffixes are ignored. Unparseable versions
+// (e.g. "dev") never count as newer.
 func newerVersion(installed, running string) bool {
 	a, okA := semver(installed)
 	b, okB := semver(running)
 	return okA && okB && slices.Compare(a[:], b[:]) > 0
 }
 
-func semver(v string) ([3]int, bool) {
-	var out [3]int
+// semver parses three (semver) or four (CalVer) dot-separated numbers into a
+// fixed array, padding a missing fourth with 0. A CalVer year sorts above any
+// semver major, so moving from semver to CalVer reads as an upgrade.
+func semver(v string) ([4]int, bool) {
+	var out [4]int
 	v = strings.TrimPrefix(v, "v")
 	if i := strings.IndexAny(v, "-+"); i >= 0 {
 		v = v[:i]
 	}
 	parts := strings.Split(v, ".")
-	if len(parts) != 3 {
+	if len(parts) != 3 && len(parts) != 4 {
 		return out, false
 	}
 	for i, p := range parts {

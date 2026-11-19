@@ -410,7 +410,11 @@ func TestNewerInstallIsLeftAlone(t *testing.T) {
 	for _, tc := range []struct {
 		a, b string
 		want bool
-	}{{"v0.3.0", "v0.2.9", true}, {"v0.3.0-4-gabc", "v0.3.0", false}, {"v1.0.0", "dev", false}, {"dev", "v0.1.0", false}} {
+	}{{"v0.3.0", "v0.2.9", true}, {"v0.3.0-4-gabc", "v0.3.0", false}, {"v1.0.0", "dev", false}, {"dev", "v0.1.0", false},
+		// CalVer YYYY.MM.DD.N, with or without +sha.
+		{"2026.11.18.2", "2026.11.18.1", true}, {"2026.11.19.1+abc1234", "2026.11.18.9", true},
+		{"2026.11.18.1+abc1234", "2026.11.18.1", false}, {"2026.11.18.1", "2026.11.18.2", false},
+		{"2026.11.18.1", "v0.9.0", true}, {"v0.9.0", "2026.11.18.1", false}} {
 		if got := newerVersion(tc.a, tc.b); got != tc.want {
 			t.Errorf("newerVersion(%q, %q) = %v", tc.a, tc.b, got)
 		}

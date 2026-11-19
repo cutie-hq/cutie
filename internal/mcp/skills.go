@@ -45,7 +45,9 @@ Finish by reporting what was installed, updated, merged and left alone.`
 
 // skillFilesHow travels with one skill's files. The full procedure came with
 // the planning call; this only says how to write the blocks.
-const skillFilesHow = `Write each file block below into <target>/<skill>/<path> exactly as given, without its "==> <skill>/<path> <==" header line: byte for byte, no reformatting, no whitespace or final-newline changes (merge: merge the team's edits first, as the planning how says). Then carry on with the planning call's how; if you haven't made one, call get_skills without names first: it has the install procedure.`
+const skillFilesHow = `Write each file block below into <target>/<skill>/<path> exactly as given, without its "==> <skill>/<path> <==" header line: byte for byte, no reformatting, no whitespace or final-newline changes (merge: merge the team's edits first, as the planning how says).
+If your client saved this result to a file, extract the file blocks from that file with a script (each block's first line is its "==> <skill>/<path> <==" header); don't retype them.
+Then carry on with the planning call's how; if you haven't made one, call get_skills without names first: it has the install procedure.`
 
 type skillsIn struct {
 	Names     []string         `json:"names,omitempty" jsonschema:"skills to check (default: all); exactly one name also returns that skill's files"`
@@ -72,9 +74,10 @@ const (
 
 // skillsResult decides each requested skill's state and, when exactly one
 // skill is asked for, renders its files to write. Current skills (and edited
-// ones with nothing new upstream) are omitted. Files come one skill per call
-// so every result stays well under MCP clients' result size limits, and the
-// planning call (states and how) is small enough to be read in full.
+// ones with nothing new upstream) are omitted. Files come one skill per call,
+// so the planning call (states and how) is small enough to be read in full.
+// A skill's files result may exceed a client's inline limit and be saved to
+// a file; the agent has the procedure by then.
 func skillsResult(in skillsIn, version string) ([]skillState, map[string]map[string][]byte, error) {
 	all, err := skills.List(embedded.FS)
 	if err != nil {

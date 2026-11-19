@@ -97,13 +97,12 @@ func getSkillsSized(t *testing.T, sess *sdk.ClientSession, args map[string]any) 
 	return head, files, size
 }
 
-// Budgets for get_skills results. Claude Code spills a tool result over
-// about 25k tokens to a file, out of the agent's sight: the planning call
-// must stay small enough to be read in full, and so must each skill's files.
-const (
-	planBudget  = 8 << 10
-	skillBudget = 60 << 10
-)
+// planBudget keeps the planning call (states and the procedure) small enough
+// for any MCP client to show inline: Claude Code saves a result over 50,000
+// characters to a file. A skill's files result may go over that and be saved
+// to a file; the agent has read the procedure by then and extracts the files
+// from it.
+const planBudget = 8 << 10
 
 func TestGetSkills(t *testing.T) {
 	old := mcp.Version
@@ -124,8 +123,8 @@ func TestGetSkills(t *testing.T) {
 			len(head.Skills), len(list), len(files), size, planBudget, head.How)
 	}
 	// One skill per call: its files are exactly what `qt skill install`
-	// writes, as raw text blocks, under a budget that fails CI before a
-	// growing skill spills out of an agent's sight.
+	// writes, as raw text blocks, with a short how that covers a result the
+	// client saved to a file.
 	for _, s := range head.Skills {
 		if s.State != "new" {
 			t.Fatalf("%s: state %s, want new", s.Name, s.State)
@@ -137,12 +136,10 @@ func TestGetSkills(t *testing.T) {
 		if len(s.Files) != len(want) {
 			t.Fatalf("%s: %d files listed, want %d", s.Name, len(s.Files), len(want))
 		}
-		one, files, size := getSkillsSized(t, sess, map[string]any{"names": []string{s.Name}})
-		if len(one.Skills) != 1 || one.Skills[0].State != "new" || one.How == fresh.How || len(files) != len(want) {
+		one, files := getSkills(t, sess, map[string]any{"names": []string{s.Name}})
+		if len(one.Skills) != 1 || one.Skills[0].State != "new" || one.How == fresh.How || len(files) != len(want) ||
+			!strings.Contains(one.How, "saved this result to a file") {
 			t.Fatalf("%s alone: %+v, %d file blocks", s.Name, one, len(files))
-		}
-		if size > skillBudget {
-			t.Errorf("%s: get_skills result is %d bytes, over the %d budget: split the skill", s.Name, size, skillBudget)
 		}
 		for f, b := range want {
 			if files[s.Name+"/"+f] != string(b) {

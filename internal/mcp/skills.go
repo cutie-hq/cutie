@@ -25,21 +25,32 @@ import (
 
 const getSkillsDesc = "Get quick-ticket's agent skills to install or upgrade as local files. " +
 	"Before calling, pick the target skills directory (ask the user: this repo's .claude/skills, committed for the team, or their own user skills directory) " +
-	"and pass, for each skill already there, its name and the qt_skill_hash from its SKILL.md metadata. Follow the `how` in the result."
+	"and pass, for each skill already there, its name and the qt_skill_hash from its SKILL.md metadata. " +
+	"Call without names first: that returns each skill's state and the install procedure (`how`); naming one skill returns its files. Follow the `how`."
 
-// skillsHow is the install procedure. It travels in the get_skills result,
-// so an agent asked in plain words follows the same steps as the prompt.
-const skillsHow = `Install these as files the user owns, in the target directory (one subdirectory per skill).
-After this JSON, each file follows as its own text block whose first line is "==> <skill>/<path> <==".
+// skillsHow is the install procedure. It travels in the planning result
+// (no file blocks), so an agent asked in plain words follows the same steps
+// as the prompt, and sees them before any file content.
+func skillsHow(version string) string {
+	return `Install these as files the user owns, in the target directory (one subdirectory per skill).
+Files are not in this result: for each new, update or merge skill, call get_skills with names = [that skill] (and its installed entry as sent here). That result carries the skill's files, each as its own text block whose first line is "==> <skill>/<path> <==".
+If the qt CLI is installed, prefer it for new and update skills: qt skill install <names> writes them byte for byte into the git root's .claude/skills (a repo install); add --user for ~/.claude/skills, or --dir <path> for any other skills directory. It must write into the directory you chose. qt carries its own copy of the skills, which can differ from this server's (this server is ` + version + `; qt --version): afterwards call get_skills again with the new stamps, and follow the state of any skill it still lists (update: write that skill's get_skills files over it; newer: leave it). Merge skills always go through get_skills files.
 - new, update: write each file exactly as given, without its header line: byte for byte, no reformatting, no whitespace or final-newline changes. The metadata stamp in SKILL.md lets quick-ticket detect edits later.
-- outdated: call get_skills again for that skill, with files = every file in its directory (path -> content).
+- outdated: call get_skills with names = [that skill] and files = every file in its directory (path -> content).
 - merge: the team edited this skill. Show the user how their copy differs from the new files, merge their edits into the new files (team edits usually sit under the "customise here" sections), keep the new SKILL.md's metadata stamp lines exactly, confirm with the user, then write.
 - newer: leave it alone; a newer quick-ticket installed it.
 Repo install with any skill new: tailor the "customise here" sections for this team. Read describe_workspace (statuses, labels, projects) and the repo's instruction file (CLAUDE.md, AGENTS.md) and README, then draft qt-commander's Team rules (which statuses run which stage skill, when QA runs (which label marks UI-visible changes; QA runs after review, and on a board without a QA status it runs in the review status, so don't ask the team to add one), the merge request convention, the worktree setup command, and the models and efforts for each worker, one value per agent when the team's workers run on more than one (Claude Code, OpenCode): propose the defaults and ask which the team wants) and quick-ticket's Labels section. Worktree setup is the command that makes a fresh worktree of this repo ready to work in (gitignored dependencies, generated files): look for an existing setup script or a documented bootstrap command and propose it; if there is none, ask whether a fresh worktree needs setup and offer to draft a script at the repo root (idempotent, quiet on success, safe to rerun in an existing worktree), else write none. When the workspace has several projects, ask which one this repo's tickets go in, say so in quick-ticket's Labels section, and if the qt CLI is installed run qt config set project <PREFIX> in the repo so its commands default to it. Active column defaults to the board's first active status with no stage skill (e.g. in_progress), where tickets sit while being implemented; keep that default unless the team says otherwise. Ask only what you can't read, confirm, write, and suggest committing the skills.
 Finish by reporting what was installed, updated, merged and left alone.`
+}
+
+// skillFilesHow travels with one skill's files. The full procedure came with
+// the planning call; this only says how to write the blocks.
+const skillFilesHow = `Write each file block below into <target>/<skill>/<path> exactly as given, without its "==> <skill>/<path> <==" header line: byte for byte, no reformatting, no whitespace or final-newline changes (merge: merge the team's edits first, as the planning how says).
+If your client saved this result to a file, extract the file blocks from that file with a script (each block's first line is its "==> <skill>/<path> <==" header); don't retype them.
+Then carry on with the planning call's how; if you haven't made one, call get_skills without names first: it has the install procedure.`
 
 type skillsIn struct {
-	Names     []string         `json:"names,omitempty" jsonschema:"skills to get (default: all)"`
+	Names     []string         `json:"names,omitempty" jsonschema:"skills to check (default: all); exactly one name also returns that skill's files"`
 	Installed []installedSkill `json:"installed,omitempty" jsonschema:"skills already in the target directory"`
 }
 
@@ -61,9 +72,12 @@ const (
 	maxSkillBytes = 1 << 20
 )
 
-// skillsResult decides each requested skill's state and renders the files
-// to write. Current skills (and edited ones with nothing new upstream) are
-// omitted.
+// skillsResult decides each requested skill's state and, when exactly one
+// skill is asked for, renders its files to write. Current skills (and edited
+// ones with nothing new upstream) are omitted. Files come one skill per call,
+// so the planning call (states and how) is small enough to be read in full.
+// A skill's files result may exceed a client's inline limit and be saved to
+// a file; the agent has the procedure by then.
 func skillsResult(in skillsIn, version string) ([]skillState, map[string]map[string][]byte, error) {
 	all, err := skills.List(embedded.FS)
 	if err != nil {
@@ -92,6 +106,7 @@ func skillsResult(in skillsIn, version string) ([]skillState, map[string]map[str
 	for _, s := range in.Installed {
 		installed[s.Name] = s
 	}
+	withFiles := len(names) == 1
 	var states []skillState
 	files := map[string]map[string][]byte{}
 	for _, name := range names {
@@ -108,7 +123,9 @@ func skillsResult(in skillsIn, version string) ([]skillState, map[string]map[str
 			if err != nil {
 				return nil, nil, err
 			}
-			files[name] = out
+			if withFiles {
+				files[name] = out
+			}
 			for f := range out {
 				st.Files = append(st.Files, f)
 			}
@@ -177,7 +194,8 @@ func skillStateOf(name string, inst installedSkill, version string) (string, err
 }
 
 // addSkills registers get_skills and the install-skills prompt. get_skills
-// returns a JSON summary plus one raw text block per file: JSON-escaped
+// returns a JSON summary, plus, for a one-skill call, one raw text block per
+// file: JSON-escaped
 // skill text (newlines, quotes, and "<" as \u003c) invites an agent to
 // write the escapes instead of the characters, and a skill must be copied
 // verbatim.
@@ -198,7 +216,10 @@ func addSkills(server *sdk.Server) {
 			head := map[string]any{} // nothing to do: {} (never a null)
 			if len(states) > 0 {
 				head["skills"] = states
-				head["how"] = skillsHow
+				head["how"] = skillsHow(Version)
+				if len(files) > 0 {
+					head["how"] = skillFilesHow
+				}
 			}
 			var buf bytes.Buffer
 			enc := json.NewEncoder(&buf)
@@ -209,6 +230,9 @@ func addSkills(server *sdk.Server) {
 			content := []sdk.Content{&sdk.TextContent{Text: strings.TrimSuffix(buf.String(), "\n")}}
 			for _, st := range states {
 				for _, f := range st.Files {
+					if files[st.Name] == nil {
+						break
+					}
 					content = append(content, &sdk.TextContent{Text: "==> " + st.Name + "/" + f + " <==\n" + string(files[st.Name][f])})
 				}
 			}

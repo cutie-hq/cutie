@@ -154,6 +154,11 @@ for the team) or globally. A repo install also drafts the skills' *customise
 here* sections (commander's team rules, label conventions) from your board and
 the repo's CLAUDE.md, and confirms them with you. Run it again to upgrade: the
 agent merges your team's edits into the new versions and shows you the result.
+The agent first gets each skill's state and the install steps, in a result
+small enough to read in full, then fetches the files one skill per call (or
+writes them with `qt skill install` when `qt` is on the machine). A skill's
+files can be more than the client shows inline; a client that saves such a
+result to a file is expected, and the agent extracts the files from it.
 Non-MCP clients can fetch the same files from `GET /v1/skills`.
 
 **With the `qt` binary.** These commands need no server or token, and write

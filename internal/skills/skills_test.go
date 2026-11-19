@@ -552,6 +552,33 @@ func TestEmbeddedSkills(t *testing.T) {
 	}
 }
 
+// skillLineBudget caps a shipped SKILL.md. Anthropic's skill-authoring
+// guidance keeps the body under ~500 lines; past that, conditional material
+// belongs in reference files the agent loads on demand.
+const skillLineBudget = 500
+
+// Every shipped SKILL.md stays within the line budget, so a growing skill
+// fails CI instead of being noticed later. Reference files and scripts are
+// not counted.
+func TestSkillLineBudget(t *testing.T) {
+	list, err := List(embedded.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range list {
+		t.Run(s.Name, func(t *testing.T) {
+			md, err := embedded.FS.ReadFile(s.Name + "/SKILL.md")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := len(strings.Split(strings.TrimSuffix(string(md), "\n"), "\n")); n > skillLineBudget {
+				t.Errorf("%s/SKILL.md is %d lines, over the %d-line budget: move conditional sections into reference files beside it "+
+					"(for qt-commander: Auto mode, Outside comments, Pairing)", s.Name, n, skillLineBudget)
+			}
+		})
+	}
+}
+
 // roundTrips reports whether an embedded SKILL.md survives addStamp then
 // unstamp unchanged (it wouldn't with an empty `metadata:` map or stray
 // stamp keys). Tests hold every shipped skill to it.

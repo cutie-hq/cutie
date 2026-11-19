@@ -2,8 +2,9 @@
 # race-enabled test suite. The Makefile sets GOFLAGS=-tags=sqlite_fts5, and the
 # Debian-based golang image ships gcc, which CGO (mattn/go-sqlite3) needs.
 #
-# On the default branch, the image is then built and pushed to this project's
-# container registry as :<short sha> and :latest. Deployment is deliberately
+# On the default branch, a release job tags the commit (YYYY.MM.DD.N) and the
+# image is then built and pushed to this project's container registry as :<tag>,
+# :<short sha> and :latest. Deployment is deliberately
 # not defined here: a deployment can point the project at its own CI file that
 # includes this one and adds a deploy job.
 
@@ -73,11 +74,53 @@ test-web:
       when: never
     - if: $CI_COMMIT_BRANCH
 
+# Release: every merge to the default branch is tagged YYYY.MM.DD.N (UTC date;
+# N is the nth release that day) with no manual step. The tag is created by the
+# Releases API, so only the tag's ref is needed and no push credential is. Two
+# pipelines racing for the same N is safe: the API refuses a duplicate tag
+# (409), and the loser recounts and retries. VERSION (tag+sha) and TAG reach
+# later jobs through the dotenv artifact. The tag's own pipeline runs nothing
+# here (every job is limited to branches), so tagging cannot loop. It sits in
+# the build stage and orders itself with needs:, because a deployment that
+# includes this file replaces its stages list, so a new stage would not exist.
+# Needing the test jobs means only a commit that passed them is tagged.
+release:
+  stage: build
+  needs: [test, test-web]
+  image: alpine:3.22
+  variables:
+    GIT_DEPTH: 1
+  before_script:
+    - apk add --no-cache git curl >/dev/null
+  script:
+    - day=$(date -u +%Y.%m.%d)
+    - |
+      for attempt in 1 2 3 4 5; do
+        last=$(git ls-remote --tags --refs origin "refs/tags/${day}.*" | sed "s|.*refs/tags/${day}\\.||" | sort -n | tail -1)
+        tag="${day}.$(( ${last:-0} + 1 ))"
+        code=$(curl -s -o release.out -w '%{http_code}' -X POST \
+          -H "JOB-TOKEN: $CI_JOB_TOKEN" -H 'Content-Type: application/json' \
+          -d "{\"tag_name\":\"$tag\",\"ref\":\"$CI_COMMIT_SHA\"}" \
+          "$CI_API_V4_URL/projects/$CI_PROJECT_ID/releases")
+        [ "$code" = 201 ] && break
+        [ "$code" = 409 ] || { echo "creating $tag failed: HTTP $code"; cat release.out; exit 1; }
+        echo "$tag was taken by a concurrent pipeline; recounting"
+      done
+      [ "$code" = 201 ] || { echo "no free tag for $day after 5 attempts"; exit 1; }
+    - echo "released $tag"
+    - printf 'TAG=%s\nVERSION=%s+%s\n' "$tag" "$tag" "$CI_COMMIT_SHORT_SHA" > version.env
+  artifacts:
+    reports:
+      dotenv: version.env
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
 # Rootless BuildKit: no Docker daemon and no privileged container. The runner
 # must allow Unconfined seccomp and AppArmor on the build container (rootlesskit
 # needs mount() for its user namespace).
 build-image:
   stage: build
+  needs: [test, test-web, release]
   image:
     name: moby/buildkit:v0.34.1-rootless
     entrypoint: [""]
@@ -91,7 +134,7 @@ build-image:
         --frontend dockerfile.v0 \
         --local context="$CI_PROJECT_DIR" \
         --local dockerfile="$CI_PROJECT_DIR" \
-        --opt build-arg:VERSION="$CI_COMMIT_SHORT_SHA" \
-        --output type=image,\"name=$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA,$CI_REGISTRY_IMAGE:latest\",push=true
+        --opt build-arg:VERSION="$VERSION" \
+        --output type=image,\"name=$CI_REGISTRY_IMAGE:$TAG,$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA,$CI_REGISTRY_IMAGE:latest\",push=true
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

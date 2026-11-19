@@ -1223,10 +1223,25 @@ draft above. Where they conflict, this section wins.
   from a newer semver `qt` is left alone by an older one, so teammates on
   mixed versions don't revert each other's committed skills. Only semver
   release builds can be ordered (`-X main.version`, or the module version
-  from `go install …@vX.Y.Z`); `dev` and bare-SHA builds never count as
-  newer. `qt skill diff`
+  from `go install …@vX.Y.Z`, or a CalVer release `YYYY.MM.DD.N`); `dev` and
+  bare-SHA builds never count as newer. `qt skill diff`
   shows installed → built-in, i.e. exactly what `--force` would change
   (`internal/skills`; small LCS diff, no new dependency).
+
+### Release versions (CalVer)
+
+Every merge to the default branch is tagged `YYYY.MM.DD.N` by CI (the
+`release` job in `.gitlab-ci.yml`): the UTC date, and N the nth release that
+day, starting at 1. Nobody tags by hand. The job counts the day's existing
+tags and creates the next through the Releases API (which makes the tag at the
+merge commit); a duplicate is refused with 409, so concurrent pipelines
+recount and retry rather than collide. The stamped build version is
+`<tag>+<short sha>`; the hash is deliberately not part of the tag, because a
+hex segment cannot be ordered and the tag already names one commit. Skill sync
+orders four-part CalVer like semver (`internal/skills`); a year sorts above any
+semver major, so the move from `vX.Y.Z` reads as an upgrade. The tag's own
+pipeline runs no jobs, so tagging cannot loop. `make build` outside CI stamps
+`git describe --always --dirty` (e.g. `2026.11.18.2-3-gabc1234-dirty`).
 
 ### Measured (laptop: Ryzen 7 7840HS, consumer NVMe, loopback)
 

@@ -795,6 +795,18 @@ draft above. Where they conflict, this section wins.
   returned files, keeping their stamp, so the result reads modified but
   current, the same as `qt skill install --merged`. Files travel as raw text
   blocks, not JSON strings, so the agent copies them verbatim.
+- **get_skills is two steps: the procedure, then files per skill** (T-85).
+  One call returning every skill's files was ~82 KB, over Claude Code's MCP
+  result limit: the client spilled it to a file, and an agent scripting the
+  extraction never read the `how` (and skipped the repo tailoring interview).
+  A call naming no skills, or several, returns only the states, file paths and
+  the full `how` (~4 KB). Naming exactly one skill returns its files and a
+  short `how`; no flag, since asking for one skill means wanting it. The `how`
+  prefers `qt skill install` when the CLI is present (byte-exact, no
+  transcribing), then a re-check with the new stamps catches a qt whose
+  embedded copy differs from the server's. A test pins every skill's result
+  under 60 KB (qt-commander, the largest, is ~51 KB), so a growing skill fails
+  CI rather than silently spilling.
 - **Hand-picked claims are `claim(ids)`, all or none** (T-28, replacing T-5's
   `ids` filter on `claim_next`). The filter leased only the most urgent
   claimable id, which surprised people: `claim_next(ids=[T-9,T-14])` reads as

@@ -65,6 +65,13 @@ type skillsHead struct {
 // getSkills returns the summary and the file blocks keyed "skill/path".
 func getSkills(t *testing.T, sess *sdk.ClientSession, args map[string]any) (skillsHead, map[string]string) {
 	t.Helper()
+	head, files, _ := getSkillsSized(t, sess, args)
+	return head, files
+}
+
+// getSkillsSized also returns the result's total text size.
+func getSkillsSized(t *testing.T, sess *sdk.ClientSession, args map[string]any) (skillsHead, map[string]string, int) {
+	t.Helper()
 	res, err := sess.CallTool(context.Background(), &sdk.CallToolParams{Name: "get_skills", Arguments: args})
 	if err != nil {
 		t.Fatal(err)
@@ -76,6 +83,10 @@ func getSkills(t *testing.T, sess *sdk.ClientSession, args map[string]any) (skil
 	if err := json.Unmarshal([]byte(res.Content[0].(*sdk.TextContent).Text), &head); err != nil {
 		t.Fatal(err)
 	}
+	size := 0
+	for _, c := range res.Content {
+		size += len(c.(*sdk.TextContent).Text)
+	}
 	files := map[string]string{}
 	for _, c := range res.Content[1:] {
 		text := c.(*sdk.TextContent).Text
@@ -83,8 +94,16 @@ func getSkills(t *testing.T, sess *sdk.ClientSession, args map[string]any) (skil
 		key := strings.TrimSuffix(strings.TrimPrefix(hdr, "==> "), " <==")
 		files[key] = body
 	}
-	return head, files
+	return head, files, size
 }
+
+// Budgets for get_skills results. Claude Code spills a tool result over
+// about 25k tokens to a file, out of the agent's sight: the planning call
+// must stay small enough to be read in full, and so must each skill's files.
+const (
+	planBudget  = 8 << 10
+	skillBudget = 60 << 10
+)
 
 func TestGetSkills(t *testing.T) {
 	old := mcp.Version
@@ -96,13 +115,17 @@ func TestGetSkills(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Nothing installed: every skill is new, and the files are exactly what
-	// `qt skill install` writes, as raw text blocks.
-	head, files := getSkills(t, sess, map[string]any{})
+	// Nothing installed: every skill is new. The planning call carries the
+	// states and the procedure, no files, and stays small.
+	head, files, size := getSkillsSized(t, sess, map[string]any{})
 	fresh := head
-	if len(head.Skills) != len(list) || head.How == "" {
-		t.Fatalf("fresh: %d skills (want %d), how %q", len(head.Skills), len(list), head.How)
+	if len(head.Skills) != len(list) || head.How == "" || len(files) != 0 || size > planBudget {
+		t.Fatalf("fresh: %d skills (want %d), %d file blocks, %d bytes (budget %d), how %q",
+			len(head.Skills), len(list), len(files), size, planBudget, head.How)
 	}
+	// One skill per call: its files are exactly what `qt skill install`
+	// writes, as raw text blocks, under a budget that fails CI before a
+	// growing skill spills out of an agent's sight.
 	for _, s := range head.Skills {
 		if s.State != "new" {
 			t.Fatalf("%s: state %s, want new", s.Name, s.State)
@@ -114,11 +137,22 @@ func TestGetSkills(t *testing.T) {
 		if len(s.Files) != len(want) {
 			t.Fatalf("%s: %d files listed, want %d", s.Name, len(s.Files), len(want))
 		}
+		one, files, size := getSkillsSized(t, sess, map[string]any{"names": []string{s.Name}})
+		if len(one.Skills) != 1 || one.Skills[0].State != "new" || one.How == fresh.How || len(files) != len(want) {
+			t.Fatalf("%s alone: %+v, %d file blocks", s.Name, one, len(files))
+		}
+		if size > skillBudget {
+			t.Errorf("%s: get_skills result is %d bytes, over the %d budget: split the skill", s.Name, size, skillBudget)
+		}
 		for f, b := range want {
 			if files[s.Name+"/"+f] != string(b) {
 				t.Fatalf("%s/%s differs from Render:\n%q\nwant\n%q", s.Name, f, files[s.Name+"/"+f], b)
 			}
 		}
+	}
+	// Two skills is a planning call too: no files.
+	if head, files := getSkills(t, sess, map[string]any{"names": []string{"qt-qa", "qt-pair"}}); len(head.Skills) != 2 || head.How != fresh.How || len(files) != 0 {
+		t.Fatalf("two names: %+v, %d file blocks", head, len(files))
 	}
 
 	// Current hash: nothing to do, no how.
@@ -176,9 +210,16 @@ func TestGetSkills(t *testing.T) {
 		t.Fatalf("merged install should need nothing: %+v", head)
 	}
 
-	// The procedure quotes its block header literally, not HTML-escaped.
+	// The procedure quotes its block header literally, not HTML-escaped,
+	// says to fetch files one skill at a time, and points at qt skill install
+	// with the server's version to compare.
 	if !strings.Contains(fresh.How, `"==> <skill>/<path> <=="`) {
 		t.Fatalf("how is escaped: %q", fresh.How)
+	}
+	for _, want := range []string{"names = [that skill]", "qt skill install", "--user", "--dir", "v1.2.0"} {
+		if !strings.Contains(fresh.How, want) {
+			t.Fatalf("how lacks %q: %q", want, fresh.How)
+		}
 	}
 	// The install interview drafts the worktree setup rule, assuming no
 	// script name.
@@ -230,7 +271,7 @@ func TestGetSkills(t *testing.T) {
 
 	// Repeated names return the skill once, so output can't be amplified.
 	headD, filesD := getSkills(t, sess, map[string]any{"names": []string{"qt-qa", "qt-qa", "qt-qa"}})
-	if len(headD.Skills) != 1 || len(filesD) != 1 {
+	if len(headD.Skills) != 1 || len(filesD) != len(headD.Skills[0].Files) {
 		t.Fatalf("duplicate names: %d skills, %d files", len(headD.Skills), len(filesD))
 	}
 

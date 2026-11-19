@@ -24,8 +24,8 @@ import (
 // `qt skill diff` work the same however a skill was installed.
 
 const getSkillsDesc = "Get quick-ticket's agent skills to install or upgrade as local files. " +
-	"Before calling, pick the target skills directory (ask the user: this repo's .claude/skills, committed for the team, or their own user skills directory) " +
-	"and pass, for each skill already there, its name and the qt_skill_hash from its SKILL.md metadata. " +
+	"Before calling, pick the target skills directory with the user: when they use OpenCode (you may be running in it), ask where, suggesting .claude/skills, which is universal (Claude Code and OpenCode both read it), or OpenCode's own default (.opencode/skills in a repo, ~/.config/opencode/skills for the user; it wins over .claude/skills for the same skill, so one or the other, never both). " +
+	"Then pass, for each skill already in the chosen directory, its name and the qt_skill_hash from its SKILL.md metadata: a skill current in another directory is still new here. " +
 	"Call without names first: that returns each skill's state and the install procedure (`how`); naming one skill returns its files. Follow the `how`."
 
 // skillsHow is the install procedure. It travels in the planning result
@@ -35,6 +35,7 @@ func skillsHow(version string) string {
 	return `Install these as files the user owns, in the target directory (one subdirectory per skill).
 Files are not in this result: for each new, update or merge skill, call get_skills with names = [that skill] (and its installed entry as sent here). That result carries the skill's files, each as its own text block whose first line is "==> <skill>/<path> <==".
 If the qt CLI is installed, prefer it for new and update skills: qt skill install <names> writes them byte for byte into the git root's .claude/skills (a repo install); add --user for ~/.claude/skills, or --dir <path> for any other skills directory. It must write into the directory you chose. qt carries its own copy of the skills, which can differ from this server's (this server is ` + version + `; qt --version): afterwards call get_skills again with the new stamps, and follow the state of any skill it still lists (update: write that skill's get_skills files over it; newer: leave it). Merge skills always go through get_skills files.
+Where to install is the user's call when they use OpenCode (you may be running in it): ask, suggesting .claude/skills, which is universal (Claude Code and OpenCode both read it), or OpenCode's own default (.opencode/skills in a repo, ~/.config/opencode/skills for the user; it wins over .claude/skills for the same skill, so one or the other, never both). The check is per directory: a skill current in one is still new in another; read stamps only from the directory you are installing into.
 - new, update: write each file exactly as given, without its header line: byte for byte, no reformatting, no whitespace or final-newline changes. The metadata stamp in SKILL.md lets quick-ticket detect edits later.
 - outdated: call get_skills with names = [that skill] and files = every file in its directory (path -> content).
 - merge: the team edited this skill. Show the user how their copy differs from the new files, merge their edits into the new files (team edits usually sit under the "customise here" sections), keep the new SKILL.md's metadata stamp lines exactly, confirm with the user, then write.
@@ -48,6 +49,11 @@ Finish by reporting what was installed, updated, merged and left alone.`
 const skillFilesHow = `Write each file block below into <target>/<skill>/<path> exactly as given, without its "==> <skill>/<path> <==" header line: byte for byte, no reformatting, no whitespace or final-newline changes (merge: merge the team's edits first, as the planning how says).
 If your client saved this result to a file, extract the file blocks from that file with a script (each block's first line is its "==> <skill>/<path> <==" header); don't retype them.
 Then carry on with the planning call's how; if you haven't made one, call get_skills without names first: it has the install procedure.`
+
+// skillsNoopHow answers a planning call with nothing to do (T-88). {} left
+// an agent that had run the install-skills prompt with no guidance at all;
+// this says the check is per directory and how to install elsewhere.
+const skillsNoopHow = `Nothing to do: every skill is current in the target directory. This check is per directory, so a skill current here is still new in another. To install into another directory — for OpenCode, say (.claude/skills is universal, and OpenCode's own are .opencode/skills and ~/.config/opencode/skills) — ask the user, read the qt_skill_hash stamps there, and call get_skills again with them.`
 
 type skillsIn struct {
 	Names     []string         `json:"names,omitempty" jsonschema:"skills to check (default: all); exactly one name also returns that skill's files"`
@@ -213,7 +219,9 @@ func addSkills(server *sdk.Server) {
 				b, _ := json.Marshal(map[string]any{"error": api.AsModelError(err)})
 				return &sdk.CallToolResult{IsError: true, Content: []sdk.Content{&sdk.TextContent{Text: string(b)}}}, nil, nil
 			}
-			head := map[string]any{} // nothing to do: {} (never a null)
+			// Nothing to do still carries a how: {} left an agent that had
+			// run the install-skills prompt with no guidance (T-88).
+			head := map[string]any{"how": skillsNoopHow}
 			if len(states) > 0 {
 				head["skills"] = states
 				head["how"] = skillsHow(Version)
@@ -244,21 +252,21 @@ func addSkills(server *sdk.Server) {
 		Description: "Install or upgrade quick-ticket's agent skills (usage, commander, review, QA, pairing) as files you own, tailored to this team.",
 		Arguments: []*sdk.PromptArgument{{
 			Name:        "scope",
-			Description: "repo (this repo's .claude/skills, committed for the team) or global (your user skills directory); asked if omitted",
+			Description: "repo (a skills directory in this repo, committed for the team: .claude/skills, which Claude Code and OpenCode both read, or OpenCode's own .opencode/skills) or global (my user skills directory: ~/.claude/skills, or ~/.config/opencode/skills for OpenCode); asked if omitted",
 		}},
 	}, func(_ context.Context, req *sdk.GetPromptRequest) (*sdk.GetPromptResult, error) {
 		text := "Install or upgrade the quick-ticket agent skills. "
 		switch scope := req.Params.Arguments["scope"]; scope {
 		case "":
-			text += "First ask me whether to install them in this repo (.claude/skills at the git root, committed for the team) or globally (my user skills directory). "
+			text += "First ask me whether to install them in this repo (committed for the team) or globally (my user skills directory), and where if I use OpenCode: .claude/skills, which is universal (Claude Code and OpenCode both read it), or OpenCode's own default (.opencode/skills in this repo, ~/.config/opencode/skills globally) — one or the other, never both. "
 		case "repo":
-			text += "Install them in this repo: .claude/skills at the git root, committed for the team. "
+			text += "Install them in this repo, committed for the team, asking me where if I use OpenCode: .claude/skills at the git root, which is universal (Claude Code and OpenCode both read it), or OpenCode's own .opencode/skills (it wins over .claude/skills for the same skill, so one or the other, never both). "
 		case "global":
-			text += "Install them globally, in my user skills directory. "
+			text += "Install them globally, in my user skills directory, asking me where if I use OpenCode: ~/.claude/skills, which both agents read, or OpenCode's own ~/.config/opencode/skills. "
 		default:
 			return nil, fmt.Errorf("scope must be repo or global, not %q", scope)
 		}
-		text += "Then read the qt_skill_hash stamps of any skills already there, call get_skills with them, and follow its how."
+		text += "Then read the qt_skill_hash stamps of any skills already in the chosen directory, call get_skills with them, and follow its how."
 		return &sdk.GetPromptResult{
 			Description: "Install quick-ticket's agent skills",
 			Messages:    []*sdk.PromptMessage{{Role: "user", Content: &sdk.TextContent{Text: text}}},

@@ -812,6 +812,20 @@ draft above. Where they conflict, this section wins.
   extract the blocks from the saved file with a script, not retype them.
   Skills are never split to fit a delivery limit; T-86's SKILL.md line
   budget guards their size.
+- **install-skills asks where to install for OpenCode** (T-88). OpenCode
+  discovers `.claude/skills` as a compatibility source, so an install shaped
+  for Claude Code silently served OpenCode too: an agent running
+  install-skills inside OpenCode read "current" from `.claude/skills` and
+  stopped, never offering OpenCode's own directories. The `how`, the tool
+  description and the prompt now tell the agent to ask the user where when
+  they use OpenCode, suggesting `.claude/skills` (universal: both agents
+  read it) or OpenCode's own default (`.opencode/skills` in a repo,
+  `~/.config/opencode/skills` for the user; it wins over `.claude/skills`
+  for the same skill, so one or the other, never both). The state check is
+  per directory — a skill current in one is still new in another, and
+  stamps from another directory are never evidence — and a planning call
+  with nothing to do returns a short `how` instead of `{}` so the
+  `install-skills` prompt has no dead end.
 - **Hand-picked claims are `claim(ids)`, all or none** (T-28, replacing T-5's
   `ids` filter on `claim_next`). The filter leased only the most urgent
   claimable id, which surprised people: `claim_next(ids=[T-9,T-14])` reads as

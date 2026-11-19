@@ -152,17 +152,18 @@ func TestGetSkills(t *testing.T) {
 		t.Fatalf("two names: %+v, %d file blocks", head, len(files))
 	}
 
-	// Current hash: nothing to do, no how.
+	// Current hash: nothing to do, and the no-op how says so — {} left an
+	// agent that had run the install-skills prompt with no guidance.
 	h, _ := skills.Hash(embedded.FS, "quick-ticket")
 	head, files = getSkills(t, sess, map[string]any{"names": []string{"quick-ticket"},
 		"installed": []map[string]any{{"name": "quick-ticket", "hash": h}}})
-	if len(head.Skills) != 0 || head.How != "" || len(files) != 0 {
+	if len(head.Skills) != 0 || head.How == "" || !strings.Contains(head.How, "still new in another") || len(files) != 0 {
 		t.Fatalf("current: %+v", head)
 	}
 	raw, err := sess.CallTool(context.Background(), &sdk.CallToolParams{Name: "get_skills", Arguments: map[string]any{
 		"names": []string{"quick-ticket"}, "installed": []map[string]any{{"name": "quick-ticket", "hash": h}}}})
-	if err != nil || raw.Content[0].(*sdk.TextContent).Text != "{}" {
-		t.Fatalf("nothing to do must be {}, got %v %v", raw, err)
+	if err != nil || !strings.Contains(raw.Content[0].(*sdk.TextContent).Text, "Nothing to do") {
+		t.Fatalf("nothing to do must carry the no-op how, got %v %v", raw, err)
 	}
 
 	// Old hash and no files: outdated, asking for the files.
@@ -203,7 +204,7 @@ func TestGetSkills(t *testing.T) {
 	if err != nil || !st.Modified || st.Outdated {
 		t.Fatalf("merged result: %s %+v (%v)", st, st, err)
 	}
-	if head := send(merged); len(head.Skills) != 0 {
+	if head := send(merged); len(head.Skills) != 0 || head.How == "" {
 		t.Fatalf("merged install should need nothing: %+v", head)
 	}
 
@@ -213,7 +214,8 @@ func TestGetSkills(t *testing.T) {
 	if !strings.Contains(fresh.How, `"==> <skill>/<path> <=="`) {
 		t.Fatalf("how is escaped: %q", fresh.How)
 	}
-	for _, want := range []string{"names = [that skill]", "qt skill install", "--user", "--dir", "v1.2.0"} {
+	for _, want := range []string{"names = [that skill]", "qt skill install", "--user", "--dir", "v1.2.0",
+		".opencode/skills", "~/.config/opencode/skills", "still new in another"} {
 		if !strings.Contains(fresh.How, want) {
 			t.Fatalf("how lacks %q: %q", want, fresh.How)
 		}
@@ -325,6 +327,14 @@ func TestInstallSkillsPrompt(t *testing.T) {
 		if !strings.Contains(text, want) || !strings.Contains(text, "get_skills") {
 			t.Fatalf("scope %q: %s", scope, text)
 		}
+	}
+	// Every scope names OpenCode's own directory, not just .claude/skills.
+	p, err := sess.GetPrompt(ctx, &sdk.GetPromptParams{Name: "install-skills", Arguments: map[string]string{"scope": "repo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := p.Messages[0].Content.(*sdk.TextContent).Text; !strings.Contains(text, ".opencode/skills") {
+		t.Fatalf("repo scope lacks OpenCode's directory: %s", text)
 	}
 	if _, err := sess.GetPrompt(ctx, &sdk.GetPromptParams{Name: "install-skills", Arguments: map[string]string{"scope": "team"}}); err == nil {
 		t.Fatal("bad scope accepted")

@@ -66,4 +66,4 @@ either `done` or `idle`.
 
 ## stop
 
-Send the `ctrl+c` key: it exits the TUI cleanly. Then confirm the agent is gone.
+Send the key `ctrl+c`, spelled exactly so (`ctrl-c` is rejected): it exits the TUI cleanly. Then confirm the agent is gone.

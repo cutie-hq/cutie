@@ -32,6 +32,8 @@ herdr worktree create --cwd "$(git rev-parse --show-toplevel)" --branch t-12-slu
 # .result.worktree.path          → the worktree path; use it, never guess one
 ```
 
+- **A new branch** tracks `--base`, so `git status` reads "ahead N" against it:
+  run `git -C <path> branch --unset-upstream` (`git push -u` sets the real one).
 - **An existing branch** is checked out where it is, and `--base` is ignored. Read
   `git -C <path> log --oneline -1` before dispatching.
 - One tab per stage, labelled with the stage. `worktree create` labels the root
@@ -87,7 +89,7 @@ clock) and prefixes its line with `WORKER <agent>`; run it directly only in the
 no-`qt`-CLI fallback, with `--max 840` so you wake to heartbeat. It samples every 5 s and counts a
 worker at rest when it is `done`/`idle` with no gate on screen, no running shell
 and an unchanged pane for 20 s (`--quiet`). Herdr reports some agents' gates as
-`idle`, not `blocked` (the adapter says which), so the script also looks for
+`idle` or `done`, not `blocked` (the adapter says which), so the script also looks for
 gate prompts at the bottom of the screen.
 
 | Outcome | Meaning | Do |

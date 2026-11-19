@@ -186,7 +186,8 @@ Below, *the repo's instruction file* means the one your agents read
      dependencies, generated files), is idempotent and safe to rerun in an
      existing worktree, and is quiet on success, so its output means something.
 3. **start** the impl worker (`impl-<id>`: the id lowercased without its
-   dash, `impl-t12`, `impl-crm3`) **in its agent's real plan mode**, verified
+   dash, `impl-t12`, `impl-crm3`; the later stages are `rev-<id>` and
+   `qa-<id>`, a pairing agent `pair-<id>`) **in its agent's real plan mode**, verified
    as the adapter says: "plan first" in a brief is not a gate. **send** its
    brief (below), and re-arm `watch.sh` with it as a `--worker` (*Waiting*).
 4. **Plan gate.** When it blocks at the plan gate, read the plan it presents (a
@@ -229,7 +230,8 @@ A worker starts with zero context. Every brief carries:
   heartbeat, advance, complete or release it. Comment on the ticket yourself:
   any decision, blocker or spec change the next stage must know, as it happens,
   and one outcome comment when your stage is done. Then report: passed, or
-  failed and why."**;
+  failed and why. (The approved plan is already on the ticket: I post it, so
+  you don't.)"**;
 - "If your change overlaps another active ticket, comment on that ticket
   yourself (the quick-ticket skill's step 4) and mention it in your report.";
 - the worktree path, the branch and **`START`** (literal SHA);
@@ -358,7 +360,7 @@ Per ticket, after the last stage reports:
    worker, never resolve by taking one side wholesale), re-run the fast checks,
    `git push -u origin <branch>`, and open the merge request the repo's way (one
    already open for the branch, as after pairing, updates with the push).
-4. `complete(T-n)` with **one** close-out comment holding only what no worker
+4. `add_comment` once, then `complete(T-n)`. The comment holds only what no worker
    knows: the merge request, what your terminal gate ran (with counts), and
    anything left open. The workers' own comments already carry their commits,
    findings, 🔧 and 📋; don't restate them.

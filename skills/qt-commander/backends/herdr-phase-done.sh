@@ -8,7 +8,7 @@
 #   - `done`/`idle` also show between turns while a background shell (a test
 #     run, a dev server start) is still going, so one sample fires early.
 #   - Herdr reports Claude's plan dialog ("Would you like to proceed?") as
-#     `idle`, not `blocked`, so the pane itself is checked for a gate.
+#     `idle` or `done`, not `blocked`, so the pane itself is checked for a gate.
 #   - a single `blocked` sample can be stale, taken the instant a gate closed.
 #   - a watcher must never die silently: on --max it says TIMEOUT so you re-arm.
 #
@@ -68,7 +68,7 @@ except Exception: print('unknown'); sys.exit()
 a = [x for x in agents if x.get('name') == sys.argv[1]]
 print(a[0]['agent_status'] if a else 'gone')" "$agent" 2>/dev/null || echo unknown
 }
-recent() { herdr agent read "$agent" --source recent --lines "$1" 2>/dev/null; }
+recent() { herdr agent read "$agent" --source recent-unwrapped --lines "$1" 2>/dev/null; }
 visible() { herdr agent read "$agent" --source visible 2>/dev/null; }
 # bottom N non-blank lines of a screen
 bottom() { grep -v -E '^[[:space:]│]*$' | tail -"$1"; }
@@ -109,7 +109,7 @@ while :; do
       gated=$((gated + 1)); since=""; shell_since=""
       if [ "$gated" -ge 2 ]; then
         echo "BLOCKED: $agent is at a gate (herdr status: $st)"
-        printf '%s\n' "$screen" | bottom 40
+        printf '%s\n' "$screen" | bottom 80
         exit 0
       fi
     else

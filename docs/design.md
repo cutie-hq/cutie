@@ -812,6 +812,23 @@ draft above. Where they conflict, this section wins.
   extract the blocks from the saved file with a script, not retype them.
   Skills are never split to fit a delivery limit; T-86's SKILL.md line
   budget guards their size.
+- **install-skills asks which harness, then its skills directory** (T-88).
+  OpenCode discovers `.claude/skills` as a compatibility source, so an
+  install shaped for Claude Code silently served OpenCode too: an agent
+  running install-skills inside OpenCode read "current" from `.claude/skills`
+  and stopped, never offering OpenCode's own directories. The fix speaks in
+  harnesses, not in OpenCode: the `how`, the tool description and the prompt
+  tell the agent to ask the user which harness(s) will load the skills
+  (Claude Code, OpenCode, etc.) and install into that harness's skills
+  directory, keeping the directories as parenthetical facts (`.claude/skills`
+  is shared — both read it; OpenCode's own are `.opencode/skills` and
+  `~/.config/opencode/skills`, and win over the shared one for the same
+  skill, so one directory or the other, never both; a harness not named
+  there, wherever its docs say). The state check is per directory — a skill
+  current in one is still new in another, and stamps from another directory
+  are never evidence — and a planning call with nothing to do returns a
+  short `how` instead of `{}` so the `install-skills` prompt has no dead
+  end.
 - **Hand-picked claims are `claim(ids)`, all or none** (T-28, replacing T-5's
   `ids` filter on `claim_next`). The filter leased only the most urgent
   claimable id, which surprised people: `claim_next(ids=[T-9,T-14])` reads as

@@ -186,8 +186,7 @@ Below, *the repo's instruction file* means the one your agents read
      dependencies, generated files), is idempotent and safe to rerun in an
      existing worktree, and is quiet on success, so its output means something.
 3. **start** the impl worker (`impl-<id>`: the id lowercased without its
-   dash, `impl-t12`, `impl-crm3`; the later stages are `rev-<id>` and
-   `qa-<id>`, a pairing agent `pair-<id>`) **in its agent's real plan mode**, verified
+   dash, `impl-t12`, `impl-crm3`) **in its agent's real plan mode**, verified
    as the adapter says: "plan first" in a brief is not a gate. **send** its
    brief (below), and re-arm `watch.sh` with it as a `--worker` (*Waiting*).
 4. **Plan gate.** When it blocks at the plan gate, read the plan it presents (a
@@ -214,10 +213,11 @@ ticket) and check its commits are on the branch. Then you decide:
 - **Stage failed** (review hit its cap with 🔴 open, QA found breakage it couldn't
   fix): send it back (*Leases*), **stop** the worker, tear down, and report.
 
-- Review brief: `/qt-review-loop T-n <START>`. Start the review worker at the
-  Review setting. It is fresh against the implementation (it never saw it being
+- Review brief: `/qt-review-loop T-n <START>`. Start the review worker
+  (`rev-<id>`, `rev-t12`) at the Review setting. It is fresh against the implementation (it never saw it being
   built) and runs the whole loop, reviews and fixes, in its own session.
-- QA brief: `/qt-qa T-n`, BASE = `START`. Provenance only; never your hunches
+- QA brief: `/qt-qa T-n`, BASE = `START`, to a worker named `qa-<id>`
+  (`qa-t12`) at the QA setting. Provenance only; never your hunches
   about where bugs are. QA's own fixes are small and come with a test; your
   terminal gate checks them.
 

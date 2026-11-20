@@ -399,6 +399,33 @@ func TestLocalDaemonExitsWhenBoardGone(t *testing.T) {
 	}
 }
 
+// T-105, T-98: a qt init that fails, whether creating the project or
+// starting the daemon, leaves no .qt/ behind, so a retry starts over
+// instead of finding a half-made board.
+func TestLocalFailedInitCleansUp(t *testing.T) {
+	localEnv(t)
+	repo := newRepo(t, "")
+	if r := qtIn(t, repo, nil, "", "init", "--yes", "--prefix", "bad prefix"); r.code == 0 || !strings.Contains(r.err, "creating project") {
+		t.Fatalf("init with a bad prefix: %+v", r)
+	}
+	if _, err := os.Lstat(filepath.Join(repo, boardDir)); !os.IsNotExist(err) {
+		t.Fatalf(".qt/ left behind after a failed project: %v", err)
+	}
+
+	// The daemon can't bind: its runtime-dir socket path is too long too.
+	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(t.TempDir(), strings.Repeat("r", 120)))
+	long := longRepo(t)
+	for _, try := range []string{"init", "init again"} {
+		r := qtIn(t, long, nil, "", "init", "--yes")
+		if r.code == 0 || !strings.Contains(r.err, "bind") {
+			t.Fatalf("%s: %+v", try, r)
+		}
+		if _, err := os.Lstat(filepath.Join(long, boardDir)); !os.IsNotExist(err) {
+			t.Fatalf("%s: .qt/ left behind after a daemon failure: %v", try, err)
+		}
+	}
+}
+
 // canonDB resolves a symlinked board dir before qt init has made .qt/, so
 // the CLI and the daemon (which canonicalizes once .qt/ exists) agree on
 // the db, and on the socket hashed from it.

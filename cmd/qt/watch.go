@@ -36,6 +36,7 @@ func watchCmd() *cobra.Command {
 		if hold && len(ids) == 0 {
 			return errors.New("--hold needs --ids: the tickets whose leases you hold")
 		}
+		held := ids // --until may add a ticket to watch, not to hold
 		cl := server()
 		var u *untilCond
 		if until != "" {
@@ -90,7 +91,7 @@ func watchCmd() *cobra.Command {
 		// stream starts, then keeps renewing until the watch ends.
 		var h *holder
 		if hold {
-			h = &holder{cl: cl, ids: ids}
+			h = &holder{cl: cl, ids: held}
 			if err := h.start(c); err != nil {
 				return h.lost(cmd, err, since)
 			}
@@ -120,7 +121,7 @@ func watchCmd() *cobra.Command {
 		}
 		cur, known, err := cl.Follow(c, q, func(e client.Event) error {
 			if h != nil && h.failed() != nil {
-				return nil // the stream is ending; don't print past the loss
+				return errHoldLost // don't print past the loss; resume before e
 			}
 			if lf != nil && !lf.keep(e) {
 				return nil
@@ -148,6 +149,9 @@ func watchCmd() *cobra.Command {
 		if h != nil && !stopped {
 			if lerr := h.failed(); lerr != nil {
 				next := since
+				if errors.Is(err, errHoldLost) {
+					cur-- // Follow's cursor is the unshown event's seq
+				}
 				if known {
 					next = strconv.FormatUint(cur, 10)
 				}
@@ -318,6 +322,9 @@ func (h *holder) lost(cmd *cobra.Command, err error, next string) error {
 	cmd.SilenceErrors = true
 	return exitError{code: exitLeaseLost}
 }
+
+// errHoldLost stops the stream at the first event after a lost lease.
+var errHoldLost = errors.New("lease lost")
 
 // exitLeaseLost is qt watch --hold's exit code when a lease could not be
 // renewed: distinct from 1 (any other failure) so a script can tell them apart.

@@ -296,6 +296,14 @@ func TestWatchHoldRenews(t *testing.T) {
 	if renewed < 3 { // at 0, ~2.5 s and ~5 s
 		t.Fatalf("want at least 3 renewals, got %d", renewed)
 	}
+	// --until's ticket is watched, not held: T-2 has no lease, and that's fine.
+	if _, err := agent.Create(context.Background(), map[string]any{"title": "dep"}); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err = runWatch("--ids", "T-1", "--hold", "--until", "T-2", "--types", "comment.added", "--timeout", "1s")
+	if exitCode(err) != 1 || out != "" || !strings.Contains(err.Error(), "T-2 is not") {
+		t.Fatalf("--until T-2: got %q %v", out, err)
+	}
 }
 
 // --hold only renews: a lease that isn't yours, or no lease at all, exits 3

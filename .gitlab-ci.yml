@@ -78,7 +78,15 @@ test-web:
 # N is the nth release that day) with no manual step. The tag is created by the
 # Releases API, so only the tag's ref is needed and no push credential is. Two
 # pipelines racing for the same N is safe: the API refuses a duplicate tag
-# (409), and the loser recounts and retries. VERSION (tag+sha) and TAG reach
+# (409), and the loser recounts and retries. Ordering is a separate matter: two
+# merges close together run two pipelines, each releasing its own commit, and
+# without help the older one can tag the higher N or push :latest last, leaving
+# :latest without the newer merge. So release and build-image share
+# resource_group "release", which must be set to process oldest first (a
+# one-time API call; GitLab's default only serialises, in no fixed order):
+#   PUT /projects/:id/resource_groups/release  process_mode=oldest_first
+# Then the jobs run one at a time in pipeline order: tags follow merge order and
+# :latest ends on the newest commit. VERSION (tag+sha) and TAG reach
 # later jobs through the dotenv artifact. The tag's own pipeline runs nothing
 # here (every job is limited to branches), so tagging cannot loop. It sits in
 # the build stage and orders itself with needs:, because a deployment that
@@ -87,6 +95,7 @@ test-web:
 release:
   stage: build
   needs: [test, test-web]
+  resource_group: release
   image: alpine:3.22
   variables:
     GIT_DEPTH: 1
@@ -121,6 +130,7 @@ release:
 build-image:
   stage: build
   needs: [test, test-web, release]
+  resource_group: release
   image:
     name: moby/buildkit:v0.34.1-rootless
     entrypoint: [""]

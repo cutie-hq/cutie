@@ -1309,7 +1309,13 @@ Every merge to the default branch is tagged `YYYY.MM.DD.N` by CI (the
 day, starting at 1. Nobody tags by hand. The job counts the day's existing
 tags and creates the next through the Releases API (which makes the tag at the
 merge commit); a duplicate is refused with 409, so concurrent pipelines
-recount and retry rather than collide. The stamped build version is
+recount and retry rather than collide. Each merge's pipeline releases its own
+commit, so two merges close together could otherwise finish out of order (the
+older commit tagged with the higher N, or pushing `:latest` last). The
+`release` and `build-image` jobs therefore share the `release` resource group,
+set once to `process_mode=oldest_first` through the API: they run one at a
+time in pipeline order, so tags follow merge order and `:latest` is always the
+newest merge. The stamped build version is
 `<tag>+<short sha>`; the hash is deliberately not part of the tag, because a
 hex segment cannot be ordered and the tag already names one commit. Skill sync
 orders four-part CalVer like semver (`internal/skills`); a year sorts above any

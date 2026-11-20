@@ -94,21 +94,27 @@ func initActor() string {
 }
 
 // createBoard starts a daemon that creates db, adds the project and
-// ignores the board in git. If the project can't be created, the new
-// board is removed again.
+// ignores the board in git. If the daemon doesn't start or the project
+// can't be created, everything it made is removed again, so qt init can
+// be retried.
 func createBoard(out io.Writer, db, name, prefix string) error {
-	if err := os.MkdirAll(filepath.Dir(db), 0o755); err != nil {
+	dir := filepath.Dir(db)
+	_, err := os.Stat(dir)
+	made := errors.Is(err, os.ErrNotExist)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	if err := ensureDaemon(db, true, true); err != nil {
+		// The log goes with the board: keep its last word in the error.
+		if last := lastLogLine(db); last != "" && !strings.Contains(err.Error(), strings.TrimPrefix(last, "Error: ")) {
+			err = fmt.Errorf("%w; the daemon logged: %s", err, last)
+		}
+		removeBoard(db, made)
 		return err
 	}
 	c := localClient(db, initActor())
 	if err := c.Do(context.Background(), "POST", "/v1/projects", map[string]string{"prefix": prefix, "name": name}, nil); err != nil {
-		stopDaemon(db)
-		for _, suffix := range []string{"", "-wal", "-shm"} {
-			os.Remove(db + suffix)
-		}
+		removeBoard(db, made)
 		return fmt.Errorf("creating project %s: %w", prefix, err)
 	}
 	fmt.Fprintf(out, "Created %s (project %s, tickets %s-1, %s-2, ...)\n", db, name, strings.ToUpper(prefix), strings.ToUpper(prefix))
@@ -120,6 +126,28 @@ func createBoard(out io.Writer, db, name, prefix string) error {
 		fmt.Fprintf(out, "Added %s/ to %s\n", boardDir, ignored)
 	}
 	return nil
+}
+
+// removeBoard undoes a createBoard that failed: it stops the daemon (one
+// still starting holds the lock until then), removes the board's files,
+// its blobs dir if empty, and .qt/ itself if createBoard made it and it is
+// empty.
+func removeBoard(db string, made bool) {
+	stopDaemon(db)
+	for _, suffix := range []string{"", "-wal", "-shm", ".lock", ".log", ".sock"} {
+		os.Remove(db + suffix)
+	}
+	os.Remove(blobDir(db))
+	if made {
+		os.Remove(filepath.Dir(db))
+	}
+}
+
+// lastLogLine is the last line of db's daemon log, or "".
+func lastLogLine(db string) string {
+	b, _ := os.ReadFile(db + ".log")
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
 }
 
 // stopDaemon asks db's daemon to exit and waits until it has (its lock is

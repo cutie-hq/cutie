@@ -368,8 +368,11 @@ func adminCmd(dataDir *string) *cobra.Command {
 					db = os.Getenv("QT_DB")
 				}
 				if db == "" {
-					found, _, ok := findLocalDB()
-					if !ok {
+					found, _, err := findLocalDB()
+					if err != nil {
+						return err
+					}
+					if found == "" {
 						return errors.New("no workspace given and no local board found (pass a workspace, or --db)")
 					}
 					db = found

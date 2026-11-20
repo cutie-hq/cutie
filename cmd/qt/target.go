@@ -77,7 +77,11 @@ func resolveTarget() (*target, error) {
 	case hostedEnv:
 		via = "QT_URL/QT_TOKEN"
 	default:
-		if db, how, ok := findLocalDB(); ok {
+		db, how, err := findLocalDB()
+		if err != nil {
+			return nil, err
+		}
+		if db != "" {
 			return localTarget(db, how)
 		}
 	}
@@ -170,10 +174,12 @@ func (t *target) client() *client.Client {
 // git repo the walk stops at the work tree's top and then tries the main
 // checkout, so a linked worktree uses the main checkout's board and a
 // stray .qt/db above the repo never captures it. Outside git it walks to /.
-func findLocalDB() (db, how string, ok bool) {
+// db is "" when none is found. A .qt/ that holds board files but no db is
+// an error (halfBoard), not a reason to fall back to the login.
+func findLocalDB() (db, how string, err error) {
 	wd, err := os.Getwd()
 	if err != nil {
-		return "", "", false
+		return "", "", err
 	}
 	if real, err := filepath.EvalSymlinks(wd); err == nil {
 		wd = real
@@ -181,7 +187,10 @@ func findLocalDB() (db, how string, ok bool) {
 	r, inGit := repoAt(wd)
 	for d := wd; ; {
 		if p := boardDB(d); isFile(p) {
-			return p, "found from " + wd, true
+			return p, "found from " + wd, nil
+		}
+		if err := halfBoard(d); err != nil {
+			return "", "", err
 		}
 		parent := filepath.Dir(d)
 		if (inGit && d == r.top) || parent == d {
@@ -191,10 +200,27 @@ func findLocalDB() (db, how string, ok bool) {
 	}
 	if inGit {
 		if p := boardDB(r.mainCheckout()); isFile(p) {
-			return p, "the main checkout's board", true
+			return p, "the main checkout's board", nil
+		}
+		if err := halfBoard(r.mainCheckout()); err != nil {
+			return "", "", err
 		}
 	}
-	return "", "", false
+	return "", "", nil
+}
+
+// halfBoard is an error when dir's .qt/ has no db but holds a board's
+// other files (a deleted or half-made board). A .qt/ that is empty or
+// holds only other things (make run's .qt/run) is not a board.
+func halfBoard(dir string) error {
+	qt := filepath.Join(dir, boardDir)
+	for _, f := range boardFiles[1:] {
+		f = strings.TrimSuffix(f, "/x") // blobs/
+		if _, err := os.Lstat(filepath.Join(qt, f)); err == nil {
+			return fmt.Errorf("no board in %s (it has %s but no %s): run qt init, or remove %s", qt, f, dbName, qt)
+		}
+	}
+	return nil
 }
 
 // defaultBoardDir is where qt init puts a board: next to the main

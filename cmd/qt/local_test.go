@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -272,16 +274,8 @@ func TestLocalLongPathSocket(t *testing.T) {
 	localEnv(t)
 	run := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", run)
-	repo := filepath.Join(t.TempDir(), strings.Repeat("long-path-", 10))
-	if err := os.MkdirAll(repo, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	repo, _ = filepath.EvalSymlinks(repo)
-	git(t, repo, "init", "-q")
+	repo := longRepo(t)
 	db := boardDB(repo)
-	if len(db+".sock") < 100 {
-		t.Fatalf("path too short to test the fallback: %s", db)
-	}
 	sock := sockPath(db)
 	if want := filepath.Join(run, fmt.Sprintf("qt-%d", os.Getuid())); filepath.Dir(sock) != want {
 		t.Fatalf("socket %s, want it in %s", sock, want)
@@ -308,6 +302,170 @@ func TestLocalLongPathSocket(t *testing.T) {
 	qtIn(t, repo, nil, "", "admin", "verify").ok(t, "verify")
 	if r := qtIn(t, repo, nil, "", "ls").ok(t, "ls after idle exit"); !strings.Contains(r.out, "far away") {
 		t.Fatalf("respawn: %s", r.out)
+	}
+}
+
+// longRepo is a new git repo whose .qt/db.sock is too long for a Unix
+// socket, so its daemon's socket goes in the runtime dir.
+func longRepo(t *testing.T) string {
+	t.Helper()
+	repo := filepath.Join(t.TempDir(), strings.Repeat("long-path-", 10))
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repo, _ = filepath.EvalSymlinks(repo)
+	git(t, repo, "init", "-q")
+	if db := boardDB(repo); len(db+".sock") < 100 {
+		t.Fatalf("path too short to test the fallback: %s", db)
+	}
+	return repo
+}
+
+// waitExit waits a few seconds for process pid to exit.
+func waitExit(t *testing.T, pid int, what string) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		if syscall.Kill(pid, 0) == syscall.ESRCH {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("%s: daemon %d still running", what, pid)
+}
+
+// T-105: rm -rf .qt then qt init makes a fresh board instead of reaching
+// the old daemon (a long path's socket in the runtime dir survives the rm),
+// and the old daemon's exit leaves the new daemon's socket alone (a short
+// path's new .qt/db.sock is bound while the old daemon still runs).
+func TestLocalReinit(t *testing.T) {
+	for _, long := range []bool{false, true} {
+		t.Run(fmt.Sprintf("long=%v", long), func(t *testing.T) {
+			localEnv(t)
+			t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+			repo := newRepo(t, "")
+			if long {
+				repo = longRepo(t)
+			}
+			db := boardDB(repo)
+			sock := sockPath(db)
+			t.Cleanup(func() { stopDaemon(db) })
+			qtIn(t, repo, nil, "", "init", "--yes").ok(t, "init")
+			qtIn(t, repo, nil, "", "new", "first").ok(t, "new")
+			old, err := getInfo(sock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.RemoveAll(filepath.Join(repo, boardDir)); err != nil {
+				t.Fatal(err)
+			}
+			qtIn(t, repo, nil, "", "init", "--yes").ok(t, "init again")
+			if r := qtIn(t, repo, nil, "", "ls").ok(t, "ls"); strings.Contains(r.out, "first") {
+				t.Fatalf("ls shows the deleted board: %s", r.out)
+			}
+			cur, err := getInfo(sock)
+			if err != nil || cur.PID == old.PID {
+				t.Fatalf("daemon after re-init: %+v %v (was %d)", cur, err, old.PID)
+			}
+			waitExit(t, old.PID, "old daemon")
+			if info, err := getInfo(sock); err != nil || info.PID != cur.PID {
+				t.Fatalf("after the old daemon exited: %+v %v, want pid %d on %s", info, err, cur.PID, sock)
+			}
+		})
+	}
+}
+
+// T-105: a daemon whose board is deleted exits within a tick (at most 2 s)
+// though its idle exit is a minute away, answers a connection with
+// errBoardGone, and removes its socket.
+func TestLocalDaemonExitsWhenBoardGone(t *testing.T) {
+	for _, long := range []bool{false, true} {
+		t.Run(fmt.Sprintf("long=%v", long), func(t *testing.T) {
+			localEnv(t)
+			t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+			repo := newRepo(t, "")
+			if long {
+				repo = longRepo(t)
+			}
+			db := boardDB(repo)
+			sock := sockPath(db)
+			t.Cleanup(func() { stopDaemon(db) })
+			qtIn(t, repo, nil, "", "init", "--yes").ok(t, "init")
+			info, err := getInfo(sock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.RemoveAll(filepath.Join(repo, boardDir)); err != nil {
+				t.Fatal(err)
+			}
+			if long {
+				// Its socket survives in the runtime dir: the next
+				// connection hears that the board is gone.
+				if _, err := getInfo(sock); !errors.Is(err, errBoardGone) {
+					t.Fatalf("getInfo after rm: %v", err)
+				}
+			}
+			waitExit(t, info.PID, "after rm -rf .qt")
+			if _, err := os.Lstat(sock); !os.IsNotExist(err) {
+				t.Fatalf("socket left behind: %v", err)
+			}
+		})
+	}
+}
+
+// T-105, T-98: a qt init that fails, whether creating the project or
+// starting the daemon, leaves no .qt/ behind, so a retry starts over
+// instead of finding a half-made board.
+func TestLocalFailedInitCleansUp(t *testing.T) {
+	localEnv(t)
+	repo := newRepo(t, "")
+	if r := qtIn(t, repo, nil, "", "init", "--yes", "--prefix", "bad prefix"); r.code == 0 || !strings.Contains(r.err, "creating project") {
+		t.Fatalf("init with a bad prefix: %+v", r)
+	}
+	if _, err := os.Lstat(filepath.Join(repo, boardDir)); !os.IsNotExist(err) {
+		t.Fatalf(".qt/ left behind after a failed project: %v", err)
+	}
+
+	// The daemon can't bind: its runtime-dir socket path is too long too.
+	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(t.TempDir(), strings.Repeat("r", 120)))
+	long := longRepo(t)
+	for _, try := range []string{"init", "init again"} {
+		r := qtIn(t, long, nil, "", "init", "--yes")
+		if r.code == 0 || !strings.Contains(r.err, "bind") {
+			t.Fatalf("%s: %+v", try, r)
+		}
+		if _, err := os.Lstat(filepath.Join(long, boardDir)); !os.IsNotExist(err) {
+			t.Fatalf("%s: .qt/ left behind after a daemon failure: %v", try, err)
+		}
+	}
+}
+
+// T-105: a .qt/ with a board's files but no db is an error, not a silent
+// fallback to the login; an empty .qt/, or one holding only other things
+// (make run's .qt/run), is no board, and --global still reaches the login.
+func TestLocalHalfBoard(t *testing.T) {
+	localEnv(t)
+	srvURL, tok := hostedEnv(t)
+	repo := newRepo(t, "")
+	qtIn(t, repo, nil, tok, "auth", "login", "--url", srvURL, "--token-stdin").ok(t, "login")
+	qt := filepath.Join(repo, boardDir)
+
+	if err := os.Mkdir(qt, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	qtIn(t, repo, nil, "", "me").ok(t, "me with an empty .qt/")
+	if err := os.Mkdir(filepath.Join(qt, "run"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	qtIn(t, repo, nil, "", "me").ok(t, "me with only .qt/run")
+
+	if err := os.WriteFile(filepath.Join(qt, "db.log"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := qtIn(t, repo, nil, "", "ls"); r.code == 0 || !strings.Contains(r.err, "no board in "+qt) || !strings.Contains(r.err, "run qt init, or remove") {
+		t.Fatalf("half board: %+v", r)
+	}
+	if r := qtIn(t, repo, nil, "", "--global", "me").ok(t, "--global me"); !strings.HasPrefix(r.out, "root (admin) ") {
+		t.Fatalf("--global: %s", r.out)
 	}
 }
 

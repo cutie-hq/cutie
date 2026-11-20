@@ -412,4 +412,10 @@ func TestLocalIgnoresRepoMapping(t *testing.T) {
 	if r := qtIn(t, other, nil, "", "ls").ok(t, "ls CRM"); !strings.Contains(r.out, "CRM-1") {
 		t.Fatalf("ls: %s", r.out)
 	}
+
+	// Not even a global config this qt can't read gets in the way.
+	if err := os.WriteFile(cfg, []byte(`{"version":99}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	qtIn(t, repo, nil, "", "ls").ok(t, "ls with an unreadable global config")
 }

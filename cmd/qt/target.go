@@ -57,15 +57,12 @@ var errNoBoard = errors.New("no quick-ticket board here: run qt init to create o
 //
 // Nothing found is errNoBoard.
 func resolveTarget() (*target, error) {
-	g, err := loadGlobal()
-	if err != nil {
-		return nil, err
-	}
 	envURL, envTok, envDB := os.Getenv("QT_URL"), os.Getenv("QT_TOKEN"), os.Getenv("QT_DB")
 	hostedEnv := envURL != "" || envTok != ""
+	via := ""
 	switch {
 	case globalFlag:
-		return hostedTarget(g, "--global")
+		via = "--global"
 	case envDB != "" && hostedEnv:
 		return nil, errors.New("QT_DB names a local board and QT_URL/QT_TOKEN a server: unset one")
 	case envDB != "":
@@ -78,15 +75,23 @@ func resolveTarget() (*target, error) {
 		}
 		return localTarget(db, "QT_DB")
 	case hostedEnv:
-		return hostedTarget(g, "QT_URL/QT_TOKEN")
+		via = "QT_URL/QT_TOKEN"
+	default:
+		if db, how, ok := findLocalDB(); ok {
+			return localTarget(db, how)
+		}
 	}
-	if db, how, ok := findLocalDB(); ok {
-		return localTarget(db, how)
+	g, err := loadGlobal()
+	if err != nil {
+		return nil, err
 	}
-	if g.login() != nil {
-		return hostedTarget(g, "global login")
+	if via == "" {
+		if g.login() == nil {
+			return nil, errNoBoard
+		}
+		via = "global login"
 	}
-	return nil, errNoBoard
+	return hostedTarget(g, via)
 }
 
 // localTarget is a local board and the actor to use on it. It has no

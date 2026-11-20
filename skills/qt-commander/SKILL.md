@@ -92,10 +92,11 @@ A team that wants QA visible adds an active status after review (e.g. `in_qa`).
   by hand. A lease only lapses if you're gone (the job dies with your session).
   Then the ticket stays, unleased, in the column it was in (the ready status,
   the Active column or a stage), and recovery picks it up (*Waiting*).
-- **Hand off between stages** in two calls (none when the next stage runs in the
-  same status, as QA does on a board without a QA status: keep the lease): `advance(T-n, to: "<next stage>")`
-  (it releases the lease), then claim it again from that stage. If that claim is
-  refused, someone else took the ticket in between: report it, don't fight over it.
+- **Hand off between stages** in one call (none when the next stage runs in the
+  same status, as QA does on a board without a QA status: keep the lease):
+  `advance(T-n, to: "<next stage>", hold: true)` moves the ticket and keeps your
+  lease in the new status, so no one can take it in between. If it's refused,
+  you no longer hold the ticket: report it, don't fight over it.
 - **Send work back** (changes requested, QA found what it couldn't fix, a red
   gate): comment why, then `advance(T-n, to: "<ready status>")`. The ticket is
   back in the queue and no longer yours.
@@ -185,9 +186,9 @@ Below, *the repo's instruction file* means the one your agents read
    - A good setup command installs what a fresh checkout lacks (gitignored
      dependencies, generated files), is idempotent and safe to rerun in an
      existing worktree, and is quiet on success, so its output means something.
-3. **Move it to the Active column** (skip with `none`): stop `watch.sh` if
-   it's running (*Waiting*), `advance(T-n, to: "<Active column>")`, then claim
-   it again there (*Leases*). Check the status the claim returns is the Active
+3. **Move it to the Active column** (skip with `none`):
+   `advance(T-n, to: "<Active column>", hold: true)` (*Leases*); `watch.sh`
+   keeps running. Check the status of the `lease` it returns is the Active
    column before you go on.
 4. **start** the impl worker (`impl-<id>`: the id lowercased without its
    dash, `impl-t12`, `impl-crm3`) **in its agent's real plan mode**, verified
@@ -296,8 +297,9 @@ and exits on the first of these with one line, then details, then
   that's your new `H`). A worker blocked at a gate is left out until you've
   answered it; the leases are still renewed, so a gate can wait on the human as
   long as it needs.
-- **Stop the running `watch.sh` before you advance, complete or release any
-  ticket**, then re-arm: it would report the lease you just gave up as lost.
+- **Stop the running `watch.sh` before you complete, release, or advance
+  without `hold`**, then re-arm: it would report the lease you just gave up
+  as lost. A hold-advance keeps your lease, so `watch.sh` keeps renewing it.
 - Don't loop on `wait_for_changes` from your own turns: each call costs a turn,
   and it can't see a plan gate.
 

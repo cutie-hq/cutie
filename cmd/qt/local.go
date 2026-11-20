@@ -127,6 +127,10 @@ func probe(sock string) *http.Client {
 	}}
 }
 
+// errBoardGone is a daemon whose board was deleted or replaced: it is
+// exiting, and the next daemon serves the new board.
+var errBoardGone = errors.New("the daemon's board was deleted or replaced")
+
 // getInfo asks the daemon on sock who it is.
 func getInfo(sock string) (*daemonInfo, error) {
 	res, err := probe(sock).Get("http://qt/local/info")
@@ -135,6 +139,9 @@ func getInfo(sock string) (*daemonInfo, error) {
 	}
 	defer res.Body.Close()
 	var info daemonInfo
+	if res.StatusCode == http.StatusGone {
+		return nil, errBoardGone
+	}
 	if res.StatusCode != 200 {
 		return nil, fmt.Errorf("%s answered /local/info with %s", sock, res.Status)
 	}
@@ -167,6 +174,17 @@ func ensureDaemon(db string, replace, create bool) error {
 			}
 			for time.Now().Before(deadline) {
 				if _, err := getInfo(sock); err != nil {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			child = nil
+			continue
+		case errors.Is(err, errBoardGone):
+			// It serves a deleted board and is exiting: wait until it has
+			// left the socket, then start ours.
+			for time.Now().Before(deadline) {
+				if _, err := getInfo(sock); !errors.Is(err, errBoardGone) {
 					break
 				}
 				time.Sleep(10 * time.Millisecond)
@@ -302,6 +320,20 @@ func serveLocal(ctx context.Context, db string, create bool, idle time.Duration)
 	if _, err := reg.Get(ctx, localWorkspace); err != nil {
 		return err
 	}
+	// The file this daemon serves: when db is deleted (rm -rf .qt) or
+	// replaced (a new qt init), the daemon exits, so the next client starts
+	// one for the board now at db.
+	served, err := os.Stat(db)
+	if err != nil {
+		return err
+	}
+	gone := func() bool {
+		fi, err := os.Stat(db)
+		if err != nil {
+			return errors.Is(err, os.ErrNotExist)
+		}
+		return !os.SameFile(served, fi)
+	}
 
 	blobs, err := blob.NewFS(blobDir(db))
 	if err != nil {
@@ -323,14 +355,38 @@ func serveLocal(ctx context.Context, db string, create bool, idle time.Duration)
 	})
 	mux.Handle("/", srv.LocalHandler(localWorkspace, fallbackActor()))
 	act := &activity{last: time.Now()}
+	inner := act.wrap(mux)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if gone() {
+			stopOnce.Do(func() { close(stop) })
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusGone)
+			io.WriteString(w, `{"error":{"code":"board_gone","message":"this daemon's board was deleted or replaced","hint":"run the command again"}}`+"\n")
+			return
+		}
+		inner.ServeHTTP(w, r)
+	})
 
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		return err
 	}
+	// Remove the socket at exit only while it is still ours: once the board
+	// is gone, the next daemon may have bound the same path.
+	ln.(*net.UnixListener).SetUnlinkOnClose(false)
+	ours, err := os.Lstat(sock)
+	if err != nil {
+		ln.Close()
+		return err
+	}
+	defer func() {
+		if fi, err := os.Lstat(sock); err == nil && os.SameFile(ours, fi) {
+			_ = os.Remove(sock)
+		}
+	}()
 	base, cancelBase := context.WithCancel(context.Background())
 	defer cancelBase()
-	hs := &http.Server{Handler: act.wrap(mux), ReadHeaderTimeout: 10 * time.Second,
+	hs := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second,
 		BaseContext: func(net.Listener) context.Context { return base }}
 	hs.RegisterOnShutdown(func() { time.AfterFunc(time.Second, cancelBase) })
 	errc := make(chan error, 1)
@@ -339,7 +395,8 @@ func serveLocal(ctx context.Context, db string, create bool, idle time.Duration)
 
 	sig, stopSig := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stopSig()
-	tick := time.NewTicker(min(max(idle/4, 10*time.Millisecond), 30*time.Second))
+	// At least every 2 s, so a daemon whose board is gone exits soon.
+	tick := time.NewTicker(min(max(idle/4, 10*time.Millisecond), 2*time.Second))
 	defer tick.Stop()
 	why := ""
 wait:
@@ -356,6 +413,10 @@ wait:
 			why = "listener failed"
 			break wait
 		case <-tick.C:
+			if gone() {
+				why = "board gone"
+				break wait
+			}
 			if act.idleFor() >= idle {
 				why = "idle"
 				break wait
@@ -365,7 +426,7 @@ wait:
 	log.Info("daemon stopping", "why", why)
 	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_ = hs.Shutdown(sctx) // closes the listener, which removes the socket
+	_ = hs.Shutdown(sctx) // closes the listener; the deferred check removes the socket
 	return nil
 }
 

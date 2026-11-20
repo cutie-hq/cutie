@@ -5,8 +5,8 @@
 # Run it as a background job of your agent harness (never `&`), one at a time,
 # re-armed after every wake. It watches three sources and exits on the first:
 #   board    `qt watch --hold`: outside comments on --ids, and renews the leases
-#            you hold on them (never claims). Until qt has --hold, this script
-#            renews them itself with `qt heartbeat`.
+#            you hold on them, each at half its ttl (never claims; exits 3 when
+#            one can't be renewed).
 #   workers  the backend's per-worker watcher, one per --worker. This script
 #            knows nothing about any backend beyond that contract:
 #              backends/<name>-phase-done.sh <agent> --worktree P --base SHA --max S
@@ -25,20 +25,18 @@
 #
 # usage: watch.sh --ids T-1,T-2 --since N [--exclude-actor me]
 #                 [--backend NAME --worker AGENT WORKTREE BASE...]
-#                 [--max 3600] [--renew 600]
+#                 [--max 3600]
 #
 # --ids      every ticket whose lease you hold (comments on them wake you too)
 # --since    your handled-through comment cursor H
 # --worker   a live worker: its agent name, worktree path and START sha
-# --renew    seconds between renewals; keep it well under the lease ttl
-#            (default 600 for qt-commander's 1800 s leases)
 # --max      quiet wake-up; long by default, since renewing no longer needs you
 #
 # Runs on bash 3.2 (macOS): no associative arrays, and every array that can be
 # empty expands as ${a[@]+"${a[@]}"}, since `set -u` rejects it before 4.4.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-ids=""; since=""; exclude=(); backend=""; max=3600; renew=600; workers=()
+ids=""; since=""; exclude=(); backend=""; max=3600; workers=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --ids) ids="$2"; shift 2 ;;
@@ -47,7 +45,6 @@ while [ $# -gt 0 ]; do
     --worker) workers+=("$2|$3|$4"); shift 4 ;;
     --backend) backend="$2"; shift 2 ;;
     --max) max="$2"; shift 2 ;;
-    --renew) renew="$2"; shift 2 ;;
     *) echo "ERROR unknown argument: $1"; exit 2 ;;
   esac
 done
@@ -68,29 +65,10 @@ trap cleanup EXIT
 trap 'exit 1' INT TERM
 done_line() { echo "next: --since $1"; }
 
-# board: comments, plus lease renewal (by qt itself when it has --hold)
-hold=(); qt watch --help 2>/dev/null | grep -q -- '--hold' && hold=(--hold)
-qt watch --ids "$ids" --types comment.added ${exclude[@]+"${exclude[@]}"} ${hold[@]+"${hold[@]}"} \
+# board: comments, plus renewing the leases on --ids (exit 3: one was lost)
+qt watch --ids "$ids" --types comment.added ${exclude[@]+"${exclude[@]}"} --hold \
   --once --timeout "$((max + 60))s" --since "$since" >"$tmp/board" 2>&1 &
 pids+=($!); board_pid=$!
-
-# interim renewal, until qt watch has --hold: renew now, then every --renew s.
-# Its stdout is not ours: a child holding our stdout keeps the harness job (or
-# a pipe) open after we exit. Its sleep dies with it, so nothing is orphaned.
-if [ ${#hold[@]} -eq 0 ]; then
-  (
-    sp=""; trap '[ -n "$sp" ] && kill "$sp" 2>/dev/null; exit 0' TERM
-    while :; do
-      for id in ${ids//,/ }; do
-        if ! out=$(qt heartbeat "$id" 2>&1); then
-          printf 'LEASE-LOST %s: %s\n' "$id" "${out#Error: }" >"$tmp/lease"; exit 0
-        fi
-      done
-      sleep "$renew" & sp=$!; wait "$sp"
-    done
-  ) >/dev/null 2>&1 &
-  pids+=($!)
-fi
 
 # workers: one backend watcher each, outliving --max so the clock decides
 wnames=(); wpids=()
@@ -102,17 +80,18 @@ done
 
 start=$(date +%s)
 while :; do
-  if [ -s "$tmp/lease" ]; then cat "$tmp/lease"; done_line "$since"; exit 0; fi
   if ! kill -0 "$board_pid" 2>/dev/null; then
     wait "$board_pid"; rc=$?
     next=$(grep -o 'next: --since [0-9]*' "$tmp/board" | tail -1 | grep -o '[0-9]*$')
     event=$(grep -v '^(next: --since' "$tmp/board" | grep -v '^[[:space:]]*$')
-    if [ -n "$event" ] && [ "$rc" -eq 0 ] && [ -n "$next" ]; then
+    if [ "$rc" -eq 3 ]; then
+      # qt printed "<id> lease lost: <why>"
+      printf 'LEASE-LOST %s\n' "$(printf '%s\n' "$event" | sed 's/ lease lost: /: /')"
+      done_line "${next:-$since}"
+    elif [ -n "$event" ] && [ "$rc" -eq 0 ] && [ -n "$next" ]; then
       printf 'COMMENT %s\n' "$event"; done_line "$next"
     elif [ "$rc" -eq 0 ] && [ -n "$next" ]; then
       echo "TIMEOUT: nothing for ${max}s; leases renewed"; done_line "$next"
-    elif grep -qi 'lease' "$tmp/board" && [ ${#hold[@]} -gt 0 ]; then
-      printf 'LEASE-LOST %s\n' "$event"; done_line "${next:-$since}"
     else
       printf 'ERROR board watch exited %s: %s\n' "$rc" "$event"; done_line "${next:-$since}"
     fi

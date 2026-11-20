@@ -813,7 +813,11 @@ draft above. Where they conflict, this section wins.
   and worktree shares a mapping; with no remote, its git common dir.
   Projects are chosen by prefix and never required: the repo's (or login's)
   project is the default for `new` and the filter for `claim`, `ls` and
-  `watch`, and `--all-projects` widens it. A branch named after a ticket
+  `watch`, and `--all-projects` widens it. A local board reads nothing from
+  the global config (T-99): the `repos` mapping and the login's default
+  project name projects on the login's server, so a local board has no
+  default project, `qt init --prefix` picks its ticket prefix, and
+  `qt config set project` refuses there (`--global` maps for the login). A branch named after a ticket
   (`t-65-…`) supplies the id to `get`, `claim`, `done`, `advance`,
   `release`, `heartbeat` and `comment`; `qt claim --next` (or any
   claim-next filter) claims the next ticket instead.

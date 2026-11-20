@@ -360,3 +360,56 @@ func TestIgnoreBoard(t *testing.T) {
 		t.Fatalf("already ignored: %q %v", p, err)
 	}
 }
+
+// A local board reads nothing from the global config: the repo's project
+// mapping is for the server login, so qt init's board works as it is, CLI
+// and qt mcp alike (T-99).
+func TestLocalIgnoresRepoMapping(t *testing.T) {
+	localEnv(t)
+	const remote = "git@git.example.com:team/crm.git"
+	cfg := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "qt", "config.json")
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg, []byte(`{"version":2,"repos":{"git.example.com/team/crm":{"project":"CRM"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	repo := newRepo(t, remote)
+	r := qtIn(t, repo, nil, "", "init", "--yes").ok(t, "init")
+	db := boardDB(repo)
+	t.Cleanup(func() { stopDaemon(db) })
+	if !strings.Contains(r.out, "(project Main, tickets T-1, T-2, ...)") {
+		t.Fatalf("init: %q", r.out)
+	}
+	if r := qtIn(t, repo, nil, "", "new", "first").ok(t, "new"); r.out != "created T-1\n" {
+		t.Fatalf("new: %q", r.out)
+	}
+	if r := qtIn(t, repo, nil, "", "ls").ok(t, "ls"); !strings.Contains(r.out, "T-1") {
+		t.Fatalf("ls: %s", r.out)
+	}
+	if r := qtIn(t, repo, nil, "", "config", "show").ok(t, "show"); !strings.Contains(r.out, "project  none (every project)\n") {
+		t.Fatalf("config show: %s", r.out)
+	}
+	p, _ := startQT(t, repo, nil, "mcp")
+	p.open()
+	p.send(rpcCall(2, "create_ticket", map[string]any{"title": "from mcp"}))
+	if line, text := p.recv(); !strings.Contains(text, `"id":"T-2"`) {
+		t.Fatalf("mcp create_ticket: %s", line)
+	}
+	if r := qtIn(t, repo, nil, "", "config", "set", "project", "CRM"); r.code == 0 || !strings.Contains(r.err, "a local board ignores the repo's project mapping") {
+		t.Fatalf("config set project on a local board: %+v", r)
+	}
+
+	// The same repo elsewhere, with the mapped prefix chosen by hand.
+	other := newRepo(t, remote)
+	qtIn(t, other, nil, "", "init", "--yes", "--prefix", "CRM").ok(t, "init --prefix CRM")
+	otherDB := boardDB(other)
+	t.Cleanup(func() { stopDaemon(otherDB) })
+	if r := qtIn(t, other, nil, "", "new", "x").ok(t, "new CRM"); r.out != "created CRM-1\n" {
+		t.Fatalf("new: %q", r.out)
+	}
+	if r := qtIn(t, other, nil, "", "ls").ok(t, "ls CRM"); !strings.Contains(r.out, "CRM-1") {
+		t.Fatalf("ls: %s", r.out)
+	}
+}

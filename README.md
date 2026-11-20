@@ -58,13 +58,15 @@ First match wins:
 1. `--global`: the server login (`qt auth login`), even inside a repo with a `.qt/db`;
 2. `QT_URL`/`QT_TOKEN` (a server) or `QT_DB` (a local board);
 3. a `.qt/db` found from the working directory up to the repo's top, then in the main checkout;
-4. the login, with the repo's project (`qt config set project`) or the login's default project;
+4. the login, with the repo's project (`qt config set project`) or the login's default project (a local board ignores both: they are for the login's server);
 5. nothing: in a terminal qt offers to create a local board; otherwise it says to run `qt init`.
 
 `qt config show` prints what it resolved and why. A project is never
 required: the repo's (or login's) project is the default for `qt new` and
 filters `qt claim`, `qt ls` and `qt watch`; `--project` overrides it and
-`--all-projects` widens it. On a branch named after a ticket
+`--all-projects` widens it. A local board reads nothing from the global
+config, so it has no default project; `qt init --prefix CRM` picks its ticket
+prefix. On a branch named after a ticket
 (`t-65-pinnable-labels`), `qt get`, `claim`, `done`, `advance`, `release`,
 `heartbeat` and `comment` take that ticket when no id is given (`qt claim
 --next` claims the next one instead).

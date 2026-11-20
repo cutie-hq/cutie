@@ -87,7 +87,7 @@ func main() {
 	root.PersistentFlags().BoolVar(&noReplica, "no-replica", false, "always read from the server (read-your-writes)")
 	root.PersistentFlags().BoolVar(&asJSON, "json", false, "print the server's JSON instead of text")
 	root.AddCommand(meCmd(), claimCmd(), getCmd(), lsCmd(), newCmd(), editCmd(),
-		transitionCmd("advance", "Hand off to the next status, or --to a named one (releases your lease)"),
+		transitionCmd("advance", "Hand off to the next status, or --to a named one (releases your lease; --hold keeps it)"),
 		transitionCmd("done", "Complete a ticket; prints what it unblocked"),
 		releaseCmd(), heartbeatCmd(), commentCmd(), rmCmd(), planCmd(), watchCmd(), batchCmd(),
 		simpleGet("labels", "/v1/labels", "List labels with usage counts", as(labelsText)),
@@ -419,19 +419,28 @@ func editCmd() *cobra.Command {
 func transitionCmd(use, short string) *cobra.Command {
 	path := map[string]string{"advance": "advance", "done": "complete"}[use]
 	var to string
+	var hold bool
 	cmd := &cobra.Command{Use: use + " [id]", Short: short, Args: cobra.MaximumNArgs(1), RunE: func(_ *cobra.Command, a []string) error {
 		id, err := ticketArg(a)
 		if err != nil {
 			return err
 		}
 		var in any
-		if to != "" {
-			in = map[string]string{"to": to}
+		if to != "" || hold {
+			m := map[string]any{} // only what's set: a server without hold rejects the field
+			if to != "" {
+				m["to"] = to
+			}
+			if hold {
+				m["hold"] = true
+			}
+			in = m
 		}
 		return call(server(), "POST", "/v1/tickets/"+id+"/"+path, in, as(transitionText))
 	}}
 	if use == "advance" {
 		cmd.Flags().StringVar(&to, "to", "", "target status (default: the next one)")
+		cmd.Flags().BoolVar(&hold, "hold", false, "keep your lease in the new status (you must hold it)")
 	}
 	return cmd
 }

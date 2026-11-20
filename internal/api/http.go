@@ -660,7 +660,7 @@ func (s *Server) advance(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeWrite, idem(r), byID(r, func(tx *engine.Tx, n uint32) (any, error) {
-		return tx.Advance(n, in.To, v)
+		return tx.Advance(n, in.To, v, in.Hold)
 	}))
 	if err != nil {
 		return err

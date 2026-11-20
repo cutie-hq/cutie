@@ -149,7 +149,7 @@ func (s *Server) routes() []route {
 		{
 			Method: "POST", Path: "/v1/tickets/{id}/advance", Handler: s.advance, Scope: model.ScopeWrite, Idempotent: true, IfMatch: true,
 			Tag: "tickets", ID: "advance", Summary: "Move to the next (or a named) status",
-			Desc: "Hands the ticket to the next status queue in position order (e.g. impl → review), or to the status named in `to`, and releases the lease. Claiming never moves a ticket; advance is how a stage hands off.",
+			Desc: "Hands the ticket to the next status queue in position order (e.g. impl → review), or to the status named in `to`, and releases the lease; with `hold` the caller, who must hold the lease, keeps it in the new status (the response carries it). Claiming never moves a ticket; advance is how a stage hands off.",
 			Body: advanceReq{}, Resp: engine.WriteResult{},
 		},
 		{
@@ -337,6 +337,7 @@ type transitionReq struct {
 
 type advanceReq struct {
 	To        string  `json:"to,omitempty" jsonschema:"target status (default: the next status in order); transitions are open, so any status works"`
+	Hold      bool    `json:"hold,omitempty" jsonschema:"keep your lease in the new status, in the same transaction (you must hold it); default: the move releases it"`
 	IfVersion *uint64 `json:"if_version,omitempty" jsonschema:"compare-and-set: fail with version_conflict unless the ticket is at this version"`
 }
 

@@ -127,6 +127,11 @@ func TestCLIOutput(t *testing.T) {
 	if r := run("edit", dep, "--assignee", "bob"); r.out != dep+" unchanged (v2)\n" {
 		t.Errorf("no-op edit: %q", r.out)
 	}
+	held := newTicket()
+	run("claim", held)
+	if r := run("advance", held, "--to", "in_review", "--hold"); !regexp.MustCompile(`^` + held + ` → in_review \(v2\)\nheld by \S+ in in_review until \d\d:\d\d:\d\d\n$`).MatchString(r.out) {
+		t.Errorf("advance --hold: %q", r.out)
+	}
 	if r := run("done", dep); r.out != dep+" → done (v3)\nunblocked: "+blocked+"\n" {
 		t.Errorf("done: %q", r.out)
 	}

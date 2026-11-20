@@ -366,7 +366,7 @@ func TestLeaseRulesAndExpiry(t *testing.T) {
 		t.Fatalf("bob should reclaim expired %s, got %+v", a, got)
 	}
 	// Status change releases the lease and the ticket joins the next queue.
-	must(do(t, tn, bob, func(tx *Tx) (*WriteResult, error) { return tx.Advance(n(a), "", nil) }))
+	must(do(t, tn, bob, func(tx *Tx) (*WriteResult, error) { return tx.Advance(n(a), "", nil, false) }))
 	got = claim(t, tn, alice, ClaimInput{Status: "in_progress"})
 	if got == nil || got.ID != a {
 		t.Fatalf("alice should claim %s from in_progress, got %+v", a, got)

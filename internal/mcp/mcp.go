@@ -115,7 +115,7 @@ func newServer(ctx context.Context, svc *api.Service, a model.Actor, project str
 	add(server, &sdk.Tool{Name: "heartbeat", Description: "Extend your lease on a ticket by its own length (the ttl it was claimed with)."}, s.heartbeat)
 	add(server, &sdk.Tool{Name: "release", Description: "Give up your lease without changing status."}, s.release)
 	add(server, &sdk.Tool{Name: "complete", Description: "Mark a ticket done. Returns tickets that just became unblocked."}, s.complete)
-	add(server, &sdk.Tool{Name: "advance", Description: "Hand a ticket to the next stage: the next status in order, or the one named in to (e.g. to: \"in_review\"). Releases your lease so that stage can claim it. Returns tickets that just became unblocked."}, s.advance)
+	add(server, &sdk.Tool{Name: "advance", Description: "Hand a ticket to the next stage: the next status in order, or the one named in to (e.g. to: \"in_review\"). Releases your lease so that stage can claim it; hold: true keeps your lease in the new status instead (to move a ticket you go on working). Returns tickets that just became unblocked."}, s.advance)
 	add(server, &sdk.Tool{Name: "get_ticket", Description: "Read one ticket. Default fields are a summary; use fields \"all\", \"+body\", \"+comments\", etc.", Annotations: ro}, s.get)
 	add(server, &sdk.Tool{Name: "query_tickets", Description: "Filter tickets. All clauses are ANDed; label \"key:*\" matches any value." + vocab, Annotations: ro}, s.query)
 	add(server, &sdk.Tool{Name: "create_ticket", Description: "Create one ticket. For several related tickets use batch." + vocab}, s.create)
@@ -147,7 +147,7 @@ const batchDesc = `Apply several operations atomically (all or nothing). ops is 
   {"op":"update","id":"AUTH-12" or "$a", ...update fields...}
   {"op":"comment","id":"...","body":"..."}
   {"op":"complete"|"release","id":"..."}
-  {"op":"advance","id":"...","to":"in_review"}   (to is optional; default: the next status)
+  {"op":"advance","id":"...","to":"in_review"}   (to is optional; default: the next status; "hold":true keeps your lease)
 Refs ($name) defined by a create can be used as id, parent or depends_on in later ops.`
 
 // defaultProject sets the session's default project from the client's
@@ -317,11 +317,12 @@ func (s *srv) complete(ctx context.Context, in transitionIn) (any, error) {
 type advanceIn struct {
 	ID        string  `json:"id" jsonschema:"ticket id"`
 	To        string  `json:"to,omitempty" jsonschema:"target status, e.g. in_review (default: the next status in order)"`
+	Hold      bool    `json:"hold,omitempty" jsonschema:"keep your lease in the new status instead of releasing it (you must hold it)"`
 	IfVersion *uint64 `json:"if_version,omitempty" jsonschema:"fail if the ticket is not at this version"`
 }
 
 func (s *srv) advance(ctx context.Context, in advanceIn) (any, error) {
-	return s.write(ctx, "", model.ScopeWrite, byID(in.ID, func(tx *engine.Tx, n uint32) (any, error) { return tx.Advance(n, in.To, in.IfVersion) }))
+	return s.write(ctx, "", model.ScopeWrite, byID(in.ID, func(tx *engine.Tx, n uint32) (any, error) { return tx.Advance(n, in.To, in.IfVersion, in.Hold) }))
 }
 
 type getIn struct {

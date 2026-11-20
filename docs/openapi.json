@@ -1348,7 +1348,7 @@
       "post": {
         "operationId": "advance",
         "summary": "Move to the next (or a named) status",
-        "description": "Hands the ticket to the next status queue in position order (e.g. impl → review), or to the status named in `to`, and releases the lease. Claiming never moves a ticket; advance is how a stage hands off.\n\nRequires `write` scope.",
+        "description": "Hands the ticket to the next status queue in position order (e.g. impl → review), or to the status named in `to`, and releases the lease; with `hold` the caller, who must hold the lease, keeps it in the new status (the response carries it). Claiming never moves a ticket; advance is how a stage hands off.\n\nRequires `write` scope.",
         "tags": [
           "tickets"
         ],
@@ -2046,6 +2046,10 @@
             "type": "string",
             "description": "target status (default: the next status in order); transitions are open, so any status works"
           },
+          "hold": {
+            "type": "boolean",
+            "description": "keep your lease in the new status, in the same transaction (you must hold it); default: the move releases it"
+          },
           "if_version": {
             "type": "integer",
             "description": "compare-and-set: fail with version_conflict unless the ticket is at this version",
@@ -2070,6 +2074,10 @@
           "to": {
             "type": "string",
             "description": "target status (default: the next status in order)"
+          },
+          "hold": {
+            "type": "boolean",
+            "description": "keep your lease in the new status (you must hold it); default: the move releases it"
           }
         },
         "required": [
@@ -3809,6 +3817,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "lease": {
+            "$ref": "#/components/schemas/Lease",
+            "description": "advance with hold: the lease you kept, in the new status"
           }
         },
         "required": [

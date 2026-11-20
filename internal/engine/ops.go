@@ -87,6 +87,7 @@ type WriteResult struct {
 	Version   uint64         `json:"version"`
 	Changed   map[string]any `json:"changed,omitempty" jsonschema:"fields this write changed, with the values the server derived or normalised; title, body and meta are stored as sent and appear as true"`
 	Unblocked []string       `json:"unblocked,omitempty"`
+	Lease     *LeaseView     `json:"lease,omitempty" jsonschema:"advance with hold: the lease you kept, in the new status"`
 }
 
 type ClaimResult struct {
@@ -595,27 +596,73 @@ func (tx *Tx) Complete(n uint32, ifVersion *uint64) (*WriteResult, error) {
 // (category, position) order, skipping cancelled-category statuses.
 // Transitions are open: to may be any status, backwards included; moving to
 // the current status is a no-op.
-func (tx *Tx) Advance(n uint32, to string, ifVersion *uint64) (*WriteResult, error) {
+//
+// A move releases the lease, unless hold is set: then the caller, who must
+// hold the lease, keeps it in the new status with the same length, in the
+// same transaction, so the ticket is never claimable in between (T-77).
+func (tx *Tx) Advance(n uint32, to string, ifVersion *uint64, hold bool) (*WriteResult, error) {
 	s := tx.s
 	t, err := tx.mustTicket(n)
 	if err != nil {
 		return nil, err
 	}
-	if to != "" {
-		st, err := s.lookupStatus(to)
-		if err != nil {
+	var st model.Status
+	found := to != ""
+	if found {
+		if st, err = s.lookupStatus(to); err != nil {
 			return nil, err
 		}
-		return tx.moveTo(n, st, ifVersion)
-	}
-	i := slices.Index(s.order, t.StatusID)
-	for j := i + 1; j < len(s.order); j++ {
-		if st := s.statuses[s.order[j]]; st.Category != model.Cancelled {
-			return tx.moveTo(n, st, ifVersion)
+	} else {
+		i := slices.Index(s.order, t.StatusID)
+		for j := i + 1; j < len(s.order); j++ {
+			if c := s.statuses[s.order[j]]; c.Category != model.Cancelled {
+				st, found = c, true
+				break
+			}
+		}
+		if !found {
+			return nil, model.Invalid("%s is already in its final status (%s)", tx.s.id(n), s.statusName(t.StatusID)).
+				WithHint("name a target status with to")
 		}
 	}
-	return nil, model.Invalid("%s is already in its final status (%s)", tx.s.id(n), s.statusName(t.StatusID)).
-		WithHint("name a target status with to")
+	if !hold {
+		return tx.moveTo(n, st, ifVersion)
+	}
+	l, err := tx.heldBy(n)
+	if err != nil {
+		return nil, err
+	}
+	if c := st.Category; c == model.Done || c == model.Cancelled {
+		return nil, model.Invalid("%s can't be held in %s: it's finished", tx.s.id(n), st.Name).
+			WithHint("advance without hold, or use complete")
+	}
+	ttl := leaseLength(l)
+	res, err := tx.moveTo(n, st, ifVersion)
+	if err != nil {
+		return nil, err
+	}
+	if s.leases[n] == nil { // moved: the status change released it
+		tx.lease(n, st.ID, ttl)
+	}
+	nl := s.leases[n]
+	res.Lease = &LeaseView{Holder: nl.Holder, Status: s.statusName(nl.StatusID), ExpiresAt: nl.ExpiresAt}
+	return res, nil
+}
+
+// heldBy returns n's lease if the caller holds it. Unlike leaseFor there is
+// no admin override: holding keeps your own lease, never takes another's.
+func (tx *Tx) heldBy(n uint32) (*model.Lease, error) {
+	id := tx.s.id(n)
+	l := tx.s.leases[n]
+	if l == nil {
+		return nil, model.Invalid("%s has no active lease", id).WithHint("you don't hold " + id + "; claim it instead")
+	}
+	if l.Holder != tx.actor.Name {
+		return nil, model.Errf(model.CodeLeaseHeld, "%s is leased by %s", id, l.Holder).
+			With("holder", l.Holder).With("expires_at", l.ExpiresAt).
+			WithHint("you don't hold " + id + "; claim it instead")
+	}
+	return l, nil
 }
 
 // --- leases ---------------------------------------------------------------

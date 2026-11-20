@@ -444,7 +444,7 @@ export interface paths {
         put?: never;
         /**
          * Move to the next (or a named) status
-         * @description Hands the ticket to the next status queue in position order (e.g. impl → review), or to the status named in `to`, and releases the lease. Claiming never moves a ticket; advance is how a stage hands off.
+         * @description Hands the ticket to the next status queue in position order (e.g. impl → review), or to the status named in `to`, and releases the lease; with `hold` the caller, who must hold the lease, keeps it in the new status (the response carries it). Claiming never moves a ticket; advance is how a stage hands off.
          *
          *     Requires `write` scope.
          */
@@ -708,6 +708,8 @@ export interface components {
         AdvanceRequest: {
             /** @description target status (default: the next status in order); transitions are open, so any status works */
             to?: string;
+            /** @description keep your lease in the new status, in the same transaction (you must hold it); default: the move releases it */
+            hold?: boolean;
             /** @description compare-and-set: fail with version_conflict unless the ticket is at this version */
             if_version?: number;
         };
@@ -721,6 +723,8 @@ export interface components {
             id: string;
             /** @description target status (default: the next status in order) */
             to?: string;
+            /** @description keep your lease in the new status (you must hold it); default: the move releases it */
+            hold?: boolean;
         };
         BatchCommentOp: {
             /**
@@ -1182,6 +1186,8 @@ export interface components {
                 [key: string]: unknown;
             };
             unblocked?: string[];
+            /** @description advance with hold: the lease you kept, in the new status */
+            lease?: components["schemas"]["Lease"];
         };
         WsFrame: {
             /** @enum {string} */

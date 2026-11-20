@@ -99,9 +99,19 @@ func main() {
 		syncCmd(), skillCmd(), authCmd(), configCmd(), initCmd(), mcpCmd())
 	root.AddCommand(serverCmds()...)
 	if err := root.Execute(); err != nil {
+		var x exitError
+		if errors.As(err, &x) {
+			os.Exit(x.code)
+		}
 		os.Exit(1)
 	}
 }
+
+// exitError ends qt with its own exit code. The command has already said why,
+// so it sets SilenceErrors before returning one.
+type exitError struct{ code int }
+
+func (e exitError) Error() string { return fmt.Sprintf("exit status %d", e.code) }
 
 func printJSON(raw json.RawMessage) error {
 	var v any

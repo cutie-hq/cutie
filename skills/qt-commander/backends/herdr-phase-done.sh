@@ -8,7 +8,7 @@
 #   - `done`/`idle` also show between turns while a background shell (a test
 #     run, a dev server start) is still going, so one sample fires early.
 #   - Herdr reports Claude's plan dialog ("Would you like to proceed?") as
-#     `idle`, not `blocked`, so the pane itself is checked for a gate.
+#     `idle` or `done`, not `blocked`, so the pane itself is checked for a gate.
 #   - a single `blocked` sample can be stale, taken the instant a gate closed.
 #   - a watcher must never die silently: on --max it says TIMEOUT so you re-arm.
 #
@@ -68,7 +68,32 @@ except Exception: print('unknown'); sys.exit()
 a = [x for x in agents if x.get('name') == sys.argv[1]]
 print(a[0]['agent_status'] if a else 'gone')" "$agent" 2>/dev/null || echo unknown
 }
-recent() { herdr agent read "$agent" --source recent --lines "$1" 2>/dev/null; }
+# kind prints the agent's kind (claude, opencode), or nothing.
+kind() {
+  herdr agent list 2>/dev/null | python3 -c "
+import sys, json
+a = [x for x in json.load(sys.stdin)['result']['agents'] if x.get('name') == sys.argv[1]]
+print(a[0].get('agent', '') if a else '')" "$agent" 2>/dev/null
+}
+# opencode_reply prints an OpenCode worker's last reply from its session (the
+# newest titled with the agent's name in --worktree, else the newest there).
+# Its screen can't stand in: the TUI draws a sidebar on the transcript's rows.
+opencode_reply() {
+  local ses
+  ses=$(opencode api get /api/session 2>/dev/null | python3 -c "
+import sys, json
+s = [x for x in json.load(sys.stdin)['data'] if x.get('location', {}).get('directory') == sys.argv[2]]
+s = [x for x in s if x.get('title') == sys.argv[1]] or s
+print(s[0]['id'] if s else '')" "$agent" "$wt" 2>/dev/null)
+  [ -n "$ses" ] || return 1
+  opencode api get "/api/session/$ses/message" 2>/dev/null | python3 -c "
+import sys, json
+for m in json.load(sys.stdin)['data']:
+    if m.get('type') != 'assistant': continue
+    t = '\n'.join(p.get('text', '') for p in m.get('content', []) if p.get('type') == 'text').strip()
+    if t: print(t); break" 2>/dev/null
+}
+recent() { herdr agent read "$agent" --source recent-unwrapped --lines "$1" 2>/dev/null; }
 visible() { herdr agent read "$agent" --source visible 2>/dev/null; }
 # bottom N non-blank lines of a screen
 bottom() { grep -v -E '^[[:space:]│]*$' | tail -"$1"; }
@@ -83,8 +108,15 @@ details() {
     echo "uncommitted:"
     git -C "$wt" status --short 2>/dev/null | head -20
   fi
-  echo "--- last $report lines of $agent"
-  recent "$report" | grep -v -E '^[[:space:]│]*$'
+  local reply=""
+  [ -n "$wt" ] && [ "$(kind)" = opencode ] && reply=$(opencode_reply)
+  if [ -n "$reply" ]; then
+    echo "--- $agent's last reply (from its OpenCode session; last $report lines)"
+    printf '%s\n' "$reply" | tail -"$report"
+  else
+    echo "--- last $report lines of $agent"
+    recent "$report" | grep -v -E '^[[:space:]│]*$'
+  fi
 }
 
 start=$(date +%s); gated=0; gone=0; unknown=0; prev=""
@@ -109,7 +141,7 @@ while :; do
       gated=$((gated + 1)); since=""; shell_since=""
       if [ "$gated" -ge 2 ]; then
         echo "BLOCKED: $agent is at a gate (herdr status: $st)"
-        printf '%s\n' "$screen" | bottom 40
+        printf '%s\n' "$screen" | bottom 80
         exit 0
       fi
     else

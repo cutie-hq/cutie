@@ -29,9 +29,11 @@ Launch args, after the backend's `--`:
 ## gates
 
 - **Plan dialog** (impl's plan gate): the plan is in a plan file the dialog
-  names. Option 1 approves and continues in auto mode: that is the move from
-  planning to building. To approve with changes, send `esc`, then send the
-  feedback as a prompt; the agent revises and shows the dialog again.
+  names. A long plan scrolls inside the dialog (a `↓` marker), so the screen,
+  and the watcher's `BLOCKED` output, show only part of it: read the file.
+  Option 1 approves and continues in auto mode: that is the move from planning
+  to building. Send the key `1`. To approve with changes, send `esc`, then send
+  the feedback as a prompt; the agent revises and shows the dialog again.
 - **Question form:** a tab bar of questions plus a Submit tab. `left`/`right`
   switch tabs, `up`/`down` move, `enter` selects. It offers Submit while
   questions are still unanswered, so read the screen after each key. Report
@@ -40,8 +42,8 @@ Launch args, after the backend's `--`:
   unexpected goes to the human.
 - **Ghost text** (predicted input shown in the box) looks like typing but isn't.
   Ignore it.
-- A backend that reads status may see the plan dialog as `idle`, not `blocked`;
-  Herdr's watcher also matches it on screen.
+- A backend that reads status may see the plan dialog as `idle` or `done`, not
+  `blocked`; Herdr's watcher also matches it on screen.
 
 ## stop
 

@@ -32,6 +32,8 @@ herdr worktree create --cwd "$(git rev-parse --show-toplevel)" --branch t-12-slu
 # .result.worktree.path          → the worktree path; use it, never guess one
 ```
 
+- **A new branch** tracks `--base`, so `git status` reads "ahead N" against it:
+  run `git -C <path> branch --unset-upstream` (`git push -u` sets the real one).
 - **An existing branch** is checked out where it is, and `--base` is ignored. Read
   `git -C <path> log --oneline -1` before dispatching.
 - One tab per stage, labelled with the stage. `worktree create` labels the root
@@ -87,7 +89,7 @@ clock) and prefixes its line with `WORKER <agent>`; run it directly only in the
 no-`qt`-CLI fallback, with `--max 840` so you wake to heartbeat. It samples every 5 s and counts a
 worker at rest when it is `done`/`idle` with no gate on screen, no running shell
 and an unchanged pane for 20 s (`--quiet`). Herdr reports some agents' gates as
-`idle`, not `blocked` (the adapter says which), so the script also looks for
+`idle` or `done`, not `blocked` (the adapter says which), so the script also looks for
 gate prompts at the bottom of the screen.
 
 | Outcome | Meaning | Do |
@@ -131,8 +133,15 @@ committing on a branch that has moved on.
 
 ## teardown
 
-Exit the workers and check `git status --short`. Then run `herdr worktree remove`
-while one tab is still open: if the last tab closes first, the workspace goes and
-the worktree stays on disk (finish with `git worktree remove <path>`). Never
+Exit the workers and check `git status --short`. Then, while one tab is still
+open, run:
+
+```bash
+herdr worktree remove --workspace <the ticket's workspace_id>
+```
+
+It removes the worktree and closes the workspace with its last tab. If the last
+tab closes first, the workspace goes and the worktree stays on disk (finish with
+`git worktree remove <path>`). Never
 `--force` past files you didn't create. Removing a worktree whose commits exist
 nowhere else discards work; ask first.

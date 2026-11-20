@@ -67,9 +67,9 @@ From `describe_workspace`:
 
 - **Ready status** (e.g. `todo`): the implementation queue.
 - **Active column** (team rule; default: the first active status with no stage
-  skill, e.g. `in_progress`): where implementation happens. After claiming from
-  ready, advance into it and claim it again there, so the board shows the ticket
-  in progress. With `none` (or no such status), the ticket stays in ready and
+  skill, e.g. `in_progress`): where implementation happens. You move each ticket
+  there before its impl worker starts (*Per ticket*, step 3), so the board shows
+  it in progress. With `none` (or no such status), the ticket stays in ready and
   your lease shows the work.
 - **Stages**: active statuses that match a stage skill (e.g. `in_review`,
   `in_qa`). Any other active status is skipped by hand-offs.
@@ -146,7 +146,7 @@ Below, *the repo's instruction file* means the one your agents read
 
 ## 1. Intake
 
-- `get_plan` for the picked ids. Order them by `depends_on`. A dependency outside
+- `get_plan(id)` for each picked id (it takes one). Order them by `depends_on`. A dependency outside
   the pick that isn't done: **report it**, don't skip silently. A container (open
   children): list its claimable children and ask.
 - `get_ticket` each, `fields: "+body,+comments"`. A ticket with no clear "Done
@@ -185,11 +185,15 @@ Below, *the repo's instruction file* means the one your agents read
    - A good setup command installs what a fresh checkout lacks (gitignored
      dependencies, generated files), is idempotent and safe to rerun in an
      existing worktree, and is quiet on success, so its output means something.
-3. **start** the impl worker (`impl-<id>`: the id lowercased without its
+3. **Move it to the Active column** (skip with `none`): stop `watch.sh` if
+   it's running (*Waiting*), `advance(T-n, to: "<Active column>")`, then claim
+   it again there (*Leases*). Check the status the claim returns is the Active
+   column before you go on.
+4. **start** the impl worker (`impl-<id>`: the id lowercased without its
    dash, `impl-t12`, `impl-crm3`) **in its agent's real plan mode**, verified
    as the adapter says: "plan first" in a brief is not a gate. **send** its
    brief (below), and re-arm `watch.sh` with it as a `--worker` (*Waiting*).
-4. **Plan gate.** When it blocks at the plan gate, read the plan it presents (a
+5. **Plan gate.** When it blocks at the plan gate, read the plan it presents (a
    plan file it names, or the plan in the gate itself), **and open the files it
    touches**. Then surface to the human: what the plan gets
    wrong about the code, what it leaves undecided, what it doesn't know from the
@@ -213,10 +217,11 @@ ticket) and check its commits are on the branch. Then you decide:
 - **Stage failed** (review hit its cap with 🔴 open, QA found breakage it couldn't
   fix): send it back (*Leases*), **stop** the worker, tear down, and report.
 
-- Review brief: `/qt-review-loop T-n <START>`. Start the review worker at the
-  Review setting. It is fresh against the implementation (it never saw it being
+- Review brief: `/qt-review-loop T-n <START>`. Start the review worker
+  (`rev-<id>`, `rev-t12`) at the Review setting. It is fresh against the implementation (it never saw it being
   built) and runs the whole loop, reviews and fixes, in its own session.
-- QA brief: `/qt-qa T-n`, BASE = `START`. Provenance only; never your hunches
+- QA brief: `/qt-qa T-n`, BASE = `START`, to a worker named `qa-<id>`
+  (`qa-t12`) at the QA setting. Provenance only; never your hunches
   about where bugs are. QA's own fixes are small and come with a test; your
   terminal gate checks them.
 
@@ -229,7 +234,8 @@ A worker starts with zero context. Every brief carries:
   heartbeat, advance, complete or release it. Comment on the ticket yourself:
   any decision, blocker or spec change the next stage must know, as it happens,
   and one outcome comment when your stage is done. Then report: passed, or
-  failed and why."**;
+  failed and why. (The approved plan is already on the ticket: I post it, so
+  you don't.)"**;
 - "If your change overlaps another active ticket, comment on that ticket
   yourself (the quick-ticket skill's step 4) and mention it in your report.";
 - the worktree path, the branch and **`START`** (literal SHA);
@@ -358,7 +364,7 @@ Per ticket, after the last stage reports:
    worker, never resolve by taking one side wholesale), re-run the fast checks,
    `git push -u origin <branch>`, and open the merge request the repo's way (one
    already open for the branch, as after pairing, updates with the push).
-4. `complete(T-n)` with **one** close-out comment holding only what no worker
+4. `add_comment` once, then `complete(T-n)`. The comment holds only what no worker
    knows: the merge request, what your terminal gate ran (with counts), and
    anything left open. The workers' own comments already carry their commits,
    findings, 🔧 and 📋; don't restate them.

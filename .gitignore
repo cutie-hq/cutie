@@ -1,5 +1,6 @@
 bin/
 data/
+.qt/
 *.db
 *.db-wal
 *.db-shm

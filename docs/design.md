@@ -699,17 +699,17 @@ draft above. Where they conflict, this section wins.
   with a date. A `qt claim <ids>` that can't lease them all leases none,
   prints why for each, and still exits 0, as before.
 - **A local board is the server behind a Unix socket** (T-69). `qt init`
-  puts a `qt.db` next to the main checkout's `.git` (gitignored with one
-  `qt.db*` line), so a repo needs no server, login or token. Several
+  puts a board in `.qt/` next to the main checkout's `.git` (gitignored with
+  one `.qt/` line), so a repo needs no server, login or token. Several
   processes share it (concurrent `qt` calls, one `qt mcp` per agent
   session), and opening the engine in each would break the single writer:
   atomic `claim_next`, `seq` and `version` would collide. So the first `qt`
   call starts `qt serve --db`, which serves the unchanged `api.Service`,
-  `/v1`, `/mcp` and watch hub on `qt.db.sock` (0600) and nothing on TCP;
+  `/v1`, `/mcp` and watch hub on `.qt/db.sock` (0600) and nothing on TCP;
   every later call and `qt mcp` goes through it, and the engine has no local
   mode. The only server hooks are a registry path option (one id → one
   file; any other id is not_found) and `api.Server.LocalHandler`.
-  - *Election:* an flock on `qt.db.lock`. A daemon that can't take it waits
+  - *Election:* an flock on `.qt/db.lock`. A daemon that can't take it waits
     while the holder starts or stops, and exits 0 once the socket answers.
     The winner removes a stale socket and opens the db at once, so
     migrations run once per daemon start, under the lock. A db newer than
@@ -718,7 +718,7 @@ draft above. Where they conflict, this section wins.
     workspace instead of running on it.
   - *Lifecycle:* the CLI asks `GET /local/info` (one ~0.1 ms socket round
     trip); no daemon → start one detached (`Setsid`, logging to
-    `qt.db.log`); another version → `POST /local/shutdown`, then start its
+    `.qt/db.log`); another version → `POST /local/shutdown`, then start its
     own. The socket client re-runs this on a failed dial and redials once,
     so streams and later calls survive the idle exit (15 min with nothing in
     flight, `QT_DAEMON_IDLE`). Only dials are retried: a request that
@@ -726,8 +726,20 @@ draft above. Where they conflict, this section wins.
     version: a long-lived session on an old binary and a newer CLI would
     otherwise replace each other's daemon on every call. Two CLIs of
     different versions still do, so keep one `qt` on the PATH.
-  - *Blobs:* the daemon opens `qt.db.blobs/` beside the db (see "Blob
-    store" below); `qt init` needs no extra ignore line for it.
+  - *Blobs:* the daemon opens `.qt/blobs/` (see "Blob store" below), which
+    the `.qt/` ignore line covers. A `--db`/`QT_DB` file with another name
+    than `db` keeps `<db>.blobs/`, so two boards in one directory never
+    share a blob store.
+  - *Files* (T-84): every local file lives in `.qt/` — `db`, `db-wal`,
+    `db-shm`, `db.sock`, `db.lock`, `db.log`, `blobs/`, and `make run`'s
+    and `make dev`'s workspaces (`run/`, `dev/`). The `qt.` prefix is gone
+    because the directory names the owner. When `.qt/db.sock` is too long
+    for a Unix socket (about 104 bytes), the socket goes in
+    `$XDG_RUNTIME_DIR/qt-<uid>/` (else the user cache dir) under a name
+    hashed from the db path, and never the shared temp dir while the user
+    has a home (world-writable, and a socket orphaned there isn't tied to
+    its board). There is no migration code: a pre-`.qt/`
+    `qt.db*` board is moved by hand and isn't detected.
   - *Identity:* no token; the socket's file mode is the boundary and every
     caller is an admin. The actor (lease holder, author, event actor) is
     `X-QT-As`, from `--as`, `QT_AS` or `$USER`, so `qt mcp --as impl-7`
@@ -742,13 +754,13 @@ draft above. Where they conflict, this section wins.
     over a shared file would need cross-process cache invalidation, and a
     socket round trip is noise next to process start-up.
 - **One resolution chain for the CLI and `qt mcp`** (T-69). First match:
-  `--global` (the login), `QT_URL`/`QT_TOKEN` or `QT_DB`, a `qt.db` found
+  `--global` (the login), `QT_URL`/`QT_TOKEN` or `QT_DB`, a `.qt/db` found
   upward from the working directory (a local file wins over the login), the
   login with the repo's project, the login with its default project; nothing
   → offer `qt init` in a terminal, else say to run it (`qt mcp` never
   creates a board). The walk stops at the work tree's top and then tries the
   main checkout (parent of `git rev-parse --git-common-dir`), so a linked
-  worktree uses the main checkout's board and a stray `~/qt.db` can't
+  worktree uses the main checkout's board and a stray `~/.qt/db` can't
   capture every repo. The login and repo mappings live in the user config
   (`logins` keyed by name with a default, `repos` keyed by identity; shaped
   for several logins, one used today), never in the repo. A repo's identity
@@ -1172,8 +1184,7 @@ draft above. Where they conflict, this section wins.
   caller (T-13). The default and only backend today is `blob.FS`:
   `<data>/blobs/<ws>/<sum[:2]>/<sum[2:]>`, opened by `qt serve` at startup
   (nothing to configure, no extra process or port). For a local board it is
-  `qt.db.blobs/` next to `qt.db`, which the existing `qt.db*` ignore line
-  already covers. A Put streams into `<ws>/.tmp-*`, fsyncs it, renames it
+  `.qt/blobs/`, which the `.qt/` ignore line already covers. A Put streams into `<ws>/.tmp-*`, fsyncs it, renames it
   into place and fsyncs the directory (always, whatever `--sync` says,
   because the referencing event commits after it), so a hash path only ever
   holds complete bytes; a crash leaves only a `.tmp-*` file. If the hash

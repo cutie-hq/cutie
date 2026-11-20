@@ -53,7 +53,7 @@ type Options struct {
 	Sync     store.Sync    // default full
 	// Path, when set, maps a workspace id to its database file instead of
 	// <data>/tenants/<id>.db; "" means no such workspace. A local daemon uses
-	// it to serve one qt.db and nothing else.
+	// it to serve one local board (.qt/db) and nothing else.
 	Path func(id string) string
 }
 

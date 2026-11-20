@@ -19,8 +19,8 @@ func initCmd() *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
 		Use:   "init",
-		Short: "Create a local board (qt.db) next to the repo: no server, no login",
-		Long: `Creates qt.db with the default statuses and one project, and adds qt.db* to the
+		Short: "Create a local board (.qt/) next to the repo: no server, no login",
+		Long: `Creates .qt/db with the default statuses and one project, and adds .qt/ to the
 .gitignore next to it. The default place is next to the main checkout's .git
 (a linked worktree uses its main checkout's board), else the current
 directory. qt then finds the board from anywhere in the repo and runs a small
@@ -34,7 +34,7 @@ daemon next to it that every qt process and qt mcp session shares.`,
 					return err
 				}
 			}
-			db, err := canonDB(filepath.Join(dir, dbName))
+			db, err := canonDB(boardDB(dir))
 			if err != nil {
 				return err
 			}
@@ -54,7 +54,7 @@ daemon next to it that every qt process and qt mcp session shares.`,
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&dir, "path", "", "directory for qt.db (default: next to the main checkout's .git, else here)")
+	f.StringVar(&dir, "path", "", "directory for the board's .qt/ (default: next to the main checkout's .git, else here)")
 	f.StringVar(&name, "name", "Main", "the project's name")
 	f.StringVar(&prefix, "prefix", "T", "the project's ticket id prefix (T-1, T-2, ...)")
 	f.BoolVarP(&yes, "yes", "y", false, "don't ask to confirm")
@@ -68,7 +68,7 @@ func offerInit(cmd *cobra.Command) (*target, error) {
 	if err != nil {
 		return nil, err
 	}
-	db, err := canonDB(filepath.Join(dir, dbName))
+	db, err := canonDB(boardDB(dir))
 	if err != nil {
 		return nil, err
 	}
@@ -112,12 +112,12 @@ func createBoard(out io.Writer, db, name, prefix string) error {
 		return fmt.Errorf("creating project %s: %w", prefix, err)
 	}
 	fmt.Fprintf(out, "Created %s (project %s, tickets %s-1, %s-2, ...)\n", db, name, strings.ToUpper(prefix), strings.ToUpper(prefix))
-	ignored, err := ignoreBoard(filepath.Dir(db))
+	ignored, err := ignoreBoard(filepath.Dir(filepath.Dir(db)))
 	if err != nil {
 		return fmt.Errorf("the board is ready, but .gitignore: %w", err)
 	}
 	if ignored != "" {
-		fmt.Fprintf(out, "Added qt.db* to %s\n", ignored)
+		fmt.Fprintf(out, "Added %s/ to %s\n", boardDir, ignored)
 	}
 	return nil
 }
@@ -136,19 +136,18 @@ func stopDaemon(db string) {
 	}
 }
 
-// boardFiles are the files a board keeps next to its .git: the db, its
-// WAL (which holds recent tickets), the daemon's files and the blobs.
-var boardFiles = []string{dbName, dbName + "-wal", dbName + "-shm", dbName + ".sock", dbName + ".lock", dbName + ".log", dbName + ".blobs"}
+// boardFiles are the files a board keeps in .qt/: the db, its WAL (which
+// holds recent tickets), the daemon's files and the blobs.
+var boardFiles = []string{dbName, dbName + "-wal", dbName + "-shm", dbName + ".sock", dbName + ".lock", dbName + ".log", "blobs/x"}
 
-// ignoreBoard appends qt.db* (the db, its -wal and -shm, the daemon's
-// .sock, .lock and .log, and the .blobs directory) to the .gitignore in dir, unless git already
-// ignores every one of them there or the line is present. It returns the
-// file it changed, or "".
+// ignoreBoard appends .qt/ (every board file) to the .gitignore in dir,
+// unless git already ignores every board file there or the line is
+// present. It returns the file it changed, or "".
 func ignoreBoard(dir string) (string, error) {
 	if _, ok := repoAt(dir); ok {
 		ignored := true
 		for _, f := range boardFiles {
-			if exec.Command("git", "-C", dir, "check-ignore", "-q", f).Run() != nil {
+			if exec.Command("git", "-C", dir, "check-ignore", "-q", boardDir+"/"+f).Run() != nil {
 				ignored = false
 				break
 			}
@@ -163,7 +162,7 @@ func ignoreBoard(dir string) (string, error) {
 		return "", err
 	}
 	for _, line := range strings.Split(string(b), "\n") {
-		if l := strings.TrimSpace(line); l == "qt.db*" || l == "/qt.db*" {
+		if l := strings.Trim(strings.TrimSpace(line), "/"); l == boardDir {
 			return "", nil
 		}
 	}
@@ -171,7 +170,7 @@ func ignoreBoard(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	line := "qt.db*\n"
+	line := boardDir + "/\n"
 	if len(b) > 0 && !strings.HasSuffix(string(b), "\n") {
 		line = "\n" + line
 	}

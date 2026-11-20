@@ -84,7 +84,7 @@ gofmt -l internal cmd
 make web          # build web/ into internal/ui/dist (embedded by qt)
 make release      # web + build: qt with the UI inside
 make dev          # qt serve + qtsim agents + Vite on :5180 (scripts/dev.sh)
-make run          # qt serve on a throwaway workspace (data/run); prints URL + admin token
+make run          # qt serve on a throwaway workspace (.qt/run); prints URL + admin token
 make openapi      # regenerate docs/openapi.json + web/src/lib/api/schema.d.ts
 make openapi-check  # fail if either generated file is stale
 
@@ -160,11 +160,11 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   no `Sec-Fetch-Site` on WS handshakes, so **proxies must preserve `Host`**
   (the Vite proxy deliberately has no `changeOrigin`).
 - `/v1/ws` re-authenticates before each batch/ping; revocation closes with 4401.
-- **Local boards** (`qt init`, a `qt.db` next to the repo) are served by a
+- **Local boards** (`qt init`, a `.qt/db` next to the repo) are served by a
   `qt serve --db` daemon on a Unix socket only: no token, admin scope, actor
   from `X-QT-As`. Only `api.Server.LocalHandler` reads that header; never
   give that handler to a TCP listener. One daemon per db (flock on
-  `qt.db.lock`) keeps the single writer across processes.
+  `.qt/db.lock`) keeps the single writer across processes.
 - MCP's `X-QT-Project` header (initialize request) sets a session's default
   project; it grants nothing.
 
@@ -249,7 +249,8 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   Record a new baseline (`EVALFLAGS=-update`) only when the change is
   meant to move the numbers, in the same branch. See `docs/design.md` §12
   ("Search eval").
-- Keep scratch data out of the repo: `data/` and `bin/` are gitignored; put
+- Keep scratch data out of the repo: `.qt/` (local boards, `make run`/`make dev`
+  workspaces) and `bin/` are gitignored; put
   throwaway workspaces in a temp dir.
 
 ## Landing changes

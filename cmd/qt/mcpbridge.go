@@ -30,7 +30,7 @@ func mcpCmd() *cobra.Command {
 		Long: `qt mcp is an MCP server on stdin/stdout for agents (e.g. claude mcp add
 quick-ticket -- qt mcp). It finds the board the way every qt command does:
 a local board through its daemon (no token; --as names this session's agent),
-else the global login's server with its token. The repo's project becomes the
+else the global login's server with its token and the repo's project as the
 session's default project. It never creates a board: run qt init first.`,
 		Args:              cobra.NoArgs,
 		PersistentPreRunE: func(*cobra.Command, []string) error { return nil },

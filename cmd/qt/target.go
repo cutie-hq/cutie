@@ -52,17 +52,17 @@ var errNoBoard = errors.New("no quick-ticket board here: run qt init to create o
 //  4. the repo's project mapping plus the global login;
 //  5. the global login with its default project.
 //
+// A local board reads nothing from the global config: the repos mapping and
+// the login's default project describe projects on the login's server.
+//
 // Nothing found is errNoBoard.
 func resolveTarget() (*target, error) {
-	g, err := loadGlobal()
-	if err != nil {
-		return nil, err
-	}
 	envURL, envTok, envDB := os.Getenv("QT_URL"), os.Getenv("QT_TOKEN"), os.Getenv("QT_DB")
 	hostedEnv := envURL != "" || envTok != ""
+	via := ""
 	switch {
 	case globalFlag:
-		return hostedTarget(g, "--global")
+		via = "--global"
 	case envDB != "" && hostedEnv:
 		return nil, errors.New("QT_DB names a local board and QT_URL/QT_TOKEN a server: unset one")
 	case envDB != "":
@@ -73,21 +73,30 @@ func resolveTarget() (*target, error) {
 		if _, err := os.Stat(db); err != nil {
 			return nil, fmt.Errorf("QT_DB=%s: no board there (qt init --path %s creates one)", envDB, filepath.Dir(db))
 		}
-		return localTarget(g, db, "QT_DB")
+		return localTarget(db, "QT_DB")
 	case hostedEnv:
-		return hostedTarget(g, "QT_URL/QT_TOKEN")
+		via = "QT_URL/QT_TOKEN"
+	default:
+		if db, how, ok := findLocalDB(); ok {
+			return localTarget(db, how)
+		}
 	}
-	if db, how, ok := findLocalDB(); ok {
-		return localTarget(g, db, how)
+	g, err := loadGlobal()
+	if err != nil {
+		return nil, err
 	}
-	if g.login() != nil {
-		return hostedTarget(g, "global login")
+	if via == "" {
+		if g.login() == nil {
+			return nil, errNoBoard
+		}
+		via = "global login"
 	}
-	return nil, errNoBoard
+	return hostedTarget(g, via)
 }
 
-// localTarget is a local board and the actor to use on it.
-func localTarget(g *globalConfig, db, via string) (*target, error) {
+// localTarget is a local board and the actor to use on it. It has no
+// default project: commands cover the whole board.
+func localTarget(db, via string) (*target, error) {
 	as := asFlag
 	if as == "" {
 		as = os.Getenv("QT_AS")
@@ -102,9 +111,7 @@ func localTarget(g *globalConfig, db, via string) (*target, error) {
 	if err != nil {
 		return nil, err
 	}
-	t := &target{local: true, db: db, as: as, via: via}
-	t.setProject(g, nil)
-	return t, nil
+	return &target{local: true, db: db, as: as, via: via}, nil
 }
 
 // hostedTarget is the global login, with QT_URL / QT_TOKEN overriding.
@@ -134,8 +141,8 @@ func hostedTarget(g *globalConfig, via string) (*target, error) {
 	return t, nil
 }
 
-// setProject picks the default project: the repo's mapping, else the
-// login's default when the target is that login's server.
+// setProject picks a hosted target's default project: the repo's mapping,
+// else the login's default when the target is that login's server.
 func (t *target) setProject(g *globalConfig, l *login) {
 	if len(g.Repos) > 0 {
 		if r, ok := currentRepo(); ok {

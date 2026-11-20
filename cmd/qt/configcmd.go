@@ -31,6 +31,9 @@ them; a repo with no remote is identified by its git directory.`,
 			if err != nil {
 				return err
 			}
+			if t.local {
+				return fmt.Errorf("a local board ignores the repo's project mapping; it's for the server login (qt --global config set project %s)", a[0])
+			}
 			p, err := checkProject(t.client(), a[0])
 			if err != nil {
 				return err

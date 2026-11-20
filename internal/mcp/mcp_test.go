@@ -627,10 +627,9 @@ func TestMCPSmoke(t *testing.T) {
 	want("heartbeat", call("heartbeat", map[string]any{"id": "T-1"}), `"expires_at"`)
 	want("add_comment", call("add_comment", map[string]any{"id": "T-1", "body": "note"}), `"comment":1`)
 	want("delete_comment", call("delete_comment", map[string]any{"id": "T-1", "comment": 1}), `"deleted":true`)
-	want("advance", call("advance", map[string]any{"id": "T-1", "to": "in_review"}), `"status":"in_review"`)
-	want("claim", call("claim", map[string]any{"ids": []string{"T-1"}}), `"holder":"agent-7"`)
+	want("advance", call("advance", map[string]any{"id": "T-1", "to": "in_review", "hold": true}), `"status":"in_review"`, `"lease":{"holder":"agent-7"`)
 	want("release", call("release", map[string]any{"id": "T-1"}), `"id":"T-1"`)
-	call("claim", map[string]any{"ids": []string{"T-1"}})
+	want("claim", call("claim", map[string]any{"ids": []string{"T-1"}}), `"holder":"agent-7"`)
 	want("complete", call("complete", map[string]any{"id": "T-1"}), `"status":"done"`)
 
 	// Reads over the workspace.

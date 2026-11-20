@@ -99,6 +99,7 @@ qt claim AUTH-2          # hand-pick: leases every id named, or none and says wh
 qt done AUTH-1           # → "AUTH-1 → done (v2)" then "unblocked: AUTH-2"
 qt claim AUTH-2          # ...work it, then:
 qt advance AUTH-2 --to in_review   # hand off to a named stage (default: the next one)
+qt advance AUTH-2 --to in_progress --hold   # move it and keep your lease (you must hold it)
 qt rm AUTH-9             # admin: permanently delete (prompts; prefer cancelling); --comment N deletes a comment (yours, or any as admin)
 qt plan AUTH-1 ; qt ls --ready ; qt watch
 qt claim --project OPS ; qt ls --project OPS ; qt watch --project OPS   # one project's tickets

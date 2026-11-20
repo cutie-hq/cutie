@@ -168,7 +168,9 @@ func TestOpenAPIConformance(t *testing.T) {
 	call("POST /v1/tickets/{id}/advance", e.agent, "/v1/tickets/T-1/advance", `{"to":"in_review","if_version":3}`, 200)
 	call("POST /v1/tickets/{id}/advance", e.agent, "/v1/tickets/T-1/advance", `{"to":"shipping"}`, 400)
 	call("POST /v1/tickets/{id}/complete", e.agent, "/v1/tickets/T-1/complete", `{"if_version":4}`, 200)
-	call("POST /v1/tickets/claim", e.agent, "/v1/tickets/claim", `{"ids":["T-2"],"ttl":"10m"}`, 200) // T-2 unblocked: leased
+	call("POST /v1/tickets/claim", e.agent, "/v1/tickets/claim", `{"ids":["T-2"],"ttl":"10m"}`, 200)                   // T-2 unblocked: leased
+	call("POST /v1/tickets/{id}/advance", e.agent, "/v1/tickets/T-2/advance", `{"to":"in_progress","hold":true}`, 200) // keeps the lease
+	call("POST /v1/tickets/{id}/advance", e.agent, "/v1/tickets/T-1/advance", `{"to":"todo","hold":true}`, 400)        // T-1 is done, unleased
 	call("GET /v1/tickets/{id}/history", e.agent, "/v1/tickets/T-1/history?limit=2", "", 200)
 
 	call("POST /v1/batch", e.agent, "/v1/batch", `{"ops":[

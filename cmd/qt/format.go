@@ -197,6 +197,9 @@ func transitionText(w io.Writer, r *engine.WriteResult) {
 	} else {
 		fmt.Fprintf(w, "%s unchanged (v%d)\n", r.ID, r.Version)
 	}
+	if l := r.Lease; l != nil {
+		fmt.Fprintf(w, "held by %s in %s until %s\n", l.Holder, l.Status, l.ExpiresAt.Local().Format(clock))
+	}
 	unblockedText(w, r)
 }
 

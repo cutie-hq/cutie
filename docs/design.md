@@ -242,7 +242,8 @@ lease = { holder, status, acquired_at, renewed_at, expires_at }
 - `claim_next` grants a lease with a TTL; `heartbeat` renews it by that same
   length (it takes no TTL of its own).
 - **A status change releases the lease.** The ticket re-enters the claimable
-  pool for its new status.
+  pool for its new status. The exception is `advance(hold: true)` (§12): the
+  holder moves the ticket and keeps the lease, in one transaction.
 - A crashed agent's lease expires; the ticket becomes claimable again without
   touching the assignee.
 - Lease history (holder per stage) is retained in the event log.
@@ -288,7 +289,7 @@ each.
 | `claim(ids, lease_ttl)` | Lease every named ticket, all or none; if any can't be claimed, say why for each. |
 | `heartbeat(id)` | Extend a lease. |
 | `release(id)` | Give up a lease without changing status. |
-| `advance(id, to?)` | Move to the next status by `position`, or to the status named in `to`; releases the lease. |
+| `advance(id, to?, hold?)` | Move to the next status by `position`, or to the status named in `to`; releases the lease, or with `hold` keeps the caller's lease in the new status. |
 | `complete(id)` | Move to `done`. **Returns `unblocked: [...]`** — the tickets that just became claimable — so an orchestrator can fan out immediately. |
 | `get(id, fields?)` | Read one ticket. Terse by default. |
 | `query(filter, fields?, cursor?)` | Filter by status/category/labels/assignee/parent/ready. |
@@ -579,7 +580,7 @@ draft above. Where they conflict, this section wins.
 | 4 | `claim_next` ordering | Priority ascending, then creation order (oldest first). No critical-path boost yet. |
 | 5 | Comments | First-class records (`comments` table), also emitted as `comment.added` events. Read with `fields=+comments`. Immutable; the author (write scope) or an admin can delete one (`comment.deleted`, see below). |
 | 6 | Body edits | Full replace. |
-| 7 | Leases | Claim TTL default 5 min, min 5 s, max 1 h; a heartbeat takes no TTL and renews by the lease's own length. Only the holder (or an admin) may heartbeat/release. Any writer may complete/advance; a status change releases the lease. |
+| 7 | Leases | Claim TTL default 5 min, min 5 s, max 1 h; a heartbeat takes no TTL and renews by the lease's own length. Only the holder (or an admin) may heartbeat/release. Any writer may complete/advance; a status change releases the lease, except the holder's own `advance(hold: true)`. |
 | 8 | Auth | Per-principal workspace API tokens (`qt_...`), sha256-hashed at rest, scopes read/write/admin. 30 s auth cache, so revocation takes up to 30 s. IdP later. |
 | 9 | Search | SQLite FTS5 (porter stemming), terms quoted so user input can't inject FTS syntax; `word*` for prefix. Indexes title, body and comments as **one row per ticket** in `tickets_fts` (rowid = ticket `n`; columns title, body and comments, the comments joined in id order; migration 0006, which replaced 0005's separate `comments_fts` and backfills on the first start). The table is contentless with `contentless_delete=1`: it holds postings only, no copy of the text, and a row is deleted by rowid without its old values. Triggers rebuild a ticket's row (delete, then re-insert from the `ticket_text` view) on ticket insert, title/body update and delete, and on comment insert and delete, so a deleted comment or ticket leaves the index. Words AND across the whole ticket inside one FTS5 `MATCH`: each must appear in its title, body or any comment, and a hit returns the ticket. **Prefixes past the stem** (T-44, migration 0007): FTS5 stems a prefix query's text and a prefix only matches a stem, so `searchi*` (stem `search`) found nothing. A second, small index, `search_words`, holds the workspace's unstemmed vocabulary: contentless (`contentless_delete=1`), `detail='none'`, `unicode61`, one row per text unit (rowid `-n` is a ticket's title and body, rowid = comment id is one comment), so a comment add tokenizes only that comment, never the thread. For each prefix term of 3+ ASCII letters/digits, `Search` lists up to 64 words starting with it (`fts5vocab` range scan), stems them with SQLite's own porter (a pool of at most 4 private in-memory databases, `store.stemPool`, so it always agrees with the index and needs no Go stemmer), and ORs into the term the words whose stem the stem prefix misses: `("searchi"* OR "searching")`, still one `MATCH`, terms joined with an explicit `AND`. The hit set is the stem family of those words (§6.6). Chosen in the T-44 spike over a second full unstemmed index (literal prefixes broke finished words in the search box, `connections*` → "connection"; it doubled the FTS bytes and added ~2 ms p99 to a comment on a long thread) and over sending finished words whole from the UI (a web change, and two half-typed words found nothing): +7% database bytes at 20k tickets / 60k comments; comment add on a 50 × 2 KB thread unchanged within noise (a plain ticket's +0.06 ms p50); a search with a prefix term +0.1–0.5 ms p99 for the vocabulary lookup and stemming, whole-word searches unchanged (see "Benchmarks"). Over 64 words, under 3 letters, non-ASCII or multi-token, a prefix matches stems only, as before. There are no per-word ticket sets to intersect (0005 built one per word, looking each comment hit up to its ticket) and no limit on the number of words. A whole word's postings are skipped through to the next candidate ticket, but a prefix term (`word*`) still reads the postings of every word it expands to, so a prefix costs what its own matches cost, not what the answer costs; only the output stops at the cap. On 20k tickets / 60k comments a search takes 1–2 ms p50 in memory (two-word prefix 1.1 ms, broad prefix 2.2 ms: 9× and 3× faster than 0005's two indexes). **Accepted trade-off** (Brendan, 2026-11-14): adding or deleting a comment re-tokenizes that ticket's whole comment thread, about 11 µs per KB of thread, so a comment on a ticket with 50 × 2 KB comments takes ~1.3 ms p50 / 2.1 ms p99 in memory instead of ~0.12 / 0.21 ms. In absolute terms that is noise next to the search win; if it ever matters, the route is a debounced background re-index outside the commit (see "Benchmarks": CommentAdd). A hit doesn't say where it matched (that would cost a lookup per hit; read the ticket with `+comments`). The index derives from the `comments` table, not the log, so `qt admin verify` compares comment rows, not the index. No semantic search. Capped at 10,000 matches (`store.SearchCap`, a constant): over the cap a search is refused with `too_broad` (422, hint: add words or a longer prefix), never answered with an arbitrary subset, so results and `total` are complete whenever they are returned. Status/label filters apply in memory after FTS, so a broad term with a narrow filter can still be refused; accepted, and filters are not pushed into SQL. **Relevance and the any-word fallback** (T-71, from the T-70 eval: agents search from memory with four or five words, and 48–60% of their first searches matched nothing): with `q` and no `order`, hits come best first, `order=relevance`, BM25 with a title match weighted as five body or comment matches (`bm25(tickets_fts, 5.0, 1.0, 1.0)`), paging by position in the ranked list. `order=n|-n|priority` still page as before and skip the ranking, which costs ~1.5 µs per hit (a one-word search matching 3k tickets: 1.9 → 6.3 ms). When no ticket has every word of a search of two or more, the same search runs with the words ORed, best first, and the response carries `"match":"any"` (omitted otherwise): `match=` is `all` (never fall back; the web box sends it) or `any` (always OR); absent means every word, then any word. The OR leaves out words in no ticket and words in more than max(a tenth of the tickets, 1,000) (`fallbackCommon`, `fallbackFloor`; counts from migration 0008's `tickets_fts_v`, an `fts5vocab` over `tickets_fts`), keeping the rarest if all are that common: on the eval, dropping them loses no relevance and halves the fallback's tail (a twentieth would save another ~1.8 ms p99 for 2–3 points of first-search success; not worth it). A ranked fallback keeps its best 10,000 rather than refusing as `too_broad`; the every-word path still refuses over the cap. Measured: first search finds the ticket (page 1) 46% → 84% (haiku) and 39% → 95% (sonnet), within three searches 74% → 97% and 64% → 100%; first-search zero hits 48–60% → 0%; the search box is unchanged. Cost: every-word searches p50 0.72 / p99 2.0 ms, fallbacks p50 3.2 / p99 7.5 ms (SQLite scoring every OR match is ~85% of it), against 0.42 / 1.2 ms before; a fallback's page is a full one (~7 KB at the default 50) where a miss used to be 22 bytes and a wasted turn. |
 | 10 | UI | None in v1; a web admin (board + list, live over WebSocket) was added afterwards — see §6.6. |
@@ -612,6 +613,28 @@ draft above. Where they conflict, this section wins.
   needs derived workflow rules (which column is "start", resuming dropped
   work, triage claims). Orchestration (commander, T-9) drives stage moves
   from the board's own statuses.
+- **`advance(hold: true)` moves a ticket and keeps your lease** (T-77). An
+  agent that moves a ticket and goes on working it (the commander's move into
+  the active column, or a hand-off to a stage it also runs) used to `advance`
+  then `claim` again: two calls, and in between the ticket sat unleased in a
+  column that is a claim queue, so another agent's `claim_next` could take
+  it. With `hold` (HTTP, MCP, batch `advance` ops, `qt advance --hold`) the
+  move and a new lease for the caller happen in one transaction, so no
+  claim can land in between. Only the current holder may hold, strictly: no
+  admin override, so `hold` never takes a ticket. No lease is `invalid`,
+  another holder is `lease_held`, both with the hint "you don't hold T-n;
+  claim it instead". The new lease keeps the old one's length (heartbeat
+  renews by it) and starts a new `acquired_at`, as a claim in the new stage
+  would. Claim's readiness checks (blocked, container) don't apply: the
+  holder is already working the ticket. A done or cancelled target is
+  refused (`invalid`): finished work isn't leased. Advancing to the current
+  status stays a no-op and leaves the lease as it is. Events are the
+  existing ones in one commit: `ticket.updated`, `lease.released`
+  (`status_changed`), `lease.acquired` with the new `status_id`, so replay,
+  verify and the web reducer needed no change (the board applies the commit's
+  changes in one frame, so the lease doesn't flicker). The response is the
+  usual `WriteResult` plus `lease` (holder, status, expires_at). A plain
+  advance still releases, so hand-offs to another agent are unchanged.
 - **Orchestration is a skill, and the board is its config.** `qt-commander`
   derives its pipeline from `describe_workspace`: the ready status is the
   implementation queue, active statuses with a stage skill (`qt-qa`,
@@ -623,7 +646,7 @@ draft above. Where they conflict, this section wins.
   ticket goes through the commander, which **holds the lease** from before the
   worker is spawned until close-out: its single wait, `watch.sh`, renews the
   leases while it waits on workers and comments, and it makes every
-  move (`advance` then re-claim at each stage, `complete` after pushing and
+  move (`advance(hold: true)` at each stage it keeps, `complete` after pushing and
   opening the merge request), and re-spawns a dead worker without losing the
   ticket. Workers never touch leases or status; they do one stage and report.
   State lives on the board (leases, plus comments for approved plans and
@@ -842,8 +865,9 @@ draft above. Where they conflict, this section wins.
   claimed (not found, `status X (finished)` for done/cancelled, leased by
   whom until when, blocked by which open deps, has open children). A ticket
   is claimed in place, whatever its status, because claims never move tickets
-  (T-21, T-25). A stage hand-off is therefore `advance` then `claim([T])`,
-  with no status filter to get wrong. A ticket you already lease is refused
+  (T-21, T-25). A stage hand-off is therefore `advance` then `claim([T])`
+  by the next stage, with no status filter to get wrong (an agent keeping
+  the ticket uses `advance(hold: true)` instead, T-77). A ticket you already lease is refused
   too, the same as `claim_next` skips leased tickets: `heartbeat` renews it.
   Empty `ids` is `invalid`, at most 100 are allowed, and repeated ids count
   once. `claim_next` takes no `ids` and is again only "the next ticket from a

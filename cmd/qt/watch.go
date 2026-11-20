@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -22,7 +23,7 @@ import (
 func watchCmd() *cobra.Command {
 	var since, project, until string
 	var types, ids, notActors, labels []string
-	var once, all bool
+	var once, all, hold bool
 	var timeout time.Duration
 	cmd := &cobra.Command{Use: "watch", Short: "Stream changes (SSE); reconnects on drop", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		c, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -32,6 +33,10 @@ func watchCmd() *cobra.Command {
 			c, cancelT = context.WithTimeout(c, timeout)
 			defer cancelT()
 		}
+		if hold && len(ids) == 0 {
+			return errors.New("--hold needs --ids: the tickets whose leases you hold")
+		}
+		held := ids // --until may add a ticket to watch, not to hold
 		cl := server()
 		var u *untilCond
 		if until != "" {
@@ -82,6 +87,19 @@ func watchCmd() *cobra.Command {
 			}
 		}
 		out := cmd.OutOrStdout()
+		// --hold renews now, so a lease you don't hold fails before the
+		// stream starts, then keeps renewing until the watch ends.
+		var h *holder
+		if hold {
+			h = &holder{cl: cl, ids: held}
+			if err := h.start(c); err != nil {
+				return h.lost(cmd, err, since)
+			}
+			var stop context.CancelFunc
+			c, stop = context.WithCancel(c)
+			defer stop()
+			go h.run(c, stop)
+		}
 		show := func(e client.Event) {
 			if asJSON {
 				b, _ := json.Marshal(e)
@@ -102,6 +120,9 @@ func watchCmd() *cobra.Command {
 			}
 		}
 		cur, known, err := cl.Follow(c, q, func(e client.Event) error {
+			if h != nil && h.failed() != nil {
+				return errHoldLost // don't print past the loss; resume before e
+			}
 			if lf != nil && !lf.keep(e) {
 				return nil
 			}
@@ -125,6 +146,18 @@ func watchCmd() *cobra.Command {
 			return fmt.Errorf("%w: re-read the tickets you follow, then watch again without --since", err)
 		}
 		stopped := errors.Is(err, errWatchOnce)
+		if h != nil && !stopped {
+			if lerr := h.failed(); lerr != nil {
+				next := since
+				if errors.Is(err, errHoldLost) {
+					cur-- // Follow's cursor is the unshown event's seq
+				}
+				if known {
+					next = strconv.FormatUint(cur, 10)
+				}
+				return h.lost(cmd, lerr, next)
+			}
+		}
 		if err != nil && !stopped {
 			return err
 		}
@@ -150,9 +183,152 @@ func watchCmd() *cobra.Command {
 	f.StringSliceVar(&notActors, "exclude-actor", nil, "drop events by this principal (repeatable; me = you)")
 	f.BoolVar(&once, "once", false, "exit after the first matching event, printing the cursor to resume from")
 	f.DurationVar(&timeout, "timeout", 0, "exit after this long (e.g. 14m), printing the cursor to resume from")
+	f.BoolVar(&hold, "hold", false, "keep renewing the leases you hold on --ids while watching (never claims); exit 3 if one is lost")
 	f.StringVar(&until, "until", "", "exit 0 when a ticket reaches a status: ID[:STATUS] (default: done or cancelled); with --timeout, exit 1 if it doesn't")
 	return cmd
 }
+
+// --- --hold --------------------------------------------------------------
+
+// holder renews the caller's leases on ids for as long as a watch runs: each
+// at half its own length, renewed by that length, as heartbeat does. It only
+// renews: before each heartbeat it checks the lease is the caller's, since an
+// admin's heartbeat would also renew someone else's.
+type holder struct {
+	cl   *client.Client
+	ids  []string
+	me   string
+	next map[string]time.Time // id → when to renew it
+
+	mu  sync.Mutex
+	err error // the first lease lost
+}
+
+// leaseLostError names the ticket whose lease could not be renewed.
+type leaseLostError struct {
+	id, why string
+}
+
+func (e *leaseLostError) Error() string { return e.id + " lease lost: " + e.why }
+
+// start learns who the caller is and renews every lease once.
+func (h *holder) start(ctx context.Context) error {
+	var me struct {
+		Principal string `json:"principal"`
+	}
+	if err := h.cl.Do(ctx, "GET", "/v1/me", nil, &me); err != nil {
+		return err
+	}
+	h.me = me.Principal
+	h.next = map[string]time.Time{}
+	for _, id := range h.ids {
+		if err := h.renew(ctx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// renew checks id's lease is the caller's, renews it and schedules the next
+// renewal at half the lease's length. The length is measured from the
+// response, as expires_at - now: the ticket read carries no renewed_at. A
+// refusal is a lost lease; a network error or a 5xx is returned as is, to
+// retry.
+func (h *holder) renew(ctx context.Context, id string) error {
+	t, err := h.cl.Get(ctx, url.PathEscape(id), "lease")
+	switch {
+	case err != nil:
+		return refused(id, err)
+	case t.Lease == nil:
+		return &leaseLostError{id, "no active lease"}
+	case t.Lease.Holder != h.me:
+		return &leaseLostError{id, "leased by " + t.Lease.Holder}
+	}
+	var r struct {
+		ExpiresAt time.Time `json:"expires_at"`
+	}
+	if err := h.cl.Do(ctx, "POST", "/v1/tickets/"+url.PathEscape(id)+"/heartbeat", nil, &r); err != nil {
+		return refused(id, err)
+	}
+	h.next[id] = time.Now().Add(max(time.Until(r.ExpiresAt)/2, time.Second))
+	return nil
+}
+
+// run renews each lease when it is due until ctx ends; on a loss it records
+// it and calls stop, which ends the watch.
+func (h *holder) run(ctx context.Context, stop context.CancelFunc) {
+	for {
+		var id string
+		var due time.Time
+		for _, i := range h.ids {
+			if id == "" || h.next[i].Before(due) {
+				id, due = i, h.next[i]
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Until(due)):
+		}
+		if err := h.renew(ctx, id); err != nil {
+			if ctx.Err() != nil {
+				return // the watch ended mid-renewal; nothing was lost
+			}
+			var l *leaseLostError
+			if !errors.As(err, &l) {
+				// Unreachable for now: retry soon. If it outlasts the
+				// lease, the next check finds it gone.
+				h.next[id] = time.Now().Add(holdRetry)
+				continue
+			}
+			h.mu.Lock()
+			h.err = err
+			h.mu.Unlock()
+			stop()
+			return
+		}
+	}
+}
+
+// holdRetry is how soon a renewal that couldn't reach the server is retried.
+var holdRetry = 5 * time.Second
+
+// refused makes a server's refusal of id's renewal a lost lease; transport
+// errors and 5xx pass through.
+func refused(id string, err error) error {
+	if e, ok := err.(*client.Error); ok && e.Status < 500 {
+		return &leaseLostError{id, e.API.Message}
+	}
+	return err
+}
+
+func (h *holder) failed() error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.err
+}
+
+// lost prints why the hold ended and the cursor to resume from, and exits
+// 3. Other errors (qt can't reach the server at the start) stay errors.
+func (h *holder) lost(cmd *cobra.Command, err error, next string) error {
+	var l *leaseLostError
+	if !errors.As(err, &l) {
+		return err
+	}
+	fmt.Fprintln(cmd.OutOrStdout(), l.Error())
+	if next != "" {
+		fmt.Fprintf(cmd.ErrOrStderr(), "(next: --since %s)\n", next)
+	}
+	cmd.SilenceErrors = true
+	return exitError{code: exitLeaseLost}
+}
+
+// errHoldLost stops the stream at the first event after a lost lease.
+var errHoldLost = errors.New("lease lost")
+
+// exitLeaseLost is qt watch --hold's exit code when a lease could not be
+// renewed: distinct from 1 (any other failure) so a script can tell them apart.
+const exitLeaseLost = 3
 
 // errWatchOnce stops qt watch after the event it waited for.
 var errWatchOnce = errors.New("once")

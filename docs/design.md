@@ -248,6 +248,28 @@ lease = { holder, status, acquired_at, renewed_at, expires_at }
   touching the assignee.
 - Lease history (holder per stage) is retained in the event log.
 
+**Process-held leases: `qt watch --hold`.** An agent inside a long tool call
+can't heartbeat, so the CLI can hold its leases for it: `qt watch --ids T-1,T-2
+--hold` renews every lease the caller already holds on those tickets for as
+long as the watch runs, and stops when it exits (timeout, `--once`, a signal,
+a crash), after which the lease expires as usual. The lease stays tied to a
+live process.
+
+- **Renew only, never claim.** Before each heartbeat it reads the lease and
+  checks the holder is the caller (`/v1/me`), since an admin's heartbeat
+  renews anyone's lease. A ticket not held is reported, never taken.
+- **Cadence:** at once, then each lease at half its own length, measured as
+  the heartbeat response's `expires_at` minus now (the ticket read has no
+  `renewed_at`). A client clock off by half the ttl or more could renew late.
+  A network error or 5xx is retried after 5 s.
+- **Failure:** a refused check or renewal (no lease, someone else's, ticket
+  gone) prints one line, `T-1 lease lost: <why>`, and the resume cursor
+  `(next: --since N)`, and exits **3**, with or without `--once`; any other
+  failure exits 1. Only a failed renewal ends it, not lease events in the
+  stream: a held lease ends by expiry (prevented), a status change or release
+  (the holder's own), or an admin, so finding out within half a ttl is enough.
+- CLI only: MCP calls are short-lived and can't hold.
+
 ### 5.5 Every status is a claim queue
 
 A ticket is **claimable** under a filter when:

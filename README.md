@@ -110,6 +110,8 @@ qt plan AUTH-1 ; qt ls --ready ; qt watch
 qt claim --project OPS ; qt ls --project OPS ; qt watch --project OPS   # one project's tickets
 qt watch --ids AUTH-2 --types comment.added --exclude-actor me --once --timeout 14m
                          # wait for someone else's comment; prints "(next: --since N)" to resume
+qt watch --ids AUTH-2 --hold --types comment.added --once
+                         # the same, renewing your lease on AUTH-2 meanwhile (never claims); exit 3 if it's lost
 qt watch --until AUTH-2 --timeout 1h   # exit 0 once AUTH-2 is done or cancelled (AUTH-2:in_review for a status)
 qt watch --label area:auth             # only tickets with the label (key:* and prefix* too)
 qt sync &                # local replica: get/ls/plan skip the network

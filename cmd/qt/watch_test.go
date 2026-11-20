@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -37,6 +38,10 @@ func watchEnv(t *testing.T) (agent, fred *client.Client) {
 	w, _ := ctl.CreateWorkspace("acme")
 	agentTok, _, _ := ctl.CreateToken(w.ID, "agent-1", model.ScopeWrite)
 	fredTok, _, _ := ctl.CreateToken(w.ID, "fred", model.ScopeWrite)
+	adminTok, _, _ := ctl.CreateToken(w.ID, "boss", model.ScopeAdmin)
+	prevAdmin := watchAdminToken
+	watchAdminToken = adminTok
+	t.Cleanup(func() { watchAdminToken = prevAdmin })
 	svc := &api.Service{Ctl: ctl, Reg: reg}
 	a := model.Actor{Workspace: w.ID, Name: "root", Scope: model.ScopeAdmin}
 	if _, err := svc.Write(context.Background(), a, model.ScopeAdmin, "", func(tx *engine.Tx) (any, error) {
@@ -55,6 +60,9 @@ func watchEnv(t *testing.T) (agent, fred *client.Client) {
 	}
 	return agent, fred
 }
+
+// watchAdminToken is an admin principal ("boss") in watchEnv's workspace.
+var watchAdminToken string
 
 func comment(t *testing.T, c *client.Client, body string) {
 	t.Helper()
@@ -230,5 +238,117 @@ func TestWatchLabels(t *testing.T) {
 	}
 	if _, _, err := runWatch("--all-projects", "--since", "1", "--once", "--timeout", "5s"); err != nil {
 		t.Fatalf("--all-projects: %v", err)
+	}
+}
+
+// --- --hold ---------------------------------------------------------------
+
+func claimT1(t *testing.T, c *client.Client, ttl string) {
+	t.Helper()
+	if err := c.Do(context.Background(), "POST", "/v1/tickets/claim", client.ClaimIDsRequest{IDs: []string{"T-1"}, TTL: ttl}, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func leaseT1(t *testing.T, c *client.Client) *client.Lease {
+	t.Helper()
+	tk, err := c.Get(context.Background(), "T-1", "lease")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tk.Lease
+}
+
+func exitCode(err error) int {
+	var x exitError
+	if errors.As(err, &x) {
+		return x.code
+	}
+	if err != nil {
+		return 1
+	}
+	return 0
+}
+
+// --hold keeps a 5 s lease alive past its ttl, renewing it at half that.
+func TestWatchHoldRenews(t *testing.T) {
+	agent, _ := watchEnv(t)
+	claimT1(t, agent, "5s")
+	out, errOut, err := runWatch("--ids", "T-1", "--hold", "--types", "comment.added", "--timeout", "7s")
+	if err != nil || out != "" || !strings.HasPrefix(errOut, "(next: --since ") {
+		t.Fatalf("got %q %q %v", out, errOut, err)
+	}
+	l := leaseT1(t, agent)
+	if l == nil || l.Holder != "agent-1" || time.Until(l.ExpiresAt) <= 0 {
+		t.Fatalf("lease after 7 s of a 5 s ttl: %+v", l)
+	}
+	var zero uint64
+	ch, err := agent.Changes(context.Background(), &zero, 0, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renewed := 0
+	for _, e := range ch.Events {
+		if e.Type == "lease.renewed" {
+			renewed++
+		}
+	}
+	if renewed < 3 { // at 0, ~2.5 s and ~5 s
+		t.Fatalf("want at least 3 renewals, got %d", renewed)
+	}
+	// --until's ticket is watched, not held: T-2 has no lease, and that's fine.
+	if _, err := agent.Create(context.Background(), map[string]any{"title": "dep"}); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err = runWatch("--ids", "T-1", "--hold", "--until", "T-2", "--types", "comment.added", "--timeout", "1s")
+	if exitCode(err) != 1 || out != "" || !strings.Contains(err.Error(), "T-2 is not") {
+		t.Fatalf("--until T-2: got %q %v", out, err)
+	}
+}
+
+// --hold only renews: a lease that isn't yours, or no lease at all, exits 3
+// at once with the reason, and nothing is claimed. An admin's heartbeat
+// would renew anyone's lease, so the holder is checked first.
+func TestWatchHoldNotHeld(t *testing.T) {
+	agent, fred := watchEnv(t)
+	out, errOut, err := runWatch("--ids", "T-1", "--hold", "--since", "2", "--timeout", "5s")
+	if exitCode(err) != exitLeaseLost || out != "T-1 lease lost: no active lease\n" || errOut != "(next: --since 2)\n" {
+		t.Fatalf("unleased: got %q %q %v", out, errOut, err)
+	}
+	if l := leaseT1(t, agent); l != nil {
+		t.Fatalf("--hold claimed it: %+v", l)
+	}
+	claimT1(t, fred, "60s")
+	before := leaseT1(t, agent).ExpiresAt
+	out, _, err = runWatch("--ids", "T-1", "--hold", "--timeout", "5s")
+	if exitCode(err) != exitLeaseLost || out != "T-1 lease lost: leased by fred\n" {
+		t.Fatalf("fred's: got %q %v", out, err)
+	}
+	tgt.token = watchAdminToken
+	out, _, err = runWatch("--ids", "T-1", "--hold", "--timeout", "5s")
+	if exitCode(err) != exitLeaseLost || out != "T-1 lease lost: leased by fred\n" {
+		t.Fatalf("admin: got %q %v", out, err)
+	}
+	if l := leaseT1(t, agent); l.Holder != "fred" || !l.ExpiresAt.Equal(before) {
+		t.Fatalf("fred's lease was touched: %+v (was until %s)", l, before)
+	}
+	if _, _, err := runWatch("--hold", "--timeout", "1s"); err == nil || !strings.Contains(err.Error(), "--ids") {
+		t.Fatalf("--hold without --ids: %v", err)
+	}
+}
+
+// A lease lost mid-watch (here released) ends the watch with exit 3 at the
+// next renewal, without --once, and prints the cursor to resume from.
+func TestWatchHoldLost(t *testing.T) {
+	agent, _ := watchEnv(t)
+	claimT1(t, agent, "5s")
+	go func() {
+		time.Sleep(500 * time.Millisecond)
+		_ = agent.Do(context.Background(), "POST", "/v1/tickets/T-1/release", nil, nil)
+	}()
+	t0 := time.Now()
+	out, errOut, err := runWatch("--ids", "T-1", "--hold", "--types", "comment.added", "--timeout", "20s")
+	if exitCode(err) != exitLeaseLost || out != "T-1 lease lost: no active lease\n" || !strings.HasPrefix(errOut, "(next: --since ") || time.Since(t0) > 5*time.Second {
+		t.Fatalf("got %q %q %v after %s", out, errOut, err, time.Since(t0))
 	}
 }

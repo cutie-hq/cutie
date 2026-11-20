@@ -67,9 +67,9 @@ From `describe_workspace`:
 
 - **Ready status** (e.g. `todo`): the implementation queue.
 - **Active column** (team rule; default: the first active status with no stage
-  skill, e.g. `in_progress`): where implementation happens. After claiming from
-  ready, advance into it and claim it again there, so the board shows the ticket
-  in progress. With `none` (or no such status), the ticket stays in ready and
+  skill, e.g. `in_progress`): where implementation happens. You move each ticket
+  there before its impl worker starts (*Per ticket*, step 3), so the board shows
+  it in progress. With `none` (or no such status), the ticket stays in ready and
   your lease shows the work.
 - **Stages**: active statuses that match a stage skill (e.g. `in_review`,
   `in_qa`). Any other active status is skipped by hand-offs.
@@ -185,11 +185,15 @@ Below, *the repo's instruction file* means the one your agents read
    - A good setup command installs what a fresh checkout lacks (gitignored
      dependencies, generated files), is idempotent and safe to rerun in an
      existing worktree, and is quiet on success, so its output means something.
-3. **start** the impl worker (`impl-<id>`: the id lowercased without its
+3. **Move it to the Active column** (skip with `none`): stop `watch.sh` if
+   it's running (*Waiting*), `advance(T-n, to: "<Active column>")`, then claim
+   it again there (*Leases*). Check the status the claim returns is the Active
+   column before you go on.
+4. **start** the impl worker (`impl-<id>`: the id lowercased without its
    dash, `impl-t12`, `impl-crm3`) **in its agent's real plan mode**, verified
    as the adapter says: "plan first" in a brief is not a gate. **send** its
    brief (below), and re-arm `watch.sh` with it as a `--worker` (*Waiting*).
-4. **Plan gate.** When it blocks at the plan gate, read the plan it presents (a
+5. **Plan gate.** When it blocks at the plan gate, read the plan it presents (a
    plan file it names, or the plan in the gate itself), **and open the files it
    touches**. Then surface to the human: what the plan gets
    wrong about the code, what it leaves undecided, what it doesn't know from the

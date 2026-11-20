@@ -133,8 +133,15 @@ committing on a branch that has moved on.
 
 ## teardown
 
-Exit the workers and check `git status --short`. Then run `herdr worktree remove`
-while one tab is still open: if the last tab closes first, the workspace goes and
-the worktree stays on disk (finish with `git worktree remove <path>`). Never
+Exit the workers and check `git status --short`. Then, while one tab is still
+open, run:
+
+```bash
+herdr worktree remove --workspace <the ticket's workspace_id>
+```
+
+It removes the worktree and closes the workspace with its last tab. If the last
+tab closes first, the workspace goes and the worktree stays on disk (finish with
+`git worktree remove <path>`). Never
 `--force` past files you didn't create. Removing a worktree whose commits exist
 nowhere else discards work; ask first.

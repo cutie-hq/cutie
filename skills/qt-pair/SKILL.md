@@ -18,10 +18,11 @@ changes; they look at the running app and decide. Two common entries:
 1. **Read the ticket** with its comments (`fields: "+body,+comments"`). Decision
    comments override the body.
 2. **Claim it:** `claim(ids: ["T-12"], ttl_seconds: 1800)`, then
-   `advance(T-12, to: <the Active column>)` (the first active status that isn't a
-   review or QA stage) and claim it again there. A done ticket refuses a claim:
-   reopen it with that `advance` first, then claim it there. Heartbeat as you
-   work; if the lease lapsed while the human was away, claim it again.
+   `advance(T-12, to: <the Active column>, hold: true)` (the first active status
+   that isn't a review or QA stage), which moves it and keeps your lease. A done
+   ticket refuses a claim: reopen it with a plain `advance(T-12, to: <the Active
+   column>)` first, then claim it there. Heartbeat as you work; if the lease
+   lapsed while the human was away, claim it again.
 3. **The worktree:** the ticket's branch is `<id>-<slug>`, the id lowercased
    (`t-12-filter-bar`). If `git worktree list` shows it checked out, work
    there. Otherwise `git fetch origin --prune` and create one: from the

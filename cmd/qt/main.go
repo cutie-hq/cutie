@@ -427,7 +427,14 @@ func transitionCmd(use, short string) *cobra.Command {
 		}
 		var in any
 		if to != "" || hold {
-			in = map[string]any{"to": to, "hold": hold}
+			m := map[string]any{} // only what's set: a server without hold rejects the field
+			if to != "" {
+				m["to"] = to
+			}
+			if hold {
+				m["hold"] = true
+			}
+			in = m
 		}
 		return call(server(), "POST", "/v1/tickets/"+id+"/"+path, in, as(transitionText))
 	}}

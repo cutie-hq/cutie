@@ -735,9 +735,10 @@ draft above. Where they conflict, this section wins.
     and `make dev`'s workspaces (`run/`, `dev/`). The `qt.` prefix is gone
     because the directory names the owner. When `.qt/db.sock` is too long
     for a Unix socket (about 104 bytes), the socket goes in
-    `$XDG_RUNTIME_DIR/qt-<uid>/` under a name hashed from the db path,
-    never the shared temp dir (world-writable, and a socket orphaned there
-    isn't tied to its board). There is no migration code: a pre-`.qt/`
+    `$XDG_RUNTIME_DIR/qt-<uid>/` (else the user cache dir) under a name
+    hashed from the db path, and never the shared temp dir while the user
+    has a home (world-writable, and a socket orphaned there isn't tied to
+    its board). There is no migration code: a pre-`.qt/`
     `qt.db*` board is moved by hand and isn't detected.
   - *Identity:* no token; the socket's file mode is the boundary and every
     caller is an admin. The actor (lease holder, author, event actor) is

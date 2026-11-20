@@ -88,17 +88,24 @@ func sockPath(db string) string {
 	return filepath.Join(dir, hex.EncodeToString(h[:8])+".sock")
 }
 
-// canonDB is db as an absolute path with symlinks resolved in its
-// directory, so every process names one board (and its socket) the same.
+// canonDB is db as an absolute path with symlinks resolved in its deepest
+// existing directory (qt init names a .qt/ that doesn't exist yet), so
+// every process names one board (and its socket) the same.
 func canonDB(db string) (string, error) {
 	abs, err := filepath.Abs(db)
 	if err != nil {
 		return "", err
 	}
-	if dir, err := filepath.EvalSymlinks(filepath.Dir(abs)); err == nil {
-		abs = filepath.Join(dir, filepath.Base(abs))
+	for dir, rest := filepath.Dir(abs), filepath.Base(abs); ; {
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(real, rest), nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return abs, nil
+		}
+		dir, rest = parent, filepath.Join(filepath.Base(dir), rest)
 	}
-	return abs, nil
 }
 
 // daemonInfo is GET /local/info.

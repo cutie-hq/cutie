@@ -311,6 +311,23 @@ func TestLocalLongPathSocket(t *testing.T) {
 	}
 }
 
+// canonDB resolves a symlinked board dir before qt init has made .qt/, so
+// the CLI and the daemon (which canonicalizes once .qt/ exists) agree on
+// the db, and on the socket hashed from it.
+func TestCanonDBBeforeBoardDir(t *testing.T) {
+	real, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := canonDB(boardDB(link)); err != nil || got != boardDB(real) {
+		t.Fatalf("canonDB: %q %v, want %q", got, err, boardDB(real))
+	}
+}
+
 // ignoreBoard adds one line, once; it adds nothing only when git already
 // ignores every board file, not just the db (a *.db rule leaves the WAL).
 func TestIgnoreBoard(t *testing.T) {

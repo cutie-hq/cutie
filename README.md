@@ -42,7 +42,8 @@ The first command starts a small daemon (`qt serve --db`) that serves the
 board on a Unix socket next to it (`.qt/db.sock`, mode 0600; its lock is
 `.qt/db.lock`, its log `.qt/db.log`, and attachment bytes go in
 `.qt/blobs/`). When that socket path is too long for a Unix socket, the
-socket goes in `$XDG_RUNTIME_DIR/qt-<uid>/` instead. Every `qt` process and `qt mcp`
+socket goes in `$XDG_RUNTIME_DIR/qt-<uid>/` (else the user cache dir) instead.
+Every `qt` process and `qt mcp`
 session goes through it, so claims stay atomic across processes. It needs no
 token: the socket's file mode is the boundary, every caller is an admin, and
 `--as` / `QT_AS` (default `$USER`) names who holds a lease or writes a

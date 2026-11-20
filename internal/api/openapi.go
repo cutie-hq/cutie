@@ -214,7 +214,7 @@ const specDescription = "Headless ticketing for teams of agents.\n\n" +
 	"(streamable HTTP, bearer only) is served at /mcp and is not described here; an " +
 	"`X-QT-Project: <prefix>` header on its initialize request gives the session a default " +
 	"project for creates, claim_next and query_tickets.\n\n" +
-	"A local board (`qt init`) is served on a Unix socket next to its qt.db: no token, admin " +
+	"A local board (`qt init`) is served on a Unix socket next to its `.qt/db`: no token, admin " +
 	"scope, and the `X-QT-As` header names the actor. Only that socket reads `X-QT-As`.\n\n" +
 	"Responses are terse: empty values are omitted, never sent as null, and ticket " +
 	"reads return a small default field set unless `fields=` asks for more. " +

@@ -17,7 +17,7 @@ import (
 // target is the board a command talks to, resolved once per run.
 type target struct {
 	local      bool
-	db         string // local: the qt.db
+	db         string // local: the board's .qt/db
 	as         string // local: the actor (X-QT-As)
 	url, token string // hosted
 	via        string // how the board was found, for qt config show
@@ -47,7 +47,7 @@ var errNoBoard = errors.New("no quick-ticket board here: run qt init to create o
 // resolveTarget finds the board, first match wins:
 //  1. --global: the global login (QT_URL / QT_TOKEN override its fields);
 //  2. QT_URL / QT_TOKEN (a server) or QT_DB (a local board);
-//  3. a qt.db found from the working directory (findLocalDB): a local file
+//  3. a .qt/db found from the working directory (findLocalDB): a local file
 //     wins over the login;
 //  4. the repo's project mapping plus the global login;
 //  5. the global login with its default project.
@@ -159,10 +159,10 @@ func (t *target) client() *client.Client {
 	return client.New(t.url, t.token)
 }
 
-// findLocalDB looks for a qt.db from the working directory up. Inside a
+// findLocalDB looks for a .qt/db from the working directory up. Inside a
 // git repo the walk stops at the work tree's top and then tries the main
 // checkout, so a linked worktree uses the main checkout's board and a
-// stray qt.db above the repo never captures it. Outside git it walks to /.
+// stray .qt/db above the repo never captures it. Outside git it walks to /.
 func findLocalDB() (db, how string, ok bool) {
 	wd, err := os.Getwd()
 	if err != nil {
@@ -173,7 +173,7 @@ func findLocalDB() (db, how string, ok bool) {
 	}
 	r, inGit := repoAt(wd)
 	for d := wd; ; {
-		if p := filepath.Join(d, dbName); isFile(p) {
+		if p := boardDB(d); isFile(p) {
 			return p, "found from " + wd, true
 		}
 		parent := filepath.Dir(d)
@@ -183,7 +183,7 @@ func findLocalDB() (db, how string, ok bool) {
 		d = parent
 	}
 	if inGit {
-		if p := filepath.Join(r.mainCheckout(), dbName); isFile(p) {
+		if p := boardDB(r.mainCheckout()); isFile(p) {
 			return p, "the main checkout's board", true
 		}
 	}

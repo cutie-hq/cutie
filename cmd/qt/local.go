@@ -1,15 +1,15 @@
 package main
 
-// Local mode: a qt.db next to the repo, served by one `qt serve --db`
+// Local mode: a board in .qt/ next to the repo, served by one `qt serve --db`
 // daemon per database on a Unix socket next to it. Every qt process and
 // every `qt mcp` session talks to that daemon, so the single-writer rule
 // holds across processes: the engine, the API and the watch hub are the
 // same as on a server.
 //
-// Files next to the db: qt.db.sock (the socket, 0600), qt.db.lock (an
-// flock elects the daemon; it also holds the daemon's pid and version, for
-// people), qt.db.log (the daemon's log), qt.db.blobs/ (attachment bytes,
-// see internal/blob).
+// Files in .qt/: db (with db-wal and db-shm), db.sock (the socket, 0600),
+// db.lock (an flock elects the daemon; it also holds the daemon's pid and
+// version, for people), db.log (the daemon's log), blobs/ (attachment
+// bytes, see internal/blob).
 
 import (
 	"bytes"
@@ -42,8 +42,25 @@ import (
 // localWorkspace is the workspace id of every local board.
 const localWorkspace = "local"
 
-// dbName is the local board's file name.
-const dbName = "qt.db"
+// boardDir is the directory that holds a local board's files, and dbName
+// the db's name in it.
+const (
+	boardDir = ".qt"
+	dbName   = "db"
+)
+
+// boardDB is the db of the board kept in dir: dir/.qt/db.
+func boardDB(dir string) string { return filepath.Join(dir, boardDir, dbName) }
+
+// blobDir is where db's daemon keeps attachment bytes: blobs/ beside a
+// .qt/db, or <db>.blobs for a db with any other name (--db, QT_DB), so two
+// boards in one directory never share a blob store.
+func blobDir(db string) string {
+	if filepath.Base(db) == dbName {
+		return filepath.Join(filepath.Dir(db), "blobs")
+	}
+	return db + ".blobs"
+}
 
 // defaultIdleExit is how long a daemon waits with nothing to do before it
 // exits (env QT_DAEMON_IDLE).
@@ -279,7 +296,7 @@ func serveLocal(ctx context.Context, db string, create bool, idle time.Duration)
 		return err
 	}
 
-	blobs, err := blob.NewFS(db + ".blobs")
+	blobs, err := blob.NewFS(blobDir(db))
 	if err != nil {
 		return err
 	}

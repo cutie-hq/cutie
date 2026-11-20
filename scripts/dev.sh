@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # Local development: qt serve + simulated agents (qtsim) + the Vite dev server.
 #
-# The first run creates a "dev" workspace under data/dev, mints an admin token
+# The first run creates a "dev" workspace under .qt/dev, mints an admin token
 # and seeds tickets; later runs reuse them. Vite injects the token into
 # proxied requests, so the browser needs no sign-in.
 #
-#   QT_DEV_DATA     data directory          (default data/dev)
+#   QT_DEV_DATA     data directory          (default .qt/dev)
 #   QT_DEV_PORT     qt serve port           (default 8080)
 #   QT_DEV_TICKETS  tickets on first run    (default 5000)
 #   QT_DEV_SPEED    agent pace multiplier   (default 1)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-DATA=${QT_DEV_DATA:-$PWD/data/dev}
+DATA=${QT_DEV_DATA:-$PWD/.qt/dev}
 PORT=${QT_DEV_PORT:-8080}
 TICKETS=${QT_DEV_TICKETS:-5000}
 SPEED=${QT_DEV_SPEED:-1}

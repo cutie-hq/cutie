@@ -195,6 +195,9 @@ func ensureDaemon(db string, replace, create bool) error {
 			return fmt.Errorf("the qt daemon for %s: %w", db, err)
 		}
 		if child == nil {
+			if !create && !isFile(db) { // deleted under a running qt mcp
+				return fmt.Errorf("no board at %s: run qt init", db)
+			}
 			if child, err = spawnDaemon(db, create); err != nil {
 				return err
 			}

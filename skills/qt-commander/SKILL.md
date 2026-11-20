@@ -146,7 +146,7 @@ Below, *the repo's instruction file* means the one your agents read
 
 ## 1. Intake
 
-- `get_plan` for the picked ids. Order them by `depends_on`. A dependency outside
+- `get_plan(id)` for each picked id (it takes one). Order them by `depends_on`. A dependency outside
   the pick that isn't done: **report it**, don't skip silently. A container (open
   children): list its claimable children and ask.
 - `get_ticket` each, `fields: "+body,+comments"`. A ticket with no clear "Done

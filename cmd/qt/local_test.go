@@ -426,6 +426,36 @@ func TestLocalFailedInitCleansUp(t *testing.T) {
 	}
 }
 
+// T-105: a .qt/ with a board's files but no db is an error, not a silent
+// fallback to the login; an empty .qt/, or one holding only other things
+// (make run's .qt/run), is no board, and --global still reaches the login.
+func TestLocalHalfBoard(t *testing.T) {
+	localEnv(t)
+	srvURL, tok := hostedEnv(t)
+	repo := newRepo(t, "")
+	qtIn(t, repo, nil, tok, "auth", "login", "--url", srvURL, "--token-stdin").ok(t, "login")
+	qt := filepath.Join(repo, boardDir)
+
+	if err := os.Mkdir(qt, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	qtIn(t, repo, nil, "", "me").ok(t, "me with an empty .qt/")
+	if err := os.Mkdir(filepath.Join(qt, "run"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	qtIn(t, repo, nil, "", "me").ok(t, "me with only .qt/run")
+
+	if err := os.WriteFile(filepath.Join(qt, "db.log"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := qtIn(t, repo, nil, "", "ls"); r.code == 0 || !strings.Contains(r.err, "no board in "+qt) || !strings.Contains(r.err, "run qt init, or remove") {
+		t.Fatalf("half board: %+v", r)
+	}
+	if r := qtIn(t, repo, nil, "", "--global", "me").ok(t, "--global me"); !strings.HasPrefix(r.out, "root (admin) ") {
+		t.Fatalf("--global: %s", r.out)
+	}
+}
+
 // canonDB resolves a symlinked board dir before qt init has made .qt/, so
 // the CLI and the daemon (which canonicalizes once .qt/ exists) agree on
 // the db, and on the socket hashed from it.

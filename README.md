@@ -49,7 +49,10 @@ token: the socket's file mode is the boundary, every caller is an admin, and
 `--as` / `QT_AS` (default `$USER`) names who holds a lease or writes a
 comment. It exits after 15 idle minutes (`QT_DAEMON_IDLE`) and the next
 command starts it again; a `qt` of another version replaces it, so keep one
-`qt` on your PATH. `qt admin verify` (no workspace) checks the local board.
+`qt` on your PATH. It also exits within about 2 s when its board is deleted
+or replaced (`rm -rf .qt`, a new `qt init`), so it never serves a stale
+board. A `qt init` that fails removes what it created, so it can be retried.
+`qt admin verify` (no workspace) checks the local board.
 
 ### Which board qt uses
 
@@ -57,7 +60,7 @@ First match wins:
 
 1. `--global`: the server login (`qt auth login`), even inside a repo with a `.qt/db`;
 2. `QT_URL`/`QT_TOKEN` (a server) or `QT_DB` (a local board);
-3. a `.qt/db` found from the working directory up to the repo's top, then in the main checkout;
+3. a `.qt/db` found from the working directory up to the repo's top, then in the main checkout (a `.qt/` that holds a board's other files, such as `db.lock` or `blobs/`, but no `db` is an error: run `qt init` or remove it);
 4. the login, with the repo's project (`qt config set project`) or the login's default project (a local board ignores both: they are for the login's server);
 5. nothing: in a terminal qt offers to create a local board; otherwise it says to run `qt init`.
 

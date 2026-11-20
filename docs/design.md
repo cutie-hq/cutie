@@ -771,6 +771,18 @@ draft above. Where they conflict, this section wins.
     version: a long-lived session on an old binary and a newer CLI would
     otherwise replace each other's daemon on every call. Two CLIs of
     different versions still do, so keep one `qt` on the PATH.
+  - *A daemon follows its file* (T-105): it records the db's device and
+    inode when it opens it, and checks with one `stat` on each request and
+    on its tick (at most every 2 s). When the file is missing or another one
+    (`rm -rf .qt`, a re-init), it answers `410 board_gone` and exits; the
+    CLI waits for it to leave the socket and starts a fresh daemon. Without
+    this, a long-path board's runtime-dir socket outlived `rm -rf .qt` and a
+    re-init reached the old daemon. The daemon removes its socket only if
+    the path is still its own, so it never unlinks its successor's.
+  - *A failed init leaves nothing* (T-105, T-98): if the daemon doesn't
+    start or the project can't be created, `qt init` stops the daemon,
+    waits for its lock, and removes the board's files and the `.qt/` it
+    made, so a retry starts over instead of finding a half-made board.
   - *Blobs:* the daemon opens `.qt/blobs/` (see "Blob store" below), which
     the `.qt/` ignore line covers. A `--db`/`QT_DB` file with another name
     than `db` keeps `<db>.blobs/`, so two boards in one directory never
@@ -803,7 +815,9 @@ draft above. Where they conflict, this section wins.
   upward from the working directory (a local file wins over the login), the
   login with the repo's project, the login with its default project; nothing
   → offer `qt init` in a terminal, else say to run it (`qt mcp` never
-  creates a board). The walk stops at the work tree's top and then tries the
+  creates a board). A `.qt/` with a board's other files but no `db` is an
+  error, not a fallback to the login (T-105); an empty `.qt/`, or one with
+  only `make run`'s or `make dev`'s workspaces, is no board. The walk stops at the work tree's top and then tries the
   main checkout (parent of `git rev-parse --git-common-dir`), so a linked
   worktree uses the main checkout's board and a stray `~/.qt/db` can't
   capture every repo. The login and repo mappings live in the user config

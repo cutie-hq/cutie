@@ -616,4 +616,16 @@ func TestLocalAttach(t *testing.T) {
 	if !strings.Contains(r.out, "\nattachments:\n#1 crash.log (5 B, ") || !strings.Contains(r.out, "#2 out.txt (5 B, text/plain; charset=utf-8) ") {
 		t.Fatalf("get: %q", r.out)
 	}
+	if r := qtIn(t, repo, nil, "", "rm", "T-1", "--comment", "1", "--attachment", "1", "-y"); r.code == 0 {
+		t.Fatal("rm --comment with --attachment was accepted")
+	}
+	if r := qtIn(t, repo, nil, "", "rm", "T-1", "--attachment", "1", "-y").ok(t, "rm --attachment"); r.out != "removed attachment 1 from T-1\n" {
+		t.Fatalf("rm --attachment: %q", r.out)
+	}
+	if r := qtIn(t, repo, nil, "", "attachment", "T-1", "1"); r.code == 0 || !strings.Contains(r.err, "not_found") {
+		t.Fatalf("removed attachment: %d %q", r.code, r.err)
+	}
+	if r := qtIn(t, repo, nil, "", "get", "T-1", "-f", "attachments").ok(t, "get"); strings.Contains(r.out, "crash.log") || !strings.Contains(r.out, "#2 out.txt") {
+		t.Fatalf("get after rm: %q", r.out)
+	}
 }

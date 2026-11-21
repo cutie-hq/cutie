@@ -120,7 +120,7 @@ qt done AUTH-1           # → "AUTH-1 → done (v2)" then "unblocked: AUTH-2"
 qt claim AUTH-2          # ...work it, then:
 qt advance AUTH-2 --to in_review   # hand off to a named stage (default: the next one)
 qt advance AUTH-2 --to in_progress --hold   # move it and keep your lease (you must hold it)
-qt rm AUTH-9             # admin: permanently delete (prompts; prefer cancelling); --comment N deletes a comment (yours, or any as admin)
+qt rm AUTH-9             # admin: permanently delete (prompts; prefer cancelling); --comment N deletes a comment (yours, or any as admin); --attachment N removes an attachment (write)
 qt plan AUTH-1 ; qt ls --ready ; qt watch
 qt claim --project OPS ; qt ls --project OPS ; qt watch --project OPS   # one project's tickets
 qt watch --ids AUTH-2 --types comment.added --exclude-actor me --once --timeout 14m
@@ -148,6 +148,7 @@ Deploy):
 qt attach AUTH-2 crash.log            # → "attached crash.log to AUTH-2 (attachment 1)"; --name, --type; - reads stdin (with --name)
 qt get AUTH-2 -f +attachments         # lists them: #1 crash.log (5.2 KiB, text/x-log) agent-1 ...
 qt attachment AUTH-2 1 | tail         # download to stdout, or -o FILE
+qt rm AUTH-2 --attachment 1           # remove it and delete its file (write; prompts, -y skips)
 curl -T shot.png -H "Authorization: Bearer $QT_TOKEN" "$QT_URL/v1/tickets/AUTH-2/attachments?name=shot.png"
 ```
 

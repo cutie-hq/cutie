@@ -372,7 +372,7 @@ func printValue(v any) error {
 }
 
 func adminCmd(dataDir *string) *cobra.Command {
-	cmd := group(&cobra.Command{Use: "admin", Short: "Administer workspaces and tokens, verify and back up (operates on the data directory directly)"},
+	cmd := group(&cobra.Command{Use: "admin", SuggestFor: []string{"healthcheck"}, Short: "Administer workspaces and tokens, verify and back up (operates on the data directory directly)"},
 		adminWorkspaceCmd(dataDir), adminTokenCmd(dataDir), healthcheckCmd())
 
 	var verifyDB string

@@ -55,7 +55,9 @@ func TestCommandTree(t *testing.T) {
 	for _, c := range []struct{ args, want string }{
 		{"attach T-1 f", `unknown command "attach" for "qt"`},
 		{"projects", `unknown command "projects" for "qt"`},
-		{"healthcheck", `unknown command "healthcheck" for "qt"`},
+		{"healthcheck", `unknown command "healthcheck" for "qt"` + "\n\nDid you mean this?\n\tadmin\n"},
+		{"me", "\n\tauth\n"}, // among close names like get and ls
+		{"vocab", "Did you mean this?\n\tworkspace\n"},
 		{"rm T-1 --comment 1", "unknown flag: --comment"},
 		{"admin create-token w p", `unknown command "create-token" for "qt admin"`},
 		{"attachment T-1 1", `unknown command "T-1" for "qt attachment"`},

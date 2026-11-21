@@ -23,8 +23,9 @@ var errNotLoggedIn = errors.New("not logged in: run qt auth login (or set QT_URL
 
 func authCmd() *cobra.Command {
 	return group(&cobra.Command{
-		Use:   "auth",
-		Short: "Log in to a quick-ticket server (the global login used outside local boards)",
+		Use:        "auth",
+		SuggestFor: []string{"me"},
+		Short:      "Log in to a quick-ticket server (the global login used outside local boards)",
 		// These manage the login itself, so they need no resolved board.
 		PersistentPreRunE: func(*cobra.Command, []string) error { return nil },
 	}, authLoginCmd(), authLogoutCmd(), authStatusCmd())

@@ -15,6 +15,8 @@
 	import Sessions from '$lib/components/settings/Sessions.svelte';
 
 	const clone = () => board.ordered.map((s) => ({ ...s }));
+	/** Bumped when a revoke or removal can end other tokens and sessions, so those sections reload. */
+	let authRev = $state(0);
 	let rows = $state<Status[]>(clone());
 	let saving = $state(false);
 	const shape = (xs: Status[]) =>
@@ -317,10 +319,10 @@
 			</ul>
 		</section>
 
-		<Tokens />
+		<Tokens rev={authRev} onchange={() => authRev++} />
 		{#if board.isAdmin}
-			<People />
-			<Sessions />
+			<People onchange={() => authRev++} />
+			<Sessions rev={authRev} />
 		{/if}
 
 		<section id="about" class="mt-4 rounded-lg border border-hairline bg-surface">

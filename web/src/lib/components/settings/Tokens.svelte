@@ -13,6 +13,9 @@
 	 * own scope; the token acts as them). Admins can also see everyone's and
 	 * mint a service token that acts as another principal.
 	 */
+	/** rev: bumped when People or Sessions change who can sign in; onchange: after a revoke. */
+	let { rev = 0, onchange }: { rev?: number; onchange?: () => void } = $props();
+
 	const ORDER: Scope[] = ['read', 'write', 'admin'];
 	const allowed = $derived(ORDER.slice(0, ORDER.indexOf(board.scope) + 1));
 
@@ -38,6 +41,7 @@
 	}
 	$effect(() => {
 		void all;
+		void rev;
 		load();
 	});
 
@@ -73,6 +77,7 @@
 		try {
 			await board.backend.revokeToken(revoking.id);
 			await load();
+			onchange?.();
 			return true;
 		} catch (e) {
 			board.fail(e);
@@ -179,7 +184,7 @@
 <ConfirmDialog
 	bind:open={confirmOpen}
 	title="Revoke {revoking?.name || revoking?.id || 'token'}?"
-	description="Anything using it stops working at once. This cannot be undone."
+	description="Anything using it stops working at once, and so do the tokens and sign-ins made with it. This cannot be undone."
 	confirmLabel="Revoke token"
 	onconfirm={revoke}
 />

@@ -11,6 +11,8 @@
 	 * People invited to sign in through the identity provider (admin). The
 	 * first sign-in with an invited email binds their provider account.
 	 */
+	/** onchange: after a removal, which revokes their tokens and sessions. */
+	let { onchange }: { onchange?: () => void } = $props();
 	let rows = $state<Identity[] | null>(null);
 	let email = $state('');
 	let principal = $state('');
@@ -65,6 +67,7 @@
 		try {
 			await board.backend.removeIdentity(removing.id);
 			await load();
+			onchange?.();
 			return true;
 		} catch (e) {
 			board.fail(e);

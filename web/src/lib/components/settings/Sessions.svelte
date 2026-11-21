@@ -5,6 +5,8 @@
 	import type { SessionInfo } from '$lib/types';
 
 	/* Browser sessions (admin): who is signed in where, and a way to end one. */
+	/** rev: bumped when a token is revoked or a person removed, which can end sessions. */
+	let { rev = 0 }: { rev?: number } = $props();
 	let rows = $state<SessionInfo[] | null>(null);
 
 	async function load() {
@@ -15,6 +17,7 @@
 		}
 	}
 	$effect(() => {
+		void rev;
 		load();
 	});
 

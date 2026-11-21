@@ -1382,8 +1382,9 @@ carry.
 
 - **Model.** An attachment is `{id, name, size, content_type, sha256,
   author, created_at}`, plus the blob store's `object` name, which is
-  internal: it is in the event, the memory and the table, never on the
-  wire. The engine snapshot's JSON (what `qt admin verify` compares) keeps
+  in the memory, the table and the `attachment.added` event (so readers
+  of the event stream see it; no route takes one), never in ticket
+  reads. The engine snapshot's JSON (what `qt admin verify` compares) keeps
   it, so a projection whose object differs from the log fails verify. It is held in memory per ticket, beside tickets and
   leases (about 150 B each), and projected to the `attachments` table
   (migration 0009). `fields=attachments` shows them on a ticket, and so does

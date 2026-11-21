@@ -121,9 +121,10 @@ func (s *Service) Upload(ctx context.Context, a model.Actor, id, name, ctype str
 	// The object is certainly unreferenced when the key replayed an earlier
 	// upload (a repeated signed URL) or the command refused it (a
 	// *model.Error, rolled back: the per-ticket cap, a deleted ticket). A
-	// cancelled or closed tenant may still commit it, so it stays then.
+	// cancelled or closed tenant may still commit it, so it stays then
+	// (ErrClosed is a *model.Error too, hence the explicit check).
 	var me *model.Error
-	if res.Replay != nil || errors.As(err, &me) {
+	if res.Replay != nil || errors.As(err, &me) && !errors.Is(err, engine.ErrClosed) {
 		s.deleteObjects(ctx, a.Workspace, []string{info.Object})
 	}
 	return res, err

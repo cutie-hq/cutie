@@ -156,8 +156,9 @@ type Attachment struct {
 	Size        int64  `json:"size"`
 	ContentType string `json:"content_type"`
 	SHA256      string `json:"sha256"`
-	// Object is the blob store's name for the bytes. Internal: in the
-	// event and the projection, never on the wire.
+	// Object is the blob store's name for the bytes. In the projection and
+	// the attachment.added event (whose payload readers of the event
+	// stream see), never in ticket reads.
 	Object    string    `json:"-"`
 	Author    string    `json:"author"`
 	CreatedAt time.Time `json:"created_at"`

@@ -1,6 +1,16 @@
-# Go checks on every branch push and merge request: gofmt, vet, and the
-# race-enabled test suite. The Makefile sets GOFLAGS=-tags=sqlite_fts5, and the
-# Debian-based golang image ships gcc, which CGO (mattn/go-sqlite3) needs.
+# Go checks on merge requests and on the default branch (post-merge): gofmt,
+# vet, and the race-enabled test suite. The Makefile sets
+# GOFLAGS=-tags=sqlite_fts5, and the Debian-based golang image ships gcc,
+# which CGO (mattn/go-sqlite3) needs.
+#
+# Branch pipelines run on the default branch only. Suppressing them elsewhere
+# with $CI_OPEN_MERGE_REQUESTS cannot cover a branch's first push: no MR exists
+# yet when it lands, so a push pipeline starts and the MR opened moments later
+# starts a merge_request_event pipeline for the same commit — every MR ran its
+# tests twice. Limiting branch pipelines to the default branch means feature
+# branches get CI through their MR pipeline alone (a branch without an MR gets
+# none), and merges to the default branch still run the full suite plus
+# release.
 #
 # On the default branch, a release job tags the commit (YYYY.MM.DD.N) and the
 # image is then built and pushed to this project's container registry as :<tag>,
@@ -51,9 +61,7 @@ test:
     - make test
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
-      when: never
-    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 # The web UI: svelte-check and the Playwright smoke suite (make test-web), whose
 # global setup builds qt with the UI and serves a temp workspace. The
@@ -92,9 +100,7 @@ test-web:
     paths: [web/playwright-report/, web/test-results/]
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
-      when: never
-    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 # Release: every merge to the default branch is tagged YYYY.MM.DD.N (UTC date;
 # N is the nth release that day) with no manual step. The tag is created by the

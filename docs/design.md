@@ -1320,6 +1320,68 @@ draft above. Where they conflict, this section wins.
   shows installed → built-in, i.e. exactly what `--force` would change
   (`internal/skills`; small LCS diff, no new dependency).
 
+### Deploy hand-off (writer lock)
+
+A deploy should be invisible to connected agents. This is not the multi-node
+HA of §7.2 (fenced leases, router, standby): one server still owns the data
+directory, and the work is only about handing it from the old process to the
+new one without dropping requests.
+
+- **Writer lock.** `qt serve` takes an exclusive `flock` on
+  `<data>/server.lock` before it opens `system.db` or any workspace, and
+  holds it until every workspace and the control DB are closed (the lock is
+  the last thing released; the kernel drops it if the process dies). The
+  holder writes `pid N host H` into the file, and a waiting server logs it.
+  Two servers on one data directory therefore never write at the same time,
+  whatever the orchestrator does. This is the same election local boards
+  use (`.qt/db.lock`).
+- **Listen first, hold requests.** The newcomer binds its listeners at once
+  and waits for the lock; a gate (`cmd/qt/handoff.go`) holds each request
+  until the server has opened the data, then serves it. A request still held
+  when `--handoff-hold` (default 15 s, counted from when the server started
+  waiting) runs out gets `503 unavailable` with `Retry-After: 1`.
+- **Readiness means "send traffic here".** `/readyz` on the internal
+  listener is 200 while serving *and* while waiting within the hold window,
+  503 while draining and once waiting has outlasted the hold (then it isn't
+  a hand-off but two replicas, and the one serving should take the
+  traffic). `/healthz` stays a plain liveness check. Readiness can't wait for
+  the lock: with one replica, a rolling update that waits for the new pod to
+  be ready before stopping the old one would wait forever, and stopping the
+  old one first (`maxUnavailable: 1` or `Recreate`) puts the image pull and
+  start in the gap.
+- **Orchestrator shape.** Kubernetes: `RollingUpdate` with `maxSurge: 1,
+  maxUnavailable: 0`, readiness on `/readyz` every second, and a `preStop`
+  sleep of 3 s (the native `sleep` action: the image has no shell). The new
+  pod is pulled, started and routable before the old one is stopped; the
+  old one keeps serving through the sleep while the ingress drops it, then
+  drains (streams are cut after 1 s and resume by cursor) and releases the
+  lock, and the held requests go to the new one. The sleep is not optional:
+  without it the ingress keeps routing to the old pod after it stops
+  listening (502s, and requests that hang on a vanished pod IP). Both pods
+  must share the volume, so this needs one node (or ReadWriteMany local
+  storage); a volume that moves between nodes has to `Recreate`.
+- **Rollback hazard.** An image from before this change ignores the lock and
+  has no `/readyz`. Under the rolling strategy it would open the data next
+  to the running server, so rolling back past it needs `Recreate` first.
+
+Measured on a single-node microk8s with Traefik v3 (four clients, each
+reading or creating a ticket every 25 ms through the ingress, during
+`kubectl rollout restart`):
+
+| Strategy | Failed requests | Held | Writes acknowledged = written |
+|---|---|---|---|
+| `Recreate`, readiness `/healthz` every 5 s (before) | 653 (502/503 for 4.2 s) | none | yes |
+| rolling + lock, no `preStop` | 14 × 502, 4 hung 30 s | ~1 s | yes |
+| rolling + lock, `preStop` 1 s | 6 × 502, 4 hung 30 s | ~1 s | yes |
+| rolling + lock, `preStop` 3 s (three runs) | **0** | one request per client, 2.7–3.1 s | yes (`qt admin verify` clean) |
+
+Before, a real deploy is worse than the restart measured, because the new
+image is pulled inside the gap. Now the pull happens before the old pod is
+stopped. The cost is one request per active connection that waits about 3 s,
+once per deploy. MCP sessions are in memory and do not survive the
+hand-off; clients re-initialize on the 404, as they already do after the
+30-minute session timeout.
+
 ### Release versions (CalVer)
 
 Every merge to the default branch is tagged `YYYY.MM.DD.N` by CI (the

@@ -1,6 +1,6 @@
 import type { Page, WebSocketRoute } from '@playwright/test';
 import { card, column, expect, newTicket, panel, search, tag, test, tokens } from './fixtures';
-import { seed } from './global-setup';
+import { seed, ssoEmail } from './global-setup';
 
 /*
  * Board and live updates, plus the pinned read-only and reconnect failures.
@@ -23,11 +23,37 @@ async function drag(page: Page, id: string, to: string, held?: () => Promise<voi
 
 test('sign in with a token and see the seeded board', async ({ page }) => {
 	await page.goto('/signin');
+	await page.getByRole('button', { name: 'Use an API token instead' }).click();
 	await page.getByLabel('API token').fill(tokens.admin);
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page).toHaveURL(/\/board$/);
 	await expect(card(page, 'SMK-1')).toContainText(seed[0].title);
 	await expect(column(page, 'Todo')).toBeVisible();
+});
+
+/*
+ * The identity provider (e2e/oidc-issuer.ts) is on another site, so this
+ * also pins that the Strict session cookie reaches the board after the
+ * cross-site redirect chain: the board loads signed in, with no reload.
+ */
+test('sign in through the identity provider, sign out; the uninvited are turned away', async ({ page }) => {
+	const viaProvider = async (email: string) => {
+		await page.goto('/signin');
+		await page.getByRole('link', { name: 'Sign in with Test IdP' }).click();
+		await page.getByLabel('Email').fill(email);
+		await page.getByRole('button', { name: 'Continue' }).click();
+	};
+	await viaProvider(ssoEmail);
+	await expect(page).toHaveURL(/\/board$/);
+	await expect(card(page, 'SMK-1')).toContainText(seed[0].title);
+
+	await page.getByRole('button', { name: 'Sign out' }).click();
+	await expect(page).toHaveURL(/\/signin/);
+	expect((await page.request.get('/v1/me')).status()).toBe(401);
+
+	await viaProvider('nobody@example.test');
+	await expect(page.getByRole('heading', { name: 'Not invited' })).toBeVisible();
+	expect((await page.request.get('/v1/me')).status()).toBe(401);
 });
 
 test('drag a card to another status; it persists, priority unchanged', async ({ page, api, signIn }) => {

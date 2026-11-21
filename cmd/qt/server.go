@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/pprof"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -143,6 +144,7 @@ func serveCmd(dataDir *string) *cobra.Command {
 	var backupKeep int
 	var enablePprof, noUI, create, s3PathStyle bool
 	var blobBucket string
+	var oidcIssuer, oidcClientID, oidcName string
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the API server",
@@ -165,6 +167,10 @@ func serveCmd(dataDir *string) *cobra.Command {
 				return fmt.Errorf("--sync must be full or normal, got %q", syncMode)
 			}
 
+			oidcCfg, err := oidcConfig(oidcIssuer, oidcClientID, os.Getenv("QT_OIDC_CLIENT_SECRET"), oidcName)
+			if err != nil {
+				return err
+			}
 			if err := ensureDataDir(*dataDir); err != nil {
 				return err
 			}
@@ -278,7 +284,10 @@ func serveCmd(dataDir *string) *cobra.Command {
 			log.Info("blob store", blobAttrs...)
 			svc := &api.Service{Ctl: ctl, Reg: r, Blobs: blobs}
 			mcp.Version = version
-			srv := &api.Server{Svc: svc, Log: log, Metrics: m, MCP: mcp.Handler(svc, log), Version: version}
+			srv := &api.Server{Svc: svc, Log: log, Metrics: m, MCP: mcp.Handler(svc, log), Version: version, OIDC: oidcCfg}
+			if oidcCfg != nil {
+				log.Info("oidc sign-in", "issuer", oidcCfg.Issuer, "client_id", oidcCfg.ClientID)
+			}
 			if !noUI {
 				srv.UI = ui.Handler()
 			}
@@ -313,6 +322,9 @@ func serveCmd(dataDir *string) *cobra.Command {
 		"while another server holds the data directory, hold requests this long for it to hand over (env QT_HANDOFF_HOLD)")
 	cmd.Flags().StringVar(&blobBucket, "blob-bucket", envOr("QT_BLOB_BUCKET", ""), "S3 bucket for attachment bytes; the S3 blob store is used when AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are set (env QT_BLOB_BUCKET)")
 	cmd.Flags().BoolVar(&s3PathStyle, "s3-path-style", os.Getenv("QT_S3_PATH_STYLE") == "1", "address the blob bucket path-style (<endpoint>/<bucket>), as most S3-compatible servers need (env QT_S3_PATH_STYLE=1)")
+	cmd.Flags().StringVar(&oidcIssuer, "oidc-issuer", envOr("QT_OIDC_ISSUER", ""), "OpenID Connect issuer URL for web sign-in; needs --oidc-client-id and env QT_OIDC_CLIENT_SECRET (env QT_OIDC_ISSUER)")
+	cmd.Flags().StringVar(&oidcClientID, "oidc-client-id", envOr("QT_OIDC_CLIENT_ID", ""), "OpenID Connect client id (env QT_OIDC_CLIENT_ID)")
+	cmd.Flags().StringVar(&oidcName, "oidc-name", envOr("QT_OIDC_NAME", ""), "the provider's name on the sign-in button, e.g. GitLab (env QT_OIDC_NAME)")
 	cmd.Flags().StringVar(&syncMode, "sync", envOr("QT_SYNC", "full"), "durability: full (fsync per commit; survives power loss) or normal (survives process crash only)")
 	// The local daemon: qt starts it itself (see local.go).
 	cmd.Flags().StringVar(&localDB, "db", "", "serve this local board (a .qt/db) on the Unix socket next to it")
@@ -322,6 +334,21 @@ func serveCmd(dataDir *string) *cobra.Command {
 		cmd.Flags().MarkHidden(f)
 	}
 	return cmd
+}
+
+// oidcConfig checks the OIDC settings: all three or none. The secret comes
+// only from the environment, never a flag (argv is visible to every user).
+func oidcConfig(issuer, clientID, secret, name string) (*api.OIDCConfig, error) {
+	if issuer == "" && clientID == "" && secret == "" {
+		return nil, nil
+	}
+	if issuer == "" || clientID == "" || secret == "" {
+		return nil, errors.New("OIDC sign-in needs --oidc-issuer (QT_OIDC_ISSUER), --oidc-client-id (QT_OIDC_CLIENT_ID) and QT_OIDC_CLIENT_SECRET, or none of them")
+	}
+	if u, err := url.Parse(issuer); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return nil, fmt.Errorf("--oidc-issuer %q is not an http(s) URL", issuer)
+	}
+	return &api.OIDCConfig{Issuer: issuer, ClientID: clientID, ClientSecret: secret, Name: name}, nil
 }
 
 // checkBlobs picks the blob store: S3 when AWS_ACCESS_KEY_ID and

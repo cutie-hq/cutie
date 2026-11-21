@@ -56,6 +56,10 @@ type Server struct {
 	// Version is the build (short git commit, or "dev"): it stamps served
 	// agent skills (qt_skill_version) and is reported by /v1/snapshot.
 	Version string
+	// OIDC, when set, turns on sign-in through an OpenID Connect provider.
+	OIDC *OIDCConfig
+
+	oidc *oidcAuth
 }
 
 // Handler returns the public API handler.
@@ -63,6 +67,15 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	mux.Handle("GET /v1/openapi.json", s.instrument("GET /v1/openapi.json", http.HandlerFunc(s.serveOpenAPI)))
+	// Browser redirects, not JSON API calls: outside the route table.
+	if s.OIDC != nil && s.oidc == nil {
+		s.oidc = &oidcAuth{cfg: *s.OIDC}
+		if s.oidc.cfg.Name == "" {
+			s.oidc.cfg.Name = "single sign-on"
+		}
+	}
+	mux.Handle("GET "+oidcLoginPath, s.instrument("GET "+oidcLoginPath, http.HandlerFunc(s.oidcLogin)))
+	mux.Handle("GET "+oidcCallbackPath, s.instrument("GET "+oidcCallbackPath, http.HandlerFunc(s.oidcCallback)))
 	for _, rt := range s.routes() {
 		h := s.auth(rt.scope(), rt.ScopeHint, strictQuery(rt.Handler))
 		if rt.Public {
@@ -1150,6 +1163,95 @@ func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request) error {
 	}
 	a := actor(r)
 	if err := ctl.RevokeToken(a.Workspace, r.PathValue("id")); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (s *Server) listIdentities(w http.ResponseWriter, r *http.Request) error {
+	ctl, err := s.ctl()
+	if err != nil {
+		return err
+	}
+	ids, err := ctl.Identities(actor(r).Workspace)
+	if err != nil {
+		return err
+	}
+	if ids == nil {
+		ids = []control.Identity{}
+	}
+	writeJSON(w, 200, identitiesResp{Identities: ids})
+	return nil
+}
+
+func (s *Server) createIdentity(w http.ResponseWriter, r *http.Request) error {
+	var in identityReq
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	sc, err := model.ParseScope(in.Scope)
+	if err != nil {
+		return err
+	}
+	ctl, err := s.ctl()
+	if err != nil {
+		return err
+	}
+	id, err := ctl.CreateIdentity(actor(r).Workspace, in.Email, in.Principal, sc)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 201, id)
+	return nil
+}
+
+func (s *Server) deleteIdentity(w http.ResponseWriter, r *http.Request) error {
+	if err := decode(r, &struct{}{}); err != nil {
+		return err
+	}
+	ctl, err := s.ctl()
+	if err != nil {
+		return err
+	}
+	if err := ctl.DeleteIdentity(actor(r).Workspace, r.PathValue("id")); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) error {
+	ctl, err := s.ctl()
+	if err != nil {
+		return err
+	}
+	ss, err := ctl.Sessions(actor(r).Workspace)
+	if err != nil {
+		return err
+	}
+	if ss == nil {
+		ss = []control.SessionInfo{}
+	}
+	if c, err := r.Cookie(SessionCookie); err == nil {
+		cur := control.SessionID(c.Value)
+		for i := range ss {
+			ss[i].Current = ss[i].ID == cur
+		}
+	}
+	writeJSON(w, 200, sessionsResp{Sessions: ss})
+	return nil
+}
+
+func (s *Server) revokeSession(w http.ResponseWriter, r *http.Request) error {
+	if err := decode(r, &struct{}{}); err != nil {
+		return err
+	}
+	ctl, err := s.ctl()
+	if err != nil {
+		return err
+	}
+	if err := ctl.RevokeSession(actor(r).Workspace, r.PathValue("id")); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

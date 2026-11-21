@@ -240,6 +240,7 @@ func buildDocument(routes []route) *document {
 			{"attachments", "Files on tickets: upload, download, signed URLs"},
 			{"sync", "Board snapshot and change streams"},
 			{"workspace", "Statuses, labels and settings"},
+			{"access", "People invited to sign in, and browser sessions (admin)"},
 			{"tokens", "API tokens (admin)"},
 		},
 		Security: []requirement{{"bearer": {}}, {"session": {}}},

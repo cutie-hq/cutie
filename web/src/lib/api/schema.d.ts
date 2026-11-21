@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/v1/auth/methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How a browser can sign in
+         * @description Token sign-in (POST /v1/session) always works. With `oidc`, the server also offers sign-in through an OpenID Connect provider: send the browser to `GET /v1/auth/oidc/login?next=<path>` (a redirect, not a JSON call); it returns through `/v1/auth/oidc/callback` to `next`, or to `/signin?error=not_invited|denied|failed`.
+         */
+        get: operations["getAuthMethods"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/batch": {
         parameters: {
             query?: never;
@@ -65,6 +85,54 @@ export interface paths {
          */
         post: operations["claim"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the people invited to sign in
+         * @description Requires `admin` scope.
+         */
+        get: operations["listIdentities"];
+        put?: never;
+        /**
+         * Invite someone to sign in through OIDC
+         * @description Their first sign-in with this email (verified by the provider) binds their provider account; later sign-ins match that account. An email can be invited to one workspace.
+         *
+         *     Requires `admin` scope.
+         */
+        post: operations["createIdentity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identities/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a person
+         * @description Also ends their sessions and revokes the tokens they own, at once (open WebSocket streams included).
+         *
+         *     Requires `admin` scope.
+         */
+        delete: operations["deleteIdentity"];
         options?: never;
         head?: never;
         patch?: never;
@@ -212,6 +280,48 @@ export interface paths {
         post: operations["createSession"];
         /** Sign out: end the session and clear its cookie */
         delete: operations["deleteSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the workspace's browser sessions
+         * @description Requires `admin` scope.
+         */
+        get: operations["listSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * End a browser session
+         * @description Signs that browser out at once, including its open WebSocket stream.
+         *
+         *     Requires `admin` scope.
+         */
+        delete: operations["revokeSession"];
         options?: never;
         head?: never;
         patch?: never;
@@ -801,6 +911,12 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        AuthMethods: {
+            /** @description sign-in through an OpenID Connect provider is configured */
+            oidc?: boolean;
+            /** @description the provider's label for the sign-in button */
+            oidc_name?: string;
+        };
         BatchAdvanceOp: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -1033,6 +1149,28 @@ export interface components {
             events: components["schemas"]["Event"][];
             next_cursor?: number;
         };
+        IdentitiesResponse: {
+            identities: components["schemas"]["Identity"][];
+        };
+        Identity: {
+            id: string;
+            email: string;
+            principal: string;
+            /** @enum {string} */
+            scope: "read" | "write" | "admin";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            bound_at?: string;
+        };
+        IdentityRequest: {
+            /** @description the address the provider vouches for */
+            email: string;
+            /** @description who they act as here: 1-64 of a-z 0-9 - _ . */
+            principal: string;
+            /** @enum {string} */
+            scope: "read" | "write" | "admin";
+        };
         LabelInfo: {
             name: string;
             count: number;
@@ -1110,9 +1248,27 @@ export interface components {
             /** @enum {string} */
             match?: "any";
         };
+        SessionInfo: {
+            id: string;
+            principal: string;
+            /** @enum {string} */
+            scope: "read" | "write" | "admin";
+            /** @enum {string} */
+            method: "token" | "oidc";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            last_seen_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            current?: boolean;
+        };
         SessionRequest: {
             /** @description API token qt_... */
             token: string;
+        };
+        SessionsResponse: {
+            sessions: components["schemas"]["SessionInfo"][];
         };
         SettingsInput: {
             strict_labels?: boolean;
@@ -1312,6 +1468,27 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getAuthMethods: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthMethods"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     batch: {
         parameters: {
             query?: never;
@@ -1405,6 +1582,74 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ClaimResult"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listIdentities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentitiesResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdentityRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Identity"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };
@@ -1649,6 +1894,49 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionsResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    revokeSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;

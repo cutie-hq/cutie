@@ -18,7 +18,7 @@ func TestEmptyWorkspaceNeedsAProject(t *testing.T) {
 		t.Fatalf("snapshot projects = %s", snap.raw)
 	}
 	r := e.do(e.agent, "POST", "/v1/tickets", map[string]any{"title": "x"})
-	if r.code != 400 || r.errCode() != "invalid" || !strings.Contains(r.raw, "qt projects add") {
+	if r.code != 400 || r.errCode() != "invalid" || !strings.Contains(r.raw, "qt project add") {
 		t.Fatalf("create with no projects: %d %s", r.code, r.raw)
 	}
 	if r := e.do(e.admin, "POST", "/v1/projects", map[string]any{"prefix": "web", "name": "Web"}); r.code != 201 || r.raw != `{"id":1,"prefix":"WEB","name":"Web"}`+"\n" {

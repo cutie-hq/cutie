@@ -81,7 +81,7 @@
 			class="mt-1.5 h-9 w-full rounded-md border border-hairline bg-transparent px-3 text-[13.5px] focus:border-signal focus:outline-none"
 		/>
 		<p class="mt-2 text-[12.5px] text-muted-ink">
-			Mint one on the server with <code>qt admin create-token &lt;workspace&gt; &lt;you&gt; --scope admin</code>. A read
+			Mint one on the server with <code>qt admin token add &lt;workspace&gt; &lt;you&gt; --scope admin</code>. A read
 			token gives a view-only board.
 		</p>
 		{#if error}

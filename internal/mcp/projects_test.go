@@ -263,9 +263,9 @@ func TestMCPLocalSocket(t *testing.T) {
 		args map[string]any
 		want string // "" = an error
 	}{
-		{"attach_file", map[string]any{"id": "t-1", "name": "it's.log", "content_type": "text/x-log"}, `{"command":"qt attach T-1 FILE --name 'it'\\''s.log' --as impl-1 --type 'text/x-log'"}`},
+		{"attach_file", map[string]any{"id": "t-1", "name": "it's.log", "content_type": "text/x-log"}, `{"command":"qt attachment add T-1 FILE --name 'it'\\''s.log' --as impl-1 --type 'text/x-log'"}`},
 		{"attach_file", map[string]any{"id": "T-9", "name": "a.log"}, ""},
-		{"get_attachment", map[string]any{"id": "T-1", "attachment": 1}, `{"command":"qt attachment T-1 1 -o FILE"}`},
+		{"get_attachment", map[string]any{"id": "T-1", "attachment": 1}, `{"command":"qt attachment get T-1 1 -o FILE"}`},
 		{"get_attachment", map[string]any{"id": "T-1", "attachment": 2}, ""},
 	} {
 		res, err := s.CallTool(ctx, &sdk.CallToolParams{Name: c.name, Arguments: c.args})

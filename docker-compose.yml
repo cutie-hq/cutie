@@ -12,8 +12,8 @@
 #   QT_SYNC      full (fsync per commit) or normal (default full).
 #
 #   docker compose up -d --build
-#   docker compose run --rm qt admin create-workspace acme
-#   docker compose run --rm qt admin create-token acme root --scope admin
+#   docker compose run --rm qt admin workspace add acme
+#   docker compose run --rm qt admin token add acme root --scope admin
 services:
   qt:
     build:

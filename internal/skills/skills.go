@@ -103,7 +103,7 @@ func Get(src fs.FS, name string) (Skill, error) {
 type notFound string
 
 func (n notFound) Error() string {
-	return fmt.Sprintf("no skill named %q (see qt skill list)", string(n))
+	return fmt.Sprintf("no skill named %q (see qt skill ls)", string(n))
 }
 func (notFound) Unwrap() error { return fs.ErrNotExist }
 

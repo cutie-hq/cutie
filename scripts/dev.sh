@@ -23,13 +23,13 @@ URL="http://127.0.0.1:$PORT"
 mkdir -p "$DATA"
 
 seed=0
-if ! bin/qt admin --data "$DATA" workspaces --json 2>/dev/null | grep -q '"name": "dev"'; then
-	bin/qt admin --data "$DATA" create-workspace dev >/dev/null
+if ! bin/qt admin --data "$DATA" workspace ls --json 2>/dev/null | grep -q '"name": "dev"'; then
+	bin/qt admin --data "$DATA" workspace add dev >/dev/null
 	seed=$TICKETS
 fi
 TOKEN_FILE="$DATA/.admin-token"
 if [ ! -s "$TOKEN_FILE" ]; then
-	bin/qt admin --data "$DATA" create-token dev "${USER:-dispatcher}" --scope admin --json |
+	bin/qt admin --data "$DATA" token add dev "${USER:-dispatcher}" --scope admin --json |
 		sed -n 's/.*"token": "\(qt_[^"]*\)".*/\1/p' >"$TOKEN_FILE"
 	chmod 600 "$TOKEN_FILE"
 fi

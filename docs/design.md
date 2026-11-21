@@ -1235,27 +1235,29 @@ draft above. Where they conflict, this section wins.
   workspaces that changed; the deploy ships them to S3 (in-region).
 - **Blob store** (T-81, for attachments, T-13): file bytes never sit in RAM
   whole and never enter the event log. `internal/blob.Store` is the
-  contract: `Put(ctx, ws, r) (Info, error)` streams and returns the sha256
-  (lowercase hex) and size it computed while streaming; `Get(ctx, ws, sum)`
-  returns an `io.ReadCloser` and `Info` (`blob.ErrNotFound` if absent);
-  `Delete` is idempotent; `Exists`. `ws` is the workspace id (the one that
-  names `tenants/<id>.db`) and blobs are immutable and content-addressed
-  within it, so a repeated Put dedupes. A malformed `ws` or `sum` is
-  `blob.ErrInvalid`. No paths, URLs or pre-signed URLs in the contract, so
-  another backend implements it unchanged. Callers write the blob first and
-  the event second, so a crash leaves an orphan, never a dangling reference,
-  and the `Tenant` writer never does blob IO. The size cap belongs to the
-  caller (T-13). The default backend is `blob.FS`:
-  `<data>/blobs/<ws>/<sum[:2]>/<sum[2:]>`, opened by `qt serve` at startup
-  (nothing to configure, no extra process or port). For a local board it is
+  contract: `Put(ctx, ws, r) (Info, error)` streams into a new object and
+  returns its name with the sha256 (lowercase hex) and size it computed
+  while streaming; `Get(ctx, ws, object)` returns an `io.ReadCloser` and the
+  size (`blob.ErrNotFound` if absent); `Delete` is idempotent; `Exists`.
+  `ws` is the workspace id (the one that names `tenants/<id>.db`). Every
+  Put stores a new, immutable object under a random name (32 hex digits,
+  128 bits), even for bytes the workspace already holds: **no dedupe**, so
+  each object belongs to one attachment and is deleted with it (see
+  "Attachments"). A malformed `ws` or object name is `blob.ErrInvalid`. No
+  paths, URLs or pre-signed URLs in the contract, so another backend
+  implements it unchanged. Callers write the object first and the event
+  second, so a crash leaves a stray object, never a dangling reference, and
+  the `Tenant` writer never does blob IO. The size cap belongs to the caller
+  (T-13). The default backend is `blob.FS`:
+  `<data>/blobs/<ws>/<object[:2]>/<object[2:]>` (the fan-out keeps
+  directories small), opened by `qt serve` at startup (nothing to
+  configure, no extra process or port). For a local board it is
   `.qt/blobs/`, which the `.qt/` ignore line already covers. A Put streams into `<ws>/.tmp-*`, fsyncs it, renames it
-  into place and fsyncs the directory (always, whatever `--sync` says,
-  because the referencing event commits after it), so a hash path only ever
-  holds complete bytes; a crash leaves only a `.tmp-*` file. If the hash
-  already exists, the temp file is discarded and the stored file is left
-  alone. Delete leaves empty shard directories, because removing one would
-  race a concurrent Put. Garbage collection (T-107) sweeps by `(ws, sum)` and
-  stale `.tmp-*` by mtime. `--backup-dir` snapshots cover SQLite only, and
+  to its object path and fsyncs the directory (always, whatever `--sync`
+  says, because the referencing event commits after it), so an object path
+  only ever holds complete bytes; a crash leaves only a `.tmp-*` file.
+  Delete leaves empty shard directories, because removing one would race a
+  concurrent Put. `--backup-dir` snapshots cover SQLite only, and
   `qt sync` replicas carry attachment metadata only (see "Attachments"). The CLI,
   `qt admin`, `qt sync`, qtload and qtchaos open no store.
 - **S3 blob store** (T-82): `blob.S3`, the same contract on an
@@ -1282,13 +1284,11 @@ draft above. Where they conflict, this section wins.
     the bucket and its lifecycle policy is the operator's job. The backend,
     bucket and endpoint are logged once, never the secret. Server mode only:
     the local daemon stays on FS.
-  - *Keys:* `<ws>/<sum[:2]>/<sum[2:]>`, as on FS, so GC by `(ws, sum)` works
-    the same on both backends.
+  - *Keys:* `<ws>/<object[:2]>/<object[2:]>`, as on FS.
   - *Put:* the hash is only known once the body has streamed, so Put spools
-    it to `<data>/blobs-spool/.tmp-*` while hashing. It then `HeadObject`s
-    the final key and skips the upload if the key exists (dedupe), or sends
-    one `PutObject` carrying `x-amz-checksum-sha256`, so the server refuses
-    bytes that don't match (SeaweedFS: `BadDigest`). PutObject is atomic,
+    it to `<data>/blobs-spool/.tmp-*` while hashing. It then sends one
+    `PutObject` to the new object's key carrying `x-amz-checksum-sha256`,
+    so the server refuses bytes that don't match (SeaweedFS: `BadDigest`). PutObject is atomic,
     so a failed or cancelled Put leaves nothing visible, and the spool file
     is always removed (leftovers from a crash are cleared at startup, once
     the server holds the writer lock).
@@ -1381,7 +1381,10 @@ blob store above. The engine holds only metadata, which is what the events
 carry.
 
 - **Model.** An attachment is `{id, name, size, content_type, sha256,
-  author, created_at}`. It is held in memory per ticket, beside tickets and
+  author, created_at}`, plus the blob store's `object` name, which is
+  internal: it is in the event, the memory and the table, never on the
+  wire. The engine snapshot's JSON (what `qt admin verify` compares) keeps
+  it, so a projection whose object differs from the log fails verify. It is held in memory per ticket, beside tickets and
   leases (about 150 B each), and projected to the `attachments` table
   (migration 0009). `fields=attachments` shows them on a ticket, and so does
   `all`, since they cost no store read. Default reads are unchanged. Ids
@@ -1390,23 +1393,45 @@ carry.
   `\` or control characters; 1,000 per ticket; 100 MiB per file; no
   workspace quota.
 - **Events.** `attachment.added` carries `{attachment, name, size,
-  content_type, sha256}`, with the uploader as actor and created_at as ts.
+  content_type, sha256, object}`, with the uploader as actor and created_at as ts.
   `attachment.removed` carries `{attachment}`. Neither bumps the ticket's
   version, as with comments and leases. `ticket.deleted` drops the ticket's
   attachments. `qt admin verify` covers them through the state snapshot.
-- **Removing never deletes bytes.** The store dedupes per workspace without
-  reference counts, so one blob can back several attachments. Removing an
-  attachment emits `attachment.removed` and nothing else. Unreferenced
-  blobs are swept by a mark-and-sweep job (T-107) whose live set is the
-  in-memory metadata. Any write token may remove any attachment (coarse
-  permissions).
+- **Removing deletes the object.** Each attachment owns its stored object
+  (no dedupe), so removing an attachment deletes its object, and deleting a
+  ticket deletes those of all its attachments. The engine hands the
+  orphaned objects back in the command's result; `Service.Write` deletes
+  them once the `attachment.removed` / `ticket.deleted` event has
+  committed, in the request and never in the `Tenant` writer. Event first,
+  delete second: a crash in between leaves a stray object, never a
+  dangling reference. The deletes run synchronously (a slow store slows
+  that request, not others), a client hanging up doesn't stop them, and a
+  failed delete is logged and leaves a stray. An idempotent replay deletes
+  nothing. Any write token may remove any attachment (coarse permissions).
+  - *Why no dedupe:* with shared, content-addressed blobs, GC had to be
+    mark-and-sweep with a grace period, and that races: remove A (an old
+    blob), upload identical bytes as B (the Put dedupes and writes nothing,
+    so the blob stays old), and a sweep whose live set predates B's event
+    deletes B's bytes. Closing that needs a touch on every dedupe hit (S3
+    can't without a copy) or a lock against the sweep, all to save space on
+    identical files in one workspace, which is rare and is mostly an
+    attachment moving between tickets, exactly when the race bites.
+  - *Stray objects* come from a crash between commit and delete, an upload
+    whose event never committed (a crash, a deploy hand-off cut-off), and a
+    Put cut off mid-stream (only a `.tmp-*` or spool file). They are rare
+    and harmless. Sweeping them is race-free, because no object is ever
+    reused: that is T-107, an optional janitor. An upload the engine
+    refuses (a `*model.Error`, such as the per-ticket cap) or that replays
+    an earlier one (a repeated signed URL) deletes its fresh object at
+    once; a cancelled request or a closed tenant might still commit, so its
+    object stays.
 - **Upload: one step, always through us.** `PUT
   /v1/tickets/{id}/attachments?name=` with the raw body (`curl -T`), on
   both backends. There are no direct-to-S3 uploads, so the request that
   carries the bytes is the one that writes the event.
   - It checks the ticket first, streams the body into `blob.Store.Put`,
-    then records the attachment. Blob first, event second, so a crash
-    leaves an orphan, never a dangling reference.
+    then records the attachment. Object first, event second, so a crash
+    leaves a stray object, never a dangling reference.
   - The 100 MiB cap applies to the body itself. A declared oversize
     `Content-Length` is refused unread. Otherwise a counting reader fails
     the Put the moment the body passes the cap, so nothing over it is ever
@@ -1420,7 +1445,7 @@ carry.
   - **Deploy hand-off (T-79):** request contexts are cancelled about a
     second after the old server starts shutting down, so an upload still
     streaming then is cut off. The client retries against the new server,
-    and the partial blob (a spool or `.tmp-*` file) is an orphan for T-107.
+    and the partial upload (a spool or `.tmp-*` file) is a stray for T-107.
 - **Download.** `GET /v1/tickets/{id}/attachments/{attachment}` works
   with read scope, and the session cookie works, so the web UI links to it
   directly.
@@ -1469,8 +1494,11 @@ carry.
   Downloads always go to the server, never a replica.
 - **Backups and replicas carry metadata only.** `--backup-dir` snapshots
   and `qt sync` replicas have the attachment rows and events, never the
-  bytes. Downloads go to the server, and restoring a backup can only leave
-  extra orphans, never a missing reference the backup didn't already have.
+  bytes. Downloads go to the server.
+  - *Restore caveat:* removing an attachment deletes its bytes at once, so
+    restoring a backup taken before the removal brings the attachment back
+    without them. Its download is a clear 404 ("attachment N's file is
+    missing from the blob store"); remove it and attach the file again.
 
 ### Deploy hand-off (writer lock)
 

@@ -154,9 +154,11 @@ curl -T shot.png -H "Authorization: Bearer $QT_TOKEN" "$QT_URL/v1/tickets/AUTH-2
 Over MCP, `attach_file` returns a signed URL that `curl -T <file> <url>`
 uploads to without a token (single-use, 10 minutes), and `get_attachment`
 one to download from. On a local board they return the `qt` command to run
-instead. Removing an attachment keeps its bytes until a garbage collector
-(not yet built) sweeps them. Backups (`--backup-dir`) and `qt sync` replicas
-carry attachment metadata only. To invalidate every outstanding signed URL,
+instead. Every upload stores its own copy of the bytes (no dedupe), and
+removing an attachment, or deleting its ticket, deletes them. Backups
+(`--backup-dir`) and `qt sync` replicas carry attachment metadata only, so
+restoring a backup taken before a removal brings the attachment back
+without its bytes (its download is a 404). To invalidate every outstanding signed URL,
 delete the signing key (`DELETE FROM keys` in `system.db`); a new one is
 made on next use.
 
@@ -333,8 +335,8 @@ too. The web UI shows the server's version at the bottom of the left rail
 and under Settings → About, and flags a tab whose UI build differs from the
 server's. Builds without git info report `dev`. All state is under `/data`:
 SQLite (`system.db` plus one database per workspace under `tenants/`) and
-attachment bytes under `blobs/` (`<workspace id>/<sha256[:2]>/<rest>`,
-nothing to configure); mount a host directory there. It must be a local
+attachment bytes under `blobs/` (`<workspace id>/<object[:2]>/<rest>`, one
+randomly named object per attachment, nothing to configure); mount a host directory there. It must be a local
 filesystem (SQLite WAL does not work over NFS/SMB).
 
 Attachment bytes can live in S3 or an S3-compatible store (MinIO, Garage,
@@ -350,7 +352,7 @@ is a startup error), and then needs:
   and usually `--s3-path-style` / `QT_S3_PATH_STYLE=1`.
 
 Other `AWS_*` settings follow the AWS SDK's usual rules. Keys mirror the
-directory layout (`<workspace id>/<sha256[:2]>/<rest>`). An upload is
+directory layout (`<workspace id>/<object[:2]>/<rest>`). An upload is
 spooled under `<data>/blobs-spool/` while it is hashed, then sent to the
 bucket. The server logs which store it chose at startup. The container runs as uid/gid 1000, the first user on most
 Linux hosts, so a directory you created works as-is (on macOS, Docker

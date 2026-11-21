@@ -1,0 +1,189 @@
+package control
+
+import (
+	"database/sql"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/brendanstennett/quick-ticket/internal/model"
+)
+
+// SessionPrefix marks a browser session id, the value of the qt_session
+// cookie. It is never a token: a token sign-in gets a session too.
+const SessionPrefix = "qs_"
+
+// SessionTTL is a session's absolute lifetime.
+const SessionTTL = 30 * 24 * time.Hour
+
+// lastSeenEvery bounds how often authentication records a session's use.
+const lastSeenEvery = 5 * time.Minute
+
+// Session methods: how the browser signed in.
+const (
+	SessionToken = "token"
+	SessionOIDC  = "oidc"
+)
+
+type SessionInfo struct {
+	ID         string    `json:"id"` // first 12 hex chars of the hash
+	Principal  string    `json:"principal"`
+	Scope      string    `json:"scope" enum:"read,write,admin"`
+	Method     string    `json:"method" enum:"token,oidc"`
+	CreatedAt  time.Time `json:"created_at"`
+	LastSeenAt time.Time `json:"last_seen_at"`
+	ExpiresAt  time.Time `json:"expires_at"`
+	// Current marks the session the request came from.
+	Current bool `json:"current,omitempty"`
+}
+
+// SessionID is the listed id of a raw session id.
+func SessionID(raw string) string { return hashToken(raw)[:12] }
+
+// SessionFromToken signs a browser in with a token: the session lasts
+// until it expires, is revoked, or the token is.
+func (c *Control) SessionFromToken(rawToken string) (string, model.Actor, error) {
+	a, err := c.Authenticate(rawToken)
+	if err != nil {
+		return "", model.Actor{}, err
+	}
+	raw, err := c.createSession(a, SessionToken, hashToken(rawToken), "")
+	return raw, a, err
+}
+
+// SessionFromIdentity signs a browser in as an identity (an OIDC sign-in):
+// the session ends when the identity is removed.
+func (c *Control) SessionFromIdentity(identityID string) (string, model.Actor, error) {
+	var a model.Actor
+	err := c.db.QueryRow(`SELECT workspace_id, principal, scope FROM identities WHERE id = ?`, identityID).Scan(&a.Workspace, &a.Name, &a.Scope)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", model.Actor{}, ErrNotInvited
+	}
+	if err != nil {
+		return "", model.Actor{}, err
+	}
+	raw, err := c.createSession(a, SessionOIDC, "", identityID)
+	return raw, a, err
+}
+
+func (c *Control) createSession(a model.Actor, method, tokenHash, identityID string) (string, error) {
+	raw := randID(SessionPrefix, 32)
+	now := time.Now()
+	// Expired sessions can never authenticate again; drop them here.
+	if _, err := c.db.Exec(`DELETE FROM sessions WHERE expires_at <= ?`, now.UnixNano()); err != nil {
+		return "", err
+	}
+	_, err := c.db.Exec(`INSERT INTO sessions(hash, workspace_id, principal, scope, method, token_hash, identity_id, created_at, last_seen_at, expires_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		hashToken(raw), a.Workspace, a.Name, a.Scope, method, nullable(tokenHash), nullable(identityID),
+		now.UnixNano(), now.UnixNano(), now.Add(SessionTTL).UnixNano())
+	if err != nil {
+		return "", err
+	}
+	return raw, nil
+}
+
+// AuthenticateSession resolves a session id to an actor, through the same
+// cache as tokens. The principal and scope come from the session's source
+// (its token or identity), so a revoked token or a removed identity ends
+// it, and a changed invite applies within the cache TTL.
+func (c *Control) AuthenticateSession(raw string) (model.Actor, error) {
+	unauth := model.Errf(model.CodeUnauthorized, "session expired or signed out").WithHint("sign in again")
+	if !strings.HasPrefix(raw, SessionPrefix) {
+		return model.Actor{}, unauth
+	}
+	return c.cachedAuth(hashToken(raw), unauth, func(h string) (model.Actor, error) {
+		var a model.Actor
+		var seen int64
+		now := time.Now()
+		err := c.db.QueryRow(`
+			SELECT s.workspace_id, coalesce(i.principal, t.principal, s.principal), coalesce(i.scope, t.scope, s.scope), s.last_seen_at
+			FROM sessions s
+			LEFT JOIN tokens t ON t.hash = s.token_hash
+			LEFT JOIN identities i ON i.id = s.identity_id
+			WHERE s.hash = ? AND s.expires_at > ?
+			  AND (s.token_hash IS NULL OR (t.hash IS NOT NULL AND t.revoked_at IS NULL))
+			  AND (s.identity_id IS NULL OR i.id IS NOT NULL)`, h, now.UnixNano()).
+			Scan(&a.Workspace, &a.Name, &a.Scope, &seen)
+		if err != nil {
+			return a, err
+		}
+		if now.Sub(time.Unix(0, seen)) > lastSeenEvery {
+			if _, err := c.db.Exec(`UPDATE sessions SET last_seen_at = ? WHERE hash = ?`, now.UnixNano(), h); err != nil {
+				return a, err
+			}
+		}
+		return a, nil
+	})
+}
+
+// Sessions lists the workspace's live sessions, most recently used first.
+func (c *Control) Sessions(workspaceID string) ([]SessionInfo, error) {
+	rows, err := c.db.Query(`SELECT hash, principal, scope, method, created_at, last_seen_at, expires_at FROM sessions
+		WHERE workspace_id = ? AND expires_at > ? ORDER BY last_seen_at DESC`, workspaceID, time.Now().UnixNano())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SessionInfo
+	for rows.Next() {
+		var s SessionInfo
+		var h string
+		var sc model.Scope
+		var created, seen, exp int64
+		if err := rows.Scan(&h, &s.Principal, &sc, &s.Method, &created, &seen, &exp); err != nil {
+			return nil, err
+		}
+		s.ID = h[:12]
+		s.Scope = sc.String()
+		s.CreatedAt = time.Unix(0, created).UTC()
+		s.LastSeenAt = time.Unix(0, seen).UTC()
+		s.ExpiresAt = time.Unix(0, exp).UTC()
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// RevokeSession ends a session by its listed id (a hex prefix of the hash).
+func (c *Control) RevokeSession(workspaceID, id string) error {
+	id = strings.ToLower(id)
+	if len(id) < 8 || len(id) > 64 || strings.Trim(id, "0123456789abcdef") != "" {
+		return model.Invalid("session id must be 8-64 hex characters")
+	}
+	tx, err := c.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var n int
+	if err := tx.QueryRow(`SELECT count(*) FROM sessions WHERE workspace_id = ? AND substr(hash, 1, ?) = ?`, workspaceID, len(id), id).Scan(&n); err != nil {
+		return err
+	}
+	switch {
+	case n == 0:
+		return model.NotFound("no session %q", id)
+	case n > 1:
+		return model.Invalid("session id %q matches %d sessions; use a longer prefix", id, n)
+	}
+	if _, err := tx.Exec(`DELETE FROM sessions WHERE workspace_id = ? AND substr(hash, 1, ?) = ?`, workspaceID, len(id), id); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	c.clearCache()
+	return nil
+}
+
+// DeleteSession ends the session with this raw id (signing out). Unknown
+// ids are not an error.
+func (c *Control) DeleteSession(raw string) error {
+	if !strings.HasPrefix(raw, SessionPrefix) {
+		return nil
+	}
+	if _, err := c.db.Exec(`DELETE FROM sessions WHERE hash = ?`, hashToken(raw)); err != nil {
+		return err
+	}
+	c.clearCache()
+	return nil
+}

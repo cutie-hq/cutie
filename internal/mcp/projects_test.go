@@ -12,6 +12,7 @@ import (
 
 	"github.com/brendanstennett/quick-ticket/internal/api"
 	"github.com/brendanstennett/quick-ticket/internal/control"
+	"github.com/brendanstennett/quick-ticket/internal/engine"
 	"github.com/brendanstennett/quick-ticket/internal/mcp"
 	"github.com/brendanstennett/quick-ticket/internal/model"
 	"github.com/brendanstennett/quick-ticket/internal/tenant"
@@ -250,18 +251,26 @@ func TestMCPLocalSocket(t *testing.T) {
 	if err != nil || !strings.Contains(res.Content[0].(*sdk.TextContent).Text, `"holder":"impl-1"`) {
 		t.Fatalf("claim_next: %v %v", res, err)
 	}
-	// No URL can reach the socket: the attachment tools return a command.
+	// No URL can reach the socket: the attachment tools return a command,
+	// for a ticket (and attachment) that exists, as the session's actor.
+	if _, err := svc.Write(ctx, model.Actor{Workspace: "local", Name: "impl-1", Scope: model.ScopeWrite}, model.ScopeWrite, "", func(tx *engine.Tx) (any, error) {
+		return tx.Attach(1, engine.AttachInput{Name: "a.log", ContentType: "text/plain", Size: 1, SHA256: strings.Repeat("0", 64)})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		name string
 		args map[string]any
-		want string
+		want string // "" = an error
 	}{
-		{"attach_file", map[string]any{"id": "T-1", "name": "it's.log"}, `{"command":"qt attach T-1 FILE --name 'it'\\''s.log'"}`},
+		{"attach_file", map[string]any{"id": "t-1", "name": "it's.log", "content_type": "text/x-log"}, `{"command":"qt attach T-1 FILE --name 'it'\\''s.log' --as impl-1 --type 'text/x-log'"}`},
+		{"attach_file", map[string]any{"id": "T-9", "name": "a.log"}, ""},
 		{"get_attachment", map[string]any{"id": "T-1", "attachment": 1}, `{"command":"qt attachment T-1 1 -o FILE"}`},
+		{"get_attachment", map[string]any{"id": "T-1", "attachment": 2}, ""},
 	} {
 		res, err := s.CallTool(ctx, &sdk.CallToolParams{Name: c.name, Arguments: c.args})
-		if err != nil || res.IsError || res.Content[0].(*sdk.TextContent).Text != c.want {
-			t.Fatalf("%s on a local board: %v %v", c.name, res.Content[0].(*sdk.TextContent).Text, err)
+		if err != nil || res.IsError != (c.want == "") || (c.want != "" && res.Content[0].(*sdk.TextContent).Text != c.want) {
+			t.Fatalf("%s %v on a local board: %v %v", c.name, c.args, res.Content[0].(*sdk.TextContent).Text, err)
 		}
 	}
 	// The same session id under another name is refused.

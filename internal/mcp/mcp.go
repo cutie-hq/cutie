@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"time"
 
@@ -533,7 +534,15 @@ func (s *srv) attachFile(ctx context.Context, in attachFileIn) (any, error) {
 		if err := engine.CheckAttachmentName(in.Name); err != nil {
 			return nil, err
 		}
-		return localCommand{fmt.Sprintf("qt attach %s FILE --name %s", in.ID, shellQuote(in.Name))}, nil
+		v, err := s.svc.Get(ctx, s.actor, in.ID, 0)
+		if err != nil {
+			return nil, err
+		}
+		cmd := fmt.Sprintf("qt attach %s FILE --name %s --as %s", v.ID, shellQuote(in.Name), s.actor.Name)
+		if in.ContentType != "" {
+			cmd += " --type " + shellQuote(in.ContentType)
+		}
+		return localCommand{cmd}, nil
 	}
 	return s.svc.UploadURL(ctx, s.actor, s.base, in.ID, in.Name, in.ContentType)
 }
@@ -545,7 +554,14 @@ type attachmentIn struct {
 
 func (s *srv) getAttachment(ctx context.Context, in attachmentIn) (any, error) {
 	if !s.svc.CanSign() {
-		return localCommand{fmt.Sprintf("qt attachment %s %d -o FILE", in.ID, in.Attachment)}, nil
+		v, err := s.svc.Get(ctx, s.actor, in.ID, engine.FAttachments)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(v.Attachments, func(a model.Attachment) bool { return a.ID == in.Attachment }) {
+			return nil, model.NotFound("attachment %d not found on %s", in.Attachment, v.ID)
+		}
+		return localCommand{fmt.Sprintf("qt attachment %s %d -o FILE", v.ID, in.Attachment)}, nil
 	}
 	return s.svc.DownloadURL(ctx, s.actor, s.base, in.ID, in.Attachment)
 }

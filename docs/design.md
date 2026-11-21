@@ -1414,8 +1414,9 @@ carry.
     The 4 MiB JSON cap never applies (the route doesn't decode JSON).
   - `Idempotency-Key` makes a retry the same attachment.
   - The content type is the request's `Content-Type`, unless it is curl's
-    form default. Otherwise it is guessed from the name's extension, else
-    `application/octet-stream`.
+    form default or not a `type/subtype`. Otherwise it is guessed from the
+    name's extension, else `application/octet-stream`. A type passed to
+    `attach_file` is treated the same way.
   - **Deploy hand-off (T-79):** request contexts are cancelled about a
     second after the old server starts shutting down, so an upload still
     streaming then is cut off. The client retries against the new server,
@@ -1461,7 +1462,8 @@ carry.
     10-minute expiry bounds it.
   - *Local boards* have no control DB and listen only on a Unix socket, so
     the tools return the command to run instead (`qt attach T-1 FILE --name
-    …`, `qt attachment T-1 3 -o FILE`).
+    … --as <session actor>`, `qt attachment T-1 3 -o FILE`), after checking
+    the ticket (and attachment) exist.
 - **CLI.** `qt attach [id] <file>` (or `-` with `--name` for stdin) and `qt
   attachment [id] <n> [-o file]` use the normal token and stream both ways.
   Downloads always go to the server, never a replica.

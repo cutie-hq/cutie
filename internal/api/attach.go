@@ -63,10 +63,11 @@ func (c *capReader) Read(p []byte) (int, error) {
 }
 
 // attachmentType picks the stored content type: the request's, unless it
-// is missing, unparseable or curl's form default, then the name's
-// extension, then application/octet-stream.
+// is missing, unparseable (ParseMediaType also takes a bare token such as
+// "png", so a type/subtype is required) or curl's form default, then the
+// name's extension, then application/octet-stream.
 func attachmentType(header, name string) string {
-	if mt, params, err := mime.ParseMediaType(header); err == nil && mt != "application/x-www-form-urlencoded" {
+	if mt, params, err := mime.ParseMediaType(header); err == nil && strings.Contains(mt, "/") && mt != "application/x-www-form-urlencoded" {
 		if t := mime.FormatMediaType(mt, params); t != "" && len(t) <= 255 {
 			return t
 		}
@@ -271,6 +272,11 @@ func (s *Service) UploadURL(ctx context.Context, a model.Actor, base, id, name, 
 	}
 	if err := engine.CheckAttachmentName(name); err != nil {
 		return nil, err
+	}
+	// As the upload route treats its Content-Type: a type that doesn't
+	// parse falls back to the name's.
+	if ctype != "" {
+		ctype = attachmentType(ctype, name)
 	}
 	var canon string
 	if err := h.Tenant.Read(func(st *engine.State) error {

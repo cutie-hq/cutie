@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"context"
 	"database/sql"
 	"io"
 	"io/fs"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/brendanstennett/quick-ticket/internal/api"
+	"github.com/brendanstennett/quick-ticket/internal/blob"
 	"github.com/brendanstennett/quick-ticket/internal/model"
 )
 
@@ -42,19 +44,23 @@ func TestAttachmentHTTP(t *testing.T) {
 	if r := e.do(e.agent, "PUT", "/v1/tickets/T-1/attachments?name=b", "abc", "Content-Type", "application/x-www-form-urlencoded"); r.code != 201 {
 		t.Fatalf("form upload: %d %s", r.code, r.raw)
 	}
+	// Nor does a bare token that isn't a type/subtype.
+	if r := e.do(e.agent, "PUT", "/v1/tickets/T-1/attachments?name=c", "abc", "Content-Type", "png"); r.code != 201 {
+		t.Fatalf("token-typed upload: %d %s", r.code, r.raw)
+	}
 	if e.blobFiles() != 2 { // a.log and b share their bytes
 		t.Fatalf("blobs = %d, want 2", e.blobFiles())
 	}
 	r = e.do(e.read, "GET", "/v1/tickets/T-1?fields=attachments", nil)
 	atts, _ := r.body["attachments"].([]any)
-	if len(atts) != 3 {
+	if len(atts) != 4 {
 		t.Fatalf("attachments: %s", r.raw)
 	}
 	types := []string{}
 	for _, a := range atts {
 		types = append(types, a.(map[string]any)["content_type"].(string))
 	}
-	if strings.Join(types, " ") != "text/html; charset=utf-8 text/x-log application/octet-stream" {
+	if strings.Join(types, " ") != "text/html; charset=utf-8 text/x-log application/octet-stream application/octet-stream" {
 		t.Fatalf("content types %v", types)
 	}
 	first := atts[0].(map[string]any)
@@ -86,7 +92,7 @@ func TestAttachmentHTTP(t *testing.T) {
 	}
 	// A name with spaces and non-ASCII is encoded, not injected.
 	e.do(e.agent, "PUT", "/v1/tickets/T-1/attachments?name="+"r%C3%A9sum%C3%A9%20%22x%22.pdf", "pdf")
-	if r := e.do(e.read, "GET", "/v1/tickets/T-1/attachments/4", nil); r.header.Get("Content-Disposition") != `attachment; filename*=utf-8''r%C3%A9sum%C3%A9%20%22x%22.pdf` {
+	if r := e.do(e.read, "GET", "/v1/tickets/T-1/attachments/5", nil); r.header.Get("Content-Disposition") != `attachment; filename*=utf-8''r%C3%A9sum%C3%A9%20%22x%22.pdf` {
 		t.Fatalf("disposition %q", r.header.Get("Content-Disposition"))
 	}
 	// The browser downloads with its session cookie.
@@ -123,8 +129,43 @@ func TestAttachmentHTTP(t *testing.T) {
 		t.Fatalf("removed download: %d", r.code)
 	}
 	r = e.do(e.read, "GET", "/v1/changes?since=0&types=attachment.added,attachment.removed", nil)
-	if evs, _ := r.body["events"].([]any); len(evs) != 6 {
+	if evs, _ := r.body["events"].([]any); len(evs) != 7 {
 		t.Fatalf("attachment events: %s", r.raw)
+	}
+}
+
+// streamOnly hides Seek from what Get returns, as S3's GetObject body does.
+type streamOnly struct{ blob.Store }
+
+func (s streamOnly) Get(ctx context.Context, ws, sum string) (io.ReadCloser, blob.Info, error) {
+	rc, info, err := s.Store.Get(ctx, ws, sum)
+	if err != nil {
+		return nil, info, err
+	}
+	return struct{ io.ReadCloser }{rc}, info, nil
+}
+
+// A blob that can't seek is streamed whole (no Range) with the same
+// headers, and If-None-Match and HEAD still work.
+func TestAttachmentDownloadStream(t *testing.T) {
+	e := newEnv(t)
+	e.svc.Blobs = streamOnly{e.svc.Blobs}
+	e.do(e.agent, "POST", "/v1/tickets", map[string]any{"title": "x"})
+	e.do(e.agent, "PUT", "/v1/tickets/T-1/attachments?name=page.html", "<b>hi</b>")
+	r := e.do(e.read, "GET", "/v1/tickets/T-1/attachments/1", nil, "Range", "bytes=0-1")
+	h := r.header
+	if r.code != 200 || r.raw != "<b>hi</b>" || h.Get("Content-Length") != "9" ||
+		h.Get("Content-Disposition") != "attachment; filename=page.html" ||
+		h.Get("X-Content-Type-Options") != "nosniff" ||
+		!strings.HasPrefix(h.Get("Content-Security-Policy"), "sandbox") ||
+		len(h.Get("ETag")) != 66 {
+		t.Fatalf("streamed download: %d %q %v", r.code, r.raw, h)
+	}
+	if r := e.do(e.read, "GET", "/v1/tickets/T-1/attachments/1", nil, "If-None-Match", h.Get("ETag")); r.code != 304 || r.raw != "" {
+		t.Fatalf("if-none-match: %d %q", r.code, r.raw)
+	}
+	if r := e.do(e.read, "HEAD", "/v1/tickets/T-1/attachments/1", nil); r.code != 200 || r.raw != "" || r.header.Get("Content-Length") != "9" {
+		t.Fatalf("head: %d %q %v", r.code, r.raw, r.header)
 	}
 }
 
@@ -189,6 +230,16 @@ func TestSignedURLs(t *testing.T) {
 	if atts, _ := r.body["attachments"].([]any); len(atts) != 1 || atts[0].(map[string]any)["author"] != "agent-1" ||
 		atts[0].(map[string]any)["content_type"] != "text/plain; charset=utf-8" {
 		t.Fatalf("attachments after signed upload: %s", r.raw)
+	}
+	// A content type given for the URL is normalised as the upload route's
+	// header is: one that doesn't parse falls back to the name's.
+	typed := must(e.svc.UploadURL(ctx, agent, e.srv.URL, "T-1", "shot.png", "png"))
+	if r := e.do("", "PUT", path(typed), "img"); r.code != 201 {
+		t.Fatalf("typed signed upload: %d %s", r.code, r.raw)
+	}
+	r = e.do(e.read, "GET", "/v1/tickets/T-1?fields=attachments", nil)
+	if atts, _ := r.body["attachments"].([]any); len(atts) != 2 || atts[1].(map[string]any)["content_type"] != "image/png" {
+		t.Fatalf("typed signed upload's content type: %s", r.raw)
 	}
 
 	down := must(e.svc.DownloadURL(ctx, reader, e.srv.URL, "T-1", 1))

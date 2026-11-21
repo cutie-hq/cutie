@@ -87,8 +87,8 @@ prefix. On a branch named after a ticket
 ## Run a server
 
 ```sh
-bin/qt admin create-workspace acme
-bin/qt admin create-token acme root --scope admin      # prints the token once
+bin/qt admin workspace add acme
+bin/qt admin token add acme root --scope admin         # prints the token once
 bin/qt serve --addr :8080                               # metrics on 127.0.0.1:9090 (--pprof adds /debug/pprof)
 ```
 
@@ -100,7 +100,7 @@ the repo (same origin) shares it:
 ```sh
 qt auth login            # prompts for the URL, the token (shown as *) and a default project (its prefix or name); checks them first
 qt auth login --url https://qt.example.com --token-stdin --project AUTH < token-file   # non-interactive
-qt auth get              # URL, principal, workspace, scope, project, token masked (qt_abcd…wxyz)
+qt auth status           # URL, principal, workspace, scope, project, token masked (qt_abcd…wxyz)
 qt config set project AUTH   # this repo's default project
 qt auth logout           # forgets the login (doesn't revoke the token)
 ```
@@ -111,7 +111,7 @@ prefix, so an admin creates the first project (or several), here or in the
 web UI's Settings:
 
 ```sh
-qt projects add AUTH "Auth service"   # admin; qt projects lists them
+qt project add AUTH "Auth service"    # admin; qt project ls lists them
 qt new "Token store" -l area:auth     # AUTH-1 (with several projects: --project AUTH)
 qt new "Session API" -l area:auth -d AUTH-1
 qt claim                 # leases AUTH-1; it stays in todo (the lease shows it's taken)
@@ -120,7 +120,8 @@ qt done AUTH-1           # → "AUTH-1 → done (v2)" then "unblocked: AUTH-2"
 qt claim AUTH-2          # ...work it, then:
 qt advance AUTH-2 --to in_review   # hand off to a named stage (default: the next one)
 qt advance AUTH-2 --to in_progress --hold   # move it and keep your lease (you must hold it)
-qt rm AUTH-9             # admin: permanently delete (prompts; prefer cancelling); --comment N deletes a comment (yours, or any as admin); --attachment N removes an attachment (write)
+qt comment AUTH-2 "found it"   # short for qt comment add; qt comment rm AUTH-2 N deletes one (yours, or any as admin)
+qt rm AUTH-9             # admin: permanently delete a ticket (prompts; prefer cancelling)
 qt plan AUTH-1 ; qt ls --ready ; qt watch
 qt claim --project OPS ; qt ls --project OPS ; qt watch --project OPS   # one project's tickets
 qt watch --ids AUTH-2 --types comment.added --exclude-actor me --once --timeout 14m
@@ -131,6 +132,11 @@ qt watch --until AUTH-2 --timeout 1h   # exit 0 once AUTH-2 is done or cancelled
 qt watch --label area:auth             # only tickets with the label (key:* and prefix* too)
 qt sync &                # local replica: get/ls/plan skip the network
 ```
+
+`qt --help` lists the commands in five groups: ticket work (the commands
+above, kept short for agents), ticket parts, workspace, setup and server.
+Outside ticket work a command is a noun, then a verb: `qt attachment ls`,
+`qt label ls`, `qt workspace show`, `qt admin token add`.
 
 Every command prints terse text (a ticket as a header line plus what is
 set, a write as one line saying what happened); `--json` prints the
@@ -145,10 +151,10 @@ Files attach to tickets (up to 100 MiB each), stored in the blob store (see
 Deploy):
 
 ```sh
-qt attach AUTH-2 crash.log            # → "attached crash.log to AUTH-2 (attachment 1)"; --name, --type; - reads stdin (with --name)
-qt get AUTH-2 -f +attachments         # lists them: #1 crash.log (5.2 KiB, text/x-log) agent-1 ...
-qt attachment AUTH-2 1 | tail         # download to stdout, or -o FILE
-qt rm AUTH-2 --attachment 1           # remove it and delete its file (write; prompts, -y skips)
+qt attachment add AUTH-2 crash.log    # → "attached crash.log to AUTH-2 (attachment 1)"; --name, --type; - reads stdin (with --name)
+qt attachment ls AUTH-2               # lists them: #1 crash.log (5.2 KiB, text/x-log) agent-1 ... (qt get -f +attachments too)
+qt attachment get AUTH-2 1 | tail     # download to stdout, or -o FILE
+qt attachment rm AUTH-2 1             # remove it and delete its file (write; prompts, -y skips)
 curl -T shot.png -H "Authorization: Bearer $QT_TOKEN" "$QT_URL/v1/tickets/AUTH-2/attachments?name=shot.png"
 ```
 
@@ -215,7 +221,7 @@ Non-MCP clients can fetch the same files from `GET /v1/skills`.
 the same files, without the tailoring or merge help:
 
 ```sh
-qt skill list                    # built-in skills and their state (installed, outdated, modified, …)
+qt skill ls                      # built-in skills and their state (installed, outdated, modified, …)
 qt skill install                 # all of them into <git root>/.claude/skills (--user: ~/.claude/skills, --dir PATH)
 qt skill install quick-ticket    # or just some
 qt skill show quick-ticket       # print to stdout, for agents that don't read .claude/skills
@@ -365,19 +371,19 @@ With Compose, point `QT_DATA_DIR` at the host directory (env or `.env`):
 ```sh
 mkdir -p data && cp .env.example .env    # QT_DATA_DIR=data/
 docker compose up -d --build
-docker compose run --rm qt admin create-workspace acme
-docker compose run --rm qt admin create-token acme root --scope admin
-QT_URL=http://localhost:8080 QT_TOKEN=qt_... qt projects add AUTH "Auth service"   # or in Settings
+docker compose run --rm qt admin workspace add acme
+docker compose run --rm qt admin token add acme root --scope admin
+QT_URL=http://localhost:8080 QT_TOKEN=qt_... qt project add AUTH "Auth service"   # or in Settings
 ```
 
 Compose publishes the API, MCP and UI on `127.0.0.1:8080` (`QT_BIND`,
 `QT_PORT`); put a TLS proxy in front for anything beyond localhost. Metrics
 and `/healthz` stay on the unpublished internal port 9090, and the image's
-`HEALTHCHECK` probes it with `qt healthcheck`. Snapshots land in
+`HEALTHCHECK` probes it with `qt admin healthcheck`. Snapshots land in
 `$QT_DATA_DIR/backups`; ship them off the host. `run --rm` starts a one-off
 container on the image's `qt` entrypoint against the same data directory
 (about 0.3 s). It is a separate process from the server, so a
-`revoke-token` takes effect within the server's 30 s auth cache TTL rather
+`qt admin token rm` takes effect within the server's 30 s auth cache TTL rather
 than immediately.
 
 Without Compose:

@@ -33,6 +33,10 @@ type route struct {
 	IfMatch    bool   // accepts If-Match for compare-and-set
 	ETag       bool   // response carries the ticket version as ETag
 	Stream     string // streamSSE or streamWS
+	// RawBody: the request body is the raw bytes of a file
+	// (application/octet-stream), not JSON. RawResp: a successful response
+	// is a file download.
+	RawBody, RawResp bool
 }
 
 func (rt *route) pattern() string { return rt.Method + " " + rt.Path }
@@ -174,6 +178,38 @@ func (s *Server) routes() []route {
 			Desc: "**Permanent: cannot be undone.** A write token deletes its own comments (by principal); an admin deletes any. " +
 				"Someone else's comment is `forbidden`. The event log keeps the original comment.added event.",
 			Resp: engine.DeleteResult{},
+		},
+		{
+			Method: "PUT", Path: "/v1/tickets/{id}/attachments", Handler: s.uploadAttachment, Scope: model.ScopeWrite, Idempotent: true,
+			Tag: "attachments", ID: "uploadAttachment", Summary: "Attach a file",
+			Desc: "The body is the file's raw bytes (`curl -T file`), at most 100 MiB (`too_large` otherwise). Each call adds an attachment; send an Idempotency-Key to make retries safe. " +
+				"The content type is the request's Content-Type, else guessed from the name's extension. List attachments with `fields=attachments` on the ticket.",
+			Query: attachQuery{}, RawBody: true, Resp: engine.AttachResult{}, Status: http.StatusCreated,
+		},
+		{
+			Method: "GET", Path: "/v1/tickets/{id}/attachments/{attachment}", Handler: s.downloadAttachment,
+			Tag: "attachments", ID: "downloadAttachment", Summary: "Download an attachment",
+			Desc:    "Always a download (`Content-Disposition: attachment`), with `X-Content-Type-Options: nosniff` and a sandboxing CSP. Range requests work on the filesystem blob store.",
+			RawResp: true,
+		},
+		{
+			Method: "DELETE", Path: "/v1/tickets/{id}/attachments/{attachment}", Handler: s.removeAttachment, Scope: model.ScopeWrite, Idempotent: true,
+			Tag: "attachments", ID: "removeAttachment", Summary: "Remove an attachment",
+			Desc: "Any write token may remove any attachment. The event log keeps the attachment.added event.",
+			Resp: engine.DeleteResult{},
+		},
+		{
+			Method: "PUT", Path: "/v1/signed/{token}", Handler: s.signedUpload, Public: true,
+			Tag: "attachments", ID: "signedUpload", Summary: "Upload a file with a signed URL",
+			Desc: "The URL (from the MCP tool attach_file) is the authorisation: no token. It uploads one file to one ticket as the principal that asked for it, " +
+				"for 10 minutes. It is single-use: a repeated PUT returns the first upload's result. Body and limits as for uploadAttachment.",
+			RawBody: true, Resp: engine.AttachResult{}, Status: http.StatusCreated,
+		},
+		{
+			Method: "GET", Path: "/v1/signed/{token}", Handler: s.signedDownload, Public: true,
+			Tag: "attachments", ID: "signedDownload", Summary: "Download a file with a signed URL",
+			Desc:    "The URL (from the MCP tool get_attachment) is the authorisation: no token. It works for 10 minutes. Response as for downloadAttachment.",
+			RawResp: true,
 		},
 		{
 			Method: "GET", Path: "/v1/tickets/{id}/history", Handler: s.history,

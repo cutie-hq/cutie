@@ -164,6 +164,68 @@ func TestOpenAPIConformance(t *testing.T) {
 	call("POST /v1/tickets/{id}/comments", e.agent, "/v1/tickets/T-1/comments", `{"body":"note"}`, 201)
 	call("GET /v1/tickets/{id}/comments", e.agent, "/v1/tickets/T-1/comments", "", 200)
 	call("GET /v1/tickets/{id}", e.agent, "/v1/tickets/T-1?fields=all,comments", "", 200)
+
+	// Attachments: the request or success response is a file, not JSON.
+	// raw validates what is JSON (results, errors) and checks the spec
+	// declares the octet-stream side.
+	raw := func(opKey, tok, path, body string, wantCode int) resp {
+		t.Helper()
+		method, tmpl, _ := strings.Cut(opKey, " ")
+		o := spec["paths"].(map[string]any)[tmpl].(map[string]any)[strings.ToLower(method)].(map[string]any)
+		if body != "" {
+			rb, _ := o["requestBody"].(map[string]any)
+			if c, _ := rb["content"].(map[string]any); c["application/octet-stream"] == nil {
+				t.Fatalf("%s: sent a file but the spec has no octet-stream body", opKey)
+			}
+		}
+		var b any
+		if body != "" {
+			b = body
+		}
+		r := e.do(tok, method, path, b)
+		if r.code != wantCode {
+			t.Fatalf("%s %s: got %d, want %d: %s", method, path, r.code, wantCode, r.raw)
+		}
+		res := o["responses"].(map[string]any)
+		ro, ok := res[strconv.Itoa(r.code)].(map[string]any)
+		if !ok {
+			ro = v.resolve(res["default"].(map[string]any))
+		}
+		if s := jsonSchema(ro); s != nil {
+			var x any
+			if err := json.Unmarshal([]byte(r.raw), &x); err != nil {
+				t.Fatalf("%s: response is not JSON: %s", opKey, r.raw)
+			}
+			if errs := v.check("response", s, x); errs != nil {
+				t.Errorf("%s %d response %s:\n  %s", opKey, r.code, r.raw, strings.Join(errs, "\n  "))
+			}
+		} else if c, _ := ro["content"].(map[string]any); c["application/octet-stream"] == nil {
+			t.Fatalf("%s: %d has no file in the spec", opKey, r.code)
+		}
+		covered[opKey] = true
+		return r
+	}
+	raw("PUT /v1/tickets/{id}/attachments", e.agent, "/v1/tickets/T-1/attachments?name=notes.txt", "hello", 201)
+	raw("PUT /v1/tickets/{id}/attachments", e.read, "/v1/tickets/T-1/attachments?name=notes.txt", "hello", 403)
+	call("GET /v1/tickets/{id}", e.agent, "/v1/tickets/T-1?fields=attachments", "", 200)
+	if r := raw("GET /v1/tickets/{id}/attachments/{attachment}", e.read, "/v1/tickets/T-1/attachments/1", "", 200); r.raw != "hello" {
+		t.Fatalf("download = %q", r.raw)
+	}
+	raw("GET /v1/tickets/{id}/attachments/{attachment}", e.read, "/v1/tickets/T-1/attachments/9", "", 404)
+	agentActor, _ := e.svc.Ctl.Authenticate(e.agent)
+	up := must(e.svc.UploadURL(t.Context(), agentActor, e.srv.URL, "T-1", "signed.txt", ""))
+	raw("PUT /v1/signed/{token}", "", strings.TrimPrefix(up.URL, e.srv.URL), "signed", 201)
+	raw("PUT /v1/signed/{token}", "", "/v1/signed/v1.bogus.sig", "x", 401)
+	down := must(e.svc.DownloadURL(t.Context(), agentActor, e.srv.URL, "T-1", 2))
+	if r := raw("GET /v1/signed/{token}", "", strings.TrimPrefix(down.URL, e.srv.URL), "", 200); r.raw != "signed" {
+		t.Fatalf("signed download = %q", r.raw)
+	}
+	raw("GET /v1/signed/{token}", "", strings.TrimPrefix(up.URL, e.srv.URL), "", 401) // an upload URL can't download
+	noBody(e.agent, "DELETE", "/v1/tickets/T-1/attachments/1", "x")
+	call("DELETE /v1/tickets/{id}/attachments/{attachment}", e.read, "/v1/tickets/T-1/attachments/1", "", 403)
+	call("DELETE /v1/tickets/{id}/attachments/{attachment}", e.agent, "/v1/tickets/T-1/attachments/1", "", 200)
+	call("DELETE /v1/tickets/{id}/attachments/{attachment}", e.agent, "/v1/tickets/T-1/attachments/1", "", 404)
+
 	call("POST /v1/tickets/{id}/advance", e.agent, "/v1/tickets/T-1/advance", "", 200)
 	call("POST /v1/tickets/{id}/advance", e.agent, "/v1/tickets/T-1/advance", `{"to":"in_review","if_version":3}`, 200)
 	call("POST /v1/tickets/{id}/advance", e.agent, "/v1/tickets/T-1/advance", `{"to":"shipping"}`, 400)
@@ -429,4 +491,11 @@ func TestOpenAPIScopes(t *testing.T) {
 	if n < 20 {
 		t.Fatalf("only %d scope checks ran", n)
 	}
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

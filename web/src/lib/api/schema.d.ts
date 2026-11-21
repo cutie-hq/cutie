@@ -241,6 +241,30 @@ export interface paths {
         patch: operations["updateSettings"];
         trace?: never;
     };
+    "/v1/signed/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a file with a signed URL
+         * @description The URL (from the MCP tool get_attachment) is the authorisation: no token. It works for 10 minutes. Response as for downloadAttachment.
+         */
+        get: operations["signedDownload"];
+        /**
+         * Upload a file with a signed URL
+         * @description The URL (from the MCP tool attach_file) is the authorisation: no token. It uploads one file to one ticket as the principal that asked for it, for 10 minutes. It is single-use: a repeated PUT returns the first upload's result. Body and limits as for uploadAttachment.
+         */
+        put: operations["signedUpload"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/skills": {
         parameters: {
             query?: never;
@@ -450,6 +474,56 @@ export interface paths {
          */
         post: operations["advance"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tickets/{id}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Attach a file
+         * @description The body is the file's raw bytes (`curl -T file`), at most 100 MiB (`too_large` otherwise). Each call adds an attachment; send an Idempotency-Key to make retries safe. The content type is the request's Content-Type, else guessed from the name's extension. List attachments with `fields=attachments` on the ticket.
+         *
+         *     Requires `write` scope.
+         */
+        put: operations["uploadAttachment"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tickets/{id}/attachments/{attachment}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download an attachment
+         * @description Always a download (`Content-Disposition: attachment`), with `X-Content-Type-Options: nosniff` and a sandboxing CSP. Range requests work on the filesystem blob store.
+         *
+         *     Requires `read` scope.
+         */
+        get: operations["downloadAttachment"];
+        put?: never;
+        post?: never;
+        /**
+         * Remove an attachment
+         * @description Any write token may remove any attachment. The event log keeps the attachment.added event.
+         *
+         *     Requires `write` scope.
+         */
+        delete: operations["removeAttachment"];
         options?: never;
         head?: never;
         patch?: never;
@@ -712,6 +786,10 @@ export interface components {
             hold?: boolean;
             /** @description compare-and-set: fail with version_conflict unless the ticket is at this version */
             if_version?: number;
+        };
+        AttachResult: {
+            id: string;
+            attachment: number;
         };
         Attachment: {
             id: number;
@@ -1634,6 +1712,62 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    signedDownload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The signed token, as issued in the URL */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file's bytes, with its stored Content-Type */
+            200: {
+                headers: {
+                    /** @description attachment; filename=... */
+                    "Content-Disposition"?: string;
+                    /** @description the file's sha256 */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    signedUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The signed token, as issued in the URL */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttachResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listSkills: {
         parameters: {
             query?: never;
@@ -2009,6 +2143,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WriteResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    uploadAttachment: {
+        parameters: {
+            query?: {
+                /** @description file name to store: 1-255 bytes, no path separators */
+                name?: string;
+            };
+            header?: {
+                /** @description Retrying with the same key (same method and path) replays the stored response instead of applying the write twice */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    /** @description true when this is the stored response to a repeated Idempotency-Key */
+                    "Idempotent-Replay"?: "true";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttachResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    downloadAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
+                id: string;
+                /** @description Attachment id, from the ticket's attachments (fields=attachments) */
+                attachment: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file's bytes, with its stored Content-Type */
+            200: {
+                headers: {
+                    /** @description attachment; filename=... */
+                    "Content-Disposition"?: string;
+                    /** @description the file's sha256 */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    removeAttachment: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Retrying with the same key (same method and path) replays the stored response instead of applying the write twice */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
+                id: string;
+                /** @description Attachment id, from the ticket's attachments (fields=attachments) */
+                attachment: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description true when this is the stored response to a repeated Idempotency-Key */
+                    "Idempotent-Replay"?: "true";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeleteResult"];
                 };
             };
             default: components["responses"]["Error"];

@@ -331,6 +331,8 @@ func httpStatus(code string) int {
 		return http.StatusServiceUnavailable
 	case model.CodeCursorReset:
 		return http.StatusGone
+	case model.CodeTooLarge:
+		return http.StatusRequestEntityTooLarge
 	}
 	return http.StatusInternalServerError
 }

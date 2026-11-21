@@ -45,7 +45,7 @@
 			<h2 class="text-[17px] font-semibold">No projects yet</h2>
 			<p class="mt-1.5 text-muted-ink">
 				Tickets belong to a project, which sets their id prefix. An admin needs to create one before tickets can be added, in
-				Settings or with <code>qt projects add PREFIX "Name"</code>.
+				Settings or with <code>qt project add PREFIX "Name"</code>.
 			</p>
 		{/if}
 	</div>

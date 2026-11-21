@@ -64,7 +64,7 @@ func TestCLIOutput(t *testing.T) {
 
 	both(fixed("new", "made", "-l", "area:cli"))
 	n += 2
-	both(fixed("me"))
+	both(fixed("auth", "status"))
 	both(onNew("get", "ID"))
 	both(onNew("edit", "ID", "--status", "in_progress"))
 	both(claimed("heartbeat", "ID"))
@@ -78,13 +78,14 @@ func TestCLIOutput(t *testing.T) {
 	both(onNew("plan", "ID"))
 	both(fixed("ls"))
 	both(fixed("ls", "--fields", "id,title"))
-	both(fixed("labels"))
-	both(fixed("projects"))
-	both(fixed("statuses"))
-	both(fixed("vocab"))
-	both(fixed("stats"))
+	both(onNew("comment", "add", "ID", "hello"))
+	both(fixed("label", "ls"))
+	both(fixed("project", "ls"))
+	both(fixed("status", "ls"))
+	both(fixed("workspace", "show"))
+	both(fixed("workspace", "stats"))
 	np := 0
-	both(func() []string { np++; return []string{"projects", "add", "P" + string(rune('A'+np)), "p"} })
+	both(func() []string { np++; return []string{"project", "add", "P" + string(rune('A'+np)), "p"} })
 	batch := `[{"op":"create","ref":"$a","project":"T","title":"b1"},{"op":"comment","id":"$a","body":"x"},{"op":"complete","id":"$a"}]`
 	for _, js := range []bool{false, true} {
 		args := []string{"batch"}
@@ -108,8 +109,8 @@ func TestCLIOutput(t *testing.T) {
 	c := run("comment", id, "bye", "--json")
 	var cr struct{ Comment uint64 }
 	_ = json.Unmarshal([]byte(c.out), &cr)
-	if r := run("rm", id, "--comment", fmt.Sprint(cr.Comment), "--yes"); r.out != fmt.Sprintf("deleted comment %d on %s\n", cr.Comment, id) {
-		t.Errorf("rm --comment: %q", r.out)
+	if r := run("comment", "rm", id, fmt.Sprint(cr.Comment), "--yes"); r.out != fmt.Sprintf("deleted comment %d on %s\n", cr.Comment, id) {
+		t.Errorf("comment rm: %q", r.out)
 	}
 
 	// The exact shapes the ticket names.
@@ -138,8 +139,8 @@ func TestCLIOutput(t *testing.T) {
 	if r := run("history", dep); !regexp.MustCompile(`(?m)^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ` + dep + ` root updated status=done`).MatchString(r.out) {
 		t.Errorf("history: %q", r.out)
 	}
-	if r := run("vocab"); !strings.Contains(r.out, "\nstatuses: backlog(todo), todo(todo), in_progress(active), in_review(active), done(done), cancelled(cancelled)\n") {
-		t.Errorf("vocab: %q", r.out)
+	if r := run("workspace", "show"); !strings.Contains(r.out, "\nstatuses: backlog(todo), todo(todo), in_progress(active), in_review(active), done(done), cancelled(cancelled)\n") {
+		t.Errorf("workspace show: %q", r.out)
 	}
 	if r := run("ls", "--fields", "id,title", "--limit", "2"); r.out != "T-1  made\nT-2  made\n" || !strings.HasPrefix(r.err, "(2 of ") || !strings.Contains(r.err, "; next: --cursor ") {
 		t.Errorf("ls --fields: %q %q", r.out, r.err)

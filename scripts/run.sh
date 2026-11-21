@@ -16,12 +16,12 @@ PORT=${QT_RUN_PORT:-8080}
 URL="http://127.0.0.1:$PORT"
 
 mkdir -p "$DATA"
-if ! bin/qt admin --data "$DATA" workspaces 2>/dev/null | grep -q '"name": "run"'; then
-	bin/qt admin --data "$DATA" create-workspace run >/dev/null
+if ! bin/qt admin --data "$DATA" workspace ls 2>/dev/null | grep -q '"name": "run"'; then
+	bin/qt admin --data "$DATA" workspace add run >/dev/null
 fi
 TOKEN_FILE="$DATA/.admin-token"
 if [ ! -s "$TOKEN_FILE" ]; then
-	bin/qt admin --data "$DATA" create-token run "${USER:-admin}" --scope admin |
+	bin/qt admin --data "$DATA" token add run "${USER:-admin}" --scope admin |
 		sed -n 's/.*"token": "\(qt_[^"]*\)".*/\1/p' >"$TOKEN_FILE"
 	chmod 600 "$TOKEN_FILE"
 fi

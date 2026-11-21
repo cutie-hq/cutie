@@ -83,24 +83,22 @@ func skillNames(args []string) ([]string, error) {
 }
 
 func skillCmd() *cobra.Command {
-	cmd := &cobra.Command{
+	return group(&cobra.Command{
 		Use:   "skill",
 		Short: "Install the agent skills built into qt as editable files",
 		Long: `Agent skills ship inside qt and install as files you own: edit them to fit your
 team. qt stamps each SKILL.md with a content hash, so it can tell your edits
 from upstream changes and never overwrites an edited skill without --force.
 
-Update flow: qt skill list → qt skill diff → merge by hand, or install --force.`,
+Update flow: qt skill ls → qt skill diff → merge by hand, or install --force.`,
 		// Purely local: no server config needed.
 		PersistentPreRunE: func(*cobra.Command, []string) error { return nil },
-	}
-	cmd.AddCommand(skillListCmd(), skillShowCmd(), skillInstallCmd(), skillDiffCmd())
-	return cmd
+	}, skillLsCmd(), skillShowCmd(), skillInstallCmd(), skillDiffCmd())
 }
 
-func skillListCmd() *cobra.Command {
+func skillLsCmd() *cobra.Command {
 	var t skillTarget
-	cmd := &cobra.Command{Use: "list", Short: "List built-in skills and whether they're installed, modified or outdated", Args: cobra.NoArgs,
+	cmd := &cobra.Command{Use: "ls", Short: "List built-in skills and whether they're installed, modified or outdated", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			dir, err := t.path()
 			if err != nil {

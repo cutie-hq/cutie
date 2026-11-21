@@ -538,7 +538,7 @@ func (s *srv) attachFile(ctx context.Context, in attachFileIn) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		cmd := fmt.Sprintf("qt attach %s FILE --name %s --as %s", v.ID, shellQuote(in.Name), s.actor.Name)
+		cmd := fmt.Sprintf("qt attachment add %s FILE --name %s --as %s", v.ID, shellQuote(in.Name), s.actor.Name)
 		if in.ContentType != "" {
 			cmd += " --type " + shellQuote(in.ContentType)
 		}
@@ -561,7 +561,7 @@ func (s *srv) getAttachment(ctx context.Context, in attachmentIn) (any, error) {
 		if !slices.ContainsFunc(v.Attachments, func(a model.Attachment) bool { return a.ID == in.Attachment }) {
 			return nil, model.NotFound("attachment %d not found on %s", in.Attachment, v.ID)
 		}
-		return localCommand{fmt.Sprintf("qt attachment %s %d -o FILE", v.ID, in.Attachment)}, nil
+		return localCommand{fmt.Sprintf("qt attachment get %s %d -o FILE", v.ID, in.Attachment)}, nil
 	}
 	return s.svc.DownloadURL(ctx, s.actor, s.base, in.ID, in.Attachment)
 }

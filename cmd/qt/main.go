@@ -41,6 +41,9 @@ func loadTarget(cmd *cobra.Command) error {
 	case "help", "completion", cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd:
 		return nil
 	}
+	if cmd.Annotations[groupAnnotation] != "" {
+		return nil // a bare noun prints its help
+	}
 	t, err := resolveTarget()
 	if errors.Is(err, errNoBoard) && isTTY(os.Stdin) && isTTY(os.Stderr) {
 		t, err = offerInit(cmd)
@@ -78,6 +81,28 @@ func main() {
 	if bi, ok := debug.ReadBuildInfo(); ok && version == "dev" && strings.HasPrefix(bi.Main.Version, "v") {
 		version = bi.Main.Version
 	}
+	if err := newRoot().Execute(); err != nil {
+		var x exitError
+		if errors.As(err, &x) {
+			os.Exit(x.code)
+		}
+		os.Exit(1)
+	}
+}
+
+// Root help groups.
+const (
+	grpWork      = "work"
+	grpParts     = "parts"
+	grpWorkspace = "workspace"
+	grpSetup     = "setup"
+	grpServer    = "server"
+)
+
+// newRoot builds the qt command tree. Commands agents type every turn stay
+// at the top level; ticket parts, workspace vocabulary, setup and server
+// commands nest as noun, then verb.
+func newRoot() *cobra.Command {
 	root := &cobra.Command{
 		Use: "qt", Short: "quick-ticket CLI", Version: version, SilenceUsage: true,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error { return loadTarget(cmd) },
@@ -86,25 +111,60 @@ func main() {
 	root.PersistentFlags().StringVar(&asFlag, "as", "", "local board: act as this name (lease holder, comment author; env QT_AS, default $USER)")
 	root.PersistentFlags().BoolVar(&noReplica, "no-replica", false, "always read from the server (read-your-writes)")
 	root.PersistentFlags().BoolVar(&asJSON, "json", false, "print the server's JSON instead of text")
-	root.AddCommand(meCmd(), claimCmd(), getCmd(), lsCmd(), newCmd(), editCmd(),
+	root.AddGroup(
+		&cobra.Group{ID: grpWork, Title: "Ticket work:"},
+		&cobra.Group{ID: grpParts, Title: "Ticket parts:"},
+		&cobra.Group{ID: grpWorkspace, Title: "Workspace:"},
+		&cobra.Group{ID: grpSetup, Title: "Setup:"},
+		&cobra.Group{ID: grpServer, Title: "Server:"},
+	)
+	add := func(id string, cmds ...*cobra.Command) {
+		for _, c := range cmds {
+			c.GroupID = id
+			root.AddCommand(c)
+		}
+	}
+	add(grpWork, claimCmd(), getCmd(), lsCmd(), newCmd(), editCmd(),
 		transitionCmd("advance", "Hand off to the next status, or --to a named one (releases your lease; --hold keeps it)"),
 		transitionCmd("done", "Complete a ticket; prints what it unblocked"),
-		releaseCmd(), heartbeatCmd(), commentCmd(), attachCmd(), attachmentCmd(), rmCmd(), planCmd(), watchCmd(), batchCmd(),
-		simpleGet("labels", "/v1/labels", "List labels with usage counts", as(labelsText)),
-		projectsCmd(),
-		simpleGet("statuses", "/v1/statuses", "List statuses", as(statusesText)),
-		simpleGet("vocab", "/v1/vocabulary", "Projects, statuses, labels and settings", as(vocabText)),
-		simpleGet("stats", "/v1/stats", "Workspace counts: by status, ready, blocked, leased", as(statsText)),
-		historyCmd(),
-		syncCmd(), skillCmd(), authCmd(), configCmd(), initCmd(), mcpCmd())
-	root.AddCommand(serverCmds()...)
-	if err := root.Execute(); err != nil {
-		var x exitError
-		if errors.As(err, &x) {
-			os.Exit(x.code)
+		releaseCmd(), heartbeatCmd(), planCmd(), historyCmd(), batchCmd(), watchCmd(), rmCmd())
+	add(grpParts, commentCmd(), attachmentCmd())
+	add(grpWorkspace, projectCmd(), labelCmd(), statusCmd(), workspaceCmd())
+	add(grpSetup, initCmd(), authCmd(), configCmd(), skillCmd(), syncCmd(), mcpCmd())
+	add(grpServer, serverCmds()...)
+	root.SetHelpCommandGroupID(grpSetup)
+	root.SetCompletionCommandGroupID(grpSetup)
+	return root
+}
+
+// groupAnnotation marks a noun command made by group.
+const groupAnnotation = "qt:group"
+
+// group makes cmd a noun whose verbs are its subcommands. Bare, it prints
+// its help. Given anything else it fails as the root does on an unknown
+// command: cobra would print the help and exit 0, so a script calling a
+// verb that doesn't exist would seem to succeed.
+func group(cmd *cobra.Command, verbs ...*cobra.Command) *cobra.Command {
+	cmd.AddCommand(verbs...)
+	cmd.Args = func(c *cobra.Command, a []string) error {
+		if len(a) == 0 {
+			return nil
 		}
-		os.Exit(1)
+		if c.SuggestionsMinimumDistance <= 0 {
+			c.SuggestionsMinimumDistance = 2 // cobra's default
+		}
+		msg := fmt.Sprintf("unknown command %q for %q", a[0], c.CommandPath())
+		if s := c.SuggestionsFor(a[0]); len(s) > 0 {
+			msg += "\n\nDid you mean this?\n\t" + strings.Join(s, "\n\t") + "\n"
+		}
+		return errors.New(msg)
 	}
+	cmd.RunE = func(c *cobra.Command, _ []string) error { return c.Help() }
+	if cmd.Annotations == nil {
+		cmd.Annotations = map[string]string{}
+	}
+	cmd.Annotations[groupAnnotation] = "1"
+	return cmd
 }
 
 // exitError ends qt with its own exit code. The command has already said why,
@@ -138,25 +198,35 @@ func call(c *client.Client, method, path string, in any, text show) error {
 	return text(out)
 }
 
-func meCmd() *cobra.Command {
-	return &cobra.Command{Use: "me", Short: "Show the authenticated principal", RunE: func(*cobra.Command, []string) error {
-		return call(server(), "GET", "/v1/me", nil, as(meText))
-	}}
-}
-
 func simpleGet(use, path, short string, text show) *cobra.Command {
-	return &cobra.Command{Use: use, Short: short, RunE: func(*cobra.Command, []string) error {
+	return &cobra.Command{Use: use, Short: short, Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
 		return call(server(), "GET", path, nil, text)
 	}}
 }
 
-func projectsCmd() *cobra.Command {
-	cmd := simpleGet("projects", "/v1/projects", "List projects (each owns a ticket id prefix)", as(projectsText))
-	cmd.AddCommand(&cobra.Command{Use: "add <PREFIX> <name>", Short: "Create a project (admin): its prefix starts every ticket id, e.g. AUTH-12",
-		Args: cobra.ExactArgs(2), RunE: func(_ *cobra.Command, a []string) error {
-			return call(server(), "POST", "/v1/projects", map[string]string{"prefix": a[0], "name": a[1]}, as(projectCreatedText))
-		}})
-	return cmd
+func projectCmd() *cobra.Command {
+	return group(&cobra.Command{Use: "project", Short: "List and create projects (each owns a ticket id prefix)"},
+		simpleGet("ls", "/v1/projects", "List projects (each owns a ticket id prefix)", as(projectsText)),
+		&cobra.Command{Use: "add <PREFIX> <name>", Short: "Create a project (admin): its prefix starts every ticket id, e.g. AUTH-12",
+			Args: cobra.ExactArgs(2), RunE: func(_ *cobra.Command, a []string) error {
+				return call(server(), "POST", "/v1/projects", map[string]string{"prefix": a[0], "name": a[1]}, as(projectCreatedText))
+			}})
+}
+
+func labelCmd() *cobra.Command {
+	return group(&cobra.Command{Use: "label", Short: "List the workspace's labels"},
+		simpleGet("ls", "/v1/labels", "List labels with usage counts", as(labelsText)))
+}
+
+func statusCmd() *cobra.Command {
+	return group(&cobra.Command{Use: "status", Short: "List the workspace's statuses"},
+		simpleGet("ls", "/v1/statuses", "List statuses", as(statusesText)))
+}
+
+func workspaceCmd() *cobra.Command {
+	return group(&cobra.Command{Use: "workspace", Short: "Describe the board: its vocabulary and counts", SuggestFor: []string{"vocab", "stats"}},
+		simpleGet("show", "/v1/vocabulary", "Projects, statuses, labels and settings", as(vocabText)),
+		simpleGet("stats", "/v1/stats", "Workspace counts: by status, ready, blocked, leased", as(statsText)))
 }
 
 func claimCmd() *cobra.Command {
@@ -476,7 +546,18 @@ func heartbeatCmd() *cobra.Command {
 }
 
 func commentCmd() *cobra.Command {
-	return &cobra.Command{Use: "comment [id] <text>", Short: "Add a comment (default ticket: the one the branch is named after)", Args: cobra.RangeArgs(1, 2), RunE: func(_ *cobra.Command, a []string) error {
+	cmd := commentAddCmd("comment [id] <text>", "Comment on a ticket (qt comment [id] <text> is short for comment add)")
+	cmd.Long = `Comment on a ticket: qt comment [id] <text> is short for qt comment add
+[id] <text>. The ticket defaults to the one the branch is named after.
+
+Only the first argument is matched against add and rm, so on the ticket's
+branch a comment that is exactly "add" or "rm" needs --: qt comment -- add`
+	cmd.AddCommand(commentAddCmd("add [id] <text>", "Add a comment (default ticket: the one the branch is named after)"), commentRmCmd())
+	return cmd
+}
+
+func commentAddCmd(use, short string) *cobra.Command {
+	return &cobra.Command{Use: use, Short: short, Args: cobra.RangeArgs(1, 2), RunE: func(_ *cobra.Command, a []string) error {
 		// A lone ticket id is a comment missing its text, not one saying "T-12".
 		if _, _, err := model.SplitID(a[0]); len(a) == 1 && err == nil {
 			return fmt.Errorf("missing comment text: qt comment %s \"<text>\" (or qt comment \"<text>\" on the ticket's branch)", a[0])
@@ -489,23 +570,42 @@ func commentCmd() *cobra.Command {
 	}}
 }
 
+func commentRmCmd() *cobra.Command {
+	var yes bool
+	cmd := &cobra.Command{Use: "rm [id] <comment>", Short: "Permanently delete a comment (yours, or any as admin); cannot be undone (ids: qt get -f +comments)",
+		Args: cobra.RangeArgs(1, 2), RunE: func(_ *cobra.Command, a []string) error {
+			id, n, err := partArgs(a, "comment")
+			if err != nil {
+				return err
+			}
+			if !yes && !confirm(fmt.Sprintf("Delete comment %d on %s? This cannot be undone. [y/N] ", n, id)) {
+				return errNotDeleted
+			}
+			return call(server(), "DELETE", fmt.Sprintf("/v1/tickets/%s/comments/%d", url.PathEscape(id), n), nil, as(deletedText))
+		}}
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "skip the confirmation prompt")
+	return cmd
+}
+
+// partArgs splits [id] <n>, a ticket part's arguments: the ticket defaults
+// to the branch's, and n (a comment or attachment id) is a positive number.
+func partArgs(a []string, what string) (string, uint64, error) {
+	n, err := strconv.ParseUint(a[len(a)-1], 10, 64)
+	if err != nil || n == 0 {
+		article := "a"
+		if what == "attachment" {
+			article = "an"
+		}
+		return "", 0, fmt.Errorf("%s must be %s %s id (a positive number), got %q", what, article, what, a[len(a)-1])
+	}
+	id, err := ticketArg(a[:len(a)-1])
+	return id, n, err
+}
+
 func rmCmd() *cobra.Command {
 	var yes bool
-	var comment, attachment uint64
-	cmd := &cobra.Command{Use: "rm <id>", Short: "Permanently delete a ticket (admin), a comment (yours, or any as admin) or an attachment and its file (write); cannot be undone", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, a []string) error {
+	cmd := &cobra.Command{Use: "rm <id>", Short: "Permanently delete a ticket (admin); cannot be undone", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
 		c := server() // the version must be current, not a replica's
-		if cmd.Flags().Changed("attachment") {
-			if !yes && !confirm(fmt.Sprintf("Remove attachment %d from %s and delete its file? This cannot be undone. [y/N] ", attachment, a[0])) {
-				return errNotDeleted
-			}
-			return call(c, "DELETE", fmt.Sprintf("/v1/tickets/%s/attachments/%d", url.PathEscape(a[0]), attachment), nil, as(deletedText))
-		}
-		if cmd.Flags().Changed("comment") {
-			if !yes && !confirm(fmt.Sprintf("Delete comment %d on %s? This cannot be undone. [y/N] ", comment, a[0])) {
-				return errNotDeleted
-			}
-			return call(c, "DELETE", fmt.Sprintf("/v1/tickets/%s/comments/%d", url.PathEscape(a[0]), comment), nil, as(deletedText))
-		}
 		var t struct {
 			ID      string `json:"id"`
 			Title   string `json:"title"`
@@ -520,9 +620,6 @@ func rmCmd() *cobra.Command {
 		return call(c, "DELETE", "/v1/tickets/"+url.PathEscape(t.ID)+"?if_version="+strconv.FormatUint(t.Version, 10), nil, as(deletedText))
 	}}
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "skip the confirmation prompt")
-	cmd.Flags().Uint64Var(&comment, "comment", 0, "delete this comment (by id) instead of the ticket; your own needs write scope, anyone's needs admin")
-	cmd.Flags().Uint64Var(&attachment, "attachment", 0, "remove this attachment (by number) and delete its file instead of the ticket; needs write scope")
-	cmd.MarkFlagsMutuallyExclusive("comment", "attachment")
 	return cmd
 }
 
@@ -537,7 +634,7 @@ func pageHints(n int, total uint64, next, match string) {
 	}
 }
 
-// errNotDeleted makes an unconfirmed qt rm exit non-zero, so a script can't
+// errNotDeleted makes an unconfirmed delete exit non-zero, so a script can't
 // mistake it for a delete.
 var errNotDeleted = errors.New("not deleted (pass --yes to skip the prompt)")
 

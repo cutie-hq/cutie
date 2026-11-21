@@ -42,7 +42,7 @@ func serverCmds() []*cobra.Command {
 		c.PersistentPreRunE = func(*cobra.Command, []string) error { return nil }
 		cmds = append(cmds, c)
 	}
-	return append(cmds, healthcheckCmd())
+	return cmds
 }
 
 // healthcheckCmd probes the internal listener's /healthz. It exists for
@@ -50,8 +50,7 @@ func serverCmds() []*cobra.Command {
 func healthcheckCmd() *cobra.Command {
 	var addr string
 	cmd := &cobra.Command{
-		Use: "healthcheck", Short: "Exit 0 if the local server's /healthz answers", Hidden: true,
-		PersistentPreRunE: func(*cobra.Command, []string) error { return nil },
+		Use: "healthcheck", Short: "Exit 0 if the local server's /healthz answers (for container HEALTHCHECKs)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			host, port, err := net.SplitHostPort(addr)
 			if err != nil {
@@ -92,7 +91,7 @@ func envOr(k, def string) string {
 }
 
 // createControl opens the control database, creating the data directory
-// if needed (serve and create-workspace bootstrap a new install).
+// if needed (serve and admin workspace add bootstrap a new install).
 func createControl(dataDir string) (*control.Control, error) {
 	if err := ensureDataDir(dataDir); err != nil {
 		return nil, err
@@ -373,105 +372,8 @@ func printValue(v any) error {
 }
 
 func adminCmd(dataDir *string) *cobra.Command {
-	cmd := &cobra.Command{Use: "admin", Short: "Administer workspaces and tokens (operates on the data directory directly)"}
-
-	cmd.AddCommand(&cobra.Command{
-		Use: "create-workspace <name>", Short: "Create a workspace", Args: cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
-			ctl, err := createControl(*dataDir)
-			if err != nil {
-				return err
-			}
-			defer ctl.Close()
-			w, err := ctl.CreateWorkspace(args[0])
-			if err != nil {
-				return err
-			}
-			return printValue(w)
-		},
-	})
-
-	cmd.AddCommand(&cobra.Command{
-		Use: "workspaces", Short: "List workspaces",
-		RunE: func(_ *cobra.Command, _ []string) error {
-			ctl, err := openControl(*dataDir)
-			if err != nil {
-				return err
-			}
-			defer ctl.Close()
-			ws, err := ctl.Workspaces()
-			if err != nil {
-				return err
-			}
-			if ws == nil {
-				ws = []control.Workspace{}
-			}
-			return printValue(ws)
-		},
-	})
-
-	var scope string
-	tok := &cobra.Command{
-		Use: "create-token <workspace> <principal>", Short: "Mint an API token (printed once)", Args: cobra.ExactArgs(2),
-		RunE: func(_ *cobra.Command, args []string) error {
-			ctl, err := openControl(*dataDir)
-			if err != nil {
-				return err
-			}
-			defer ctl.Close()
-			w, err := ctl.Workspace(args[0])
-			if err != nil {
-				return err
-			}
-			sc, err := model.ParseScope(scope)
-			if err != nil {
-				return err
-			}
-			raw, info, err := ctl.CreateToken(w.ID, args[1], sc)
-			if err != nil {
-				return err
-			}
-			return printValue(map[string]any{"token": raw, "info": info, "workspace": w.ID})
-		},
-	}
-	tok.Flags().StringVar(&scope, "scope", "write", "read, write or admin")
-	cmd.AddCommand(tok)
-
-	cmd.AddCommand(&cobra.Command{
-		Use: "tokens <workspace>", Short: "List tokens", Args: cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
-			ctl, err := openControl(*dataDir)
-			if err != nil {
-				return err
-			}
-			defer ctl.Close()
-			w, err := ctl.Workspace(args[0])
-			if err != nil {
-				return err
-			}
-			ts, err := ctl.Tokens(w.ID)
-			if err != nil {
-				return err
-			}
-			return printValue(ts)
-		},
-	})
-
-	cmd.AddCommand(&cobra.Command{
-		Use: "revoke-token <workspace> <token-id>", Short: "Revoke a token", Args: cobra.ExactArgs(2),
-		RunE: func(_ *cobra.Command, args []string) error {
-			ctl, err := openControl(*dataDir)
-			if err != nil {
-				return err
-			}
-			defer ctl.Close()
-			w, err := ctl.Workspace(args[0])
-			if err != nil {
-				return err
-			}
-			return ctl.RevokeToken(w.ID, args[1])
-		},
-	})
+	cmd := group(&cobra.Command{Use: "admin", SuggestFor: []string{"healthcheck"}, Short: "Administer workspaces and tokens, verify and back up (operates on the data directory directly)"},
+		adminWorkspaceCmd(dataDir), adminTokenCmd(dataDir), healthcheckCmd())
 
 	var verifyDB string
 	verifyCmd := &cobra.Command{
@@ -534,6 +436,107 @@ func adminCmd(dataDir *string) *cobra.Command {
 		},
 	})
 	return cmd
+}
+
+func adminWorkspaceCmd(dataDir *string) *cobra.Command {
+	return group(&cobra.Command{Use: "workspace", Short: "List and create workspaces", SuggestFor: []string{"create-workspace"}},
+		&cobra.Command{
+			Use: "ls", Short: "List workspaces", Args: cobra.NoArgs,
+			RunE: func(_ *cobra.Command, _ []string) error {
+				ctl, err := openControl(*dataDir)
+				if err != nil {
+					return err
+				}
+				defer ctl.Close()
+				ws, err := ctl.Workspaces()
+				if err != nil {
+					return err
+				}
+				if ws == nil {
+					ws = []control.Workspace{}
+				}
+				return printValue(ws)
+			},
+		},
+		&cobra.Command{
+			Use: "add <name>", Short: "Create a workspace", Args: cobra.ExactArgs(1),
+			RunE: func(_ *cobra.Command, args []string) error {
+				ctl, err := createControl(*dataDir)
+				if err != nil {
+					return err
+				}
+				defer ctl.Close()
+				w, err := ctl.CreateWorkspace(args[0])
+				if err != nil {
+					return err
+				}
+				return printValue(w)
+			},
+		})
+}
+
+func adminTokenCmd(dataDir *string) *cobra.Command {
+	var scope string
+	add := &cobra.Command{
+		Use: "add <workspace> <principal>", Short: "Mint an API token (printed once)", Args: cobra.ExactArgs(2),
+		RunE: func(_ *cobra.Command, args []string) error {
+			ctl, err := openControl(*dataDir)
+			if err != nil {
+				return err
+			}
+			defer ctl.Close()
+			w, err := ctl.Workspace(args[0])
+			if err != nil {
+				return err
+			}
+			sc, err := model.ParseScope(scope)
+			if err != nil {
+				return err
+			}
+			raw, info, err := ctl.CreateToken(w.ID, args[1], sc)
+			if err != nil {
+				return err
+			}
+			return printValue(map[string]any{"token": raw, "info": info, "workspace": w.ID})
+		},
+	}
+	add.Flags().StringVar(&scope, "scope", "write", "read, write or admin")
+	return group(&cobra.Command{Use: "token", Short: "List, mint and revoke API tokens", SuggestFor: []string{"create-token", "revoke-token"}},
+		&cobra.Command{
+			Use: "ls <workspace>", Short: "List tokens", Args: cobra.ExactArgs(1),
+			RunE: func(_ *cobra.Command, args []string) error {
+				ctl, err := openControl(*dataDir)
+				if err != nil {
+					return err
+				}
+				defer ctl.Close()
+				w, err := ctl.Workspace(args[0])
+				if err != nil {
+					return err
+				}
+				ts, err := ctl.Tokens(w.ID)
+				if err != nil {
+					return err
+				}
+				return printValue(ts)
+			},
+		},
+		add,
+		&cobra.Command{
+			Use: "rm <workspace> <token-id>", Short: "Revoke a token", Args: cobra.ExactArgs(2),
+			RunE: func(_ *cobra.Command, args []string) error {
+				ctl, err := openControl(*dataDir)
+				if err != nil {
+					return err
+				}
+				defer ctl.Close()
+				w, err := ctl.Workspace(args[0])
+				if err != nil {
+					return err
+				}
+				return ctl.RevokeToken(w.ID, args[1])
+			},
+		})
 }
 
 func verify(path string) error {

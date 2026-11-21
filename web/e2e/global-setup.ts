@@ -62,11 +62,11 @@ export default async function globalSetup() {
 	run('make', ['--no-print-directory', 'build']);
 
 	const data = mkdtempSync(join(tmpdir(), 'qt-e2e-'));
-	run(qt, ['admin', '--data', data, 'create-workspace', 'smoke']);
-	const admin = JSON.parse(run(qt, ['admin', '--data', data, 'create-token', 'smoke', 'e2e-admin', '--scope', 'admin', '--json'])).token as string;
+	run(qt, ['admin', '--data', data, 'workspace', 'add', 'smoke']);
+	const admin = JSON.parse(run(qt, ['admin', '--data', data, 'token', 'add', 'smoke', 'e2e-admin', '--scope', 'admin', '--json'])).token as string;
 	// A second workspace, left without projects, for first-run onboarding.
-	run(qt, ['admin', '--data', data, 'create-workspace', 'fresh']);
-	const fresh = JSON.parse(run(qt, ['admin', '--data', data, 'create-token', 'fresh', 'e2e-fresh', '--scope', 'admin', '--json'])).token as string;
+	run(qt, ['admin', '--data', data, 'workspace', 'add', 'fresh']);
+	const fresh = JSON.parse(run(qt, ['admin', '--data', data, 'token', 'add', 'fresh', 'e2e-fresh', '--scope', 'admin', '--json'])).token as string;
 
 	const url = `http://127.0.0.1:${await freePort()}`;
 	const log = join(data, 'serve.log');

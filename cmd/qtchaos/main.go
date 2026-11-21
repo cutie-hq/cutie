@@ -147,11 +147,11 @@ func main() {
 	var ws struct {
 		ID string `json:"id"`
 	}
-	must(json.Unmarshal(run(bin, "admin", "--data", data, "create-workspace", "chaos"), &ws))
+	must(json.Unmarshal(run(bin, "admin", "--data", data, "workspace", "add", "chaos"), &ws))
 	var tok struct {
 		Token string `json:"token"`
 	}
-	must(json.Unmarshal(run(bin, "admin", "--data", data, "create-token", "chaos", "chaos-admin", "--scope", "admin"), &tok))
+	must(json.Unmarshal(run(bin, "admin", "--data", data, "token", "add", "chaos", "chaos-admin", "--scope", "admin"), &tok))
 
 	srv := &server{bin: bin, data: data, addr: freeAddr(), log: filepath.Join(*dir, "server.log")}
 	cur.Store(srv)

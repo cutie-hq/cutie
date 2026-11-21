@@ -1105,7 +1105,7 @@ draft above. Where they conflict, this section wins.
     ticket and a deleted ticket's id must still read back.
   - **No default prefix.** A new workspace has no projects, and a create is
     refused (`invalid`, hint: an admin creates one in Settings, with `POST
-    /v1/projects` or `qt projects add PREFIX name`). Every project comes from
+    /v1/projects` or `qt project add PREFIX name`). Every project comes from
     a `project.created` event; replay never makes one, so a `ticket.created`
     whose prefix names no project is an error. Migrations 0003 and 0004 are
     schema only (T-55): data from before projects is not migrated, so wipe
@@ -1128,7 +1128,7 @@ draft above. Where they conflict, this section wins.
     has none: the root already scopes a plan. There are no MCP tools for
     project admin, as for statuses; MCP instructions list the projects only
     when there are several (and say so when there are none). CLI: `qt
-    projects`, `qt projects add`, `--project` on `claim`, `ls`, `new` and
+    project ls`, `qt project add`, `--project` on `claim`, `ls`, `new` and
     `watch`.
   - **Web UI.** The left rail is the project navigator (all projects, then
     one badge per prefix; "+" for admins) and the Board/List/Graph switcher
@@ -1163,7 +1163,7 @@ draft above. Where they conflict, this section wins.
   are never reused:** the next id is `max(events.ticket)+1` on load (the log,
   not the surviving rows), tracked in memory as `nextTicket`. No migration is
   needed. Comments: `DELETE /v1/tickets/{id}/comments/{comment}`, MCP
-  `delete_comment`, `qt rm T-n --comment N`, event `comment.deleted
+  `delete_comment`, `qt comment rm T-n N`, event `comment.deleted
   {comment}`. **The comment's author (write scope) or an admin** may delete
   it (T-42; T-2 first made it admin only). Agents run on write tokens, and a
   wrong comment they can't take back misleads every agent that reads the
@@ -1487,11 +1487,13 @@ carry.
   - Revoking the token that asked for a URL doesn't revoke the URL; the
     10-minute expiry bounds it.
   - *Local boards* have no control DB and listen only on a Unix socket, so
-    the tools return the command to run instead (`qt attach T-1 FILE --name
-    … --as <session actor>`, `qt attachment T-1 3 -o FILE`), after checking
+    the tools return the command to run instead (`qt attachment add T-1 FILE
+    --name … --as <session actor>`, `qt attachment get T-1 3 -o FILE`), after checking
     the ticket (and attachment) exist.
-- **CLI.** `qt attach [id] <file>` (or `-` with `--name` for stdin) and `qt
-  attachment [id] <n> [-o file]` use the normal token and stream both ways.
+- **CLI.** `qt attachment add [id] <file>` (or `-` with `--name` for
+  stdin) and `qt attachment get [id] <n> [-o file]` use the normal token and
+  stream both ways; `qt attachment ls [id]` and `qt attachment rm [id] <n>`
+  list and remove.
   Downloads always go to the server, never a replica.
 - **Backups and replicas carry metadata only.** `--backup-dir` snapshots
   and `qt sync` replicas have the attachment rows and events, never the
@@ -1500,6 +1502,49 @@ carry.
     restoring a backup taken before the removal brings the attachment back
     without them. Its download is a clear 404 ("attachment N's file is
     missing from the blob store"); remove it and attach the file again.
+
+### CLI command tree (T-113)
+
+`qt` grew one top-level command at a time; T-113 gave it a hierarchy.
+
+- **The hot path stays flat and unchanged:** `claim`, `get`, `ls`, `new`,
+  `edit`, `advance`, `done`, `release`, `heartbeat`, `plan`, `history`,
+  `batch`, `watch`, `rm` (a ticket only) and `comment [id] <text>`. Agents
+  pay per token and per turn, so these never gain a `ticket` prefix.
+- **Everything else is noun, then verb**, with one verb set: `ls`, `add`,
+  `rm`, `get` (for an attachment, download), `show`, `set`/`unset`.
+  - Ticket parts: `comment add|rm`, `attachment add|get|ls|rm`. The ticket
+    comes first and defaults from the branch name.
+  - Workspace: `project ls|add`, `label ls`, `status ls`,
+    `workspace show|stats`.
+  - Setup: `init`, `auth login|logout|status`, `config`, `skill
+    ls|show|install|diff`, `sync`, `mcp`.
+  - Server: `serve`, `admin workspace ls|add`, `admin token ls|add|rm`,
+    `admin verify|backup|healthcheck`.
+- `qt --help` shows these as five cobra groups: Ticket work, Ticket parts,
+  Workspace, Setup and Server.
+- **Cut over at once, no aliases.** The old forms are gone: `attach`;
+  `attachment <id> <n>`; `rm --comment` and `rm --attachment`; `projects`,
+  `labels`, `statuses`, `vocab`, `stats` and `me` (use `auth status`, or
+  `config show` for a local board's `--as`); `auth get`; `skill list`;
+  `admin create-workspace|workspaces|create-token|tokens|revoke-token`; and
+  the top-level `healthcheck`. Every caller in the repo moved in the same
+  change.
+- **An unknown verb fails.** Cobra prints a parent command's help and exits
+  0 when it gets an unknown subcommand, so a script calling a removed form
+  would seem to succeed. Every noun goes through `group()` (`cmd/qt/main.go`)
+  instead:
+  - an unknown verb fails as an unknown command at the root does (exit 1,
+    with suggestions);
+  - a bare noun prints its help without resolving a board.
+- **`comment` is both a verb and a noun.** Cobra matches only the first
+  argument against `add`/`rm`, so `qt comment T-5 add` is a comment saying
+  "add". On a branch-defaulted ticket, a comment whose text is exactly `add`
+  or `rm` needs `--`: `qt comment -- add`.
+- **MCP tool names are the API's** and differ from the CLI (`attach_file`
+  vs `attachment add`, `describe_workspace` vs `workspace show`, `complete`
+  vs `done`). The one place MCP prints CLI text, a local board's attachment
+  commands, uses the new forms.
 
 ### Deploy hand-off (writer lock)
 

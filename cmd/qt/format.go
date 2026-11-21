@@ -125,9 +125,14 @@ func ticketText(w io.Writer, t *engine.View) {
 	if len(t.Attachments) > 0 {
 		fmt.Fprintln(w, "\nattachments:")
 		for _, a := range t.Attachments {
-			fmt.Fprintf(w, "#%d %s (%s, %s) %s %s\n", a.ID, a.Name, byteSize(a.Size), a.ContentType, a.Author, stamp(a.CreatedAt))
+			fmt.Fprintln(w, attachmentLine(a))
 		}
 	}
+}
+
+// attachmentLine is one attachment, as qt get and qt attachment ls print it.
+func attachmentLine(a model.Attachment) string {
+	return fmt.Sprintf("#%d %s (%s, %s) %s %s", a.ID, a.Name, byteSize(a.Size), a.ContentType, a.Author, stamp(a.CreatedAt))
 }
 
 // byteSize renders n bytes as B, KiB or MiB.
@@ -309,10 +314,6 @@ func batchText(ops []string) show {
 		}
 		return nil
 	}
-}
-
-func meText(w io.Writer, m *api.Me) {
-	fmt.Fprintf(w, "%s (%s) workspace %s\n", m.Principal, m.Scope, m.Workspace)
 }
 
 func projectsText(w io.Writer, r *struct {

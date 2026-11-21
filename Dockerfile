@@ -45,6 +45,6 @@ VOLUME /data
 EXPOSE 8080 9090
 USER 1000:1000
 HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
-  CMD ["/usr/local/bin/qt", "healthcheck"]
+  CMD ["/usr/local/bin/qt", "admin", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/qt"]
 CMD ["serve"]

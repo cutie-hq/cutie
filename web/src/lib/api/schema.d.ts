@@ -4,6 +4,112 @@
  */
 
 export interface paths {
+    "/v1/auth/device": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a device sign-in (the CLI's browser login)
+         * @description Show `user_code` and send the person to `verification_uri` (or open `verification_uri_complete`), where they approve it signed in; then poll POST /v1/auth/device/token every `interval` seconds. The codes last `expires_in` seconds. `not_found` when the server has no OIDC sign-in: log in with a token instead.
+         */
+        post: operations["startDeviceSignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/device/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Poll a device sign-in for its token
+         * @description Once approved, returns the new token, once: it acts as and is owned by the person who approved, is named `<device> <client>`, replaces their earlier token with that name, and stops working after 90 days unused. Until then the error code says why: `authorization_pending` (poll again), `slow_down` (add 5 s to the interval; `extra.interval` has the new one), `access_denied` or `expired_token` (start again).
+         */
+        post: operations["pollDeviceSignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/device/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A pending device sign-in, for the approval page
+         * @description The device, client, address and time it was asked from, so the person can tell it is theirs. `not_found` once expired or used.
+         *
+         *     Requires `read` scope.
+         */
+        get: operations["getDeviceSignIn"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/device/{code}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a device sign-in
+         * @description Browser sessions only (same-origin), not bearer tokens. The device's next poll gets a token of `scope`, as you.
+         *
+         *     Requires `read` scope.
+         */
+        post: operations["approveDeviceSignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/device/{code}/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deny a device sign-in
+         * @description Browser sessions only (same-origin). The device's next poll is `access_denied`.
+         *
+         *     Requires `read` scope.
+         */
+        post: operations["denyDeviceSignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/methods": {
         parameters: {
             query?: never;
@@ -1123,6 +1229,48 @@ export interface components {
             attachment?: number;
             deleted: boolean;
         };
+        DeviceApproveRequest: {
+            /**
+             * @description the token's scope, at most your own; default write (or yours, if lower)
+             * @enum {string}
+             */
+            scope?: "read" | "write" | "admin";
+        };
+        DeviceAuthorization: {
+            /** @description secret: poll POST /v1/auth/device/token with it */
+            device_code: string;
+            /** @description show it: the person enters it at verification_uri */
+            user_code: string;
+            verification_uri: string;
+            /** @description verification_uri with the code filled in, to open in a browser */
+            verification_uri_complete: string;
+            /** @description seconds to wait between polls */
+            interval: number;
+            /** @description seconds until the codes expire */
+            expires_in: number;
+        };
+        DeviceInfo: {
+            user_code: string;
+            /** @description the machine, as the CLI named it (e.g. user@host) */
+            device: string;
+            /** @description the program asking, e.g. qt-cli */
+            client: string;
+            /** @description the address the request came from */
+            ip: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        DeviceStartRequest: {
+            /** @description the machine asking, as its user will recognise it, e.g. ann@laptop (1-48 bytes) */
+            device: string;
+            /** @description the program asking (1-15 bytes); default qt-cli */
+            client?: string;
+        };
+        DeviceTokenRequest: {
+            device_code: string;
+        };
         ErrorBody: {
             code: string;
             message: string;
@@ -1388,6 +1536,8 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             revoked_at?: string;
+            /** Format: date-time */
+            expires_at?: string;
         };
         TokenRequest: {
             /**
@@ -1475,6 +1625,128 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    startDeviceSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceStartRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceAuthorization"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    pollDeviceSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenCreated"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getDeviceSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceInfo"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    approveDeviceSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DeviceApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    denyDeviceSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     getAuthMethods: {
         parameters: {
             query?: never;

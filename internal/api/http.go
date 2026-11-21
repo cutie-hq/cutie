@@ -359,7 +359,7 @@ func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) error {
 
 func httpStatus(code string) int {
 	switch code {
-	case model.CodeInvalid:
+	case model.CodeInvalid, model.CodeAuthPending, model.CodeSlowDown, model.CodeExpiredToken, model.CodeAccessDenied:
 		return http.StatusBadRequest
 	case model.CodeUnknownLabel, model.CodeTooBroad:
 		return http.StatusUnprocessableEntity

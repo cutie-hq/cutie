@@ -305,6 +305,25 @@ func TestOpenAPIConformance(t *testing.T) {
 	call("DELETE /v1/sessions/{id}", e.admin, "/v1/sessions/"+sessID, "", 204)
 	call("DELETE /v1/sessions/{id}", e.admin, "/v1/sessions/"+sessID, "", 404)
 
+	// Device sign-in (needs OIDC configured; the rest of the test runs on
+	// that server too).
+	call("POST /v1/auth/device", "", "/v1/auth/device", `{"device":"ann@laptop"}`, 404)
+	e.withOIDC()
+	r = call("POST /v1/auth/device", "", "/v1/auth/device", `{"device":"ann@laptop","client":"qt-cli"}`, 200)
+	devCode, userCode := r.body["device_code"].(string), r.body["user_code"].(string)
+	poll := fmt.Sprintf(`{"device_code":%q}`, devCode)
+	sess = e.signIn(t, e.agent)
+	cookie := []string{"Cookie", api.SessionCookie + "=" + sess}
+	call("GET /v1/auth/device/{code}", "", "/v1/auth/device/"+userCode, "", 200, cookie...)
+	call("POST /v1/auth/device/{code}/approve", "", "/v1/auth/device/"+userCode+"/approve", `{"scope":"write"}`, 204, append(cookie, same...)...)
+	call("GET /v1/auth/device/{code}", "", "/v1/auth/device/"+userCode, "", 404, cookie...)
+	call("POST /v1/auth/device/token", "", "/v1/auth/device/token", poll, 200)
+	call("POST /v1/auth/device/token", "", "/v1/auth/device/token", poll, 400)
+	r = call("POST /v1/auth/device", "", "/v1/auth/device", `{"device":"ann@desktop"}`, 200)
+	userCode = r.body["user_code"].(string)
+	noBody("", "POST", "/v1/auth/device/"+userCode+"/deny", "x", append(cookie, same...)...)
+	call("POST /v1/auth/device/{code}/deny", "", "/v1/auth/device/"+userCode+"/deny", "", 204, append(cookie, same...)...)
+
 	// Projects. A second one makes project required on create.
 	call("GET /v1/projects", e.read, "/v1/projects", "", 200)
 	call("POST /v1/projects", e.agent, "/v1/projects", `{"prefix":"OPS","name":"Ops"}`, 403)

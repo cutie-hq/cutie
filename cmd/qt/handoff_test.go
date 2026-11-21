@@ -176,10 +176,16 @@ func (p *serveProc) logs() string {
 
 func startServe(t *testing.T, data string, extra ...string) *serveProc {
 	t.Helper()
+	return startServeEnv(t, data, nil, extra...)
+}
+
+// startServeEnv is startServe with env (KEY=value) added to the server's.
+func startServeEnv(t *testing.T, data string, env []string, extra ...string) *serveProc {
+	t.Helper()
 	p := &serveProc{addr: freeAddr(t), internal: freeAddr(t), exited: make(chan struct{})}
 	args := append([]string{"serve", "--data", data, "--addr", p.addr, "--internal-addr", p.internal, "--no-ui"}, extra...)
 	p.cmd = exec.Command(os.Args[0], args...)
-	p.cmd.Env = append(os.Environ(), "QT_TEST_MAIN=1", "GORACE=atexit_sleep_ms=0")
+	p.cmd.Env = append(append(os.Environ(), "QT_TEST_MAIN=1", "GORACE=atexit_sleep_ms=0"), env...)
 	p.cmd.Stderr = p
 	if err := p.cmd.Start(); err != nil {
 		t.Fatal(err)

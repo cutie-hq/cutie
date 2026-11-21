@@ -85,6 +85,9 @@ func newTestS3(t *testing.T) (*S3, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := s.OpenSpool(); err != nil {
+		t.Fatal(err)
+	}
 	return s, spool
 }
 
@@ -148,14 +151,22 @@ func TestS3EndpointFromConfigFile(t *testing.T) {
 	}
 }
 
-// Opening the store clears a crashed Put's spool file and refuses a
-// bucket that isn't there.
+// Connecting leaves the spool alone (a server waiting to take over must
+// not delete the running one's uploads); OpenSpool clears a crashed Put's
+// file. Connecting refuses a bucket that isn't there.
 func TestS3Open(t *testing.T) {
 	cfg := s3TestConfig(t)
 	bucket := newTestBucket(t, cfg)
 	spool := t.TempDir()
 	os.WriteFile(filepath.Join(spool, ".tmp-123"), []byte("torn"), 0o600)
-	if _, err := newS3(context.Background(), cfg, S3Config{Bucket: bucket, PathStyle: true, SpoolDir: spool}); err != nil {
+	s, err := newS3(context.Background(), cfg, S3Config{Bucket: bucket, PathStyle: true, SpoolDir: spool})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := os.ReadDir(spool); len(left) != 1 {
+		t.Fatalf("connecting touched the spool: %v", left)
+	}
+	if err := s.OpenSpool(); err != nil {
 		t.Fatal(err)
 	}
 	if left, _ := os.ReadDir(spool); len(left) != 0 {

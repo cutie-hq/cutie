@@ -41,14 +41,15 @@ type S3Config struct {
 	// PathStyle addresses the bucket as <endpoint>/<bucket>, which most
 	// S3-compatible servers need, instead of <bucket>.<endpoint>.
 	PathStyle bool
-	// SpoolDir holds Puts in flight; leftovers from a crash are removed
-	// when the store opens.
+	// SpoolDir holds Puts in flight. OpenSpool creates it and removes a
+	// crash's leftovers.
 	SpoolDir string
 }
 
-// NewS3 opens the store, loading the AWS config the SDK way, and checks
-// that the bucket is reachable so a wrong bucket, endpoint or credential
-// fails at startup.
+// NewS3 connects to the store, loading the AWS config the SDK way, and
+// checks that the bucket is reachable so a wrong bucket, endpoint or
+// credential fails at startup. It touches no local files: call OpenSpool
+// before the first Put.
 func NewS3(ctx context.Context, c S3Config) (*S3, error) {
 	cfg, err := config.LoadDefaultConfig(ctx)
 	if err != nil {
@@ -66,13 +67,6 @@ func newS3(ctx context.Context, cfg aws.Config, c S3Config) (*S3, error) {
 		// every request would then fail with an obscure signing error.
 		return nil, errors.New("S3 blob store needs a region: set AWS_REGION (S3-compatible servers usually accept any, e.g. us-east-1)")
 	}
-	if err := os.MkdirAll(c.SpoolDir, 0o750); err != nil {
-		return nil, err
-	}
-	leftovers, _ := filepath.Glob(filepath.Join(c.SpoolDir, ".tmp-*"))
-	for _, p := range leftovers {
-		os.Remove(p)
-	}
 	s := &S3{
 		c:      s3.NewFromConfig(cfg, func(o *s3.Options) { o.UsePathStyle = c.PathStyle }),
 		bucket: c.Bucket,
@@ -82,6 +76,21 @@ func newS3(ctx context.Context, cfg aws.Config, c S3Config) (*S3, error) {
 		return nil, fmt.Errorf("s3 blob store: bucket %q: %w", s.bucket, err)
 	}
 	return s, nil
+}
+
+// OpenSpool creates the spool directory and removes the files a crashed
+// Put left there. Call it once nothing else can be using the directory:
+// qt serve does so after it takes the data directory's writer lock, so a
+// server waiting to take over never deletes the running one's uploads.
+func (s *S3) OpenSpool() error {
+	if err := os.MkdirAll(s.spool, 0o750); err != nil {
+		return err
+	}
+	leftovers, _ := filepath.Glob(filepath.Join(s.spool, ".tmp-*"))
+	for _, p := range leftovers {
+		os.Remove(p)
+	}
+	return nil
 }
 
 // Endpoint is the endpoint the client resolved (AWS_ENDPOINT_URL_S3,

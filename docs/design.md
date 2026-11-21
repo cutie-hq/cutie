@@ -1273,7 +1273,12 @@ draft above. Where they conflict, this section wins.
     by the SDK like every other `AWS_*`. `--s3-path-style`/`QT_S3_PATH_STYLE=1`
     serves targets that need `<endpoint>/<bucket>`.
   - *Startup checks:* `HeadBucket` runs at startup, so a wrong bucket,
-    endpoint or credential fails there and not on the first upload. Creating
+    endpoint or credential fails there and not on the first upload. The
+    settings and the bucket are checked before the server listens, so in a
+    deploy hand-off (below) a newcomer with a bad S3 setting never reports
+    ready and the old server keeps serving. The spool is only created and
+    cleared after the writer lock is taken, so a newcomer waiting for the
+    lock never deletes the running server's uploads in flight. Creating
     the bucket and its lifecycle policy is the operator's job. The backend,
     bucket and endpoint are logged once, never the secret. Server mode only:
     the local daemon stays on FS.
@@ -1285,8 +1290,8 @@ draft above. Where they conflict, this section wins.
     one `PutObject` carrying `x-amz-checksum-sha256`, so the server refuses
     bytes that don't match (SeaweedFS: `BadDigest`). PutObject is atomic,
     so a failed or cancelled Put leaves nothing visible, and the spool file
-    is always removed (leftovers from a crash are cleared when the store
-    opens).
+    is always removed (leftovers from a crash are cleared at startup, once
+    the server holds the writer lock).
   - *Rejected alternative:* uploading to a staging key and then
     `CopyObject`. It orphans objects on a crash and needs a lifecycle rule
     to clean them up.

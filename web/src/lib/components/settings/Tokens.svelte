@@ -30,7 +30,8 @@
 	let revoking = $state<TokenInfo | null>(null);
 	let confirmOpen = $state(false);
 
-	const active = $derived((rows ?? []).filter((t) => !t.revoked_at));
+	// A device sign-in's token (qt auth login) lapses unused: past expires_at it no longer works.
+	const active = $derived((rows ?? []).filter((t) => !t.revoked_at && !(t.expires_at && Date.parse(t.expires_at) <= Date.now())));
 
 	async function load() {
 		try {

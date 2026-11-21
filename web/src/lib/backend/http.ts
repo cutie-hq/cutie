@@ -17,6 +17,8 @@ import {
 } from '$lib/types';
 import type {
 	AuthMethods,
+	DeviceApproveRequest,
+	DeviceInfo,
 	IdentitiesResponse,
 	Identity,
 	IdentityRequest,
@@ -668,4 +670,23 @@ export async function signIn(token: string): Promise<Me> {
 /** What the sign-in page can offer besides a token. */
 export async function authMethods(): Promise<AuthMethods> {
 	return req<AuthMethods>('GET', '/v1/auth/methods');
+}
+
+/** Who this browser is signed in as (`unauthorized` when it isn't). */
+export async function whoAmI(): Promise<Me> {
+	return req<Me>('GET', '/v1/me');
+}
+
+/** A pending CLI sign-in (qt auth login), by the code it shows. */
+export async function deviceRequest(code: string): Promise<DeviceInfo> {
+	return req<DeviceInfo>('GET', `/v1/auth/device/${encodeURIComponent(code)}`);
+}
+
+/** Approve a CLI sign-in: its next poll gets a token of `scope`, as you. */
+export async function approveDevice(code: string, scope: DeviceApproveRequest['scope']): Promise<void> {
+	return req<void, DeviceApproveRequest>('POST', `/v1/auth/device/${encodeURIComponent(code)}/approve`, { scope });
+}
+
+export async function denyDevice(code: string): Promise<void> {
+	return req<void, Record<string, never>>('POST', `/v1/auth/device/${encodeURIComponent(code)}/deny`, {});
 }

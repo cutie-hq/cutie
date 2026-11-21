@@ -39,7 +39,7 @@ func Handler(svc *api.Service, log *slog.Logger) http.Handler {
 		if !ok {
 			return nil
 		}
-		return newServer(r.Context(), svc, a, r.Header.Get(ProjectHeader))
+		return newServer(r.Context(), svc, a, r.Header.Get(ProjectHeader), baseURL(r))
 	}, &sdk.StreamableHTTPOptions{
 		Logger:         log,
 		SessionTimeout: 30 * time.Minute,
@@ -55,6 +55,18 @@ func Handler(svc *api.Service, log *slog.Logger) http.Handler {
 		}
 		return &auth.TokenInfo{UserID: sessionUser(a), Expiration: time.Now().Add(time.Hour)}, nil
 	}, nil)(h)
+}
+
+// baseURL is the scheme and host the client reached this server on, for
+// the signed attachment URLs the session hands out: by construction a URL
+// the agent can reach. X-Forwarded-Proto is trusted as the session cookie's
+// Secure flag trusts it; proxies must preserve Host.
+func baseURL(r *http.Request) string {
+	scheme := "http"
+	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
 }
 
 // sessionUser identifies an actor for session binding. Scope is included so
@@ -82,6 +94,8 @@ type srv struct {
 	// project is the session's default project (canonical prefix), from
 	// ProjectHeader; "" for none.
 	project string
+	// base is the scheme and host for signed URLs (baseURL).
+	base string
 }
 
 // proj is the project a call means: its own, else the session default;
@@ -96,8 +110,8 @@ func (s *srv) proj(p string) string {
 	return p
 }
 
-func newServer(ctx context.Context, svc *api.Service, a model.Actor, project string) *sdk.Server {
-	s := &srv{svc: svc, actor: a}
+func newServer(ctx context.Context, svc *api.Service, a model.Actor, project, base string) *sdk.Server {
+	s := &srv{svc: svc, actor: a, base: base}
 	vocab := ""
 	if v, err := svc.Vocabulary(ctx, a); err == nil {
 		vocab = describe(v, s.defaultProject(v, strings.TrimSpace(project)))
@@ -116,7 +130,7 @@ func newServer(ctx context.Context, svc *api.Service, a model.Actor, project str
 	add(server, &sdk.Tool{Name: "release", Description: "Give up your lease without changing status."}, s.release)
 	add(server, &sdk.Tool{Name: "complete", Description: "Mark a ticket done. Returns tickets that just became unblocked."}, s.complete)
 	add(server, &sdk.Tool{Name: "advance", Description: "Hand a ticket to the next stage: the next status in order, or the one named in to (e.g. to: \"in_review\"). Releases your lease so that stage can claim it; hold: true keeps your lease in the new status instead (to move a ticket you go on working). Returns tickets that just became unblocked."}, s.advance)
-	add(server, &sdk.Tool{Name: "get_ticket", Description: "Read one ticket. Default fields are a summary; use fields \"all\", \"+body\", \"+comments\", etc.", Annotations: ro}, s.get)
+	add(server, &sdk.Tool{Name: "get_ticket", Description: "Read one ticket. Default fields are a summary; use fields \"all\", \"+body\", \"+comments\", \"+attachments\", etc.", Annotations: ro}, s.get)
 	add(server, &sdk.Tool{Name: "query_tickets", Description: "Filter tickets. All clauses are ANDed; label \"key:*\" matches any value." + vocab, Annotations: ro}, s.query)
 	add(server, &sdk.Tool{Name: "create_ticket", Description: "Create one ticket. For several related tickets use batch." + vocab}, s.create)
 	add(server, &sdk.Tool{Name: "update_ticket", Description: "Patch a ticket. Pass if_version to guard against concurrent edits (conflicts return the current version)."}, s.update)
@@ -124,6 +138,12 @@ func newServer(ctx context.Context, svc *api.Service, a model.Actor, project str
 	add(server, &sdk.Tool{Name: "add_comment", Description: "Append a comment to a ticket."}, s.comment)
 	add(server, &sdk.Tool{Name: "delete_comment", Description: "Permanently deletes one of your own comments (or, as admin, anyone's) and cannot be undone. " +
 		"Prefer adding a comment that corrects it."}, s.deleteComment)
+	add(server, &sdk.Tool{Name: "attach_file", Description: "Attach a file to a ticket (max 100 MiB). Returns a url: PUT the file's bytes to it, " +
+		"e.g. curl -fsS -T <file> '<url>'. It needs no token, works once, for 10 minutes. " +
+		"On a local board it returns a command to run instead (replace FILE)."}, s.attachFile)
+	add(server, &sdk.Tool{Name: "get_attachment", Description: "Get a url to download one attachment (ids from get_ticket fields=+attachments), " +
+		"e.g. curl -fsS '<url>' -o <file>. It needs no token and works for 10 minutes. On a local board it returns a command to run instead.", Annotations: ro}, s.getAttachment)
+	add(server, &sdk.Tool{Name: "remove_attachment", Description: "Remove an attachment from a ticket."}, s.removeAttachment)
 	add(server, &sdk.Tool{Name: "get_plan", Description: "Dependency plan under a ticket: open work grouped into parallel waves, plus the critical path.", Annotations: ro}, s.plan)
 	add(server, &sdk.Tool{Name: "wait_for_changes", Description: "Block until events after cursor happen (or wait_seconds pass, max 60). Call without since to get the current cursor.", Annotations: ro}, s.changes)
 	add(server, &sdk.Tool{Name: "ticket_history", Description: "Everything that happened to one ticket (edits, status changes, leases, comments), oldest first.", Annotations: ro}, s.history)
@@ -327,7 +347,7 @@ func (s *srv) advance(ctx context.Context, in advanceIn) (any, error) {
 
 type getIn struct {
 	ID     string `json:"id" jsonschema:"ticket id"`
-	Fields string `json:"fields,omitempty" jsonschema:"comma list, \"+field\" to add to the summary, or \"all\"; fields: body parent depends_on blocked_by unblocks children links meta lease comments"`
+	Fields string `json:"fields,omitempty" jsonschema:"comma list, \"+field\" to add to the summary, or \"all\"; fields: body parent depends_on blocked_by unblocks children links meta lease comments attachments"`
 }
 
 func (s *srv) get(ctx context.Context, in getIn) (any, error) {
@@ -495,6 +515,47 @@ type deleteCommentIn struct {
 func (s *srv) deleteComment(ctx context.Context, in deleteCommentIn) (any, error) {
 	return s.write(ctx, "", model.ScopeWrite, byID(in.ID, func(tx *engine.Tx, n uint32) (any, error) { return tx.DeleteComment(n, in.Comment) }))
 }
+
+type attachFileIn struct {
+	ID          string `json:"id" jsonschema:"ticket id"`
+	Name        string `json:"name" jsonschema:"file name to store, e.g. screenshot.png"`
+	ContentType string `json:"content_type,omitempty" jsonschema:"e.g. image/png; default: from the upload, else the name's extension"`
+}
+
+// localCommand is what an MCP client on a local board runs instead of
+// using a URL: the board's daemon listens only on a Unix socket.
+type localCommand struct {
+	Command string `json:"command"`
+}
+
+func (s *srv) attachFile(ctx context.Context, in attachFileIn) (any, error) {
+	if !s.svc.CanSign() {
+		if err := engine.CheckAttachmentName(in.Name); err != nil {
+			return nil, err
+		}
+		return localCommand{fmt.Sprintf("qt attach %s FILE --name %s", in.ID, shellQuote(in.Name))}, nil
+	}
+	return s.svc.UploadURL(ctx, s.actor, s.base, in.ID, in.Name, in.ContentType)
+}
+
+type attachmentIn struct {
+	ID         string `json:"id" jsonschema:"ticket id"`
+	Attachment uint64 `json:"attachment" jsonschema:"attachment id, from get_ticket fields=+attachments"`
+}
+
+func (s *srv) getAttachment(ctx context.Context, in attachmentIn) (any, error) {
+	if !s.svc.CanSign() {
+		return localCommand{fmt.Sprintf("qt attachment %s %d -o FILE", in.ID, in.Attachment)}, nil
+	}
+	return s.svc.DownloadURL(ctx, s.actor, s.base, in.ID, in.Attachment)
+}
+
+func (s *srv) removeAttachment(ctx context.Context, in attachmentIn) (any, error) {
+	return s.write(ctx, "", model.ScopeWrite, byID(in.ID, func(tx *engine.Tx, n uint32) (any, error) { return tx.Detach(n, in.Attachment) }))
+}
+
+// shellQuote quotes s for a POSIX shell.
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 func (s *srv) plan(ctx context.Context, in idIn) (any, error) {
 	return s.svc.Read(ctx, s.actor, func(st *engine.State) (any, error) {

@@ -1,0 +1,107 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+
+	"github.com/spf13/cobra"
+
+	"github.com/brendanstennett/quick-ticket/internal/engine"
+	"github.com/brendanstennett/quick-ticket/internal/model"
+)
+
+func attachCmd() *cobra.Command {
+	var name, ctype string
+	cmd := &cobra.Command{Use: "attach [id] <file>", Short: "Attach a file to a ticket (default ticket: the one the branch is named after; - reads stdin, with --name)",
+		Args: cobra.RangeArgs(1, 2), RunE: func(_ *cobra.Command, a []string) error {
+			if _, _, err := model.SplitID(a[0]); len(a) == 1 && err == nil {
+				if _, statErr := os.Stat(a[0]); statErr != nil {
+					return fmt.Errorf("missing file: qt attach %s <file>", a[0])
+				}
+			}
+			id, err := ticketArg(a[:len(a)-1])
+			if err != nil {
+				return err
+			}
+			file := a[len(a)-1]
+			var r io.Reader
+			size := int64(-1)
+			if file == "-" {
+				if name == "" {
+					return fmt.Errorf("--name is required when reading stdin")
+				}
+				r = os.Stdin
+			} else {
+				f, err := os.Open(file)
+				if err != nil {
+					return err
+				}
+				defer f.Close()
+				st, err := f.Stat()
+				if err != nil {
+					return err
+				}
+				if st.IsDir() {
+					return fmt.Errorf("%s is a directory", file)
+				}
+				r, size = f, st.Size()
+				if name == "" {
+					name = filepath.Base(file)
+				}
+			}
+			var out json.RawMessage
+			path := "/v1/tickets/" + url.PathEscape(id) + "/attachments?name=" + url.QueryEscape(name)
+			if err := server().Upload(ctx(), path, r, size, ctype, &out); err != nil {
+				return err
+			}
+			if asJSON {
+				return printJSON(out)
+			}
+			var res engine.AttachResult
+			if err := json.Unmarshal(out, &res); err != nil {
+				return err
+			}
+			fmt.Printf("attached %s to %s (attachment %d)\n", name, res.ID, res.Attachment)
+			return nil
+		}}
+	cmd.Flags().StringVar(&name, "name", "", "file name to store (default: the file's base name)")
+	cmd.Flags().StringVar(&ctype, "type", "", "content type (default: guessed from the name)")
+	return cmd
+}
+
+func attachmentCmd() *cobra.Command {
+	var outPath string
+	cmd := &cobra.Command{Use: "attachment [id] <attachment>", Short: "Download an attachment to stdout, or to a file with -o (ids: qt get --fields +attachments)",
+		Args: cobra.RangeArgs(1, 2), RunE: func(_ *cobra.Command, a []string) error {
+			att, err := strconv.ParseUint(a[len(a)-1], 10, 64)
+			if err != nil || att == 0 {
+				return fmt.Errorf("attachment must be an attachment id (a positive number), got %q", a[len(a)-1])
+			}
+			id, err := ticketArg(a[:len(a)-1])
+			if err != nil {
+				return err
+			}
+			var w io.Writer = os.Stdout
+			if outPath != "" {
+				f, err := os.Create(outPath)
+				if err != nil {
+					return err
+				}
+				defer f.Close()
+				w = f
+			}
+			// Blobs live on the server, never in a replica.
+			err = server().Download(ctx(), "/v1/tickets/"+url.PathEscape(id)+"/attachments/"+strconv.FormatUint(att, 10), w)
+			if err != nil && outPath != "" {
+				os.Remove(outPath)
+			}
+			return err
+		}}
+	cmd.Flags().StringVarP(&outPath, "output", "o", "", "write to this file instead of stdout")
+	return cmd
+}

@@ -89,7 +89,7 @@ func main() {
 	root.AddCommand(meCmd(), claimCmd(), getCmd(), lsCmd(), newCmd(), editCmd(),
 		transitionCmd("advance", "Hand off to the next status, or --to a named one (releases your lease; --hold keeps it)"),
 		transitionCmd("done", "Complete a ticket; prints what it unblocked"),
-		releaseCmd(), heartbeatCmd(), commentCmd(), rmCmd(), planCmd(), watchCmd(), batchCmd(),
+		releaseCmd(), heartbeatCmd(), commentCmd(), attachCmd(), attachmentCmd(), rmCmd(), planCmd(), watchCmd(), batchCmd(),
 		simpleGet("labels", "/v1/labels", "List labels with usage counts", as(labelsText)),
 		projectsCmd(),
 		simpleGet("statuses", "/v1/statuses", "List statuses", as(statusesText)),

@@ -175,6 +175,62 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any, opt .
 	}
 }
 
+// Upload streams body (size bytes; -1 if unknown) to path with PUT and
+// decodes the JSON response into out. contentType may be empty.
+func (c *Client) Upload(ctx context.Context, path string, body io.Reader, size int64, contentType string, out any, opt ...Req) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.BaseURL+path, body)
+	if err != nil {
+		return err
+	}
+	req.ContentLength = size
+	c.setHeaders(req)
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	for _, o := range opt {
+		if o.Idem != "" {
+			req.Header.Set("Idempotency-Key", o.Idem)
+		}
+	}
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	raw, err := io.ReadAll(res.Body)
+	if err != nil {
+		return err
+	}
+	if res.StatusCode >= 400 {
+		return apiError(res.StatusCode, raw)
+	}
+	if p, ok := out.(*json.RawMessage); ok {
+		*p = bytes.TrimSpace(raw)
+		return nil
+	}
+	return json.Unmarshal(raw, out)
+}
+
+// Download streams the body of GET path into w.
+func (c *Client) Download(ctx context.Context, path string, w io.Writer) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+path, nil)
+	if err != nil {
+		return err
+	}
+	c.setHeaders(req)
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 400 {
+		raw, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+		return apiError(res.StatusCode, raw)
+	}
+	_, err = io.Copy(w, res.Body)
+	return err
+}
+
 // --- typed helpers used by qt and qtload ----------------------------------
 
 type Lease struct {

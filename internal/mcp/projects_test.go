@@ -250,6 +250,20 @@ func TestMCPLocalSocket(t *testing.T) {
 	if err != nil || !strings.Contains(res.Content[0].(*sdk.TextContent).Text, `"holder":"impl-1"`) {
 		t.Fatalf("claim_next: %v %v", res, err)
 	}
+	// No URL can reach the socket: the attachment tools return a command.
+	for _, c := range []struct {
+		name string
+		args map[string]any
+		want string
+	}{
+		{"attach_file", map[string]any{"id": "T-1", "name": "it's.log"}, `{"command":"qt attach T-1 FILE --name 'it'\\''s.log'"}`},
+		{"get_attachment", map[string]any{"id": "T-1", "attachment": 1}, `{"command":"qt attachment T-1 1 -o FILE"}`},
+	} {
+		res, err := s.CallTool(ctx, &sdk.CallToolParams{Name: c.name, Arguments: c.args})
+		if err != nil || res.IsError || res.Content[0].(*sdk.TextContent).Text != c.want {
+			t.Fatalf("%s on a local board: %v %v", c.name, res.Content[0].(*sdk.TextContent).Text, err)
+		}
+	}
 	// The same session id under another name is refused.
 	req, _ := http.NewRequest("POST", srv.URL+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":9,"method":"tools/list"}`))
 	req.Header.Set("Mcp-Session-Id", s.ID())

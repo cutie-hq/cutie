@@ -84,6 +84,10 @@ func newS3(ctx context.Context, cfg aws.Config, c S3Config) (*S3, error) {
 	return s, nil
 }
 
+// Endpoint is the endpoint the client resolved (AWS_ENDPOINT_URL_S3,
+// AWS_ENDPOINT_URL or a config file's endpoint_url), or "" for AWS's own.
+func (s *S3) Endpoint() string { return aws.ToString(s.c.Options().BaseEndpoint) }
+
 func key(ws, sum string) (string, error) {
 	if err := checkWS(ws); err != nil {
 		return "", err

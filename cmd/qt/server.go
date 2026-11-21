@@ -343,10 +343,7 @@ func openBlobs(ctx context.Context, dataDir, bucket string, pathStyle bool) (blo
 	if err != nil {
 		return nil, nil, err
 	}
-	endpoint := os.Getenv("AWS_ENDPOINT_URL_S3")
-	if endpoint == "" {
-		endpoint = os.Getenv("AWS_ENDPOINT_URL")
-	}
+	endpoint := s.Endpoint()
 	if endpoint == "" {
 		endpoint = "aws"
 	}

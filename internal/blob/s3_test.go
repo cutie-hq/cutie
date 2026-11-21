@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
@@ -115,6 +116,35 @@ func TestS3Layout(t *testing.T) {
 	}
 	if left, _ := os.ReadDir(spool); len(left) != 0 {
 		t.Fatalf("spool not empty: %v", left)
+	}
+}
+
+// Endpoint reports what the SDK resolved, here a config file's
+// endpoint_url with no AWS_ENDPOINT_URL set, which qt serve logs.
+func TestS3EndpointFromConfigFile(t *testing.T) {
+	base := s3TestConfig(t)
+	bucket := newTestBucket(t, base)
+	ep := aws.ToString(base.BaseEndpoint)
+	for _, k := range []string{"AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_S3", "AWS_PROFILE", "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS"} {
+		t.Setenv(k, "")
+	}
+	dir := t.TempDir()
+	file, empty := filepath.Join(dir, "config"), filepath.Join(dir, "credentials")
+	os.WriteFile(file, []byte("[default]\nendpoint_url = "+ep+"\n"), 0o600)
+	os.WriteFile(empty, nil, 0o600)
+	ctx := context.Background()
+	cfg, err := config.LoadDefaultConfig(ctx, config.WithSharedConfigFiles([]string{file}),
+		config.WithSharedCredentialsFiles([]string{empty}), config.WithRegion(base.Region),
+		config.WithCredentialsProvider(base.Credentials))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := newS3(ctx, cfg, S3Config{Bucket: bucket, PathStyle: true, SpoolDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Endpoint(); got != ep {
+		t.Fatalf("endpoint %q, want %q", got, ep)
 	}
 }
 

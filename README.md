@@ -25,7 +25,7 @@ an S3-compatible server (CI runs it against a SeaweedFS sidecar). To run it
 locally, with no config (SeaweedFS's S3 API is open then, so any key works):
 
 ```sh
-podman run -d --rm --name qt-seaweed -p 127.0.0.1:8333:8333 chrislusf/seaweedfs:4.52 mini -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0
+podman run -d --rm --name qt-seaweed -p 127.0.0.1:8333:8333 chrislusf/seaweedfs:4.52 mini -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0 -master.telemetry=false
 export QT_TEST_S3_ENDPOINT=http://127.0.0.1:8333 QT_TEST_S3_KEY=qt-test QT_TEST_S3_SECRET=qt-test
 make test   # QT_TEST_S3_REQUIRE=1 makes an unreachable endpoint fail instead of skip
 ```

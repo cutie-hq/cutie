@@ -779,16 +779,18 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the workspace's tokens
-         * @description Requires `admin` scope.
+         * List your tokens
+         * @description The tokens you minted. An admin passes `all=true` for every token in the workspace, including those made on the server (no `owner`).
+         *
+         *     Requires `read` scope.
          */
         get: operations["listTokens"];
         put?: never;
         /**
-         * Create a token
-         * @description The raw token is returned once; only its hash is stored.
+         * Mint a token
+         * @description Any scope may mint tokens for itself, at most its own scope; the token acts as you and you own it. An admin may name another `principal` (a service token such as ci-bot), which the admin owns. The raw token is returned once; only its hash is stored.
          *
-         *     Requires `admin` scope.
+         *     Requires `read` scope.
          */
         post: operations["createToken"];
         delete?: never;
@@ -809,9 +811,9 @@ export interface paths {
         post?: never;
         /**
          * Revoke a token
-         * @description Takes effect immediately, including open WebSocket streams.
+         * @description One of yours; an admin may revoke any. Takes effect immediately, including open WebSocket streams.
          *
-         *     Requires `admin` scope.
+         *     Requires `read` scope.
          */
         delete: operations["revokeToken"];
         options?: never;
@@ -1388,10 +1390,15 @@ export interface components {
             revoked_at?: string;
         };
         TokenRequest: {
-            /** @description who acts with this token (agent or person name) */
-            principal: string;
-            /** @enum {string} */
+            /**
+             * @description at most your own
+             * @enum {string}
+             */
             scope: "read" | "write" | "admin";
+            /** @description a label for listing and revoking, e.g. laptop or claude-code (at most 64 bytes) */
+            name?: string;
+            /** @description who acts with this token; default you. Another principal (a service token) needs admin */
+            principal?: string;
         };
         TokensResponse: {
             tokens: components["schemas"]["TokenInfo"][];
@@ -2746,7 +2753,10 @@ export interface operations {
     };
     listTokens: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description admin: every token in the workspace, not just yours */
+                all?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;

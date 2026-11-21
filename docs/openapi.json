@@ -37,7 +37,7 @@
     },
     {
       "name": "tokens",
-      "description": "API tokens (admin)"
+      "description": "API tokens: yours, or everyone's as admin"
     }
   ],
   "security": [
@@ -2253,10 +2253,20 @@
     "/v1/tokens": {
       "get": {
         "operationId": "listTokens",
-        "summary": "List the workspace's tokens",
-        "description": "Requires `admin` scope.",
+        "summary": "List your tokens",
+        "description": "The tokens you minted. An admin passes `all=true` for every token in the workspace, including those made on the server (no `owner`).\n\nRequires `read` scope.",
         "tags": [
           "tokens"
+        ],
+        "parameters": [
+          {
+            "name": "all",
+            "in": "query",
+            "description": "admin: every token in the workspace, not just yours",
+            "schema": {
+              "type": "boolean"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -2273,12 +2283,12 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-required-scope": "admin"
+        "x-required-scope": "read"
       },
       "post": {
         "operationId": "createToken",
-        "summary": "Create a token",
-        "description": "The raw token is returned once; only its hash is stored.\n\nRequires `admin` scope.",
+        "summary": "Mint a token",
+        "description": "Any scope may mint tokens for itself, at most its own scope; the token acts as you and you own it. An admin may name another `principal` (a service token such as ci-bot), which the admin owns. The raw token is returned once; only its hash is stored.\n\nRequires `read` scope.",
         "tags": [
           "tokens"
         ],
@@ -2307,14 +2317,14 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-required-scope": "admin"
+        "x-required-scope": "read"
       }
     },
     "/v1/tokens/{id}": {
       "delete": {
         "operationId": "revokeToken",
         "summary": "Revoke a token",
-        "description": "Takes effect immediately, including open WebSocket streams.\n\nRequires `admin` scope.",
+        "description": "One of yours; an admin may revoke any. Takes effect immediately, including open WebSocket streams.\n\nRequires `read` scope.",
         "tags": [
           "tokens"
         ],
@@ -2337,7 +2347,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "x-required-scope": "admin"
+        "x-required-scope": "read"
       }
     },
     "/v1/vocabulary": {
@@ -4339,21 +4349,25 @@
       "TokenRequest": {
         "type": "object",
         "properties": {
-          "principal": {
-            "type": "string",
-            "description": "who acts with this token (agent or person name)"
-          },
           "scope": {
             "type": "string",
+            "description": "at most your own",
             "enum": [
               "read",
               "write",
               "admin"
             ]
+          },
+          "name": {
+            "type": "string",
+            "description": "a label for listing and revoking, e.g. laptop or claude-code (at most 64 bytes)"
+          },
+          "principal": {
+            "type": "string",
+            "description": "who acts with this token; default you. Another principal (a service token) needs admin"
           }
         },
         "required": [
-          "principal",
           "scope"
         ],
         "additionalProperties": false

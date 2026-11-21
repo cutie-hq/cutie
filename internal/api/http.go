@@ -3,6 +3,7 @@ package api
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1123,9 +1124,24 @@ func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	a := actor(r)
-	ts, err := ctl.Tokens(a.Workspace)
+	all, err := strconv.ParseBool(cmp.Or(r.URL.Query().Get("all"), "false"))
+	if err != nil {
+		return model.Invalid("all must be true or false")
+	}
+	var ts []control.TokenInfo
+	switch {
+	case all && !a.Can(model.ScopeAdmin):
+		return model.Forbidden("only an admin sees everyone's tokens").WithHint("leave out all to list yours")
+	case all:
+		ts, err = ctl.Tokens(a.Workspace)
+	default:
+		ts, err = ctl.TokensOwnedBy(a.Workspace, a.Name)
+	}
 	if err != nil {
 		return err
+	}
+	if ts == nil {
+		ts = []control.TokenInfo{}
 	}
 	writeJSON(w, 200, tokensResp{Tokens: ts})
 	return nil
@@ -1141,11 +1157,19 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if !a.Can(sc) {
+		return model.Forbidden("a %s token cannot mint a %s token", a.Scope, sc).WithHint("mint at most your own scope")
+	}
+	// A token acts as its owner unless an admin names a service principal.
+	principal := cmp.Or(in.Principal, a.Name)
+	if principal != a.Name && !a.Can(model.ScopeAdmin) {
+		return model.Forbidden("only an admin can mint a token for another principal").WithHint("leave out principal: the token acts as you")
+	}
 	ctl, err := s.ctl()
 	if err != nil {
 		return err
 	}
-	raw, info, err := ctl.CreateToken(a.Workspace, in.Principal, sc)
+	raw, info, err := ctl.MintToken(a.Workspace, principal, sc, a.Name, in.Name)
 	if err != nil {
 		return err
 	}
@@ -1162,7 +1186,12 @@ func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	a := actor(r)
-	if err := ctl.RevokeToken(a.Workspace, r.PathValue("id")); err != nil {
+	if a.Can(model.ScopeAdmin) {
+		err = ctl.RevokeToken(a.Workspace, r.PathValue("id"))
+	} else {
+		err = ctl.RevokeOwnedToken(a.Workspace, r.PathValue("id"), a.Name)
+	}
+	if err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

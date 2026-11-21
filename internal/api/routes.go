@@ -360,20 +360,23 @@ func (s *Server) routes() []route {
 
 		// --- tokens ---------------------------------------------------------
 		{
-			Method: "GET", Path: "/v1/tokens", Handler: s.listTokens, Scope: model.ScopeAdmin,
-			Tag: "tokens", ID: "listTokens", Summary: "List the workspace's tokens",
-			Resp: tokensResp{},
+			Method: "GET", Path: "/v1/tokens", Handler: s.listTokens,
+			Tag: "tokens", ID: "listTokens", Summary: "List your tokens",
+			Desc:  "The tokens you minted. An admin passes `all=true` for every token in the workspace, including those made on the server (no `owner`).",
+			Query: tokensQuery{}, Resp: tokensResp{},
 		},
 		{
-			Method: "POST", Path: "/v1/tokens", Handler: s.createToken, Scope: model.ScopeAdmin,
-			Tag: "tokens", ID: "createToken", Summary: "Create a token",
-			Desc: "The raw token is returned once; only its hash is stored.",
+			Method: "POST", Path: "/v1/tokens", Handler: s.createToken,
+			Tag: "tokens", ID: "createToken", Summary: "Mint a token",
+			Desc: "Any scope may mint tokens for itself, at most its own scope; the token acts as you and you own it. " +
+				"An admin may name another `principal` (a service token such as ci-bot), which the admin owns. " +
+				"The raw token is returned once; only its hash is stored.",
 			Body: tokenReq{}, Resp: tokenCreated{}, Status: http.StatusCreated,
 		},
 		{
-			Method: "DELETE", Path: "/v1/tokens/{id}", Handler: s.revokeToken, Scope: model.ScopeAdmin,
+			Method: "DELETE", Path: "/v1/tokens/{id}", Handler: s.revokeToken,
 			Tag: "tokens", ID: "revokeToken", Summary: "Revoke a token",
-			Desc:   "Takes effect immediately, including open WebSocket streams.",
+			Desc:   "One of yours; an admin may revoke any. Takes effect immediately, including open WebSocket streams.",
 			Status: http.StatusNoContent,
 		},
 	}
@@ -484,8 +487,14 @@ type tokensResp struct {
 }
 
 type tokenReq struct {
-	Principal string `json:"principal" jsonschema:"who acts with this token (agent or person name)"`
-	Scope     string `json:"scope" enum:"read,write,admin"`
+	Scope string `json:"scope" enum:"read,write,admin" jsonschema:"at most your own"`
+	Name  string `json:"name,omitempty" jsonschema:"a label for listing and revoking, e.g. laptop or claude-code (at most 64 bytes)"`
+	// Principal defaults to the caller's own.
+	Principal string `json:"principal,omitempty" jsonschema:"who acts with this token; default you. Another principal (a service token) needs admin"`
+}
+
+type tokensQuery struct {
+	All bool `query:"all" jsonschema:"admin: every token in the workspace, not just yours"`
 }
 
 type tokenCreated struct {

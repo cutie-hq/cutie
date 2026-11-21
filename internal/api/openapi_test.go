@@ -483,10 +483,13 @@ func TestOpenAPIScopes(t *testing.T) {
 	}
 	// Pinned independently of the route table: dropping Scope from one of
 	// these routes must fail here, not just change the golden file.
+	// /v1/tokens left this list on purpose (T-114): every scope manages its
+	// own tokens, and the handlers keep everyone else's to admins
+	// (TestTokenOwnership).
 	admin := []string{
 		"DELETE /v1/identities/{id}", "DELETE /v1/projects/{prefix}", "DELETE /v1/sessions/{id}", "DELETE /v1/tickets/{id}",
-		"DELETE /v1/tokens/{id}", "GET /v1/identities", "GET /v1/sessions", "GET /v1/tokens", "PATCH /v1/projects/{prefix}", "PATCH /v1/settings",
-		"POST /v1/identities", "POST /v1/labels", "POST /v1/projects", "POST /v1/tokens", "PUT /v1/statuses",
+		"GET /v1/identities", "GET /v1/sessions", "PATCH /v1/projects/{prefix}", "PATCH /v1/settings",
+		"POST /v1/identities", "POST /v1/labels", "POST /v1/projects", "PUT /v1/statuses",
 	}
 	var gotAdmin []string
 	below := map[string][]string{"write": {e.read}, "admin": {e.read, e.agent}}

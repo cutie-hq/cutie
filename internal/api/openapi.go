@@ -241,7 +241,7 @@ func buildDocument(routes []route) *document {
 			{"sync", "Board snapshot and change streams"},
 			{"workspace", "Statuses, labels and settings"},
 			{"access", "People invited to sign in, and browser sessions (admin)"},
-			{"tokens", "API tokens (admin)"},
+			{"tokens", "API tokens: yours, or everyone's as admin"},
 		},
 		Security: []requirement{{"bearer": {}}, {"session": {}}},
 		Paths:    map[string]pathItem{},

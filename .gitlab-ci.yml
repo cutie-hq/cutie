@@ -16,9 +16,31 @@ variables:
   GOPATH: $CI_PROJECT_DIR/.go
   GOCACHE: $CI_PROJECT_DIR/.go-build
 
+# The S3 blob store suite (internal/blob, T-82) runs against a SeaweedFS
+# sidecar; QT_TEST_S3_REQUIRE=1 makes a missing or unreachable one a failure,
+# not a skip. `weed mini` is one process with no config file: with no identity
+# configured its S3 API is open, so the key/secret below are placeholders,
+# not secrets. The alias resolves on both executors: the Docker executor puts
+# the service on the job's network under it, and the Kubernetes executor runs
+# it in the job's pod and maps it to 127.0.0.1 (hostAliases), where its ports
+# (S3 8333, filer 8888, master 9333, volume 9340, each +10000 for gRPC)
+# share localhost with the tests, which bind only ephemeral ports. -ip keeps
+# its internal traffic on loopback; webdav, the admin UI and the
+# Iceberg/Lance ports are off. Never set AWS_* here: those would switch every
+# qt serve the tests start to S3.
 test:
   stage: test
   image: golang:1.25-bookworm
+  services:
+    - name: chrislusf/seaweedfs:4.52
+      alias: seaweedfs
+      command: ["mini", "-dir=/data", "-ip=127.0.0.1", "-ip.bind=0.0.0.0", "-webdav=false", "-admin.ui=false",
+                "-s3.port.iceberg=0", "-s3.port.lance=0", "-master.telemetry=false"]
+  variables:
+    QT_TEST_S3_ENDPOINT: http://seaweedfs:8333
+    QT_TEST_S3_KEY: qt-test
+    QT_TEST_S3_SECRET: qt-test
+    QT_TEST_S3_REQUIRE: "1"
   cache:
     key:
       files: [go.sum]

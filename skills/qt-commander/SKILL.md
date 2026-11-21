@@ -147,6 +147,8 @@ Below, *the repo's instruction file* means the one your agents read
 
 ## 1. Intake
 
+- Load the quick-ticket skill before your first board action: it has the
+  board's conventions for writing, planning and overlapping tickets.
 - `get_plan(id)` for each picked id (it takes one). Order them by `depends_on`. A dependency outside
   the pick that isn't done: **report it**, don't skip silently. A container (open
   children): list its claimable children and ask.
@@ -242,10 +244,11 @@ A worker starts with zero context. Every brief carries:
 - the worktree path, the branch and **`START`** (literal SHA);
 - "follow the repo's instruction file; run its checks; commit with its
   conventions";
-- the stage skill, in the form the adapter gives: its command
-  (`/qt-review-loop T-n <START>`) for a worker that finds skills in the
-  worktree; otherwise its absolute path from your checkout, with "read it and
-  follow it" (skills installed but gitignored aren't in a worktree);
+- the stage skill and the quick-ticket skill, in the form the adapter gives:
+  by name (`/qt-review-loop T-n <START>`; "use the quick-ticket skill") for a
+  worker that finds skills in the worktree; otherwise each one's absolute path
+  from your checkout, with "read it and follow it" (skills installed but
+  gitignored aren't in a worktree);
 - "do not push, merge or open a merge request";
 - **minimal change**: "change only what this ticket needs. A defect you didn't
   cause: fix it only if trivial (🔧, its own commit, at most 3), otherwise report it

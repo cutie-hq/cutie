@@ -142,7 +142,8 @@ func serveCmd(dataDir *string) *cobra.Command {
 	var addr, internalAddr, level, syncMode, backupDir, localDB string
 	var idle, backupEvery, idleExit, handoffHold time.Duration
 	var backupKeep int
-	var enablePprof, noUI, create bool
+	var enablePprof, noUI, create, s3PathStyle bool
+	var blobBucket string
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the API server",
@@ -263,12 +264,13 @@ func serveCmd(dataDir *string) *cobra.Command {
 				return err
 			}
 			reg.Store(r)
-			blobs, err := blob.NewFS(filepath.Join(*dataDir, "blobs"))
+			blobs, blobAttrs, err := openBlobs(ctx, *dataDir, blobBucket, s3PathStyle)
 			if err != nil {
 				shutdown()
 				r.Close()
 				return err
 			}
+			log.Info("blob store", blobAttrs...)
 			svc := &api.Service{Ctl: ctl, Reg: r, Blobs: blobs}
 			mcp.Version = version
 			srv := &api.Server{Svc: svc, Log: log, Metrics: m, MCP: mcp.Handler(svc, log), Version: version}
@@ -304,6 +306,8 @@ func serveCmd(dataDir *string) *cobra.Command {
 	cmd.Flags().IntVar(&backupKeep, "backup-keep", 8, "snapshots to keep per workspace")
 	cmd.Flags().DurationVar(&handoffHold, "handoff-hold", envDuration("QT_HANDOFF_HOLD", 15*time.Second),
 		"while another server holds the data directory, hold requests this long for it to hand over (env QT_HANDOFF_HOLD)")
+	cmd.Flags().StringVar(&blobBucket, "blob-bucket", envOr("QT_BLOB_BUCKET", ""), "S3 bucket for attachment bytes; the S3 blob store is used when AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are set (env QT_BLOB_BUCKET)")
+	cmd.Flags().BoolVar(&s3PathStyle, "s3-path-style", os.Getenv("QT_S3_PATH_STYLE") == "1", "address the blob bucket path-style (<endpoint>/<bucket>), as most S3-compatible servers need (env QT_S3_PATH_STYLE=1)")
 	cmd.Flags().StringVar(&syncMode, "sync", envOr("QT_SYNC", "full"), "durability: full (fsync per commit; survives power loss) or normal (survives process crash only)")
 	// The local daemon: qt starts it itself (see local.go).
 	cmd.Flags().StringVar(&localDB, "db", "", "serve this local board (a .qt/db) on the Unix socket next to it")
@@ -313,6 +317,40 @@ func serveCmd(dataDir *string) *cobra.Command {
 		cmd.Flags().MarkHidden(f)
 	}
 	return cmd
+}
+
+// openBlobs picks the blob store: S3 when AWS_ACCESS_KEY_ID and
+// AWS_SECRET_ACCESS_KEY are both set (endpoint, region and the rest come
+// from the SDK's usual sources, AWS_ENDPOINT_URL included), otherwise the
+// filesystem under <data>/blobs. It returns the attributes to log, never
+// the secret.
+func openBlobs(ctx context.Context, dataDir, bucket string, pathStyle bool) (blob.Store, []any, error) {
+	key, secret := os.Getenv("AWS_ACCESS_KEY_ID") != "", os.Getenv("AWS_SECRET_ACCESS_KEY") != ""
+	switch {
+	case key != secret:
+		return nil, nil, errors.New("AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY must both be set for the S3 blob store, or neither for the filesystem one")
+	case !key:
+		if bucket != "" || pathStyle {
+			return nil, nil, errors.New("--blob-bucket and --s3-path-style configure the S3 blob store, which needs AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY")
+		}
+		dir := filepath.Join(dataDir, "blobs")
+		s, err := blob.NewFS(dir)
+		return s, []any{"backend", "fs", "dir", dir}, err
+	case bucket == "":
+		return nil, nil, errors.New("the S3 blob store (AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are set) needs a bucket: --blob-bucket or QT_BLOB_BUCKET")
+	}
+	s, err := blob.NewS3(ctx, blob.S3Config{Bucket: bucket, PathStyle: pathStyle, SpoolDir: filepath.Join(dataDir, "blobs-spool")})
+	if err != nil {
+		return nil, nil, err
+	}
+	endpoint := os.Getenv("AWS_ENDPOINT_URL_S3")
+	if endpoint == "" {
+		endpoint = os.Getenv("AWS_ENDPOINT_URL")
+	}
+	if endpoint == "" {
+		endpoint = "aws"
+	}
+	return s, []any{"backend", "s3", "bucket", bucket, "endpoint", endpoint, "path_style", pathStyle}, nil
 }
 
 func printValue(v any) error {

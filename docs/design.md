@@ -1245,7 +1245,7 @@ draft above. Where they conflict, this section wins.
   another backend implements it unchanged. Callers write the blob first and
   the event second, so a crash leaves an orphan, never a dangling reference,
   and the `Tenant` writer never does blob IO. The size cap belongs to the
-  caller (T-13). The default and only backend today is `blob.FS`:
+  caller (T-13). The default backend is `blob.FS`:
   `<data>/blobs/<ws>/<sum[:2]>/<sum[2:]>`, opened by `qt serve` at startup
   (nothing to configure, no extra process or port). For a local board it is
   `.qt/blobs/`, which the `.qt/` ignore line already covers. A Put streams into `<ws>/.tmp-*`, fsyncs it, renames it
@@ -1257,10 +1257,59 @@ draft above. Where they conflict, this section wins.
   race a concurrent Put. Garbage collection (T-13) sweeps by `(ws, sum)` and
   stale `.tmp-*` by mtime. `--backup-dir` snapshots cover SQLite only;
   whether backups and `qt sync` include blobs is T-13's call. The CLI,
-  `qt admin`, `qt sync`, qtload and qtchaos open no store. **S3 is T-82**:
-  selected only when `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` are
-  both set, with `AWS_ENDPOINT_URL` (and path-style) as config, never as the
-  trigger. Until then `qt serve` ignores `AWS_*` entirely.
+  `qt admin`, `qt sync`, qtload and qtchaos open no store.
+- **S3 blob store** (T-82): `blob.S3`, the same contract on an
+  S3-compatible bucket (AWS SDK for Go v2, the only dependency it adds).
+  - *Selection:* `qt serve` picks it only when `AWS_ACCESS_KEY_ID` and
+    `AWS_SECRET_ACCESS_KEY` are both set, and neither set means FS. Startup
+    fails, with the message naming the setting, when:
+    - only one of the two is set;
+    - S3 is selected with no `--blob-bucket`/`QT_BLOB_BUCKET`;
+    - the SDK resolves no region (common when only `AWS_ENDPOINT_URL` is
+      set): set `AWS_REGION`, never a silent default;
+    - `--blob-bucket` or `--s3-path-style` is given without the keys,
+      because ignoring an S3 setting would be a trap.
+  - *Endpoint:* `AWS_ENDPOINT_URL` is config, never the trigger, and is read
+    by the SDK like every other `AWS_*`. `--s3-path-style`/`QT_S3_PATH_STYLE=1`
+    serves targets that need `<endpoint>/<bucket>`.
+  - *Startup checks:* `HeadBucket` runs at startup, so a wrong bucket,
+    endpoint or credential fails there and not on the first upload. Creating
+    the bucket and its lifecycle policy is the operator's job. The backend,
+    bucket and endpoint are logged once, never the secret. Server mode only:
+    the local daemon stays on FS.
+  - *Keys:* `<ws>/<sum[:2]>/<sum[2:]>`, as on FS, so GC by `(ws, sum)` works
+    the same on both backends.
+  - *Put:* the hash is only known once the body has streamed, so Put spools
+    it to `<data>/blobs-spool/.tmp-*` while hashing. It then `HeadObject`s
+    the final key and skips the upload if the key exists (dedupe), or sends
+    one `PutObject` carrying `x-amz-checksum-sha256`, so the server refuses
+    bytes that don't match (SeaweedFS: `BadDigest`). PutObject is atomic,
+    so a failed or cancelled Put leaves nothing visible, and the spool file
+    is always removed (leftovers from a crash are cleared when the store
+    opens).
+  - *Rejected alternative:* uploading to a staging key and then
+    `CopyObject`. It orphans objects on a crash and needs a lifecycle rule
+    to clean them up.
+  - *Get:* returns the response body, which is **not** an `io.Seeker`
+    (FS's `*os.File` is), so T-13's download handler must not assume
+    `http.ServeContent`.
+  - *Tests:* the backend-agnostic tests are one suite (`testStore` in
+    `internal/blob/store_test.go`) that FS and S3 both run. FS keeps its
+    file-level tests. The S3 run, plus its key-layout and spool checks,
+    needs `QT_TEST_S3_ENDPOINT` (with `QT_TEST_S3_KEY`/`_SECRET`/`_REGION`)
+    and skips without it, so `make test` needs no S3.
+    `QT_TEST_S3_REQUIRE=1` turns a missing or unreachable endpoint into a
+    failure. The test vars are never `AWS_*`, which would switch every
+    `qt serve` a test starts to S3. Each test makes its own bucket through
+    the API, retrying while the server starts.
+  - *CI:* the `test` job runs a `chrislusf/seaweedfs:4.52` service (`weed
+    mini`, one process, no config file, which leaves its S3 API open, so the
+    key and secret are placeholders) at `http://seaweedfs:8333`, with
+    `QT_TEST_S3_REQUIRE=1`. On the Kubernetes executor the service shares
+    the pod's localhost (S3 8333, filer 8888, master 9333, volume 9340,
+    gRPC +10000). The Go tests bind only ephemeral ports, so nothing
+    collides. Garage was rejected for CI because its FROM-scratch image
+    needs a config file and a layout/key/bucket bootstrap.
 - **Watch:** SSE and long-poll for agents and the CLI; a WebSocket
   (`/v1/ws`, `coder/websocket`) for the web UI, fed by the same hub (§6.6).
 - **Web UI:** SvelteKit + shadcn-svelte in `web/`, built into

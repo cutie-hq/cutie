@@ -1,0 +1,137 @@
+package blob
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+)
+
+// The S3 suite runs against a real S3-compatible server named by
+// QT_TEST_S3_ENDPOINT (with QT_TEST_S3_KEY, QT_TEST_S3_SECRET and an
+// optional QT_TEST_S3_REGION), and is skipped without one. QT_TEST_S3_REQUIRE=1
+// (CI) turns a missing or unreachable endpoint into a failure. The test
+// vars are never AWS_*: those would switch every qt serve a test starts to S3.
+
+func s3TestConfig(t *testing.T) aws.Config {
+	t.Helper()
+	ep := os.Getenv("QT_TEST_S3_ENDPOINT")
+	if ep == "" {
+		if os.Getenv("QT_TEST_S3_REQUIRE") == "1" {
+			t.Fatal("QT_TEST_S3_REQUIRE=1 but QT_TEST_S3_ENDPOINT is not set")
+		}
+		t.Skip("QT_TEST_S3_ENDPOINT not set")
+	}
+	region := os.Getenv("QT_TEST_S3_REGION")
+	if region == "" {
+		region = "us-east-1"
+	}
+	return aws.Config{
+		Region:       region,
+		BaseEndpoint: aws.String(ep),
+		Credentials: credentials.NewStaticCredentialsProvider(
+			os.Getenv("QT_TEST_S3_KEY"), os.Getenv("QT_TEST_S3_SECRET"), ""),
+	}
+}
+
+// newTestBucket creates a fresh bucket, retrying while the server comes
+// up, and removes it and its objects when the test ends.
+func newTestBucket(t *testing.T, cfg aws.Config) string {
+	t.Helper()
+	c := s3.NewFromConfig(cfg, func(o *s3.Options) { o.UsePathStyle = true })
+	b := make([]byte, 6)
+	rand.Read(b)
+	bucket := "qt-test-" + hex.EncodeToString(b)
+	ctx := context.Background()
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		_, err := c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: &bucket})
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("create bucket at %s: %v", aws.ToString(cfg.BaseEndpoint), err)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	t.Cleanup(func() {
+		out, err := c.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: &bucket})
+		if err == nil {
+			for _, o := range out.Contents {
+				c.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &bucket, Key: o.Key})
+			}
+		}
+		c.DeleteBucket(ctx, &s3.DeleteBucketInput{Bucket: &bucket})
+	})
+	return bucket
+}
+
+func newTestS3(t *testing.T) (*S3, string) {
+	t.Helper()
+	cfg := s3TestConfig(t)
+	spool := filepath.Join(t.TempDir(), "spool")
+	s, err := newS3(context.Background(), cfg, S3Config{Bucket: newTestBucket(t, cfg), PathStyle: true, SpoolDir: spool})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, spool
+}
+
+func TestS3Store(t *testing.T) {
+	s3TestConfig(t) // skip or fail once, not per subtest
+	testStore(t, func(t *testing.T) Store { s, _ := newTestS3(t); return s })
+}
+
+// Keys mirror the FS layout, and the spool is empty after a Put, good or
+// failed.
+func TestS3Layout(t *testing.T) {
+	s, spool := newTestS3(t)
+	ctx := context.Background()
+	info, err := s.Put(ctx, ws, strings.NewReader("attachment"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Put(ctx, ws, &failAfter{r: bytes.NewReader(make([]byte, 100_000)), n: 50_000, err: errors.New("reset")})
+	out, err := s.c.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: &s.bucket})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	for _, o := range out.Contents {
+		keys = append(keys, aws.ToString(o.Key))
+	}
+	if want := ws + "/" + info.SHA256[:2] + "/" + info.SHA256[2:]; len(keys) != 1 || keys[0] != want {
+		t.Fatalf("keys %v, want [%s]", keys, want)
+	}
+	if left, _ := os.ReadDir(spool); len(left) != 0 {
+		t.Fatalf("spool not empty: %v", left)
+	}
+}
+
+// Opening the store clears a crashed Put's spool file and refuses a
+// bucket that isn't there.
+func TestS3Open(t *testing.T) {
+	cfg := s3TestConfig(t)
+	bucket := newTestBucket(t, cfg)
+	spool := t.TempDir()
+	os.WriteFile(filepath.Join(spool, ".tmp-123"), []byte("torn"), 0o600)
+	if _, err := newS3(context.Background(), cfg, S3Config{Bucket: bucket, PathStyle: true, SpoolDir: spool}); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := os.ReadDir(spool); len(left) != 0 {
+		t.Fatalf("spool leftovers kept: %v", left)
+	}
+	if _, err := newS3(context.Background(), cfg, S3Config{Bucket: bucket + "-missing", PathStyle: true, SpoolDir: spool}); err == nil {
+		t.Fatal("opened a missing bucket")
+	}
+}

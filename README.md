@@ -20,6 +20,16 @@ make release   # make web + make build: a qt binary with the web UI inside (need
 make run       # build, then serve a throwaway workspace (.qt/run) and print its URL and an admin token
 ```
 
+`make test` skips the S3 blob store suite unless `QT_TEST_S3_ENDPOINT` names
+an S3-compatible server (CI runs it against a SeaweedFS sidecar). To run it
+locally, with no config (SeaweedFS's S3 API is open then, so any key works):
+
+```sh
+podman run -d --rm --name qt-seaweed -p 127.0.0.1:8333:8333 chrislusf/seaweedfs:4.52 mini -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0
+export QT_TEST_S3_ENDPOINT=http://127.0.0.1:8333 QT_TEST_S3_KEY=qt-test QT_TEST_S3_SECRET=qt-test
+make test   # QT_TEST_S3_REQUIRE=1 makes an unreachable endpoint fail instead of skip
+```
+
 ## Local board (no server, no login)
 
 ```sh
@@ -306,9 +316,24 @@ server's. Builds without git info report `dev`. All state is under `/data`:
 SQLite (`system.db` plus one database per workspace under `tenants/`) and
 attachment bytes under `blobs/` (`<workspace id>/<sha256[:2]>/<rest>`,
 nothing to configure); mount a host directory there. It must be a local
-filesystem (SQLite WAL does not work over NFS/SMB). An optional S3 backend,
-selected only when `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` are both
-set, is planned; until it lands, `AWS_*` is ignored. The container runs as uid/gid 1000, the first user on most
+filesystem (SQLite WAL does not work over NFS/SMB).
+
+Attachment bytes can live in S3 or an S3-compatible store (MinIO, Garage,
+SeaweedFS, R2, ...) instead. `qt serve` uses S3 only when
+`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` are both set (only one set
+is a startup error), and then needs:
+
+- a bucket: `--blob-bucket` / `QT_BLOB_BUCKET`, which must already exist
+  (checked at startup);
+- a region: `AWS_REGION`. S3-compatible servers usually accept any, such as
+  `us-east-1`, but one must be set;
+- for a non-AWS target, `AWS_ENDPOINT_URL` (for example `http://minio:9000`),
+  and usually `--s3-path-style` / `QT_S3_PATH_STYLE=1`.
+
+Other `AWS_*` settings follow the AWS SDK's usual rules. Keys mirror the
+directory layout (`<workspace id>/<sha256[:2]>/<rest>`). An upload is
+spooled under `<data>/blobs-spool/` while it is hashed, then sent to the
+bucket. The server logs which store it chose at startup. The container runs as uid/gid 1000, the first user on most
 Linux hosts, so a directory you created works as-is (on macOS, Docker
 Desktop ignores bind-mount ownership). If the directory belongs to someone
 else, set `QT_UID`/`QT_GID` (Compose) or `--user`, or `chown 1000:1000` it.

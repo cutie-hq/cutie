@@ -3,15 +3,21 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/brendanstennett/quick-ticket/internal/api"
+	"github.com/brendanstennett/quick-ticket/internal/client"
 	"github.com/brendanstennett/quick-ticket/internal/control"
 	"github.com/brendanstennett/quick-ticket/internal/engine"
 	"github.com/brendanstennett/quick-ticket/internal/mcp"
@@ -20,8 +26,9 @@ import (
 )
 
 // hostedEnv is a server (API and MCP) with projects T and OPS and an admin
-// token for root; the user config lives in a temp dir.
-func hostedEnv(t *testing.T) (srvURL, tok string) {
+// token for root; the user config lives in a temp dir. opts adjust the
+// server before it starts.
+func hostedEnv(t *testing.T, opts ...func(*api.Server)) (srvURL, tok string) {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("QT_URL", "")
@@ -46,7 +53,11 @@ func hostedEnv(t *testing.T) (srvURL, tok string) {
 			t.Fatal(err)
 		}
 	}
-	srv := httptest.NewServer((&api.Server{Svc: svc, MCP: mcp.Handler(svc, nil)}).Handler())
+	s := &api.Server{Svc: svc, MCP: mcp.Handler(svc, nil)}
+	for _, o := range opts {
+		o(s)
+	}
+	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(func() { srv.Close(); reg.Close(); ctl.Close() })
 	return srv.URL, tok
 }
@@ -128,5 +139,128 @@ func TestMaskToken(t *testing.T) {
 		if got := maskToken(in); got != want {
 			t.Errorf("maskToken(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// syncBuffer is a bytes.Buffer safe to read while a command writes it.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+// withOIDC configures OIDC sign-in, which device login needs. The
+// provider is never contacted: the device flow doesn't use it.
+func withOIDC(s *api.Server) {
+	s.OIDC = &api.OIDCConfig{Issuer: "http://127.0.0.1:1", ClientID: "qt", ClientSecret: "s"}
+}
+
+// qt auth login with no token signs in through the browser: it prints a
+// link and code, and once someone signed in to the web UI approves the
+// code, saves a token of its own.
+func TestAuthLoginDevice(t *testing.T) {
+	srvURL, tok := hostedEnv(t, withOIDC)
+	defer func(d time.Duration) { control.DevicePollInterval = d }(control.DevicePollInterval)
+	control.DevicePollInterval = time.Second
+	opened := ""
+	defer func(f func(string) error) { openBrowser = f }(openBrowser)
+	openBrowser = func(u string) error { opened = u; return nil }
+
+	cmd := authCmd()
+	var stdout bytes.Buffer
+	var stderr syncBuffer
+	cmd.SetIn(strings.NewReader(""))
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	cmd.SetArgs([]string{"login", "--url", srvURL})
+	cmd.SilenceErrors, cmd.SilenceUsage = true, true
+	done := make(chan error, 1)
+	go func() { done <- cmd.Execute() }()
+
+	// The person opens the link, signs in (a token sign-in here) and
+	// approves the code.
+	// (Waiting... comes after the browser is opened.)
+	code := regexp.MustCompile(`Open (\S+)/device and enter ([A-Z]{4}-[A-Z]{4})\n(?:.*\n)?Waiting for approval`)
+	var m []string
+	for deadline := time.Now().Add(5 * time.Second); m == nil; {
+		if time.Now().After(deadline) {
+			t.Fatalf("no code printed: %q", stderr.String())
+		}
+		time.Sleep(10 * time.Millisecond)
+		m = code.FindStringSubmatch(stderr.String())
+	}
+	if m[1] != srvURL || opened != srvURL+"/device?code="+m[2] {
+		t.Fatalf("link %q, opened %q", m[1], opened)
+	}
+	browser := client.New(srvURL, "")
+	same := client.Req{Headers: map[string]string{"Sec-Fetch-Site": "same-origin"}}
+	req, _ := http.NewRequest("POST", srvURL+"/v1/session", strings.NewReader(`{"token":"`+tok+`"}`))
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil || res.StatusCode != 200 {
+		t.Fatalf("browser sign-in: %v %v", res, err)
+	}
+	res.Body.Close()
+	c, err := http.ParseSetCookie(res.Header.Get("Set-Cookie"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	browser.Header = http.Header{"Cookie": {c.Name + "=" + c.Value}}
+	if err := browser.Do(context.Background(), "POST", "/v1/auth/device/"+m[2]+"/approve", map[string]string{}, nil, same); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("login: %v\n%s", err, stderr.String())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("login still waiting: %s", stderr.String())
+	}
+	if out := stdout.String(); !strings.HasPrefix(out, "Logged in to "+srvURL+" as root (workspace ws_") || !strings.HasSuffix(out, "scope write)\n") {
+		t.Fatalf("login output: %q", out)
+	}
+	g, err := loadGlobal()
+	if err != nil || g.login() == nil || g.login().Token == tok || !strings.HasPrefix(g.login().Token, "qt_") {
+		t.Fatalf("saved login: %+v %v", g.login(), err)
+	}
+	// The saved token is the device's own: listed by name, revocable.
+	var ts struct {
+		Tokens []control.TokenInfo `json:"tokens"`
+	}
+	if err := client.New(srvURL, tok).Do(context.Background(), "GET", "/v1/tokens", nil, &ts); err != nil || len(ts.Tokens) != 1 || ts.Tokens[0].Name != deviceName()+" qt-cli" {
+		t.Fatalf("tokens: %+v %v", ts, err)
+	}
+	if err := client.New(srvURL, tok).Do(context.Background(), "DELETE", "/v1/tokens/"+ts.Tokens[0].ID, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := run(authCmd(), "", "status"); err == nil || !strings.Contains(err.Error(), "unauthorized") {
+		t.Fatalf("status after revoking the device token: %v", err)
+	}
+}
+
+// Without OIDC there is no browser sign-in: with no terminal to paste a
+// token into, login says to pass one; --device fails the same way.
+func TestAuthLoginNoDeviceSignIn(t *testing.T) {
+	srvURL, tok := hostedEnv(t)
+	for _, args := range [][]string{{"login", "--url", srvURL}, {"login", "--url", srvURL, "--device"}} {
+		if _, _, err := run(authCmd(), "", args...); !errors.Is(err, errNoDeviceLogin) {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+	if _, _, err := run(authCmd(), tok, "login", "--url", srvURL, "--token-stdin", "--device"); err == nil || !strings.Contains(err.Error(), "none of the others") {
+		t.Fatalf("--device with --token-stdin: %v", err)
 	}
 }

@@ -215,11 +215,19 @@ func normalizeURL(raw string) (string, error) {
 
 func authLoginCmd() *cobra.Command {
 	var srvURL, token, project string
-	var tokenStdin bool
+	var tokenStdin, device, noBrowser bool
 	cmd := &cobra.Command{
 		Use:   "login",
-		Short: "Save a server URL and token (checked first), and optionally a default project",
-		Long: `Saves the login in the user's qt config (~/.config/qt/config.json, mode 0600)
+		Short: "Sign in to a server through the browser (or with a token), and optionally pick a default project",
+		Long: `Signs in through the browser: qt shows a link and a code, you approve it in
+the web UI (signed in), and qt gets a token of its own, named for this
+machine. Signing in again from this machine replaces that token; it stops
+working after 90 days unused, or when revoked in Settings -> Agent tokens.
+
+With --token or --token-stdin, or when the server has no browser sign-in
+(no OIDC), it uses a token you paste instead.
+
+Saves the login in the user's qt config (~/.config/qt/config.json, mode 0600)
 after checking the token against the server and the project against its
 projects. Prompts for what the flags leave out when run in a terminal.`,
 		Args: cobra.NoArgs,
@@ -250,8 +258,17 @@ projects. Prompts for what the flags leave out when run in a terminal.`,
 					return err
 				}
 				token = strings.TrimSpace(string(b))
-			case token == "" && tty:
-				if token, err = p.secret("Token (qt_...)"); err != nil {
+			case token == "":
+				token, err = deviceLogin(cmd.Context(), p.out, srvURL, "qt-cli", !noBrowser)
+				switch {
+				case errors.Is(err, errNoDeviceLogin) && !device && tty:
+					fmt.Fprintln(p.out, "This server has no browser sign-in (it needs OIDC): paste a token instead.")
+					if token, err = p.secret("Token (qt_...)"); err != nil {
+						return err
+					}
+				case errors.Is(err, errNoDeviceLogin) && !device:
+					return fmt.Errorf("%w: pass --token-stdin", errNoDeviceLogin)
+				case err != nil:
 					return err
 				}
 			}
@@ -297,7 +314,9 @@ projects. Prompts for what the flags leave out when run in a terminal.`,
 	f.StringVar(&token, "token", "", "API token (prefer --token-stdin: flags show up in ps and shell history)")
 	f.BoolVar(&tokenStdin, "token-stdin", false, "read the token from stdin")
 	f.StringVar(&project, "project", "", "default project prefix for repos with no mapping")
-	cmd.MarkFlagsMutuallyExclusive("token", "token-stdin")
+	f.BoolVar(&device, "device", false, "sign in through the browser only: fail rather than ask for a token")
+	f.BoolVar(&noBrowser, "no-browser", false, "print the sign-in link without opening a browser")
+	cmd.MarkFlagsMutuallyExclusive("token", "token-stdin", "device")
 	return cmd
 }
 
@@ -317,7 +336,7 @@ func authLogoutCmd() *cobra.Command {
 			if err := saveGlobal(g); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Logged out of %s. The token still works until an admin revokes it.\n", l.URL)
+			fmt.Fprintf(cmd.OutOrStdout(), "Logged out of %s. The token still works until it is revoked (Settings -> Agent tokens, or qt admin token rm).\n", l.URL)
 			if os.Getenv("QT_TOKEN") != "" {
 				fmt.Fprintln(cmd.ErrOrStderr(), "(QT_TOKEN is still set in this environment)")
 			}

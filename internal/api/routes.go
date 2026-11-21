@@ -55,13 +55,13 @@ func (s *Server) routes() []route {
 		// --- session --------------------------------------------------------
 		{
 			Method: "POST", Path: "/v1/session", Handler: s.createSession, Public: true,
-			Tag: "session", ID: "createSession", Summary: "Exchange a token for a session cookie",
-			Desc: "Sets the HttpOnly `qt_session` cookie the web UI uses. Same-origin requests only.",
+			Tag: "session", ID: "createSession", Summary: "Sign in with a token",
+			Desc: "Creates a server-side session and sets its id (never the token) as the HttpOnly `qt_session` cookie the web UI uses. Revoking the token ends the session. Same-origin requests only.",
 			Body: sessionReq{}, Resp: Me{},
 		},
 		{
 			Method: "DELETE", Path: "/v1/session", Handler: s.deleteSession, Public: true,
-			Tag: "session", ID: "deleteSession", Summary: "Clear the session cookie",
+			Tag: "session", ID: "deleteSession", Summary: "Sign out: end the session and clear its cookie",
 			Status: http.StatusNoContent,
 		},
 		{

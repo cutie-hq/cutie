@@ -206,11 +206,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Exchange a token for a session cookie
-         * @description Sets the HttpOnly `qt_session` cookie the web UI uses. Same-origin requests only.
+         * Sign in with a token
+         * @description Creates a server-side session and sets its id (never the token) as the HttpOnly `qt_session` cookie the web UI uses. Revoking the token ends the session. Same-origin requests only.
          */
         post: operations["createSession"];
-        /** Clear the session cookie */
+        /** Sign out: end the session and clear its cookie */
         delete: operations["deleteSession"];
         options?: never;
         head?: never;
@@ -1224,6 +1224,8 @@ export interface components {
             principal: string;
             /** @enum {string} */
             scope: "read" | "write" | "admin";
+            owner?: string;
+            name?: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */

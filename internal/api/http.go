@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brendanstennett/quick-ticket/internal/control"
 	"github.com/brendanstennett/quick-ticket/internal/engine"
 	"github.com/brendanstennett/quick-ticket/internal/model"
 	"github.com/brendanstennett/quick-ticket/internal/skills"
@@ -146,10 +147,23 @@ func (s *Server) instrument(route string, next http.Handler) http.Handler {
 	})
 }
 
-// SessionCookie carries a browser's token. It holds the token itself (no
-// server-side session state), is HttpOnly so scripts never see it, and is
-// SameSite=Strict.
+// SessionCookie carries a browser's session id (control.SessionPrefix),
+// never a token. It is HttpOnly so scripts never see it, and SameSite=Strict.
 const SessionCookie = "qt_session"
+
+// setSessionCookie signs the browser in with a session id.
+func setSessionCookie(w http.ResponseWriter, r *http.Request, raw string) {
+	http.SetCookie(w, &http.Cookie{
+		Name: SessionCookie, Value: raw, Path: "/",
+		MaxAge: int(control.SessionTTL / time.Second), HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		Secure: secure(r),
+	})
+}
+
+// secure: the browser reached us over TLS (directly or via a proxy).
+func secure(r *http.Request) bool {
+	return r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
+}
 
 // authenticate resolves the request's token: the Authorization header, or —
 // when allowCookie — the session cookie. viaCookie reports which, because
@@ -169,7 +183,7 @@ func (s *Server) authenticate(r *http.Request, allowCookie bool) (a model.Actor,
 	}
 	if allowCookie {
 		if c, err := r.Cookie(SessionCookie); err == nil && c.Value != "" {
-			a, err = s.Svc.Ctl.Authenticate(c.Value)
+			a, err = s.Svc.Ctl.AuthenticateSession(c.Value)
 			return a, true, err
 		}
 	}
@@ -273,7 +287,8 @@ func capBody(next http.Handler) http.Handler {
 	})
 }
 
-// createSession exchanges a token for the session cookie the web UI uses.
+// createSession exchanges a token for a session; the cookie carries the
+// session id, not the token.
 func (s *Server) createSession(w http.ResponseWriter, r *http.Request) error {
 	if !sameOrigin(r) {
 		return errCrossSite
@@ -286,15 +301,11 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	a, err := ctl.Authenticate(strings.TrimSpace(in.Token))
+	raw, a, err := ctl.SessionFromToken(strings.TrimSpace(in.Token))
 	if err != nil {
 		return err
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name: SessionCookie, Value: strings.TrimSpace(in.Token), Path: "/",
-		MaxAge: 30 * 24 * 3600, HttpOnly: true, SameSite: http.SameSiteStrictMode,
-		Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
-	})
+	setSessionCookie(w, r, raw)
 	writeJSON(w, 200, s.Svc.Me(a))
 	return nil
 }
@@ -305,6 +316,12 @@ func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) error {
 	}
 	if err := decode(r, &struct{}{}); err != nil {
 		return err
+	}
+	// Signing out ends the session on the server, not just in this browser.
+	if c, err := r.Cookie(SessionCookie); err == nil && s.Svc.Ctl != nil {
+		if err := s.Svc.Ctl.DeleteSession(c.Value); err != nil {
+			return err
+		}
 	}
 	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	w.WriteHeader(http.StatusNoContent)

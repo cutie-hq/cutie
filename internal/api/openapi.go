@@ -209,7 +209,7 @@ func (s *Server) serveOpenAPI(w http.ResponseWriter, _ *http.Request) {
 }
 
 const specDescription = "Headless ticketing for teams of agents.\n\n" +
-	"Authenticate with `Authorization: Bearer qt_...`. The web UI uses the `qt_session` cookie " +
+	"Authenticate with `Authorization: Bearer qt_...`. The web UI uses the `qt_session` cookie (a server-side session id) " +
 	"from POST /v1/session; cookie-authenticated writes must be same-origin. MCP " +
 	"(streamable HTTP, bearer only) is served at /mcp and is not described here; an " +
 	"`X-QT-Project: <prefix>` header on its initialize request gives the session a default " +

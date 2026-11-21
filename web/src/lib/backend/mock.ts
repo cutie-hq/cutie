@@ -2,6 +2,7 @@ import {
 	ApiError,
 	fmtId,
 	internId,
+	type Attachment,
 	type Change,
 	type Comment,
 	type Label,
@@ -118,6 +119,9 @@ export class MockBackend implements Backend {
 	private hist = new Map<number, Change[]>();
 	private seq = 0;
 	private nextComment = 1;
+	/** Attachments with an object URL standing in for the blob store. */
+	private attachments_ = new Map<number, (Attachment & { url: string })[]>();
+	private nextAttachment = 1;
 
 	private listeners = new Set<Subscriber>();
 	private outbox: Change[] = [];
@@ -228,6 +232,43 @@ export class MockBackend implements Backend {
 		return this.comment(this.me, n, body);
 	}
 
+	async attachments(n: number): Promise<Attachment[]> {
+		await sleep(20);
+		this.must(n);
+		return (this.attachments_.get(n) ?? []).map(({ url: _, ...a }) => a);
+	}
+
+	async attach(n: number, file: File): Promise<void> {
+		await this.latency();
+		this.must(n);
+		if (file.size > 100 << 20) throw new ApiError('too_large', 'file larger than 100 MiB', 'attachments are limited to 100 MiB per file');
+		const a = {
+			id: this.nextAttachment++,
+			name: file.name,
+			size: file.size,
+			content_type: file.type || 'application/octet-stream',
+			sha256: '',
+			author: this.me,
+			created_at: iso(),
+			url: URL.createObjectURL(file)
+		};
+		this.attachments_.set(n, [...(this.attachments_.get(n) ?? []), a]);
+		this.emit({ actor: this.me, type: 'attachment.added', attachment: { id: a.id, n }, summary: `attached ${a.name}` });
+	}
+
+	async removeAttachment(n: number, id: number): Promise<void> {
+		await this.latency();
+		this.must(n);
+		const list = this.attachments_.get(n) ?? [];
+		if (!list.some((a) => a.id === id)) throw new ApiError('not_found', `attachment ${id} not found on ${fmtId(n)}`);
+		this.attachments_.set(n, list.filter((a) => a.id !== id));
+		this.emit({ actor: this.me, type: 'attachment.removed', removedAttachment: { id, n }, summary: 'removed an attachment' });
+	}
+
+	attachmentURL(n: number, id: number): string {
+		return this.attachments_.get(n)?.find((a) => a.id === id)?.url ?? '';
+	}
+
 	async deleteTicket(n: number, ifVersion: number): Promise<void> {
 		await this.latency();
 		const t = this.must(n);
@@ -246,6 +287,7 @@ export class MockBackend implements Backend {
 		}
 		this.tickets.delete(n);
 		this.comments_.delete(n);
+		this.attachments_.delete(n);
 		this.hist.delete(n);
 		this.emit({ actor: this.me, type: 'ticket.deleted', deleted: n, summary: 'deleted' });
 	}
@@ -501,7 +543,7 @@ export class MockBackend implements Backend {
 
 	private emit(c: Omit<Change, 'seq' | 'ts'>) {
 		const ch: Change = { ...c, seq: ++this.seq, ts: iso() };
-		const n = ch.ticket?.n ?? ch.comment?.n ?? ch.deletedComment?.n;
+		const n = ch.ticket?.n ?? ch.comment?.n ?? ch.deletedComment?.n ?? ch.attachment?.n ?? ch.removedAttachment?.n;
 		if (n !== undefined) {
 			const h = this.hist.get(n) ?? [];
 			h.push(ch);

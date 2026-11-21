@@ -7,7 +7,7 @@
 	import { drafts, editForm, commentForm, type Draft, type DraftField } from '$lib/drafts.svelte';
 	import { unkept, when } from '$lib/stash';
 	import { bodyTooBig, BODY_LIMIT_HINT } from '$lib/limits';
-	import { fmtId, PRIORITIES, statusLabel, type Change, type Comment } from '$lib/types';
+	import { fmtId, PRIORITIES, statusLabel, type Attachment, type Change, type Comment } from '$lib/types';
 	import TicketId from '$lib/components/TicketId.svelte';
 	import { ago } from '$lib/utils';
 	import LabelPicker from './LabelPicker.svelte';
@@ -29,6 +29,7 @@
 	import Link2 from '@lucide/svelte/icons/link-2';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import PencilLine from '@lucide/svelte/icons/pencil-line';
+	import Paperclip from '@lucide/svelte/icons/paperclip';
 
 	/**
 	 * Everything about one ticket: header, fields, description, comments and
@@ -282,6 +283,7 @@
 	let tab = $state<'comments' | 'history'>('comments');
 	let comments = $state.raw<Comment[]>([]);
 	let history = $state.raw<Change[]>([]);
+	let attachments = $state.raw<Attachment[]>([]);
 	// The comment being written: per ticket, kept across a reload until posted or discarded.
 	const draft = $derived(drafts.comment(n));
 	let posting = $state(false);
@@ -291,7 +293,25 @@
 		const id = n;
 		board.backend.comments(id).then((c) => id === n && (comments = c));
 		board.backend.history(id).then((h) => id === n && (history = h));
+		board.backend.attachments(id).then((a) => id === n && (attachments = a));
 	});
+
+	let fileInput = $state<HTMLInputElement | null>(null);
+	let uploading = $state(false);
+	async function upload() {
+		const files = [...(fileInput?.files ?? [])];
+		if (fileInput) fileInput.value = '';
+		if (!files.length || uploading) return;
+		uploading = true;
+		await board.attach(n, files);
+		uploading = false;
+	}
+
+	function size(b: number) {
+		if (b < 1024) return `${b} B`;
+		if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KiB`;
+		return `${(b / 1024 / 1024).toFixed(1)} MiB`;
+	}
 
 	function commitAssignee() {
 		editing = null;
@@ -318,6 +338,14 @@
 	// comment delete is the author's or an admin's.
 	let confirmDelete = $state(false);
 	let doomedComment = $state<Comment | null>(null);
+	let doomedAttachment = $state<Attachment | null>(null);
+
+	async function removeAttachment() {
+		const a = doomedAttachment;
+		if (!a || !(await board.removeAttachment(n, a.id))) return false;
+		attachments = attachments.filter((x) => x.id !== a.id);
+		return true;
+	}
 
 	async function deleteComment() {
 		const c = doomedComment;
@@ -741,6 +769,37 @@
 		{/if}
 	{/snippet}
 
+	{#snippet attachmentsBlock()}
+		{#if attachments.length || board.canWrite}
+			<div class="mt-5 mb-1.5 flex items-center">
+				<h3 class="text-[13px] font-semibold">Attachments</h3>
+				{#if board.canWrite}
+					<button
+						class="ml-auto inline-flex items-center gap-1 text-[12.5px] text-muted-ink hover:text-ink disabled:opacity-50"
+						disabled={uploading}
+						onclick={() => fileInput?.click()}><Paperclip class="size-3.5" />{uploading ? 'Uploading...' : 'Attach file'}</button
+					>
+					<input bind:this={fileInput} type="file" multiple class="hidden" aria-label="Attach files" onchange={upload} />
+				{/if}
+			</div>
+			<ul class="flex flex-col">
+				{#each attachments as a (a.id)}
+					<li class="flex items-center gap-2 py-1 text-[13px]">
+						<Paperclip class="size-3.5 shrink-0 text-muted-ink" />
+						<a href={board.backend.attachmentURL(n, a.id)} download={a.name} class="min-w-0 truncate hover:underline">{a.name}</a>
+						<span class="tnum shrink-0 text-[12px] text-muted-ink">{size(a.size)}</span>
+						<span class="ml-auto shrink-0 text-[12px] text-muted-ink"
+							><span class:text-signal={board.isAgent(a.author)}>{a.author}</span> · {ago(a.created_at, board.now)}</span
+						>
+						{#if board.canWrite}
+							<button class={iconBtn} aria-label="Remove {a.name}" onclick={() => (doomedAttachment = a)}><Trash2 class="size-3.5" /></button>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	{/snippet}
+
 	{#snippet activityBlock()}
 		<div class="mt-5 flex items-center gap-4 border-b border-hairline text-[13px]">
 			{#each [['comments', `Comments ${comments.length || ''}`], ['history', 'History']] as [k, label] (k)}
@@ -811,6 +870,7 @@
 			{@render fieldsBlock()}
 			{@render planBlock()}
 			{@render descriptionBlock()}
+			{@render attachmentsBlock()}
 			{@render activityBlock()}
 		</div>
 	{:else}
@@ -820,6 +880,7 @@
 					{@render titleBlock()}
 					{@render planBlock()}
 					{@render descriptionBlock()}
+					{@render attachmentsBlock()}
 					{@render activityBlock()}
 				</div>
 				<div class="min-w-0 max-md:order-first md:border-l md:border-hairline md:pl-6">
@@ -841,6 +902,13 @@
 		description="This permanently removes the comment from {fmtId(n)} and cannot be undone."
 		confirmLabel="Delete comment"
 		onconfirm={deleteComment}
+	/>
+	<ConfirmDialog
+		bind:open={() => doomedAttachment !== null, (o) => !o && (doomedAttachment = null)}
+		title="Remove {doomedAttachment?.name ?? 'this attachment'}?"
+		description="This removes the file from {fmtId(n)}."
+		confirmLabel="Remove attachment"
+		onconfirm={removeAttachment}
 	/>
 	{#if reviewing?.draft}
 		{@const ed = reviewing}

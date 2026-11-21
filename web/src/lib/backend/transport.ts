@@ -1,4 +1,4 @@
-import type { Change, Comment, LinkState, Project, Snapshot, Status, Ticket, TicketPatch } from '$lib/types';
+import type { Attachment, Change, Comment, LinkState, Project, Snapshot, Status, Ticket, TicketPatch } from '$lib/types';
 
 /** Receives the live stream. */
 export interface Subscriber {
@@ -37,6 +37,13 @@ export interface Backend {
 	addComment(n: number, body: string): Promise<Comment>;
 	/** Permanent: your own comment, or any as admin. */
 	deleteComment(n: number, id: number): Promise<void>;
+	/** Metadata only; the bytes download from attachmentURL. */
+	attachments(n: number): Promise<Attachment[]>;
+	/** Upload one file; rejects with ApiError('too_large') over the per-file limit. */
+	attach(n: number, file: File): Promise<void>;
+	removeAttachment(n: number, id: number): Promise<void>;
+	/** A URL that downloads the file (the session cookie authorises it). */
+	attachmentURL(n: number, id: number): string;
 	history(n: number): Promise<Change[]>;
 	putStatuses(statuses: Status[]): Promise<Status[]>;
 	/** Admin. Each resolves to the workspace's projects after the change. */

@@ -106,6 +106,25 @@ test('add a comment, then delete it', async ({ page, api }) => {
 	await expect.poll(comments).not.toContain(`Smoke note ${t}`);
 });
 
+test('attach a file, download it, then remove it', async ({ page, api }) => {
+	const t = tag();
+	const id = await newTicket(api, { title: `Attach to me ${t}` });
+	const p = await open(page, t, id);
+	const attachments = async () => ((await ticketJson(api, id)).attachments ?? []).map((a: { name: string }) => a.name);
+
+	await p.getByLabel('Attach files').setInputFiles({ name: `notes-${t}.txt`, mimeType: 'text/plain', buffer: Buffer.from(`hello ${t}`) });
+	const link = p.getByRole('link', { name: `notes-${t}.txt` });
+	await expect(link).toBeVisible();
+	await expect.poll(attachments).toEqual([`notes-${t}.txt`]);
+	const download = await (await api.get((await link.getAttribute('href'))!)).text();
+	expect(download).toBe(`hello ${t}`);
+
+	await p.getByRole('button', { name: `Remove notes-${t}.txt` }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Remove attachment' }).click();
+	await expect(link).toHaveCount(0);
+	await expect.poll(attachments).toEqual([]);
+});
+
 test('add a dependency (blocked), a cycle is refused, remove it (unblocked)', async ({ page, api }) => {
 	const t = tag();
 	const b = await newTicket(api, { title: `Prerequisite ${t}` });

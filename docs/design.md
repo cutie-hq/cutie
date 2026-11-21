@@ -1254,9 +1254,9 @@ draft above. Where they conflict, this section wins.
   holds complete bytes; a crash leaves only a `.tmp-*` file. If the hash
   already exists, the temp file is discarded and the stored file is left
   alone. Delete leaves empty shard directories, because removing one would
-  race a concurrent Put. Garbage collection (T-13) sweeps by `(ws, sum)` and
-  stale `.tmp-*` by mtime. `--backup-dir` snapshots cover SQLite only;
-  whether backups and `qt sync` include blobs is T-13's call. The CLI,
+  race a concurrent Put. Garbage collection (T-107) sweeps by `(ws, sum)` and
+  stale `.tmp-*` by mtime. `--backup-dir` snapshots cover SQLite only, and
+  `qt sync` replicas carry attachment metadata only (see "Attachments"). The CLI,
   `qt admin`, `qt sync`, qtload and qtchaos open no store.
 - **S3 blob store** (T-82): `blob.S3`, the same contract on an
   S3-compatible bucket (AWS SDK for Go v2, the only dependency it adds).
@@ -1373,6 +1373,102 @@ draft above. Where they conflict, this section wins.
   bare-SHA builds never count as newer. `qt skill diff`
   shows installed → built-in, i.e. exactly what `--force` would change
   (`internal/skills`; small LCS diff, no new dependency).
+
+### Attachments (T-13)
+
+Files on tickets: screenshots, logs, patches, specs. The bytes live in the
+blob store above. The engine holds only metadata, which is what the events
+carry.
+
+- **Model.** An attachment is `{id, name, size, content_type, sha256,
+  author, created_at}`. It is held in memory per ticket, beside tickets and
+  leases (about 150 B each), and projected to the `attachments` table
+  (migration 0009). `fields=attachments` shows them on a ticket, and so does
+  `all`, since they cost no store read. Default reads are unchanged. Ids
+  count per workspace and are never reused; `kv.next_attachment_id` is
+  written only by a batch that adds one. Limits: name 1–255 bytes, no `/`,
+  `\` or control characters; 1,000 per ticket; 100 MiB per file; no
+  workspace quota.
+- **Events.** `attachment.added` carries `{attachment, name, size,
+  content_type, sha256}`, with the uploader as actor and created_at as ts.
+  `attachment.removed` carries `{attachment}`. Neither bumps the ticket's
+  version, as with comments and leases. `ticket.deleted` drops the ticket's
+  attachments. `qt admin verify` covers them through the state snapshot.
+- **Removing never deletes bytes.** The store dedupes per workspace without
+  reference counts, so one blob can back several attachments. Removing an
+  attachment emits `attachment.removed` and nothing else. Unreferenced
+  blobs are swept by a mark-and-sweep job (T-107) whose live set is the
+  in-memory metadata. Any write token may remove any attachment (coarse
+  permissions).
+- **Upload: one step, always through us.** `PUT
+  /v1/tickets/{id}/attachments?name=` with the raw body (`curl -T`), on
+  both backends. There are no direct-to-S3 uploads, so the request that
+  carries the bytes is the one that writes the event.
+  - It checks the ticket first, streams the body into `blob.Store.Put`,
+    then records the attachment. Blob first, event second, so a crash
+    leaves an orphan, never a dangling reference.
+  - The 100 MiB cap applies to the body itself. A declared oversize
+    `Content-Length` is refused unread. Otherwise a counting reader fails
+    the Put the moment the body passes the cap, so nothing over it is ever
+    stored (S3's spool included). Both give 413 `too_large` with a hint.
+    The 4 MiB JSON cap never applies (the route doesn't decode JSON).
+  - `Idempotency-Key` makes a retry the same attachment.
+  - The content type is the request's `Content-Type`, unless it is curl's
+    form default. Otherwise it is guessed from the name's extension, else
+    `application/octet-stream`.
+  - **Deploy hand-off (T-79):** request contexts are cancelled about a
+    second after the old server starts shutting down, so an upload still
+    streaming then is cut off. The client retries against the new server,
+    and the partial blob (a spool or `.tmp-*` file) is an orphan for T-107.
+- **Download.** `GET /v1/tickets/{id}/attachments/{attachment}` works
+  with read scope, and the session cookie works, so the web UI links to it
+  directly.
+  - `serveBlob` (`internal/api/attach.go`) is the only place that decides
+    how bytes reach the client. A seekable reader (FS) gets
+    `http.ServeContent`, with Range and If-None-Match. Anything else (S3's
+    network stream) is streamed whole with `Content-Length`. Making S3
+    downloads redirect to a pre-signed GET changes only that function.
+  - Every download is `Content-Disposition: attachment` (RFC 2231 file
+    name), `X-Content-Type-Options: nosniff` and `Content-Security-Policy:
+    sandbox; default-src 'none'`, so an uploaded HTML file can't run on our
+    origin. `ETag` is the sha256 and caching is `private, immutable`.
+- **Signed URLs (MCP).** An MCP agent doesn't know its token, and MCP
+  doesn't carry bytes.
+  - `attach_file` returns a URL that plain `curl -T <file> <url>` can PUT
+    to. `get_attachment` returns one to GET.
+  - A URL is `/v1/signed/v1.<payload>.<HMAC-SHA256>`. The payload binds the
+    method, workspace, ticket (plus the attachment, for a download), the
+    principal that asked, the file name and content type (upload) and an
+    expiry 10 minutes out. The URL is the authorisation, and the upload is
+    attributed to that principal.
+  - *Single use:* an upload URL's nonce is the engine's idempotency key, so
+    a repeated PUT (a retry) returns the first upload's result instead of
+    adding another attachment. The idempotency TTL (24 h) outlives the URL.
+    Download URLs are expiry-only: re-reading is harmless, and agents
+    reading an attached log is the use case.
+  - *Address:* the scheme and host come from the MCP session's initialize
+    request (`X-Forwarded-Proto` is trusted as the cookie's `Secure` flag
+    trusts it, and proxies must preserve `Host`). So the URL is the address
+    the agent already reaches, and there is no public-URL setting.
+  - *Key:* 32 random bytes in the control DB's `keys` table (name
+    `signing`), created on first use with `INSERT OR IGNORE`, so servers
+    sharing a data dir in a hand-off agree. It is read on each use, with no
+    cache. To rotate it, delete the row: a new key is made on next use, and
+    every outstanding URL (at most 10 minutes old) fails with `unauthorized`.
+    There is no rotate command. Anyone who can read the key can already read
+    every board and token hash in the same database.
+  - Revoking the token that asked for a URL doesn't revoke the URL; the
+    10-minute expiry bounds it.
+  - *Local boards* have no control DB and listen only on a Unix socket, so
+    the tools return the command to run instead (`qt attach T-1 FILE --name
+    …`, `qt attachment T-1 3 -o FILE`).
+- **CLI.** `qt attach [id] <file>` (or `-` with `--name` for stdin) and `qt
+  attachment [id] <n> [-o file]` use the normal token and stream both ways.
+  Downloads always go to the server, never a replica.
+- **Backups and replicas carry metadata only.** `--backup-dir` snapshots
+  and `qt sync` replicas have the attachment rows and events, never the
+  bytes. Downloads go to the server, and restoring a backup can only leave
+  extra orphans, never a missing reference the backup didn't already have.
 
 ### Deploy hand-off (writer lock)
 

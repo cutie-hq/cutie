@@ -141,6 +141,25 @@ A ticket's body holds up to 512 KiB (UTF-8) and a comment up to 64 KiB;
 a larger write is refused as `invalid` (link to large logs or files
 instead). Bodies written under the earlier 1 MiB limit still load.
 
+Files attach to tickets (up to 100 MiB each), stored in the blob store (see
+Deploy):
+
+```sh
+qt attach AUTH-2 crash.log            # → "attached crash.log to AUTH-2 (attachment 1)"; --name, --type; - reads stdin (with --name)
+qt get AUTH-2 -f +attachments         # lists them: #1 crash.log (5.2 KiB, text/x-log) agent-1 ...
+qt attachment AUTH-2 1 | tail         # download to stdout, or -o FILE
+curl -T shot.png -H "Authorization: Bearer $QT_TOKEN" "$QT_URL/v1/tickets/AUTH-2/attachments?name=shot.png"
+```
+
+Over MCP, `attach_file` returns a signed URL that `curl -T <file> <url>`
+uploads to without a token (single-use, 10 minutes), and `get_attachment`
+one to download from. On a local board they return the `qt` command to run
+instead. Removing an attachment keeps its bytes until a garbage collector
+(not yet built) sweeps them. Backups (`--backup-dir`) and `qt sync` replicas
+carry attachment metadata only. To invalidate every outstanding signed URL,
+delete the signing key (`DELETE FROM keys` in `system.db`); a new one is
+made on next use.
+
 With one project a bare number (`qt get 12`) is enough; with several, ids
 need their prefix. Dependencies, parents and links may cross projects, and
 `claim_next` waits on them like any other. Data from before projects is not

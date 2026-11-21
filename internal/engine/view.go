@@ -34,6 +34,9 @@ type View struct {
 	CreatedAt *time.Time      `json:"created_at,omitempty"`
 	UpdatedAt *time.Time      `json:"updated_at,omitempty"`
 	Comments  []model.Comment `json:"comments,omitempty"`
+	// Attachments is metadata only; download one with
+	// GET /v1/tickets/{id}/attachments/{attachment}.
+	Attachments []model.Attachment `json:"attachments,omitempty"`
 }
 
 type LinkView struct {
@@ -70,6 +73,7 @@ const (
 	FLease
 	FTimes
 	FComments // resolved by the API layer from the store
+	FAttachments
 )
 
 var fieldNames = map[string]Fields{
@@ -78,14 +82,16 @@ var fieldNames = map[string]Fields{
 	"body": FBody, "parent": FParent, "depends_on": FDependsOn, "blocked_by": FBlockedBy,
 	"unblocks": FUnblocks, "children": FChildren, "links": FLinks, "meta": FMeta,
 	"lease": FLease, "created_at": FTimes, "updated_at": FTimes, "comments": FComments,
+	"attachments": FAttachments,
 }
 
 // DefaultFields is the summary returned unless the caller asks for more.
 const DefaultFields = FTitle | FStatus | FAssignee | FPriority | FLabels | FReady | FVersion
 
 // AllFields is everything except comments (which costs a store read).
+// Attachments are metadata held in memory, so all includes them.
 const AllFields = DefaultFields | FCategory | FBody | FParent | FDependsOn | FBlockedBy |
-	FUnblocks | FChildren | FLinks | FMeta | FLease | FTimes
+	FUnblocks | FChildren | FLinks | FMeta | FLease | FTimes | FAttachments
 
 // ParseFields parses "title,body", "+body" (default plus), or "all".
 func ParseFields(s string) (Fields, error) {
@@ -183,6 +189,10 @@ func (s *State) view(t *model.Ticket, f Fields) View {
 	if f&FTimes != 0 {
 		c, u := t.CreatedAt, t.UpdatedAt
 		v.CreatedAt, v.UpdatedAt = &c, &u
+	}
+	if f&FAttachments != 0 {
+		// Shared: attachment lists are replaced whole, never mutated.
+		v.Attachments = s.attach[t.N]
 	}
 	return v
 }

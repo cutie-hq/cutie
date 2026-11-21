@@ -4,6 +4,7 @@ import {
 	internId,
 	parseId,
 	prefixOf,
+	type Attachment,
 	type Change,
 	type Comment,
 	type Label,
@@ -15,6 +16,7 @@ import {
 	type TicketPatch
 } from '$lib/types';
 import type {
+	AttachResult,
 	CommentRequest,
 	CommentResult,
 	CommentsResponse,
@@ -304,6 +306,12 @@ export class HttpBackend implements Backend {
 			case 'comment.deleted':
 				if (!n) return null;
 				return { ...base, deletedComment: { id: Number(d.comment), n }, summary: 'deleted a comment' };
+			case 'attachment.added':
+				if (!n) return null;
+				return { ...base, attachment: { id: Number(d.attachment), n }, summary: `attached ${d.name}` };
+			case 'attachment.removed':
+				if (!n) return null;
+				return { ...base, removedAttachment: { id: Number(d.attachment), n }, summary: 'removed an attachment' };
 			case 'statuses.set':
 				this.statuses = (d.statuses as Status[]) ?? this.statuses;
 				return { ...base, statuses: this.statuses, summary: 'changed statuses' };
@@ -404,6 +412,15 @@ export class HttpBackend implements Backend {
 		return r.comments ?? [];
 	}
 
+	async attachments(n: number): Promise<Attachment[]> {
+		const r = await this.req<TicketView>('GET', `/v1/tickets/${fmtId(n)}?fields=attachments`);
+		return r.attachments ?? [];
+	}
+
+	attachmentURL(n: number, id: number): string {
+		return `/v1/tickets/${fmtId(n)}/attachments/${id}`;
+	}
+
 	/** A ticket's events, newest first, with summaries rebuilt by replaying them. */
 	async history(n: number): Promise<Change[]> {
 		const r = await this.req<History>('GET', `/v1/tickets/${fmtId(n)}/history?limit=500`);
@@ -437,6 +454,12 @@ export class HttpBackend implements Backend {
 					break;
 				case 'comment.deleted':
 					summary = 'deleted a comment';
+					break;
+				case 'attachment.added':
+					summary = `attached ${d.name}`;
+					break;
+				case 'attachment.removed':
+					summary = 'removed an attachment';
 					break;
 				default:
 					summary = e.type;
@@ -516,6 +539,14 @@ export class HttpBackend implements Backend {
 		await this.req<DeleteResult>('DELETE', `/v1/tickets/${fmtId(n)}/comments/${id}`);
 	}
 
+	async attach(n: number, file: File): Promise<void> {
+		await this.req<AttachResult, Blob>('PUT', `/v1/tickets/${fmtId(n)}/attachments?name=${encodeURIComponent(file.name)}`, file);
+	}
+
+	async removeAttachment(n: number, id: number): Promise<void> {
+		await this.req<DeleteResult>('DELETE', `/v1/tickets/${fmtId(n)}/attachments/${id}`);
+	}
+
 	async addComment(n: number, body: string): Promise<Comment> {
 		const r = await this.req<CommentResult, CommentRequest>('POST', `/v1/tickets/${fmtId(n)}/comments`, { body });
 		return { id: r.comment, author: this.me, body: body.trim(), created_at: new Date().toISOString() };
@@ -559,9 +590,9 @@ export class HttpBackend implements Backend {
 }
 
 /**
- * A JSON request: `Res` and `Body` are wire types from $lib/api/types. Errors
- * arrive as the server's envelope and are thrown as ApiError; a 401 is always
- * `unauthorized`.
+ * A JSON request: `Res` and `Body` are wire types from $lib/api/types (a Blob
+ * body is sent raw, as a file upload). Errors arrive as the server's envelope
+ * and are thrown as ApiError; a 401 is always `unauthorized`.
  */
 async function req<Res, Body = never>(method: string, path: string, body?: Body, signal?: AbortSignal): Promise<Res> {
 	let res: Response;
@@ -569,8 +600,8 @@ async function req<Res, Body = never>(method: string, path: string, body?: Body,
 		res = await fetch(path, {
 			method,
 			credentials: 'same-origin',
-			headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-			body: body === undefined ? undefined : JSON.stringify(body),
+			headers: body === undefined ? undefined : body instanceof Blob ? (body.type ? { 'Content-Type': body.type } : undefined) : { 'Content-Type': 'application/json' },
+			body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
 			signal
 		});
 	} catch (e) {

@@ -91,9 +91,23 @@ func newTestS3(t *testing.T) (*S3, string) {
 	return s, spool
 }
 
+// keys lists every key in the store's bucket.
+func (s *S3) keys(t *testing.T) []string {
+	t.Helper()
+	out, err := s.c.ListObjectsV2(context.Background(), &s3.ListObjectsV2Input{Bucket: &s.bucket})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	for _, o := range out.Contents {
+		keys = append(keys, aws.ToString(o.Key))
+	}
+	return keys
+}
+
 func TestS3Store(t *testing.T) {
 	s3TestConfig(t) // skip or fail once, not per subtest
-	testStore(t, func(t *testing.T) Store { s, _ := newTestS3(t); return s })
+	testStore(t, func(t *testing.T) backend { s, _ := newTestS3(t); return backend{s, s.keys} })
 }
 
 // Keys mirror the FS layout, and the spool is empty after a Put, good or
@@ -106,15 +120,8 @@ func TestS3Layout(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Put(ctx, ws, &failAfter{r: bytes.NewReader(make([]byte, 100_000)), n: 50_000, err: errors.New("reset")})
-	out, err := s.c.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: &s.bucket})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var keys []string
-	for _, o := range out.Contents {
-		keys = append(keys, aws.ToString(o.Key))
-	}
-	if want := ws + "/" + info.SHA256[:2] + "/" + info.SHA256[2:]; len(keys) != 1 || keys[0] != want {
+	keys := s.keys(t)
+	if want := ws + "/" + info.Object[:2] + "/" + info.Object[2:]; len(keys) != 1 || keys[0] != want {
 		t.Fatalf("keys %v, want [%s]", keys, want)
 	}
 	if left, _ := os.ReadDir(spool); len(left) != 0 {

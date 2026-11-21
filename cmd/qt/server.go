@@ -564,7 +564,11 @@ func verify(path string) error {
 	if len(comments) != len(rp.Comments) || (len(comments) > 0 && string(cj) != string(rj)) {
 		return fmt.Errorf("MISMATCH: comments differ from event replay")
 	}
-	fmt.Printf("ok: %d tickets, %d comments, seq %d — projections match event replay\n", len(snap.Tickets), len(comments), snap.LastSeq)
+	atts := 0
+	for _, as := range snap.Attachments {
+		atts += len(as)
+	}
+	fmt.Printf("ok: %d tickets, %d comments, %d attachments, seq %d — projections match event replay\n", len(snap.Tickets), len(comments), atts, snap.LastSeq)
 	return nil
 }
 

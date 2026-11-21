@@ -522,6 +522,8 @@ class BoardStore {
 		}
 		if (c.comment) this.bump(c.comment.n);
 		if (c.deletedComment) this.bump(c.deletedComment.n);
+		if (c.attachment) this.bump(c.attachment.n);
+		if (c.removedAttachment) this.bump(c.removedAttachment.n);
 		// Comments are searched too.
 		if (c.comment || c.deletedComment) text = true;
 		if (c.deleted !== undefined) this.forget(c.deleted, c.actor !== this.me);
@@ -917,6 +919,31 @@ class BoardStore {
 	async deleteComment(n: number, id: number) {
 		try {
 			await this.backend.deleteComment(n, id);
+			this.bump(n);
+			return true;
+		} catch (e) {
+			this.fail(e, n);
+			return false;
+		}
+	}
+
+	/** Upload files to ticket n, one after another; stops at the first failure. */
+	async attach(n: number, files: Iterable<File>) {
+		try {
+			for (const f of files) await this.backend.attach(n, f);
+			return true;
+		} catch (e) {
+			this.fail(e, n);
+			return false;
+		} finally {
+			this.bump(n);
+		}
+	}
+
+	/** Remove an attachment (any writer may). */
+	async removeAttachment(n: number, id: number) {
+		try {
+			await this.backend.removeAttachment(n, id);
 			this.bump(n);
 			return true;
 		} catch (e) {

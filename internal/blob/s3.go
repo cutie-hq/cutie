@@ -18,14 +18,13 @@ import (
 )
 
 // S3 is the Store on an S3-compatible bucket, keyed like FS:
-// <ws>/<sum[:2]>/<sum[2:]>.
+// <ws>/<object[:2]>/<object[2:]>.
 //
 // The sha256 isn't known until the body has streamed, so a Put spools to a
 // temp file in a local directory while hashing, then uploads it with one
 // PutObject carrying the sha256 checksum (S3 verifies the bytes). PutObject
-// is atomic, so a failed or cancelled Put leaves nothing visible; content
-// the bucket already holds is not uploaded again. Get's body is a network
-// stream, not an io.Seeker.
+// is atomic, so a failed or cancelled Put leaves nothing visible. Get's
+// body is a network stream, not an io.Seeker.
 type S3 struct {
 	c      *s3.Client
 	bucket string
@@ -97,18 +96,22 @@ func (s *S3) OpenSpool() error {
 // AWS_ENDPOINT_URL or a config file's endpoint_url), or "" for AWS's own.
 func (s *S3) Endpoint() string { return aws.ToString(s.c.Options().BaseEndpoint) }
 
-func key(ws, sum string) (string, error) {
+func key(ws, object string) (string, error) {
 	if err := checkWS(ws); err != nil {
 		return "", err
 	}
-	if err := checkSum(sum); err != nil {
+	if err := checkObject(object); err != nil {
 		return "", err
 	}
-	return ws + "/" + sum[:2] + "/" + sum[2:], nil
+	return ws + "/" + object[:2] + "/" + object[2:], nil
 }
 
 func (s *S3) Put(ctx context.Context, ws string, r io.Reader) (Info, error) {
 	if err := checkWS(ws); err != nil {
+		return Info{}, err
+	}
+	object, err := newObject()
+	if err != nil {
 		return Info{}, err
 	}
 	f, err := os.CreateTemp(s.spool, ".tmp-*")
@@ -129,11 +132,7 @@ func (s *S3) Put(ctx context.Context, ws string, r io.Reader) (Info, error) {
 		return Info{}, err
 	}
 	sum := h.Sum(nil)
-	info := Info{SHA256: hex.EncodeToString(sum), Size: n}
-	k, _ := key(ws, info.SHA256)
-	if ok, err := s.head(ctx, k); err != nil || ok {
-		return info, err // ok: already stored, dedupe
-	}
+	k, _ := key(ws, object)
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return Info{}, err
 	}
@@ -147,26 +146,26 @@ func (s *S3) Put(ctx context.Context, ws string, r io.Reader) (Info, error) {
 	if err != nil {
 		return Info{}, err
 	}
-	return info, nil
+	return Info{Object: object, SHA256: hex.EncodeToString(sum), Size: n}, nil
 }
 
-func (s *S3) Get(ctx context.Context, ws, sum string) (io.ReadCloser, Info, error) {
-	k, err := key(ws, sum)
+func (s *S3) Get(ctx context.Context, ws, object string) (io.ReadCloser, int64, error) {
+	k, err := key(ws, object)
 	if err != nil {
-		return nil, Info{}, err
+		return nil, 0, err
 	}
 	out, err := s.c.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &k})
 	if isNotFound(err) {
-		return nil, Info{}, ErrNotFound
+		return nil, 0, ErrNotFound
 	}
 	if err != nil {
-		return nil, Info{}, err
+		return nil, 0, err
 	}
-	return out.Body, Info{SHA256: sum, Size: aws.ToInt64(out.ContentLength)}, nil
+	return out.Body, aws.ToInt64(out.ContentLength), nil
 }
 
-func (s *S3) Delete(ctx context.Context, ws, sum string) error {
-	k, err := key(ws, sum)
+func (s *S3) Delete(ctx context.Context, ws, object string) error {
+	k, err := key(ws, object)
 	if err != nil {
 		return err
 	}
@@ -178,8 +177,8 @@ func (s *S3) Delete(ctx context.Context, ws, sum string) error {
 	return err
 }
 
-func (s *S3) Exists(ctx context.Context, ws, sum string) (bool, error) {
-	k, err := key(ws, sum)
+func (s *S3) Exists(ctx context.Context, ws, object string) (bool, error) {
+	k, err := key(ws, object)
 	if err != nil {
 		return false, err
 	}

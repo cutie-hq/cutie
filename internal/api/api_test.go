@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/brendanstennett/quick-ticket/internal/api"
+	"github.com/brendanstennett/quick-ticket/internal/blob"
 	"github.com/brendanstennett/quick-ticket/internal/control"
 	"github.com/brendanstennett/quick-ticket/internal/model"
 	"github.com/brendanstennett/quick-ticket/internal/skills"
@@ -36,6 +37,7 @@ type env struct {
 	read  string
 	reg   *tenant.Registry
 	ws    string
+	dir   string // data dir: system.db, blobs/
 }
 
 // newEnv is a workspace with one project, T.
@@ -62,11 +64,15 @@ func newBareEnv(t testing.TB) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t: t, reg: reg, ws: w.ID}
+	e := &env{t: t, reg: reg, ws: w.ID, dir: dir}
 	e.admin, _, _ = ctl.CreateToken(w.ID, "root", model.ScopeAdmin)
 	e.agent, _, _ = ctl.CreateToken(w.ID, "agent-1", model.ScopeWrite)
 	e.read, _, _ = ctl.CreateToken(w.ID, "viewer", model.ScopeRead)
-	e.svc = &api.Service{Ctl: ctl, Reg: reg}
+	blobs, err := blob.NewFS(filepath.Join(dir, "blobs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.svc = &api.Service{Ctl: ctl, Reg: reg, Blobs: blobs}
 	s := &api.Server{Svc: e.svc}
 	e.srv = httptest.NewServer(s.Handler())
 	t.Cleanup(func() { e.srv.Close(); reg.Close(); ctl.Close() })

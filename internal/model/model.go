@@ -147,6 +147,23 @@ type Comment struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// Attachment is a file on a ticket. The bytes live in the blob store as
+// Object, which belongs to this attachment alone; only this metadata is in
+// memory and in the event log.
+type Attachment struct {
+	ID          uint64 `json:"id"`
+	Name        string `json:"name"`
+	Size        int64  `json:"size"`
+	ContentType string `json:"content_type"`
+	SHA256      string `json:"sha256"`
+	// Object is the blob store's name for the bytes. In the projection and
+	// the attachment.added event (whose payload readers of the event
+	// stream see), never in ticket reads.
+	Object    string    `json:"-"`
+	Author    string    `json:"author"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 // Event is one durable mutation in a tenant's log. Payload is the external
 // (name-based) representation of what changed, sufficient for replay.
 type Event struct {
@@ -161,28 +178,33 @@ type Event struct {
 
 // Event types.
 const (
-	EvTicketCreated   = "ticket.created"
-	EvTicketUpdated   = "ticket.updated"
-	EvTicketDeleted   = "ticket.deleted"
-	EvLeaseAcquired   = "lease.acquired"
-	EvLeaseRenewed    = "lease.renewed"
-	EvLeaseReleased   = "lease.released"
-	EvLeaseExpired    = "lease.expired"
-	EvCommentAdded    = "comment.added"
-	EvCommentDeleted  = "comment.deleted"
-	EvStatusesSet     = "statuses.set"
-	EvLabelsCreated   = "labels.created"
-	EvSettingsUpdated = "settings.updated"
-	EvProjectCreated  = "project.created"
-	EvProjectUpdated  = "project.updated"
-	EvProjectDeleted  = "project.deleted"
+	EvTicketCreated  = "ticket.created"
+	EvTicketUpdated  = "ticket.updated"
+	EvTicketDeleted  = "ticket.deleted"
+	EvLeaseAcquired  = "lease.acquired"
+	EvLeaseRenewed   = "lease.renewed"
+	EvLeaseReleased  = "lease.released"
+	EvLeaseExpired   = "lease.expired"
+	EvCommentAdded   = "comment.added"
+	EvCommentDeleted = "comment.deleted"
+	// EvAttachmentAdded / EvAttachmentRemoved carry attachment metadata only
+	// (never bytes). Removal never deletes the blob: blobs are shared by
+	// identical files and swept separately (T-107).
+	EvAttachmentAdded   = "attachment.added"
+	EvAttachmentRemoved = "attachment.removed"
+	EvStatusesSet       = "statuses.set"
+	EvLabelsCreated     = "labels.created"
+	EvSettingsUpdated   = "settings.updated"
+	EvProjectCreated    = "project.created"
+	EvProjectUpdated    = "project.updated"
+	EvProjectDeleted    = "project.deleted"
 )
 
 // EventTypes lists every event type (documented as the Event.type enum).
 var EventTypes = []string{
 	EvTicketCreated, EvTicketUpdated, EvTicketDeleted,
 	EvLeaseAcquired, EvLeaseRenewed, EvLeaseReleased, EvLeaseExpired,
-	EvCommentAdded, EvCommentDeleted, EvStatusesSet, EvLabelsCreated, EvSettingsUpdated,
+	EvCommentAdded, EvCommentDeleted, EvAttachmentAdded, EvAttachmentRemoved, EvStatusesSet, EvLabelsCreated, EvSettingsUpdated,
 	EvProjectCreated, EvProjectUpdated, EvProjectDeleted,
 }
 
@@ -318,6 +340,8 @@ const (
 	// CodeTooBroad: a full-text search matched more tickets than the cap;
 	// the caller should refine it rather than act on a partial set.
 	CodeTooBroad = "too_broad"
+	// CodeTooLarge: an upload exceeds the per-file limit.
+	CodeTooLarge = "too_large"
 )
 
 func Invalid(f string, a ...any) *Error   { return newErr(CodeInvalid, f, a...) }

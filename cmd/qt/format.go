@@ -122,6 +122,23 @@ func ticketText(w io.Writer, t *engine.View) {
 			}
 		}
 	}
+	if len(t.Attachments) > 0 {
+		fmt.Fprintln(w, "\nattachments:")
+		for _, a := range t.Attachments {
+			fmt.Fprintf(w, "#%d %s (%s, %s) %s %s\n", a.ID, a.Name, byteSize(a.Size), a.ContentType, a.Author, stamp(a.CreatedAt))
+		}
+	}
+}
+
+// byteSize renders n bytes as B, KiB or MiB.
+func byteSize(n int64) string {
+	switch {
+	case n < 1<<10:
+		return fmt.Sprintf("%d B", n)
+	case n < 1<<20:
+		return fmt.Sprintf("%.1f KiB", float64(n)/(1<<10))
+	}
+	return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
 }
 
 // ticketsText prints tickets one block each, with a blank line between
@@ -240,6 +257,8 @@ func deletedText(w io.Writer, r *engine.DeleteResult) {
 		fmt.Fprintf(w, "%s not deleted\n", r.ID)
 	case r.Comment != 0:
 		fmt.Fprintf(w, "deleted comment %d on %s\n", r.Comment, r.ID)
+	case r.Attachment != 0:
+		fmt.Fprintf(w, "removed attachment %d from %s\n", r.Attachment, r.ID)
 	default:
 		fmt.Fprintf(w, "deleted %s\n", r.ID)
 	}

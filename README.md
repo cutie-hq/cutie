@@ -120,7 +120,7 @@ qt done AUTH-1           # → "AUTH-1 → done (v2)" then "unblocked: AUTH-2"
 qt claim AUTH-2          # ...work it, then:
 qt advance AUTH-2 --to in_review   # hand off to a named stage (default: the next one)
 qt advance AUTH-2 --to in_progress --hold   # move it and keep your lease (you must hold it)
-qt rm AUTH-9             # admin: permanently delete (prompts; prefer cancelling); --comment N deletes a comment (yours, or any as admin)
+qt rm AUTH-9             # admin: permanently delete (prompts; prefer cancelling); --comment N deletes a comment (yours, or any as admin); --attachment N removes an attachment (write)
 qt plan AUTH-1 ; qt ls --ready ; qt watch
 qt claim --project OPS ; qt ls --project OPS ; qt watch --project OPS   # one project's tickets
 qt watch --ids AUTH-2 --types comment.added --exclude-actor me --once --timeout 14m
@@ -140,6 +140,28 @@ stdout is a terminal.
 A ticket's body holds up to 512 KiB (UTF-8) and a comment up to 64 KiB;
 a larger write is refused as `invalid` (link to large logs or files
 instead). Bodies written under the earlier 1 MiB limit still load.
+
+Files attach to tickets (up to 100 MiB each), stored in the blob store (see
+Deploy):
+
+```sh
+qt attach AUTH-2 crash.log            # → "attached crash.log to AUTH-2 (attachment 1)"; --name, --type; - reads stdin (with --name)
+qt get AUTH-2 -f +attachments         # lists them: #1 crash.log (5.2 KiB, text/x-log) agent-1 ...
+qt attachment AUTH-2 1 | tail         # download to stdout, or -o FILE
+qt rm AUTH-2 --attachment 1           # remove it and delete its file (write; prompts, -y skips)
+curl -T shot.png -H "Authorization: Bearer $QT_TOKEN" "$QT_URL/v1/tickets/AUTH-2/attachments?name=shot.png"
+```
+
+Over MCP, `attach_file` returns a signed URL that `curl -T <file> <url>`
+uploads to without a token (single-use, 10 minutes), and `get_attachment`
+one to download from. On a local board they return the `qt` command to run
+instead. Every upload stores its own copy of the bytes (no dedupe), and
+removing an attachment, or deleting its ticket, deletes them. Backups
+(`--backup-dir`) and `qt sync` replicas carry attachment metadata only, so
+restoring a backup taken before a removal brings the attachment back
+without its bytes (its download is a 404). To invalidate every outstanding signed URL,
+delete the signing key (`DELETE FROM keys` in `system.db`); a new one is
+made on next use.
 
 With one project a bare number (`qt get 12`) is enough; with several, ids
 need their prefix. Dependencies, parents and links may cross projects, and
@@ -314,8 +336,8 @@ too. The web UI shows the server's version at the bottom of the left rail
 and under Settings → About, and flags a tab whose UI build differs from the
 server's. Builds without git info report `dev`. All state is under `/data`:
 SQLite (`system.db` plus one database per workspace under `tenants/`) and
-attachment bytes under `blobs/` (`<workspace id>/<sha256[:2]>/<rest>`,
-nothing to configure); mount a host directory there. It must be a local
+attachment bytes under `blobs/` (`<workspace id>/<object[:2]>/<rest>`, one
+randomly named object per attachment, nothing to configure); mount a host directory there. It must be a local
 filesystem (SQLite WAL does not work over NFS/SMB).
 
 Attachment bytes can live in S3 or an S3-compatible store (MinIO, Garage,
@@ -331,7 +353,7 @@ is a startup error), and then needs:
   and usually `--s3-path-style` / `QT_S3_PATH_STYLE=1`.
 
 Other `AWS_*` settings follow the AWS SDK's usual rules. Keys mirror the
-directory layout (`<workspace id>/<sha256[:2]>/<rest>`). An upload is
+directory layout (`<workspace id>/<object[:2]>/<rest>`). An upload is
 spooled under `<data>/blobs-spool/` while it is hashed, then sent to the
 bucket. The server logs which store it chose at startup. The container runs as uid/gid 1000, the first user on most
 Linux hosts, so a directory you created works as-is (on macOS, Docker

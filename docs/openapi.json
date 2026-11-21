@@ -20,6 +20,10 @@
       "description": "Tickets, claims, leases and plans"
     },
     {
+      "name": "attachments",
+      "description": "Files on tickets: upload, download, signed URLs"
+    },
+    {
       "name": "sync",
       "description": "Board snapshot and change streams"
     },
@@ -703,6 +707,104 @@
           }
         },
         "x-required-scope": "admin"
+      }
+    },
+    "/v1/signed/{token}": {
+      "get": {
+        "operationId": "signedDownload",
+        "summary": "Download a file with a signed URL",
+        "description": "The URL (from the MCP tool get_attachment) is the authorisation: no token. It works for 10 minutes. Response as for downloadAttachment.",
+        "tags": [
+          "attachments"
+        ],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "description": "The signed token, as issued in the URL",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file's bytes, with its stored Content-Type",
+            "headers": {
+              "Content-Disposition": {
+                "description": "attachment; filename=...",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "the file's sha256",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": []
+      },
+      "put": {
+        "operationId": "signedUpload",
+        "summary": "Upload a file with a signed URL",
+        "description": "The URL (from the MCP tool attach_file) is the authorisation: no token. It uploads one file to one ticket as the principal that asked for it, for 10 minutes. It is single-use: a repeated PUT returns the first upload's result. Body and limits as for uploadAttachment.",
+        "tags": [
+          "attachments"
+        ],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "description": "The signed token, as issued in the URL",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": []
       }
     },
     "/v1/skills": {
@@ -1408,6 +1510,195 @@
         "x-required-scope": "write"
       }
     },
+    "/v1/tickets/{id}/attachments": {
+      "put": {
+        "operationId": "uploadAttachment",
+        "summary": "Attach a file",
+        "description": "The body is the file's raw bytes (`curl -T file`), at most 100 MiB (`too_large` otherwise). Each call adds an attachment; send an Idempotency-Key to make retries safe. The content type is the request's Content-Type, else guessed from the name's extension. List attachments with `fields=attachments` on the ticket.\n\nRequires `write` scope.",
+        "tags": [
+          "attachments"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "description": "file name to store: 1-255 bytes, no path separators",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replay": {
+                "description": "true when this is the stored response to a repeated Idempotency-Key",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "write"
+      }
+    },
+    "/v1/tickets/{id}/attachments/{attachment}": {
+      "delete": {
+        "operationId": "removeAttachment",
+        "summary": "Remove an attachment",
+        "description": "Any write token may remove any attachment. The event log keeps the attachment.added event.\n\nRequires `write` scope.",
+        "tags": [
+          "attachments"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attachment",
+            "in": "path",
+            "required": true,
+            "description": "Attachment id, from the ticket's attachments (fields=attachments)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replay": {
+                "description": "true when this is the stored response to a repeated Idempotency-Key",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "write"
+      },
+      "get": {
+        "operationId": "downloadAttachment",
+        "summary": "Download an attachment",
+        "description": "Always a download (`Content-Disposition: attachment`), with `X-Content-Type-Options: nosniff` and a sandboxing CSP. Range requests work on the filesystem blob store.\n\nRequires `read` scope.",
+        "tags": [
+          "attachments"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attachment",
+            "in": "path",
+            "required": true,
+            "description": "Attachment id, from the ticket's attachments (fields=attachments)",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file's bytes, with its stored Content-Type",
+            "headers": {
+              "Content-Disposition": {
+                "description": "attachment; filename=...",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "the file's sha256",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "read"
+      }
+    },
     "/v1/tickets/{id}/comments": {
       "get": {
         "operationId": "listComments",
@@ -2056,6 +2347,61 @@
             "minimum": 0
           }
         },
+        "additionalProperties": false
+      },
+      "AttachResult": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "attachment": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id",
+          "attachment"
+        ],
+        "additionalProperties": false
+      },
+      "Attachment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "content_type": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "size",
+          "content_type",
+          "sha256",
+          "author",
+          "created_at"
+        ],
         "additionalProperties": false
       },
       "BatchAdvanceOp": {
@@ -2750,6 +3096,10 @@
             "type": "integer",
             "minimum": 0
           },
+          "attachment": {
+            "type": "integer",
+            "minimum": 0
+          },
           "deleted": {
             "type": "boolean"
           }
@@ -2821,6 +3171,8 @@
               "lease.expired",
               "comment.added",
               "comment.deleted",
+              "attachment.added",
+              "attachment.removed",
               "statuses.set",
               "labels.created",
               "settings.updated",
@@ -3577,6 +3929,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Comment"
+            }
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Attachment"
             }
           }
         },

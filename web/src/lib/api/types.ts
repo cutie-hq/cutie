@@ -32,6 +32,10 @@ export type History = S['History'];
 export type ServerEvent = S['Event'];
 export type WsFrame = S['WsFrame'];
 
+// Attachments (metadata; the bytes download from their own URL)
+export type Attachment = S['Attachment'];
+export type AttachResult = S['AttachResult'];
+
 // Workspace and auth
 /** A project: it owns a ticket id prefix (AUTH in AUTH-12). */
 export type Project = S['ProjectView'];

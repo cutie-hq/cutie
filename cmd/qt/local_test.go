@@ -577,3 +577,55 @@ func TestLocalIgnoresRepoMapping(t *testing.T) {
 	}
 	qtIn(t, repo, nil, "", "ls").ok(t, "ls with an unreadable global config")
 }
+
+// qt attach and qt attachment move files through a local board's socket;
+// stdin works with --name, and qt get lists them.
+func TestLocalAttach(t *testing.T) {
+	repo, _ := initBoard(t)
+	qtIn(t, repo, nil, "", "new", "x").ok(t, "new")
+	if err := os.WriteFile(filepath.Join(repo, "crash.log"), []byte("boom\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := qtIn(t, repo, nil, "", "attach", "T-1", "crash.log").ok(t, "attach"); r.out != "attached crash.log to T-1 (attachment 1)\n" {
+		t.Fatalf("attach: %q", r.out)
+	}
+	if r := qtIn(t, repo, nil, "piped", "attach", "T-1", "-", "--name", "out.txt").ok(t, "attach stdin"); r.out != "attached out.txt to T-1 (attachment 2)\n" {
+		t.Fatalf("attach stdin: %q", r.out)
+	}
+	if r := qtIn(t, repo, nil, "", "attach", "T-1", "-"); r.code == 0 {
+		t.Fatal("stdin without --name was accepted")
+	}
+	if r := qtIn(t, repo, nil, "", "attachment", "T-1", "1").ok(t, "attachment"); r.out != "boom\n" {
+		t.Fatalf("attachment to stdout: %q", r.out)
+	}
+	qtIn(t, repo, nil, "", "attachment", "T-1", "2", "-o", "got.txt").ok(t, "attachment -o")
+	if b, _ := os.ReadFile(filepath.Join(repo, "got.txt")); string(b) != "piped" {
+		t.Fatalf("attachment -o wrote %q", b)
+	}
+	if r := qtIn(t, repo, nil, "", "attachment", "T-1", "9", "-o", "none.txt"); r.code == 0 || !strings.Contains(r.err, "not_found") {
+		t.Fatalf("missing attachment: %d %q", r.code, r.err)
+	} else if _, err := os.Stat(filepath.Join(repo, "none.txt")); err == nil {
+		t.Fatal("a failed download left its output file")
+	}
+	if r := qtIn(t, repo, nil, "", "attachment", "T-1", "9", "-o", "got.txt"); r.code == 0 {
+		t.Fatal("missing attachment downloaded")
+	} else if b, _ := os.ReadFile(filepath.Join(repo, "got.txt")); string(b) != "piped" {
+		t.Fatalf("a failed download over an existing file left %q", b)
+	}
+	r := qtIn(t, repo, nil, "", "get", "T-1", "-f", "attachments").ok(t, "get")
+	if !strings.Contains(r.out, "\nattachments:\n#1 crash.log (5 B, ") || !strings.Contains(r.out, "#2 out.txt (5 B, text/plain; charset=utf-8) ") {
+		t.Fatalf("get: %q", r.out)
+	}
+	if r := qtIn(t, repo, nil, "", "rm", "T-1", "--comment", "1", "--attachment", "1", "-y"); r.code == 0 {
+		t.Fatal("rm --comment with --attachment was accepted")
+	}
+	if r := qtIn(t, repo, nil, "", "rm", "T-1", "--attachment", "1", "-y").ok(t, "rm --attachment"); r.out != "removed attachment 1 from T-1\n" {
+		t.Fatalf("rm --attachment: %q", r.out)
+	}
+	if r := qtIn(t, repo, nil, "", "attachment", "T-1", "1"); r.code == 0 || !strings.Contains(r.err, "not_found") {
+		t.Fatalf("removed attachment: %d %q", r.code, r.err)
+	}
+	if r := qtIn(t, repo, nil, "", "get", "T-1", "-f", "attachments").ok(t, "get"); strings.Contains(r.out, "crash.log") || !strings.Contains(r.out, "#2 out.txt") {
+		t.Fatalf("get after rm: %q", r.out)
+	}
+}

@@ -237,6 +237,7 @@ func buildDocument(routes []route) *document {
 		Tags: []tag{
 			{"session", "Identity and browser sessions"},
 			{"tickets", "Tickets, claims, leases and plans"},
+			{"attachments", "Files on tickets: upload, download, signed URLs"},
 			{"sync", "Board snapshot and change streams"},
 			{"workspace", "Statuses, labels and settings"},
 			{"tokens", "API tokens (admin)"},
@@ -306,6 +307,10 @@ func (g *gen) operation(rt *route) *operation {
 			desc = "Project prefix, e.g. AUTH (case-insensitive)"
 		case m[1] == "comment":
 			desc = "Comment id, from the ticket's comments"
+		case m[1] == "attachment":
+			desc = "Attachment id, from the ticket's attachments (fields=attachments)"
+		case m[1] == "token":
+			desc = "The signed token, as issued in the URL"
 		case strings.HasPrefix(rt.Path, "/v1/tokens"):
 			desc = "Token id from GET /v1/tokens"
 		case strings.HasPrefix(rt.Path, "/v1/skills"):
@@ -340,6 +345,11 @@ func (g *gen) operation(rt *route) *operation {
 		in := g.of(reflect.TypeOf(rt.Body))
 		op.RequestBody = &requestBody{Required: g.hasRequired(in), Content: jsonBody(in)}
 	}
+	if rt.RawBody {
+		op.RequestBody = &requestBody{Required: true, Content: map[string]mediaType{
+			"application/octet-stream": {Schema: &schema{Type: "string", Format: "binary"}},
+		}}
+	}
 
 	ok := response{Description: http.StatusText(rt.status())}
 	switch {
@@ -352,6 +362,13 @@ func (g *gen) operation(rt *route) *operation {
 	case rt.Stream == streamWS:
 		ok.Description = "WebSocket upgrade. Frames are JSON text: {type:hello,cursor}, {type:events,events:[Event]}, {type:reset}. Close 4401 = token revoked, 4410 = cursor reset (reload)."
 		ok.MessageSchema = g.of(reflect.TypeFor[wsFrame]())
+	case rt.RawResp:
+		ok.Description = "The file's bytes, with its stored Content-Type"
+		ok.Content = map[string]mediaType{"application/octet-stream": {Schema: &schema{Type: "string", Format: "binary"}}}
+		ok.Headers = map[string]header{
+			"Content-Disposition": {Description: "attachment; filename=...", Schema: &schema{Type: "string"}},
+			"ETag":                {Description: "the file's sha256", Schema: &schema{Type: "string"}},
+		}
 	case rt.Resp != nil:
 		ok.Content = jsonBody(g.of(reflect.TypeOf(rt.Resp)))
 		if rt.ETag || rt.Idempotent {

@@ -41,6 +41,12 @@ type evPayload struct {
 
 	Comment uint64 `json:"comment"`
 
+	Attachment  uint64 `json:"attachment"`
+	Size        int64  `json:"size"`
+	ContentType string `json:"content_type"`
+	SHA256      string `json:"sha256"`
+	Object      string `json:"object"`
+
 	Statuses      []model.Status `json:"statuses"`
 	StrictLabels  *bool          `json:"strict_labels"`
 	ReadyStatusID *uint16        `json:"ready_status_id"`
@@ -114,6 +120,7 @@ func (r *Replayer) Apply(e model.Event) error {
 		s.leased.Remove(n)
 		s.replace(old, nil)
 		r.dropComments(func(c model.Comment) bool { return c.N == n })
+		s.setAttachments(n, nil)
 	case model.EvLeaseAcquired:
 		// The op stamps acquired/renewed with the instant it emits as the
 		// event's ts, so the payload need not carry them.
@@ -143,6 +150,22 @@ func (r *Replayer) Apply(e model.Event) error {
 		s.setCommentOwner(p.Comment, n, e.Actor)
 	case model.EvCommentDeleted:
 		r.dropComments(func(c model.Comment) bool { return c.ID == p.Comment })
+	case model.EvAttachmentAdded:
+		if s.ticket(n) == nil {
+			return fmt.Errorf("event %d: attachment on missing ticket %d", e.Seq, n)
+		}
+		a := model.Attachment{ID: p.Attachment, Size: p.Size, ContentType: p.ContentType, SHA256: p.SHA256,
+			Object: p.Object, Author: e.Actor, CreatedAt: e.TS}
+		if p.Name != nil {
+			a.Name = *p.Name
+		}
+		s.setAttachments(n, append(slices.Clip(s.attach[n]), a))
+		s.nextAttach = max(s.nextAttach, p.Attachment+1)
+	case model.EvAttachmentRemoved:
+		cur := s.attach[n]
+		if i := slices.IndexFunc(cur, func(a model.Attachment) bool { return a.ID == p.Attachment }); i >= 0 {
+			s.setAttachments(n, slices.Concat(cur[:i], cur[i+1:]))
+		}
 	case model.EvStatusesSet:
 		s.setStatuses(p.Statuses)
 		s.rebuildIndexes()

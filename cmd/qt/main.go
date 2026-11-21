@@ -89,7 +89,7 @@ func main() {
 	root.AddCommand(meCmd(), claimCmd(), getCmd(), lsCmd(), newCmd(), editCmd(),
 		transitionCmd("advance", "Hand off to the next status, or --to a named one (releases your lease; --hold keeps it)"),
 		transitionCmd("done", "Complete a ticket; prints what it unblocked"),
-		releaseCmd(), heartbeatCmd(), commentCmd(), rmCmd(), planCmd(), watchCmd(), batchCmd(),
+		releaseCmd(), heartbeatCmd(), commentCmd(), attachCmd(), attachmentCmd(), rmCmd(), planCmd(), watchCmd(), batchCmd(),
 		simpleGet("labels", "/v1/labels", "List labels with usage counts", as(labelsText)),
 		projectsCmd(),
 		simpleGet("statuses", "/v1/statuses", "List statuses", as(statusesText)),
@@ -491,9 +491,15 @@ func commentCmd() *cobra.Command {
 
 func rmCmd() *cobra.Command {
 	var yes bool
-	var comment uint64
-	cmd := &cobra.Command{Use: "rm <id>", Short: "Permanently delete a ticket (admin), or a comment (yours, or any as admin); cannot be undone", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, a []string) error {
+	var comment, attachment uint64
+	cmd := &cobra.Command{Use: "rm <id>", Short: "Permanently delete a ticket (admin), a comment (yours, or any as admin) or an attachment and its file (write); cannot be undone", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, a []string) error {
 		c := server() // the version must be current, not a replica's
+		if cmd.Flags().Changed("attachment") {
+			if !yes && !confirm(fmt.Sprintf("Remove attachment %d from %s and delete its file? This cannot be undone. [y/N] ", attachment, a[0])) {
+				return errNotDeleted
+			}
+			return call(c, "DELETE", fmt.Sprintf("/v1/tickets/%s/attachments/%d", url.PathEscape(a[0]), attachment), nil, as(deletedText))
+		}
 		if cmd.Flags().Changed("comment") {
 			if !yes && !confirm(fmt.Sprintf("Delete comment %d on %s? This cannot be undone. [y/N] ", comment, a[0])) {
 				return errNotDeleted
@@ -515,6 +521,8 @@ func rmCmd() *cobra.Command {
 	}}
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "skip the confirmation prompt")
 	cmd.Flags().Uint64Var(&comment, "comment", 0, "delete this comment (by id) instead of the ticket; your own needs write scope, anyone's needs admin")
+	cmd.Flags().Uint64Var(&attachment, "attachment", 0, "remove this attachment (by number) and delete its file instead of the ticket; needs write scope")
+	cmd.MarkFlagsMutuallyExclusive("comment", "attachment")
 	return cmd
 }
 

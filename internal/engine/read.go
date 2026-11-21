@@ -81,6 +81,14 @@ func (s *State) Snapshot() *Snapshot {
 		NextCommentID: s.nextComment,
 		NextTicket:    s.nextTicket,
 		CommentOwners: make([]CommentOwner, len(s.commentOwr)),
+
+		NextAttachmentID: s.nextAttach,
+	}
+	for n, as := range s.attach {
+		if snap.Attachments == nil {
+			snap.Attachments = map[uint32][]model.Attachment{}
+		}
+		snap.Attachments[n] = as
 	}
 	// A deleted ticket's comments keep their entries in memory (commentOn
 	// checks the ticket); export only live ones, as the comments table has.

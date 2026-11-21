@@ -16,6 +16,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/brendanstennett/quick-ticket/internal/api"
+	"github.com/brendanstennett/quick-ticket/internal/blob"
 	"github.com/brendanstennett/quick-ticket/internal/control"
 	"github.com/brendanstennett/quick-ticket/internal/engine"
 	"github.com/brendanstennett/quick-ticket/internal/mcp"
@@ -69,7 +70,7 @@ func TestMCPAgentLoop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools.Tools) != 20 { // incl. delete_comment; delete_ticket is admin-only
+	if len(tools.Tools) != 23 { // incl. delete_comment; delete_ticket is admin-only
 		t.Fatalf("got %d tools", len(tools.Tools))
 	}
 
@@ -550,7 +551,11 @@ func TestMCPSmoke(t *testing.T) {
 	writeTok, _, _ := ctl.CreateToken(w.ID, "agent-7", model.ScopeWrite)
 	adminTok, _, _ := ctl.CreateToken(w.ID, "root", model.ScopeAdmin)
 	readTok, _, _ := ctl.CreateToken(w.ID, "viewer", model.ScopeRead)
-	svc := &api.Service{Ctl: ctl, Reg: reg}
+	blobs, err := blob.NewFS(filepath.Join(dir, "blobs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &api.Service{Ctl: ctl, Reg: reg, Blobs: blobs}
 	addProject(t, svc, w.ID, "T")
 	srv := httptest.NewServer((&api.Server{Svc: svc, MCP: mcp.Handler(svc, nil)}).Handler())
 	defer srv.Close() // runs after the sessions close: Close waits for open streams
@@ -627,6 +632,25 @@ func TestMCPSmoke(t *testing.T) {
 	want("heartbeat", call("heartbeat", map[string]any{"id": "T-1"}), `"expires_at"`)
 	want("add_comment", call("add_comment", map[string]any{"id": "T-1", "body": "note"}), `"comment":1`)
 	want("delete_comment", call("delete_comment", map[string]any{"id": "T-1", "comment": 1}), `"deleted":true`)
+	// Attachments: the tools hand out URLs; the bytes go over plain HTTP.
+	var link api.SignedURL
+	_ = json.Unmarshal([]byte(call("attach_file", map[string]any{"id": "T-1", "name": "log.txt"})), &link)
+	if !strings.HasPrefix(link.URL, srv.URL+"/v1/signed/") {
+		t.Fatalf("attach_file: %+v", link)
+	}
+	put, _ := http.NewRequest("PUT", link.URL, strings.NewReader("all good"))
+	if res, err := http.DefaultClient.Do(put); err != nil || res.StatusCode != 201 {
+		b, _ := io.ReadAll(res.Body)
+		t.Fatalf("PUT to attach_file's url: %v %s %v", res.StatusCode, b, err)
+	}
+	want("get_ticket", call("get_ticket", map[string]any{"id": "T-1", "fields": "attachments"}), `"name":"log.txt"`, `"author":"agent-7"`)
+	_ = json.Unmarshal([]byte(must(callAs(reader, "get_attachment", map[string]any{"id": "T-1", "attachment": 1}))), &link)
+	if res, err := http.Get(link.URL); err != nil || res.StatusCode != 200 {
+		t.Fatalf("GET get_attachment's url: %v %v", res, err)
+	} else if b, _ := io.ReadAll(res.Body); string(b) != "all good" {
+		t.Fatalf("downloaded %q", b)
+	}
+	want("remove_attachment", call("remove_attachment", map[string]any{"id": "T-1", "attachment": 1}), `"attachment":1`, `"deleted":true`)
 	want("advance", call("advance", map[string]any{"id": "T-1", "to": "in_review", "hold": true}), `"status":"in_review"`, `"lease":{"holder":"agent-7"`)
 	want("release", call("release", map[string]any{"id": "T-1"}), `"id":"T-1"`)
 	want("claim", call("claim", map[string]any{"ids": []string{"T-1"}}), `"holder":"agent-7"`)
@@ -688,4 +712,12 @@ func TestMCPSmoke(t *testing.T) {
 			}
 		}
 	}
+}
+
+// must returns a tool's output, failing on an error result.
+func must(out string, isErr bool) string {
+	if isErr {
+		panic(out)
+	}
+	return out
 }

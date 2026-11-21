@@ -36,7 +36,10 @@ func files(t *testing.T, dir string) []string {
 }
 
 func TestFSStore(t *testing.T) {
-	testStore(t, func(t *testing.T) Store { s, _ := newFS(t); return s })
+	testStore(t, func(t *testing.T) backend {
+		s, root := newFS(t)
+		return backend{s, func(t *testing.T) []string { return files(t, root) }}
+	})
 }
 
 func TestLayout(t *testing.T) {
@@ -45,30 +48,8 @@ func TestLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := files(t, root); len(got) != 1 || got[0] != filepath.Join(ws, info.SHA256[:2], info.SHA256[2:]) {
+	if got := files(t, root); len(got) != 1 || got[0] != filepath.Join(ws, info.Object[:2], info.Object[2:]) {
 		t.Fatalf("layout: %v", got)
-	}
-}
-
-// A second Put of the same bytes leaves the stored file alone.
-func TestDedupe(t *testing.T) {
-	ctx := context.Background()
-	s, root := newFS(t)
-	first, err := s.Put(ctx, ws, strings.NewReader("same bytes"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := filepath.Join(root, ws, first.SHA256[:2], first.SHA256[2:])
-	before, _ := os.Stat(p)
-	if _, err := s.Put(ctx, ws, strings.NewReader("same bytes")); err != nil {
-		t.Fatal(err)
-	}
-	after, _ := os.Stat(p)
-	if !os.SameFile(before, after) || !after.ModTime().Equal(before.ModTime()) {
-		t.Fatal("dedupe rewrote the blob")
-	}
-	if got := files(t, root); len(got) != 1 {
-		t.Fatalf("files: %v", got)
 	}
 }
 
@@ -87,28 +68,28 @@ func TestTornWrite(t *testing.T) {
 }
 
 // A crash mid-Put leaves a temp file that no read ever sees, and a later
-// Put of the same content still lands.
+// Put still lands.
 func TestCrashLeftover(t *testing.T) {
 	ctx := context.Background()
 	s, root := newFS(t)
 	data := []byte("complete")
-	sum := sumOf(data)
 	os.MkdirAll(filepath.Join(root, ws), 0o750)
 	if err := os.WriteFile(filepath.Join(root, ws, ".tmp-123"), data[:3], 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := s.Exists(ctx, ws, sum); ok {
-		t.Fatal("temp file visible")
-	}
-	if _, err := s.Put(ctx, ws, bytes.NewReader(data)); err != nil {
+	info, err := s.Put(ctx, ws, bytes.NewReader(data))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := read(t, s, sum); !bytes.Equal(b, data) {
+	if b, _ := read(t, s, info.Object); !bytes.Equal(b, data) {
 		t.Fatalf("got %q", b)
+	}
+	if got := files(t, root); len(got) != 2 {
+		t.Fatalf("files: %v", got)
 	}
 }
 
-// Blobs survive reopening the store (a server restart).
+// Objects survive reopening the store (a server restart).
 func TestRestart(t *testing.T) {
 	s, root := newFS(t)
 	info, err := s.Put(context.Background(), ws, strings.NewReader("durable"))
@@ -119,12 +100,12 @@ func TestRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b, got := read(t, s2, info.SHA256); string(b) != "durable" || got != info {
-		t.Fatalf("after restart: %q %+v", b, got)
+	if b, size := read(t, s2, info.Object); string(b) != "durable" || size != info.Size {
+		t.Fatalf("after restart: %q %d", b, size)
 	}
 }
 
-// Racing Puts of one blob leave exactly one file and no temp files.
+// Racing Puts of the same bytes leave one file each and no temp files.
 func TestConcurrentSamePut(t *testing.T) {
 	s, root := newFS(t)
 	data := bytes.Repeat([]byte("race"), 50_000)
@@ -133,15 +114,21 @@ func TestConcurrentSamePut(t *testing.T) {
 		wg.Go(func() { s.Put(context.Background(), ws, bytes.NewReader(data)) })
 	}
 	wg.Wait()
-	if got := files(t, root); len(got) != 1 {
+	got := files(t, root)
+	if len(got) != 8 {
 		t.Fatalf("files: %v", got)
+	}
+	for _, f := range got {
+		if strings.Contains(f, ".tmp-") {
+			t.Fatalf("temp file left: %v", got)
+		}
 	}
 }
 
 // Malformed ids never reach the filesystem.
 func TestInvalid(t *testing.T) {
 	s, root := newFS(t)
-	storeInvalid(t, s)
+	storeInvalid(t, backend{Store: s})
 	if entries, _ := os.ReadDir(root); len(entries) != 0 {
 		t.Fatalf("root touched: %v", entries)
 	}

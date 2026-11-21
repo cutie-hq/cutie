@@ -20,6 +20,8 @@ type Tx struct {
 	events   []model.Event
 	comments []model.Comment
 	delComs  []uint64 // comment ids deleted
+	atts     []AttachmentRow
+	delAtts  []uint64 // attachment ids removed
 	dirtyT   map[uint32]struct{}
 	dirtyL   map[uint32]struct{}
 	dirtyP   map[uint16]struct{} // projects created, changed or deleted
@@ -47,12 +49,25 @@ func (tx *Tx) put(old, nt *model.Ticket) {
 	tx.markT(nt.N)
 }
 
-// remove deletes ticket old from state; the commit drops its row and comments.
+// remove deletes ticket old from state; the commit drops its row, comments
+// and attachments.
 func (tx *Tx) remove(old *model.Ticket) {
 	s := tx.s
 	s.replace(old, nil)
 	tx.undo = append(tx.undo, func() { s.replace(nil, old) })
 	tx.markT(old.N)
+	if len(s.attach[old.N]) > 0 {
+		tx.setAttachments(old.N, nil)
+	}
+}
+
+// setAttachments replaces ticket n's attachment list (nil: none), journaling
+// the previous one. Lists are replaced whole, never mutated.
+func (tx *Tx) setAttachments(n uint32, as []model.Attachment) {
+	s := tx.s
+	prev := s.attach[n]
+	s.setAttachments(n, as)
+	tx.undo = append(tx.undo, func() { s.setAttachments(n, prev) })
 }
 
 // setCommentOwner records (or, with n = 0, clears) comment id's ticket and
@@ -152,6 +167,8 @@ func (tx *Tx) mergeInto(b *Batch) {
 	b.Events = append(b.Events, tx.events...)
 	b.Comments = append(b.Comments, tx.comments...)
 	b.DeletedComments = append(b.DeletedComments, tx.delComs...)
+	b.Attachments = append(b.Attachments, tx.atts...)
+	b.RemovedAttachments = append(b.RemovedAttachments, tx.delAtts...)
 	for n := range tx.dirtyT {
 		b.dirtyT[n] = struct{}{}
 	}

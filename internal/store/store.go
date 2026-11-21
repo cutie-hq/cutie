@@ -38,7 +38,8 @@ type DB struct {
 	r    *sql.DB
 
 	insEvent, upTicket, delTicket, upLease, delLease, insProject, delProject,
-	insLabel, insComment, delComment, delTicketComments, upIdem, upKV *sql.Stmt
+	insLabel, insComment, delComment, delTicketComments, upIdem, upKV,
+	insAttachment, delAttachment, delTicketAttachments *sql.Stmt
 
 	commitsN atomic.Int64
 
@@ -177,7 +178,8 @@ func (db *DB) close() error {
 		<-db.ckDone
 		db.ck.Close()
 	}
-	for _, s := range []*sql.Stmt{db.insEvent, db.upTicket, db.delTicket, db.upLease, db.delLease, db.insProject, db.delProject, db.insLabel, db.insComment, db.delComment, db.delTicketComments, db.upIdem, db.upKV} {
+	for _, s := range []*sql.Stmt{db.insEvent, db.upTicket, db.delTicket, db.upLease, db.delLease, db.insProject, db.delProject, db.insLabel, db.insComment, db.delComment, db.delTicketComments, db.upIdem, db.upKV,
+		db.insAttachment, db.delAttachment, db.delTicketAttachments} {
 		if s != nil {
 			s.Close()
 		}
@@ -288,6 +290,9 @@ func (db *DB) prepare() error {
 	db.insComment = p(`INSERT INTO comments(id, n, author, body, seq, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
 	db.delComment = p(`DELETE FROM comments WHERE id = ?`)
 	db.delTicketComments = p(`DELETE FROM comments WHERE n = ?`)
+	db.insAttachment = p(`INSERT INTO attachments(id, n, name, size, content_type, sha256, object, author, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	db.delAttachment = p(`DELETE FROM attachments WHERE id = ?`)
+	db.delTicketAttachments = p(`DELETE FROM attachments WHERE n = ?`)
 	db.upIdem = p(`INSERT OR REPLACE INTO idempotency(key, body, at) VALUES (?, ?, ?)`)
 	db.upKV = p(`INSERT INTO kv(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`)
 	return err
@@ -422,6 +427,31 @@ func (db *DB) Commit(ctx context.Context, b *engine.Batch) error {
 			}
 		}
 	}
+	if len(b.Attachments) > 0 {
+		s := st(db.insAttachment)
+		for _, a := range b.Attachments {
+			if _, err := s.Exec(a.ID, a.N, a.Name, a.Size, a.ContentType, a.SHA256, a.Object, a.Author, a.CreatedAt.UnixNano()); err != nil {
+				return fmt.Errorf("attachment %d: %w", a.ID, err)
+			}
+		}
+	}
+	// As with comments, deletes run after the inserts.
+	if len(b.Deleted) > 0 {
+		s := st(db.delTicketAttachments)
+		for _, n := range b.Deleted {
+			if _, err := s.Exec(n); err != nil {
+				return fmt.Errorf("attachments of ticket %d: %w", n, err)
+			}
+		}
+	}
+	if len(b.RemovedAttachments) > 0 {
+		s := st(db.delAttachment)
+		for _, id := range b.RemovedAttachments {
+			if _, err := s.Exec(id); err != nil {
+				return fmt.Errorf("attachment %d: %w", id, err)
+			}
+		}
+	}
 	if len(b.Idem) > 0 {
 		s := st(db.upIdem)
 		for _, r := range b.Idem {
@@ -436,6 +466,13 @@ func (db *DB) Commit(ctx context.Context, b *engine.Batch) error {
 	}
 	if _, err := kv.Exec("next_comment_id", strconv.FormatUint(b.NextCommentID, 10)); err != nil {
 		return err
+	}
+	// Only a batch that added attachments moves the counter, so the rest
+	// skip the write.
+	if len(b.Attachments) > 0 {
+		if _, err := kv.Exec("next_attachment_id", strconv.FormatUint(b.NextAttachmentID, 10)); err != nil {
+			return err
+		}
 	}
 	if b.SettingsDirty {
 		set, _ := json.Marshal(b.Settings)
@@ -521,6 +558,29 @@ func (db *DB) Load() (*engine.Snapshot, []engine.IdemRecord, error) {
 			snap.CommentOwners = append(snap.CommentOwners, engine.CommentOwner{})
 		}
 		snap.CommentOwners[id] = o
+	}
+	rows.Close()
+
+	// Ids are never reused; the kv counter is written with every batch that
+	// adds one, and max(id) guards a store written before it existed.
+	snap.NextAttachmentID, _ = strconv.ParseUint(kv["next_attachment_id"], 10, 64)
+	if rows, err = db.w.Query(`SELECT id, n, name, size, content_type, sha256, object, author, created_at FROM attachments ORDER BY id`); err != nil {
+		return nil, nil, err
+	}
+	for rows.Next() {
+		var n uint32
+		var a model.Attachment
+		var ca int64
+		if err := rows.Scan(&a.ID, &n, &a.Name, &a.Size, &a.ContentType, &a.SHA256, &a.Object, &a.Author, &ca); err != nil {
+			rows.Close()
+			return nil, nil, err
+		}
+		a.CreatedAt = time.Unix(0, ca).UTC()
+		if snap.Attachments == nil {
+			snap.Attachments = map[uint32][]model.Attachment{}
+		}
+		snap.Attachments[n] = append(snap.Attachments[n], a)
+		snap.NextAttachmentID = max(snap.NextAttachmentID, a.ID+1)
 	}
 	rows.Close()
 

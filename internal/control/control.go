@@ -34,6 +34,13 @@ CREATE TABLE IF NOT EXISTS tokens (
     revoked_at   INTEGER
 );
 CREATE INDEX IF NOT EXISTS tokens_ws ON tokens(workspace_id);
+-- Server secrets, created on first use. signing signs short-lived
+-- attachment URLs (T-13); deleting its row rotates it.
+CREATE TABLE IF NOT EXISTS keys (
+    name       TEXT PRIMARY KEY,
+    secret     BLOB NOT NULL,
+    created_at INTEGER NOT NULL
+);
 `
 
 // TokenPrefix marks quick-ticket API tokens (and makes them greppable by
@@ -82,6 +89,26 @@ func Open(path string) (*Control, error) {
 }
 
 func (c *Control) Close() error { return c.db.Close() }
+
+// SigningKey returns the key that signs attachment URLs, generating it on
+// first use. It is read on every call (no cache), so deleting the row
+// rotates it at once: a new key is made on next use and every outstanding
+// URL stops verifying. INSERT OR IGNORE keeps servers that share the data
+// dir (a deploy hand-off) on one key.
+func (c *Control) SigningKey() ([]byte, error) {
+	k := make([]byte, 32)
+	if _, err := rand.Read(k); err != nil {
+		return nil, err
+	}
+	if _, err := c.db.Exec(`INSERT OR IGNORE INTO keys(name, secret, created_at) VALUES ('signing', ?, ?)`, k, time.Now().UnixNano()); err != nil {
+		return nil, err
+	}
+	var out []byte
+	if err := c.db.QueryRow(`SELECT secret FROM keys WHERE name = 'signing'`).Scan(&out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
 
 func randID(prefix string, n int) string {
 	b := make([]byte, n)

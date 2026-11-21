@@ -3,7 +3,7 @@
 
 import type { BoardRow, Category, Comment, EventType, Priority, Project, Scope, Status } from '$lib/api/types';
 
-export type { BoardLease as Lease, Category, Comment, EventType, Priority, Project, Scope, Status } from '$lib/api/types';
+export type { Attachment, BoardLease as Lease, Category, Comment, EventType, Priority, Project, Scope, Status } from '$lib/api/types';
 export { fmtId, idMatcher, internId, linkedId, parseId, prefixOf } from '$lib/ids';
 
 export const CATEGORY_ORDER: Category[] = ['todo', 'active', 'done', 'cancelled'];
@@ -41,6 +41,9 @@ export interface Change {
 	deleted?: number;
 	/** comment.deleted: comment `id` on ticket `n` is gone. */
 	deletedComment?: { id: number; n: number };
+	/** attachment.added / attachment.removed: attachment `id` on ticket `n`. */
+	attachment?: { id: number; n: number };
+	removedAttachment?: { id: number; n: number };
 	statuses?: Status[];
 	/** project.*: the workspace's projects after the change. */
 	projects?: Project[];

@@ -550,6 +550,10 @@ hot-path regressions in "Benchmarks".
   `Host`); a cookie-authenticated WebSocket must have an `Origin` matching
   `Host`, since browsers send no fetch metadata on the handshake. Bearer
   requests are unaffected.
+- **CLI sign-in.** On a server with OIDC, `qt auth login` runs a device
+  sign-in (RFC 8628 shape): the CLI shows a code, a signed-in browser
+  approves it at `/device`, and the CLI gets an ordinary `qt_` token owned
+  by that person (§12, "CLI device login").
 
 ---
 
@@ -1644,6 +1648,89 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
   state, a wrong nonce, a cancelled sign-in, unsafe `next`, a provider that
   is down then up, and revocation of every source. Playwright: a fake
   provider in global setup (`web/e2e/oidc-issuer.ts`).
+
+### CLI device login (T-115)
+
+`qt auth login` signs the CLI in without copying a secret, as `gh auth
+login` does: qt runs its own device authorization grant (RFC 8628's shape,
+provider-agnostic), and approval happens in the web UI under a T-114
+session. Code: `internal/control/device.go`, `internal/api/device.go`,
+`cmd/qt/device.go` (`deviceLogin`, which `qt mcp setup` reuses), and
+`web/src/routes/device`.
+
+- **Flow.**
+  1. `POST /v1/auth/device {device, client}` (public) returns
+     `device_code`, `user_code` (`ABCD-EFGH`, 8 letters with no vowels),
+     `verification_uri` (`/device`, derived from the request like the OIDC
+     redirect), `verification_uri_complete` (`?code=` filled in),
+     `interval` (5 s) and `expires_in` (10 min).
+  2. The CLI prints the link and code and opens the link when the machine
+     has a desktop (`--no-browser` doesn't).
+  3. At `/device`, signed out goes through sign-in and back, since `next`
+     keeps its query. The page shows the device (`user@host`), the client,
+     the time and the address (the last `X-Forwarded-For` hop, else the
+     peer). It asks the person to check the code matches, and offers
+     Approve or Deny.
+  4. The CLI polls `POST /v1/auth/device/token`. The RFC's answers are
+     our error codes (HTTP 400): `authorization_pending`, `slow_down` (the
+     interval grows by 5 s, and `extra.interval` says the new one),
+     `access_denied` and `expired_token`. On approval it returns
+     `{token, info}` once.
+- **Approval takes a browser session.** `POST
+  /v1/auth/device/{code}/approve|deny` accepts only the session cookie, so
+  the same-origin check applies, and refuses a bearer token. Any scope may
+  approve. The token's scope defaults to write (or the approver's own, if
+  lower), at most their own, so the admin option appears only for admins.
+  A leaked laptop token can't manage people or tokens unless admin was
+  chosen on purpose.
+- **Minting happens at the poll, not the approval.** Approval records the
+  approving session and the scope; the next poll mints the token in one
+  transaction as whoever that session is *now*. If the session ended in
+  between (signed out, revoked, or its token or person removed), the poll
+  is `access_denied`, so no token outlives its approver's revocation. The
+  scope is capped at the session's current scope. Nothing raw is stored:
+  device and user codes are kept as sha256 hashes (control table
+  `device_grants`), and the token exists only in the poll's response.
+- **The credential is an ordinary owned token** (`tokens.kind = 'device'`):
+  - owner and principal are the approver;
+  - it is named `<device> <client>`, e.g. `ann@laptop qt-cli`;
+  - its parent is the session's token for a token sign-in, and none for
+    OIDC, as for any mint (T-114's cascade);
+  - it is listed and revoked in Settings → Agent tokens, `/v1/tokens` and
+    `qt admin token`; revoking it signs the CLI out.
+- **Signing in again from the same device replaces its token.** A
+  device token with the same owner and name is revoked, with its
+  descendants, in the minting transaction. Hand-made tokens with that name
+  are left alone.
+- **90 days idle.** A device token unused for `DeviceIdleTTL` stops
+  authenticating. `last_used_at` is written on an auth-cache miss, at most
+  every 5 minutes as for sessions, so the cache-hit path is unchanged.
+  `TokenInfo.expires_at` shows when it will lapse, and the UI hides lapsed
+  ones. Lapsing is not revocation: nothing is written, and tokens minted
+  with it are unaffected. A browser session someone signed in to with a
+  device token lives out its own 30 days.
+- **One limit, per device code: the poll interval.** No general rate
+  limiter. A user code is single-use, lasts 10 minutes, and has 20^8
+  values, and looking one up needs a signed-in session.
+- **Without OIDC there is no device sign-in.** `POST /v1/auth/device` is
+  `not_found`, and the CLI falls back:
+  - in a terminal, to the masked token paste;
+  - otherwise, to an error saying to pass `--token-stdin`;
+  - `--device` refuses the fallback.
+
+  `--token`/`--token-stdin` are unchanged. With no token flag, device
+  login runs without a terminal too: the link goes to stderr, so an agent
+  can relay it to a person.
+- **Tests.**
+  - Go control tests cover expiry, idle lapse, replacement and an ended
+    approver.
+  - API tests cover the routes, the browser-only approval, scopes, deny and
+    re-login.
+  - A CLI test drives `qt auth login` against a server and approves
+    through the API.
+  - The smoke suite runs the browser step through the fake provider:
+    signed out → provider → `/device` → Approve → the poll's token is the
+    SSO user's, write.
 
 ### Deploy hand-off (writer lock)
 

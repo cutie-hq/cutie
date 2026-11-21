@@ -342,6 +342,13 @@ const (
 	CodeTooBroad = "too_broad"
 	// CodeTooLarge: an upload exceeds the per-file limit.
 	CodeTooLarge = "too_large"
+	// Device sign-in polling (RFC 8628 §3.5): not approved yet, polled
+	// faster than the interval, the code expired or was used, the user
+	// denied it.
+	CodeAuthPending  = "authorization_pending"
+	CodeSlowDown     = "slow_down"
+	CodeExpiredToken = "expired_token"
+	CodeAccessDenied = "access_denied"
 )
 
 func Invalid(f string, a ...any) *Error   { return newErr(CodeInvalid, f, a...) }

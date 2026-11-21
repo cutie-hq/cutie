@@ -107,13 +107,13 @@ func TestWaitServerLock(t *testing.T) {
 func TestServeHandoff(t *testing.T) {
 	dir := t.TempDir()
 	data := dir + "/data"
-	if r := qtIn(t, dir, nil, "", "admin", "create-workspace", "w", "--data", data); r.code != 0 {
+	if r := qtIn(t, dir, nil, "", "admin", "workspace", "add", "w", "--data", data); r.code != 0 {
 		t.Fatal(r.err)
 	}
-	r := qtIn(t, dir, nil, "", "admin", "create-token", "w", "agent", "--scope", "admin", "--data", data)
+	r := qtIn(t, dir, nil, "", "admin", "token", "add", "w", "agent", "--scope", "admin", "--data", data)
 	var tok struct{ Token string }
 	if err := json.Unmarshal([]byte(r.out), &tok); err != nil || tok.Token == "" {
-		t.Fatalf("create-token: %v %q %q", err, r.out, r.err)
+		t.Fatalf("token add: %v %q %q", err, r.out, r.err)
 	}
 
 	old := startServe(t, data)

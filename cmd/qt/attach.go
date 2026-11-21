@@ -15,13 +15,18 @@ import (
 	"github.com/brendanstennett/quick-ticket/internal/model"
 )
 
-func attachCmd() *cobra.Command {
+func attachmentCmd() *cobra.Command {
+	return group(&cobra.Command{Use: "attachment", Short: "Attach files to tickets, list, download and remove them"},
+		attachmentAddCmd(), attachmentGetCmd(), attachmentLsCmd(), attachmentRmCmd())
+}
+
+func attachmentAddCmd() *cobra.Command {
 	var name, ctype string
-	cmd := &cobra.Command{Use: "attach [id] <file>", Short: "Attach a file to a ticket (default ticket: the one the branch is named after; - reads stdin, with --name)",
+	cmd := &cobra.Command{Use: "add [id] <file>", Short: "Attach a file to a ticket (default ticket: the one the branch is named after; - reads stdin, with --name)",
 		Args: cobra.RangeArgs(1, 2), RunE: func(_ *cobra.Command, a []string) error {
 			if _, _, err := model.SplitID(a[0]); len(a) == 1 && err == nil {
 				if _, statErr := os.Stat(a[0]); statErr != nil {
-					return fmt.Errorf("missing file: qt attach %s <file>", a[0])
+					return fmt.Errorf("missing file: qt attachment add %s <file>", a[0])
 				}
 			}
 			id, err := ticketArg(a[:len(a)-1])
@@ -74,15 +79,11 @@ func attachCmd() *cobra.Command {
 	return cmd
 }
 
-func attachmentCmd() *cobra.Command {
+func attachmentGetCmd() *cobra.Command {
 	var outPath string
-	cmd := &cobra.Command{Use: "attachment [id] <attachment>", Short: "Download an attachment to stdout, or to a file with -o (ids: qt get --fields +attachments)",
+	cmd := &cobra.Command{Use: "get [id] <attachment>", Short: "Download an attachment to stdout, or to a file with -o (ids: qt attachment ls)",
 		Args: cobra.RangeArgs(1, 2), RunE: func(_ *cobra.Command, a []string) error {
-			att, err := strconv.ParseUint(a[len(a)-1], 10, 64)
-			if err != nil || att == 0 {
-				return fmt.Errorf("attachment must be an attachment id (a positive number), got %q", a[len(a)-1])
-			}
-			id, err := ticketArg(a[:len(a)-1])
+			id, att, err := partArgs(a, "attachment")
 			if err != nil {
 				return err
 			}
@@ -119,5 +120,37 @@ func attachmentCmd() *cobra.Command {
 			return os.Rename(f.Name(), outPath)
 		}}
 	cmd.Flags().StringVarP(&outPath, "output", "o", "", "write to this file instead of stdout")
+	return cmd
+}
+
+func attachmentLsCmd() *cobra.Command {
+	return &cobra.Command{Use: "ls [id]", Short: "List a ticket's attachments (default ticket: the one the branch is named after)",
+		Args: cobra.MaximumNArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+			id, err := ticketArg(a)
+			if err != nil {
+				return err
+			}
+			return call(reader(), "GET", "/v1/tickets/"+url.PathEscape(id)+"?fields=attachments", nil, as(func(w io.Writer, t *engine.View) {
+				for _, at := range t.Attachments {
+					fmt.Fprintln(w, attachmentLine(at))
+				}
+			}))
+		}}
+}
+
+func attachmentRmCmd() *cobra.Command {
+	var yes bool
+	cmd := &cobra.Command{Use: "rm [id] <attachment>", Short: "Remove an attachment and delete its file (write); cannot be undone",
+		Args: cobra.RangeArgs(1, 2), RunE: func(_ *cobra.Command, a []string) error {
+			id, n, err := partArgs(a, "attachment")
+			if err != nil {
+				return err
+			}
+			if !yes && !confirm(fmt.Sprintf("Remove attachment %d from %s and delete its file? This cannot be undone. [y/N] ", n, id)) {
+				return errNotDeleted
+			}
+			return call(server(), "DELETE", fmt.Sprintf("/v1/tickets/%s/attachments/%d", url.PathEscape(id), n), nil, as(deletedText))
+		}}
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "skip the confirmation prompt")
 	return cmd
 }

@@ -18,18 +18,16 @@ import (
 	"github.com/brendanstennett/quick-ticket/internal/client"
 )
 
-// errNotLoggedIn is qt auth get (and anything hosted) with no login.
+// errNotLoggedIn is qt auth status (and anything hosted) with no login.
 var errNotLoggedIn = errors.New("not logged in: run qt auth login (or set QT_URL and QT_TOKEN)")
 
 func authCmd() *cobra.Command {
-	cmd := &cobra.Command{
+	return group(&cobra.Command{
 		Use:   "auth",
 		Short: "Log in to a quick-ticket server (the global login used outside local boards)",
 		// These manage the login itself, so they need no resolved board.
 		PersistentPreRunE: func(*cobra.Command, []string) error { return nil },
-	}
-	cmd.AddCommand(authLoginCmd(), authLogoutCmd(), authGetCmd())
-	return cmd
+	}, authLoginCmd(), authLogoutCmd(), authStatusCmd())
 }
 
 // me is GET /v1/me.
@@ -339,9 +337,9 @@ func maskToken(t string) string {
 	return "qt_" + body[:4] + "…" + body[len(body)-4:]
 }
 
-func authGetCmd() *cobra.Command {
+func authStatusCmd() *cobra.Command {
 	return &cobra.Command{
-		Use: "get", Short: "Show the login: URL, principal, workspace, scope, default project and the masked token", Args: cobra.NoArgs,
+		Use: "status", SuggestFor: []string{"get"}, Short: "Show the login and who the server says you are: URL, principal, workspace, scope, default project and the masked token", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			g, err := loadGlobal()
 			if err != nil {

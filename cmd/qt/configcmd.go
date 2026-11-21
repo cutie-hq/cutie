@@ -19,8 +19,7 @@ identified by its origin (or only) remote, so every clone and worktree shares
 them; a repo with no remote is identified by its git directory.`,
 		PersistentPreRunE: func(*cobra.Command, []string) error { return nil },
 	}
-	set := &cobra.Command{Use: "set", Short: "Set a repo setting"}
-	set.AddCommand(&cobra.Command{
+	set := group(&cobra.Command{Use: "set", Short: "Set a repo setting"}, &cobra.Command{
 		Use: "project <PREFIX>", Short: "Make PREFIX this repo's default project (for new, claim, ls and watch)", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, a []string) error {
 			r, ok := currentRepo()
@@ -57,8 +56,7 @@ them; a repo with no remote is identified by its git directory.`,
 			return nil
 		},
 	})
-	unset := &cobra.Command{Use: "unset", Short: "Remove a repo setting"}
-	unset.AddCommand(&cobra.Command{
+	unset := group(&cobra.Command{Use: "unset", Short: "Remove a repo setting"}, &cobra.Command{
 		Use: "project", Short: "Remove this repo's default project", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			r, ok := currentRepo()
@@ -85,8 +83,7 @@ them; a repo with no remote is identified by its git directory.`,
 			return nil
 		},
 	})
-	cmd.AddCommand(set, unset, configShowCmd())
-	return cmd
+	return group(cmd, set, unset, configShowCmd())
 }
 
 func configShowCmd() *cobra.Command {

@@ -73,7 +73,7 @@ func TestAuthLoginGetLogout(t *testing.T) {
 	if _, _, err := run(authCmd(), tok, "login", "--url", srvURL, "--token-stdin", "--project", "nope"); err == nil || !strings.Contains(err.Error(), "projects: T, OPS") {
 		t.Fatalf("bad project: %v", err)
 	}
-	if _, _, err := run(authCmd(), "", "get"); err != errNotLoggedIn {
+	if _, _, err := run(authCmd(), "", "status"); err != errNotLoggedIn {
 		t.Fatalf("nothing saved yet: %v", err)
 	}
 	out, _, err := run(authCmd(), tok, "login", "--url", srvURL+"/", "--token-stdin", "--project", "ops")
@@ -84,7 +84,7 @@ func TestAuthLoginGetLogout(t *testing.T) {
 	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("config mode: %v %v", fi, err)
 	}
-	out, _, err = run(authCmd(), "", "get")
+	out, _, err = run(authCmd(), "", "status")
 	if err != nil || !strings.Contains(out, "principal  root") || !strings.Contains(out, "project    OPS") ||
 		!strings.Contains(out, "token      "+maskToken(tok)) || strings.Contains(out, tok) {
 		t.Fatalf("get: %q %v", out, err)
@@ -92,7 +92,7 @@ func TestAuthLoginGetLogout(t *testing.T) {
 	if out, _, err = run(authCmd(), "", "logout"); err != nil || !strings.Contains(out, "Logged out of "+srvURL) {
 		t.Fatalf("logout: %q %v", out, err)
 	}
-	if _, _, err := run(authCmd(), "", "get"); err != errNotLoggedIn {
+	if _, _, err := run(authCmd(), "", "status"); err != errNotLoggedIn {
 		t.Fatalf("after logout: %v", err)
 	}
 }

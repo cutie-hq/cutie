@@ -276,7 +276,7 @@ func TestBridgeAsOnServer(t *testing.T) {
 	if !strings.Contains(r.out, `"serverInfo":{"name":"quick-ticket"`) || !strings.Contains(r.err, "--as impl-1 ignored") {
 		t.Fatalf("%+v", r)
 	}
-	if r := qtIn(t, dir, nil, "", "me", "--as", "impl-1"); r.code == 0 || !strings.Contains(r.err, "--as works only on a local board") {
+	if r := qtIn(t, dir, nil, "", "ls", "--as", "impl-1"); r.code == 0 || !strings.Contains(r.err, "--as works only on a local board") {
 		t.Fatalf("CLI --as on a server: %+v", r)
 	}
 }

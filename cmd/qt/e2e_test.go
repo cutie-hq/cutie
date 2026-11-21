@@ -131,6 +131,11 @@ func TestHostedRepoProject(t *testing.T) {
 	if r := qtIn(t, wt, nil, "", "get", "-f", "comments").ok(t, "comments"); strings.Count(r.out, "\n#") != 1 || !strings.Contains(r.out, "\n  from the branch\n") {
 		t.Fatalf("one comment, the branch's: %s", r.out)
 	}
+	// Text that is exactly a subcommand's name needs --.
+	qtIn(t, wt, nil, "", "comment", "--", "add").ok(t, "comment -- add")
+	if r := qtIn(t, wt, nil, "", "get", "-f", "comments").ok(t, "comments"); !strings.Contains(r.out, "\n  add\n") {
+		t.Fatalf("comment -- add: %s", r.out)
+	}
 	if r := qtIn(t, wt, nil, "", "claim", "--next").ok(t, "claim --next"); r.out != "nothing to claim\n" {
 		t.Fatalf("claim --next (OPS has nothing left): %s", r.out)
 	}
@@ -138,11 +143,11 @@ func TestHostedRepoProject(t *testing.T) {
 		t.Fatalf("ids with a filter: %+v", r)
 	}
 	// QT_URL/QT_TOKEN still win, and a bad login says how to log in.
-	if r := qtIn(t, repo, []string{"QT_TOKEN=qt_bogus"}, "", "me"); r.code == 0 || !strings.Contains(r.err, "unauthorized") {
+	if r := qtIn(t, repo, []string{"QT_TOKEN=qt_bogus"}, "", "ls"); r.code == 0 || !strings.Contains(r.err, "unauthorized") {
 		t.Fatalf("QT_TOKEN override: %+v", r)
 	}
 	qtIn(t, repo, nil, "", "auth", "logout").ok(t, "logout")
-	if r := qtIn(t, repo, nil, "", "me"); r.code == 0 || !strings.Contains(r.err, "qt auth login") {
+	if r := qtIn(t, repo, nil, "", "ls"); r.code == 0 || !strings.Contains(r.err, "qt auth login") {
 		t.Fatalf("logged out: %+v", r)
 	}
 }

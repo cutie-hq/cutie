@@ -539,10 +539,12 @@ hot-path regressions in "Benchmarks".
 - **Local boards** (`qt init`) take no token: the daemon's Unix socket
   (0600) is the boundary, every caller is an admin, and the `X-QT-As`
   header names the actor. Only the socket's handler reads it (§12).
-- **Browser sessions.** `POST /v1/session {token}` validates a token and
-  sets it as the `qt_session` cookie (HttpOnly, SameSite=Strict, Secure
-  over TLS). No server-side session state: revoking the token ends the
-  session. The cookie is accepted on `/v1` routes and `/v1/ws`, never on
+- **Browser sessions.** A browser signs in through an OIDC provider or
+  with a token (`POST /v1/session {token}`); either way the server creates
+  a session in the control DB and the `qt_session` cookie (HttpOnly,
+  SameSite=Strict, Secure over TLS) holds its id, never a token (§12, "Web
+  sign-in"). Revoking the session, the token it came from, or the person
+  ends it. The cookie is accepted on `/v1` routes and `/v1/ws`, never on
   `/mcp`. Cookie-authenticated writes, sign-in and sign-out must be
   same-origin (`Sec-Fetch-Site: same-origin`, or `Origin` matching
   `Host`); a cookie-authenticated WebSocket must have an `Origin` matching
@@ -603,7 +605,7 @@ draft above. Where they conflict, this section wins.
 | 5 | Comments | First-class records (`comments` table), also emitted as `comment.added` events. Read with `fields=+comments`. Immutable; the author (write scope) or an admin can delete one (`comment.deleted`, see below). |
 | 6 | Body edits | Full replace. |
 | 7 | Leases | Claim TTL default 5 min, min 5 s, max 1 h; a heartbeat takes no TTL and renews by the lease's own length. Only the holder (or an admin) may heartbeat/release. Any writer may complete/advance; a status change releases the lease, except the holder's own `advance(hold: true)`. |
-| 8 | Auth | Per-principal workspace API tokens (`qt_...`), sha256-hashed at rest, scopes read/write/admin. 30 s auth cache, so revocation takes up to 30 s. IdP later. |
+| 8 | Auth | Per-principal workspace API tokens (`qt_...`), sha256-hashed at rest, scopes read/write/admin. 30 s auth cache, so revocation takes up to 30 s. IdP later. **Since T-114:** humans sign in to the web UI through an OIDC provider (explicit invites), browsers hold server-side sessions, and tokens are owned by the person who minted them (§12, "Web sign-in"). |
 | 9 | Search | SQLite FTS5 (porter stemming), terms quoted so user input can't inject FTS syntax; `word*` for prefix. Indexes title, body and comments as **one row per ticket** in `tickets_fts` (rowid = ticket `n`; columns title, body and comments, the comments joined in id order; migration 0006, which replaced 0005's separate `comments_fts` and backfills on the first start). The table is contentless with `contentless_delete=1`: it holds postings only, no copy of the text, and a row is deleted by rowid without its old values. Triggers rebuild a ticket's row (delete, then re-insert from the `ticket_text` view) on ticket insert, title/body update and delete, and on comment insert and delete, so a deleted comment or ticket leaves the index. Words AND across the whole ticket inside one FTS5 `MATCH`: each must appear in its title, body or any comment, and a hit returns the ticket. **Prefixes past the stem** (T-44, migration 0007): FTS5 stems a prefix query's text and a prefix only matches a stem, so `searchi*` (stem `search`) found nothing. A second, small index, `search_words`, holds the workspace's unstemmed vocabulary: contentless (`contentless_delete=1`), `detail='none'`, `unicode61`, one row per text unit (rowid `-n` is a ticket's title and body, rowid = comment id is one comment), so a comment add tokenizes only that comment, never the thread. For each prefix term of 3+ ASCII letters/digits, `Search` lists up to 64 words starting with it (`fts5vocab` range scan), stems them with SQLite's own porter (a pool of at most 4 private in-memory databases, `store.stemPool`, so it always agrees with the index and needs no Go stemmer), and ORs into the term the words whose stem the stem prefix misses: `("searchi"* OR "searching")`, still one `MATCH`, terms joined with an explicit `AND`. The hit set is the stem family of those words (§6.6). Chosen in the T-44 spike over a second full unstemmed index (literal prefixes broke finished words in the search box, `connections*` → "connection"; it doubled the FTS bytes and added ~2 ms p99 to a comment on a long thread) and over sending finished words whole from the UI (a web change, and two half-typed words found nothing): +7% database bytes at 20k tickets / 60k comments; comment add on a 50 × 2 KB thread unchanged within noise (a plain ticket's +0.06 ms p50); a search with a prefix term +0.1–0.5 ms p99 for the vocabulary lookup and stemming, whole-word searches unchanged (see "Benchmarks"). Over 64 words, under 3 letters, non-ASCII or multi-token, a prefix matches stems only, as before. There are no per-word ticket sets to intersect (0005 built one per word, looking each comment hit up to its ticket) and no limit on the number of words. A whole word's postings are skipped through to the next candidate ticket, but a prefix term (`word*`) still reads the postings of every word it expands to, so a prefix costs what its own matches cost, not what the answer costs; only the output stops at the cap. On 20k tickets / 60k comments a search takes 1–2 ms p50 in memory (two-word prefix 1.1 ms, broad prefix 2.2 ms: 9× and 3× faster than 0005's two indexes). **Accepted trade-off** (Brendan, 2026-11-14): adding or deleting a comment re-tokenizes that ticket's whole comment thread, about 11 µs per KB of thread, so a comment on a ticket with 50 × 2 KB comments takes ~1.3 ms p50 / 2.1 ms p99 in memory instead of ~0.12 / 0.21 ms. In absolute terms that is noise next to the search win; if it ever matters, the route is a debounced background re-index outside the commit (see "Benchmarks": CommentAdd). A hit doesn't say where it matched (that would cost a lookup per hit; read the ticket with `+comments`). The index derives from the `comments` table, not the log, so `qt admin verify` compares comment rows, not the index. No semantic search. Capped at 10,000 matches (`store.SearchCap`, a constant): over the cap a search is refused with `too_broad` (422, hint: add words or a longer prefix), never answered with an arbitrary subset, so results and `total` are complete whenever they are returned. Status/label filters apply in memory after FTS, so a broad term with a narrow filter can still be refused; accepted, and filters are not pushed into SQL. **Relevance and the any-word fallback** (T-71, from the T-70 eval: agents search from memory with four or five words, and 48–60% of their first searches matched nothing): with `q` and no `order`, hits come best first, `order=relevance`, BM25 with a title match weighted as five body or comment matches (`bm25(tickets_fts, 5.0, 1.0, 1.0)`), paging by position in the ranked list. `order=n|-n|priority` still page as before and skip the ranking, which costs ~1.5 µs per hit (a one-word search matching 3k tickets: 1.9 → 6.3 ms). When no ticket has every word of a search of two or more, the same search runs with the words ORed, best first, and the response carries `"match":"any"` (omitted otherwise): `match=` is `all` (never fall back; the web box sends it) or `any` (always OR); absent means every word, then any word. The OR leaves out words in no ticket and words in more than max(a tenth of the tickets, 1,000) (`fallbackCommon`, `fallbackFloor`; counts from migration 0008's `tickets_fts_v`, an `fts5vocab` over `tickets_fts`), keeping the rarest if all are that common: on the eval, dropping them loses no relevance and halves the fallback's tail (a twentieth would save another ~1.8 ms p99 for 2–3 points of first-search success; not worth it). A ranked fallback keeps its best 10,000 rather than refusing as `too_broad`; the every-word path still refuses over the cap. Measured: first search finds the ticket (page 1) 46% → 84% (haiku) and 39% → 95% (sonnet), within three searches 74% → 97% and 64% → 100%; first-search zero hits 48–60% → 0%; the search box is unchanged. Cost: every-word searches p50 0.72 / p99 2.0 ms, fallbacks p50 3.2 / p99 7.5 ms (SQLite scoring every OR match is ~85% of it), against 0.42 / 1.2 ms before; a fallback's page is a full one (~7 KB at the default 50) where a miss used to be 22 bytes and a wasted turn. |
 | 10 | UI | None in v1; a web admin (board + list, live over WebSocket) was added afterwards — see §6.6. |
 
@@ -1545,6 +1547,98 @@ carry.
   vs `attachment add`, `describe_workspace` vs `workspace show`, `complete`
   vs `done`). The one place MCP prints CLI text, a local board's attachment
   commands, uses the new forms.
+
+### Web sign-in: OIDC, server-side sessions, owned tokens (T-114)
+
+Humans sign in to the web UI through an identity provider; agents keep
+bearer tokens. coreos/go-oidc and x/oauth2 do the protocol: no passwords in
+qt, no authorization engine (scopes stay workspace read/write/admin). Code:
+`internal/api/oidc.go`, `internal/control/{session,identity}.go`.
+
+- **Config.** `qt serve --oidc-issuer`, `--oidc-client-id`, env
+  `QT_OIDC_CLIENT_SECRET` (env only: argv is world-readable), optional
+  `--oidc-name` for the button. All three or none; none changes nothing (the
+  OIDC routes are 404 and `GET /v1/auth/methods` is `{}`). Nothing is
+  provider-specific; GitLab is the first in use. **Discovery is lazy** (first
+  sign-in, retried after a failure), so a provider that is down never stops
+  qt from starting. The **redirect URL is derived from the request** (scheme
+  from TLS / `X-Forwarded-Proto`, host from `Host`, as for signed URLs and
+  `Secure`): no public-URL setting, and the provider's registered redirect
+  URI is what pins it.
+- **Flow.** `GET /v1/auth/oidc/login?next=` → provider →
+  `GET /v1/auth/oidc/callback`, with state, nonce and PKCE (S256). The three
+  values and `next` sit in a `qt_oidc` cookie: HttpOnly, `Path=/v1/auth/oidc/`,
+  10 minutes, single use, and **SameSite=Lax** because the return from the
+  provider is a cross-site navigation. The callback checks state (constant
+  time), exchanges the code with the verifier, verifies the ID token
+  (signature, issuer, audience, expiry) and then its nonce. `next` must be a
+  path on this site (query kept: T-115's `/device?code=` needs it; `//`,
+  `/\`, absolute URLs and `/signin` become `/board`). Failures go to
+  `/signin?error=not_invited|denied|failed`; the reason is in the server
+  log only. These two routes are browser redirects, so they sit beside
+  `/v1/openapi.json` rather than in the route table; `GET /v1/auth/methods`
+  documents them.
+- **SameSite on the session cookie stays Strict.** A browser at the end of a
+  cross-site redirect chain doesn't send a Strict cookie on that navigation,
+  so the first page after sign-in could look signed out. Rather than relax
+  the cookie to Lax, the callback answers with a tiny same-site page (`meta
+  refresh` plus a link, no script, `no-store`, `no-referrer`) that navigates
+  on to `next`; that navigation is same-site, so the board loads signed in.
+  The smoke suite pins it with a provider on `localhost` and qt on
+  `127.0.0.1` (different sites).
+- **Identities are explicit invites** (control table `identities`). An admin
+  invites an email with a principal and scope (`/v1/identities`, Settings →
+  People). The first sign-in with that email, **verified** by the provider
+  (`email_verified`, `true` or `"true"`), binds (issuer, subject); after
+  that only (issuer, subject) matches, so an email change at the provider
+  keeps working and another account presenting the same email is refused.
+  No invite → `not_invited`, nothing created. Email is unique across the
+  server (one workspace per person); principal is unique per workspace, so
+  a token's owner names one person. *A workspace picker later:* make email
+  unique per workspace, and when the callback matches several identities,
+  show a picker before creating the session; the session already carries
+  its workspace, so nothing downstream changes. Group-claim mapping was left
+  out (config syntax, a provider-specific claim name, auto-made principals)
+  and the server-side `qt admin` has no invite command yet: the first admin
+  signs in with a token, invites themselves, then signs in through the
+  provider.
+- **Sessions** (control table `sessions`). The cookie holds `qs_<random>`;
+  only its sha256 is stored, like tokens. A session records its method
+  (`oidc` or `token`), its source (`identity_id` or `token_hash`),
+  principal, scope, created, last seen (written at most every 5 min) and
+  expiry (30 days, absolute). Authentication resolves principal and scope
+  **from the source by a join**, so revoking the token, removing the
+  person, or changing an invite's scope takes effect through the same
+  30 s auth cache tokens use (revocations clear it: immediate on this
+  node). The middleware maps bearer token or session to the same Actor,
+  so routes, scopes, `sameOrigin()`, `/v1/ws` re-auth (4401 on a revoked
+  session) and `/mcp` (bearer only) are unchanged. Signing out deletes the
+  session; admins list and end sessions (`/v1/sessions`, Settings →
+  Sessions). Expired rows are pruned when a session is created. **A cookie
+  from before T-114 holds a raw token and is refused:** those browsers sign
+  in once more.
+- **Tokens are owned by people.** `tokens` gains `owner` (the principal who
+  minted it) and `name` (a label: "laptop", "claude-code"; T-115's device
+  tokens use it), added to an older `system.db` on open. A token minted
+  without `principal` **acts as its owner**, so attribution and
+  qt-commander's `--exclude-actor me` (workers share the human's identity)
+  are unchanged. Any scope mints for itself at most its own scope, and
+  lists and revokes its own; an admin also lists every token
+  (`?all=true`), revokes any, and mints service tokens for another
+  principal (`ci-bot`), owned by the admin. Someone else's token is
+  `not_found` to a non-admin. Tokens made on the server (`qt admin`) have no
+  owner and only admins see them. **Removing a person** deletes their
+  identity and sessions and revokes the tokens they own, in one
+  transaction; ownerless tokens with the same principal stay. The
+  `/v1/tokens` routes stopped being admin-only on purpose
+  (`TestOpenAPIScopes`); the handlers apply the rules above.
+- **Tests.** Go: an in-test provider (go-oidc's `oidctest` for discovery
+  and keys, plus authorize and token endpoints that check the client
+  secret and PKCE) drives binding, rebinding by subject, not-invited,
+  unverified email, another subject with the same email, forged or replayed
+  state, a wrong nonce, a cancelled sign-in, unsafe `next`, a provider that
+  is down then up, and revocation of every source. Playwright: a fake
+  provider in global setup (`web/e2e/oidc-issuer.ts`).
 
 ### Deploy hand-off (writer lock)
 

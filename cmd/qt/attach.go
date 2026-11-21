@@ -86,21 +86,37 @@ func attachmentCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var w io.Writer = os.Stdout
-			if outPath != "" {
-				f, err := os.Create(outPath)
+			// Blobs live on the server, never in a replica.
+			path := "/v1/tickets/" + url.PathEscape(id) + "/attachments/" + strconv.FormatUint(att, 10)
+			if outPath == "" {
+				return server().Download(ctx(), path, os.Stdout)
+			}
+			if st, err := os.Stat(outPath); err == nil && !st.Mode().IsRegular() {
+				f, err := os.OpenFile(outPath, os.O_WRONLY, 0) // e.g. /dev/null
 				if err != nil {
 					return err
 				}
 				defer f.Close()
-				w = f
+				return server().Download(ctx(), path, f)
 			}
-			// Blobs live on the server, never in a replica.
-			err = server().Download(ctx(), "/v1/tickets/"+url.PathEscape(id)+"/attachments/"+strconv.FormatUint(att, 10), w)
-			if err != nil && outPath != "" {
-				os.Remove(outPath)
+			// Download beside the target and rename on success, so a failed
+			// download never truncates or removes an existing file.
+			f, err := os.CreateTemp(filepath.Dir(outPath), "."+filepath.Base(outPath)+".tmp-*")
+			if err != nil {
+				return err
 			}
-			return err
+			defer os.Remove(f.Name())
+			err = server().Download(ctx(), path, f)
+			if cerr := f.Close(); err == nil {
+				err = cerr
+			}
+			if err == nil {
+				err = os.Chmod(f.Name(), 0o644)
+			}
+			if err != nil {
+				return err
+			}
+			return os.Rename(f.Name(), outPath)
 		}}
 	cmd.Flags().StringVarP(&outPath, "output", "o", "", "write to this file instead of stdout")
 	return cmd

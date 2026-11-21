@@ -607,6 +607,11 @@ func TestLocalAttach(t *testing.T) {
 	} else if _, err := os.Stat(filepath.Join(repo, "none.txt")); err == nil {
 		t.Fatal("a failed download left its output file")
 	}
+	if r := qtIn(t, repo, nil, "", "attachment", "T-1", "9", "-o", "got.txt"); r.code == 0 {
+		t.Fatal("missing attachment downloaded")
+	} else if b, _ := os.ReadFile(filepath.Join(repo, "got.txt")); string(b) != "piped" {
+		t.Fatalf("a failed download over an existing file left %q", b)
+	}
 	r := qtIn(t, repo, nil, "", "get", "T-1", "-f", "attachments").ok(t, "get")
 	if !strings.Contains(r.out, "\nattachments:\n#1 crash.log (5 B, ") || !strings.Contains(r.out, "#2 out.txt (5 B, text/plain; charset=utf-8) ") {
 		t.Fatalf("get: %q", r.out)

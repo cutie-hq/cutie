@@ -54,7 +54,7 @@
 							<td class="px-2 py-1.5">{s.method === 'oidc' ? 'Identity provider' : 'Token'}</td>
 							<td class="tnum px-2 py-1.5 text-right text-muted-ink" title={s.created_at}>{ago(s.created_at)}</td>
 							<td class="tnum px-2 py-1.5 text-right text-muted-ink" title={s.last_seen_at}>{ago(s.last_seen_at)}</td>
-							<td class="px-5 py-1.5 text-right">
+							<td class="px-5 py-1.5 text-right whitespace-nowrap">
 								{#if s.current}
 									<span class="text-[12.5px] text-muted-ink">This browser</span>
 								{:else}

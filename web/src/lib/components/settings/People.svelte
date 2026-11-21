@@ -104,7 +104,8 @@
 							<td class="px-2 py-1.5">{p.principal}</td>
 							<td class="px-2 py-1.5">{p.scope}</td>
 							<td class="px-2 py-1.5 text-muted-ink">
-								{#if p.bound_at}<span title={p.bound_at}>Joined {ago(p.bound_at)} ago</span>{:else}Invited{/if}
+								{#if p.bound_at}{@const when = ago(p.bound_at)}<span title={p.bound_at}>Joined {when === 'now' ? 'just now' : `${when} ago`}</span
+									>{:else}Invited{/if}
 							</td>
 							<td class="px-5 py-1.5 text-right">
 								<button

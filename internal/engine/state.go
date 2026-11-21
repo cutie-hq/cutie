@@ -35,6 +35,11 @@ type Snapshot struct {
 	// N = 0 = deleted. Verify compares comment rows directly, so it stays out
 	// of the JSON.
 	CommentOwners []CommentOwner `json:"-"`
+	// Attachments are each ticket's live attachments (by ticket number),
+	// oldest first. NextAttachmentID is the next id to issue; ids are
+	// never reused.
+	Attachments      map[uint32][]model.Attachment `json:",omitempty"`
+	NextAttachmentID uint64
 }
 
 // CommentOwner is a live comment's ticket and author (the principal that
@@ -80,6 +85,11 @@ type State struct {
 	principals  []string
 	principalID map[string]uint32
 
+	// attach is each ticket's attachments, oldest first. A slice is never
+	// mutated in place (replaced whole), so undo restores the old one.
+	attach     map[uint32][]model.Attachment
+	nextAttach uint64
+
 	all        *roaring.Bitmap
 	byStatus   map[uint16]*roaring.Bitmap
 	byCat      [4]*roaring.Bitmap
@@ -118,6 +128,8 @@ func NewSnapshot() *Snapshot {
 		Settings:      Settings{ReadyStatusID: 2},
 		Leases:        map[uint32]*model.Lease{},
 		NextCommentID: 1,
+
+		NextAttachmentID: 1,
 	}
 }
 
@@ -128,6 +140,8 @@ func NewState(snap *Snapshot) *State {
 		settings:    snap.Settings,
 		seq:         snap.LastSeq,
 		nextComment: snap.NextCommentID,
+		nextAttach:  max(snap.NextAttachmentID, 1),
+		attach:      map[uint32][]model.Attachment{},
 		labelByName: map[string]uint32{},
 		labelsByKey: map[string][]uint32{},
 
@@ -163,6 +177,11 @@ func NewState(snap *Snapshot) *State {
 	for id, o := range snap.CommentOwners {
 		if o.N != 0 {
 			s.setCommentOwner(uint64(id), o.N, o.Author)
+		}
+	}
+	for n, as := range snap.Attachments {
+		if len(as) > 0 {
+			s.attach[n] = as
 		}
 	}
 	for n, l := range snap.Leases {
@@ -633,6 +652,29 @@ func (s *State) internPrincipal(name string) uint32 {
 	s.principals = append(s.principals, name)
 	s.principalID[name] = id
 	return id
+}
+
+// setAttachments installs ticket n's attachment list (empty: none).
+func (s *State) setAttachments(n uint32, as []model.Attachment) {
+	if len(as) == 0 {
+		delete(s.attach, n)
+	} else {
+		s.attach[n] = as
+	}
+}
+
+// Attachments returns ticket n's attachments, oldest first. The slice is
+// shared: callers must not modify it.
+func (s *State) Attachments(n uint32) []model.Attachment { return s.attach[n] }
+
+// Attachment returns attachment id on ticket n.
+func (s *State) Attachment(n uint32, id uint64) (model.Attachment, bool) {
+	for _, a := range s.attach[n] {
+		if a.ID == id {
+			return a, true
+		}
+	}
+	return model.Attachment{}, false
 }
 
 // CommentLive reports whether comment id exists on ticket n (false once deleted).

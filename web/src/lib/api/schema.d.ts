@@ -713,6 +713,16 @@ export interface components {
             /** @description compare-and-set: fail with version_conflict unless the ticket is at this version */
             if_version?: number;
         };
+        Attachment: {
+            id: number;
+            name: string;
+            size: number;
+            content_type: string;
+            sha256: string;
+            author: string;
+            /** Format: date-time */
+            created_at: string;
+        };
         BatchAdvanceOp: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -914,6 +924,7 @@ export interface components {
         DeleteResult: {
             id: string;
             comment?: number;
+            attachment?: number;
             deleted: boolean;
         };
         ErrorBody: {
@@ -933,7 +944,7 @@ export interface components {
             ts: string;
             actor: string;
             /** @enum {string} */
-            type: "ticket.created" | "ticket.updated" | "ticket.deleted" | "lease.acquired" | "lease.renewed" | "lease.released" | "lease.expired" | "comment.added" | "comment.deleted" | "statuses.set" | "labels.created" | "settings.updated" | "project.created" | "project.updated" | "project.deleted";
+            type: "ticket.created" | "ticket.updated" | "ticket.deleted" | "lease.acquired" | "lease.renewed" | "lease.released" | "lease.expired" | "comment.added" | "comment.deleted" | "attachment.added" | "attachment.removed" | "statuses.set" | "labels.created" | "settings.updated" | "project.created" | "project.updated" | "project.deleted";
             id?: string;
             /** @description event payload; ticket.updated carries only the changed fields plus version */
             data?: {
@@ -1123,6 +1134,7 @@ export interface components {
             /** Format: date-time */
             updated_at?: string;
             comments?: components["schemas"]["Comment"][];
+            attachments?: components["schemas"]["Attachment"][];
         };
         TokenCreated: {
             /** @description the raw token; shown only once */

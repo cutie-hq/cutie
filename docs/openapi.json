@@ -2058,6 +2058,44 @@
         },
         "additionalProperties": false
       },
+      "Attachment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "content_type": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "size",
+          "content_type",
+          "sha256",
+          "author",
+          "created_at"
+        ],
+        "additionalProperties": false
+      },
       "BatchAdvanceOp": {
         "type": "object",
         "properties": {
@@ -2750,6 +2788,10 @@
             "type": "integer",
             "minimum": 0
           },
+          "attachment": {
+            "type": "integer",
+            "minimum": 0
+          },
           "deleted": {
             "type": "boolean"
           }
@@ -2821,6 +2863,8 @@
               "lease.expired",
               "comment.added",
               "comment.deleted",
+              "attachment.added",
+              "attachment.removed",
               "statuses.set",
               "labels.created",
               "settings.updated",
@@ -3577,6 +3621,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Comment"
+            }
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Attachment"
             }
           }
         },

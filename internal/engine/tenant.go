@@ -22,7 +22,12 @@ type Batch struct {
 	// applies them after inserting Comments, so an add and a delete in one
 	// group commit leave no row.
 	DeletedComments []uint64
-	Leases          map[uint32]*model.Lease // nil = delete
+	// Attachments are added attachment rows; RemovedAttachments are ids
+	// removed by attachment.removed, applied after the inserts (like
+	// comments). A deleted ticket's attachments go with Deleted.
+	Attachments        []AttachmentRow
+	RemovedAttachments []uint64
+	Leases             map[uint32]*model.Lease // nil = delete
 	// Projects are upserts of projects created or changed (a ticket create
 	// bumps its project's NextNum); DeletedProjects are removed.
 	Projects        []model.Project
@@ -35,11 +40,20 @@ type Batch struct {
 	Idem            []IdemRecord
 	LastSeq         uint64
 	NextCommentID   uint64
+	// NextAttachmentID is meaningful only when Attachments is non-empty:
+	// the store writes it then and only then.
+	NextAttachmentID uint64
 
 	dirtyT    map[uint32]struct{}
 	dirtyL    map[uint32]struct{}
 	dirtyP    map[uint16]struct{}
 	newLabels []uint32
+}
+
+// AttachmentRow is an attachment and its ticket, as the store keeps it.
+type AttachmentRow struct {
+	N uint32
+	model.Attachment
 }
 
 type Label struct {
@@ -493,6 +507,7 @@ func (t *Tenant) finalize(b *Batch) {
 	b.Settings = st.settings
 	b.LastSeq = st.seq
 	b.NextCommentID = st.nextComment
+	b.NextAttachmentID = st.nextAttach
 }
 
 // IsUnavailable reports whether err means "retry after reload".

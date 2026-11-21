@@ -361,11 +361,12 @@ func ftsIntact(t *testing.T, db *DB) {
 }
 
 // dropSearchWords takes a database back to before migration 0007 (schema
-// 6): no search_words, its vocabulary view or its triggers, and no 0008
-// tickets_fts_v.
+// 6): no search_words, its vocabulary view or its triggers, no 0008
+// tickets_fts_v and no 0009 attachments.
 func dropSearchWords(t *testing.T, db *DB) {
 	t.Helper()
 	if _, err := db.w.Exec(`
+		DROP TABLE attachments;
 		DROP TABLE tickets_fts_v;
 		DROP TRIGGER search_words_ai; DROP TRIGGER search_words_au; DROP TRIGGER search_words_ad;
 		DROP TRIGGER search_words_comment_ai; DROP TRIGGER search_words_comment_ad;
@@ -510,5 +511,68 @@ func TestOpenRefusesNewerSchema(t *testing.T) {
 	db.Close()
 	if _, err := Open(path); err == nil || !strings.Contains(err.Error(), "upgrade qt") {
 		t.Fatalf("want an upgrade error, got %v", err)
+	}
+}
+
+// Attachments round-trip through the projection, replay from the log, go
+// with a deleted ticket, and keep their ids after a reload.
+func TestAttachmentRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "w.db")
+	db, tn := open(t, path)
+	project(t, tn, "T", "Main")
+	const sum = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+	create := func(title string) uint32 {
+		r := do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Create(&engine.CreateInput{Title: title}) })
+		return num(r.Value.(*engine.WriteResult).ID)
+	}
+	att := func(tx *engine.Tx, n uint32, name string) (*engine.AttachResult, error) {
+		return tx.Attach(n, engine.AttachInput{Name: name, ContentType: "image/png", Size: 7, SHA256: sum})
+	}
+	x, y := create("x"), create("y")
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return att(tx, x, "gone.png") })
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return att(tx, y, "kept.png") })
+	// Added and removed in one group commit: no row left.
+	last := do(t, tn, "", func(tx *engine.Tx) (any, error) {
+		a, err := att(tx, y, "fleeting.png")
+		if err != nil {
+			return nil, err
+		}
+		return tx.Detach(y, a.Attachment)
+	}).Value.(*engine.DeleteResult).Attachment
+	v := uint64(1)
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Delete(x, &v) })
+
+	var before string
+	_ = tn.Read(func(s *engine.State) error { before = snapJSON(t, s); return nil })
+	tn.Close()
+	db.Close()
+
+	db, tn = open(t, path)
+	defer db.Close()
+	defer tn.Close()
+	var after string
+	var kept []model.Attachment
+	_ = tn.Read(func(s *engine.State) error { after, kept = snapJSON(t, s), s.Attachments(y); return nil })
+	if before != after {
+		t.Fatalf("reload mismatch:\n%s\n%s", before, after)
+	}
+	if len(kept) != 1 || kept[0].Name != "kept.png" || kept[0].Author != alice.Name || kept[0].CreatedAt.IsZero() {
+		t.Fatalf("kept %+v", kept)
+	}
+	var rows int
+	if err := db.w.QueryRow(`SELECT count(*) FROM attachments`).Scan(&rows); err != nil || rows != 1 {
+		t.Fatalf("attachment rows = %d, %v", rows, err)
+	}
+	rp := engine.NewReplayer()
+	if err := db.AllEvents(context.Background(), rp.Apply); err != nil {
+		t.Fatal(err)
+	}
+	if got := snapJSON(t, rp.State()); got != before {
+		t.Fatalf("replay mismatch:\n%s\n%s", before, got)
+	}
+	// The removed attachment was the newest; its id is not reused.
+	r := do(t, tn, "", func(tx *engine.Tx) (any, error) { return att(tx, y, "next.png") })
+	if id := r.Value.(*engine.AttachResult).Attachment; id != last+1 {
+		t.Fatalf("attachment id after reload = %d, want %d", id, last+1)
 	}
 }

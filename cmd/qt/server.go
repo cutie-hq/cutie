@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -75,6 +76,14 @@ func healthcheckCmd() *cobra.Command {
 	return cmd
 }
 
+// envDuration reads a duration from the environment, else def.
+func envDuration(k string, def time.Duration) time.Duration {
+	if d, err := time.ParseDuration(os.Getenv(k)); err == nil && d > 0 {
+		return d
+	}
+	return def
+}
+
 func envOr(k, def string) string {
 	if v := os.Getenv(k); v != "" {
 		return v
@@ -85,8 +94,16 @@ func envOr(k, def string) string {
 // createControl opens the control database, creating the data directory
 // if needed (serve and create-workspace bootstrap a new install).
 func createControl(dataDir string) (*control.Control, error) {
-	if err := os.MkdirAll(dataDir, 0o750); err != nil {
+	if err := ensureDataDir(dataDir); err != nil {
 		return nil, err
+	}
+	return control.Open(filepath.Join(dataDir, "system.db"))
+}
+
+// ensureDataDir creates dataDir if needed and checks that it is writable.
+func ensureDataDir(dataDir string) error {
+	if err := os.MkdirAll(dataDir, 0o750); err != nil {
+		return err
 	}
 	// SQLite reports an unwritable directory as "unable to open database
 	// file", which reads like a missing path; say what is actually wrong.
@@ -98,13 +115,13 @@ func createControl(dataDir string) (*control.Control, error) {
 				owner = fmt.Sprintf(" (owned by %d:%d)", st.Uid, st.Gid)
 			}
 		}
-		return nil, fmt.Errorf("data directory %s%s is not writable by uid %d: %w\n"+
+		return fmt.Errorf("data directory %s%s is not writable by uid %d: %w\n"+
 			"hint: chown the directory to uid %d, or run qt as its owner (Compose: QT_UID/QT_GID)",
 			dataDir, owner, os.Getuid(), err, os.Getuid())
 	}
 	probe.Close()
 	os.Remove(probe.Name())
-	return control.Open(filepath.Join(dataDir, "system.db"))
+	return nil
 }
 
 // openControl opens an existing control database. qt is also the everyday
@@ -123,7 +140,7 @@ func openControl(dataDir string) (*control.Control, error) {
 
 func serveCmd(dataDir *string) *cobra.Command {
 	var addr, internalAddr, level, syncMode, backupDir, localDB string
-	var idle, backupEvery, idleExit time.Duration
+	var idle, backupEvery, idleExit, handoffHold time.Duration
 	var backupKeep int
 	var enablePprof, noUI, create bool
 	cmd := &cobra.Command{
@@ -148,39 +165,28 @@ func serveCmd(dataDir *string) *cobra.Command {
 				return fmt.Errorf("--sync must be full or normal, got %q", syncMode)
 			}
 
-			ctl, err := createControl(*dataDir)
-			if err != nil {
+			if err := ensureDataDir(*dataDir); err != nil {
 				return err
 			}
-			defer ctl.Close()
-			var reg *tenant.Registry
+			var reg atomic.Pointer[tenant.Registry]
 			m := metrics.New(func() int {
-				if reg == nil {
-					return 0
+				if r := reg.Load(); r != nil {
+					return r.Open()
 				}
-				return reg.Open()
+				return 0
 			})
-			if reg, err = tenant.NewRegistry(*dataDir, tenant.Options{Observer: m, Logger: log, IdleTTL: idle, Sync: store.Sync(syncMode)}); err != nil {
-				return err
-			}
-			blobs, err := blob.NewFS(filepath.Join(*dataDir, "blobs"))
-			if err != nil {
-				return err
-			}
-			svc := &api.Service{Ctl: ctl, Reg: reg, Blobs: blobs}
-			mcp.Version = version
-			srv := &api.Server{Svc: svc, Log: log, Metrics: m, MCP: mcp.Handler(svc, log), Version: version}
-			if !noUI {
-				srv.UI = ui.Handler()
-			}
 
+			// Listen before taking the data directory: during a hand-off
+			// (see handoff.go) the old server is still running, and this
+			// one holds requests at the gate until it takes over.
+			g := newGate(handoffHold)
 			// Request contexts derive from base, which is cancelled shortly
 			// after shutdown starts: ordinary requests (milliseconds) finish
 			// normally, while SSE / MCP streams end instead of holding
 			// Shutdown open until its timeout.
 			base, cancelBase := context.WithCancel(context.Background())
 			defer cancelBase()
-			public := &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute,
+			public := &http.Server{Addr: addr, Handler: g, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute,
 				BaseContext: func(net.Listener) context.Context { return base }}
 			public.RegisterOnShutdown(func() { time.AfterFunc(time.Second, cancelBase) })
 			imux := http.NewServeMux()
@@ -191,22 +197,90 @@ func serveCmd(dataDir *string) *cobra.Command {
 				imux.HandleFunc("/debug/pprof/trace", pprof.Trace)
 				imux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
 			}
+			// /healthz: the process is up (liveness). /readyz: send traffic
+			// here (readiness); see gate.
 			imux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
+			imux.HandleFunc("/readyz", g.readyz)
 			internal := &http.Server{Addr: internalAddr, Handler: imux, ReadHeaderTimeout: 10 * time.Second}
-
-			if backupDir != "" {
-				go backupLoop(base, log, reg, filepath.Join(*dataDir, "system.db"), backupDir, backupEvery, backupKeep)
-			}
 
 			errc := make(chan error, 2)
 			go func() { errc <- public.ListenAndServe() }()
 			if internalAddr != "" {
 				go func() { errc <- internal.ListenAndServe() }()
 			}
-			log.Info("server listening", "sync", syncMode, "addr", addr, "internal", internalAddr, "data", *dataDir, "version", version)
-
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
+			shutdown := func() {
+				g.draining.Store(true)
+				log.Info("shutting down")
+				sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				_ = public.Shutdown(sctx)
+				_ = internal.Shutdown(sctx)
+			}
+
+			// Take the data directory. Closing the lock is the last thing
+			// this process does (defers run in reverse), after every
+			// workspace and the control DB are closed.
+			lctx, cancelLock := context.WithCancel(ctx)
+			defer cancelLock()
+			lockc := make(chan error, 1)
+			var lock *os.File
+			go func() {
+				var err error
+				lock, err = waitServerLock(lctx, *dataDir, log)
+				lockc <- err
+			}()
+			select {
+			case err := <-lockc:
+				if err != nil {
+					shutdown()
+					if ctx.Err() != nil {
+						return nil // stopped while waiting
+					}
+					return err
+				}
+			case err := <-errc:
+				cancelLock()
+				<-lockc
+				if lock != nil {
+					lock.Close()
+				}
+				shutdown()
+				return fmt.Errorf("listener failed: %w", err)
+			}
+			defer lock.Close()
+
+			ctl, err := createControl(*dataDir)
+			if err != nil {
+				shutdown()
+				return err
+			}
+			defer ctl.Close()
+			r, err := tenant.NewRegistry(*dataDir, tenant.Options{Observer: m, Logger: log, IdleTTL: idle, Sync: store.Sync(syncMode)})
+			if err != nil {
+				shutdown()
+				return err
+			}
+			reg.Store(r)
+			blobs, err := blob.NewFS(filepath.Join(*dataDir, "blobs"))
+			if err != nil {
+				shutdown()
+				r.Close()
+				return err
+			}
+			svc := &api.Service{Ctl: ctl, Reg: r, Blobs: blobs}
+			mcp.Version = version
+			srv := &api.Server{Svc: svc, Log: log, Metrics: m, MCP: mcp.Handler(svc, log), Version: version}
+			if !noUI {
+				srv.UI = ui.Handler()
+			}
+			if backupDir != "" {
+				go backupLoop(base, log, r, filepath.Join(*dataDir, "system.db"), backupDir, backupEvery, backupKeep)
+			}
+			g.open(srv.Handler())
+			log.Info("server listening", "sync", syncMode, "addr", addr, "internal", internalAddr, "data", *dataDir, "version", version)
+
 			select {
 			case <-ctx.Done():
 			case err := <-errc:
@@ -214,12 +288,8 @@ func serveCmd(dataDir *string) *cobra.Command {
 					log.Error("listener failed", "err", err)
 				}
 			}
-			log.Info("shutting down")
-			sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			_ = public.Shutdown(sctx)
-			_ = internal.Shutdown(sctx)
-			reg.Close()
+			shutdown()
+			r.Close()
 			return nil
 		},
 	}
@@ -232,15 +302,13 @@ func serveCmd(dataDir *string) *cobra.Command {
 	cmd.Flags().StringVar(&backupDir, "backup-dir", envOr("QT_BACKUP_DIR", ""), "write periodic consistent snapshots of active workspaces here (ship with rclone/aws s3 sync)")
 	cmd.Flags().DurationVar(&backupEvery, "backup-every", 15*time.Minute, "snapshot interval")
 	cmd.Flags().IntVar(&backupKeep, "backup-keep", 8, "snapshots to keep per workspace")
+	cmd.Flags().DurationVar(&handoffHold, "handoff-hold", envDuration("QT_HANDOFF_HOLD", 15*time.Second),
+		"while another server holds the data directory, hold requests this long for it to hand over (env QT_HANDOFF_HOLD)")
 	cmd.Flags().StringVar(&syncMode, "sync", envOr("QT_SYNC", "full"), "durability: full (fsync per commit; survives power loss) or normal (survives process crash only)")
 	// The local daemon: qt starts it itself (see local.go).
 	cmd.Flags().StringVar(&localDB, "db", "", "serve this local board (a .qt/db) on the Unix socket next to it")
 	cmd.Flags().BoolVar(&create, "create", false, "with --db: create the board (qt init)")
-	idleDefault := defaultIdleExit
-	if d, err := time.ParseDuration(os.Getenv("QT_DAEMON_IDLE")); err == nil && d > 0 {
-		idleDefault = d
-	}
-	cmd.Flags().DurationVar(&idleExit, "idle-exit", idleDefault, "with --db: exit after this long with no requests (env QT_DAEMON_IDLE)")
+	cmd.Flags().DurationVar(&idleExit, "idle-exit", envDuration("QT_DAEMON_IDLE", defaultIdleExit), "with --db: exit after this long with no requests (env QT_DAEMON_IDLE)")
 	for _, f := range []string{"db", "create", "idle-exit"} {
 		cmd.Flags().MarkHidden(f)
 	}

@@ -204,6 +204,19 @@ func (s *Server) authenticate(r *http.Request, allowCookie bool) (a model.Actor,
 	return model.Actor{}, false, model.Errf(model.CodeUnauthorized, "missing bearer token").WithHint("send Authorization: Bearer qt_...")
 }
 
+// credential is the raw secret an authenticated request came with: the
+// session id when auth took the cookie, else the bearer token.
+func credential(r *http.Request) string {
+	if via, _ := r.Context().Value(viaCookieKey).(bool); via {
+		if c, err := r.Cookie(SessionCookie); err == nil {
+			return c.Value
+		}
+		return ""
+	}
+	tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	return strings.TrimSpace(tok)
+}
+
 // sameOrigin reports whether a browser request came from this site. Fetch
 // metadata is authoritative when present (it survives dev proxies that
 // rewrite Host); otherwise Origin must match Host.
@@ -1169,7 +1182,7 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	raw, info, err := ctl.MintToken(a.Workspace, principal, sc, a.Name, in.Name)
+	raw, info, err := ctl.MintToken(a.Workspace, principal, sc, a.Name, in.Name, credential(r))
 	if err != nil {
 		return err
 	}
@@ -1189,7 +1202,7 @@ func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request) error {
 	if a.Can(model.ScopeAdmin) {
 		err = ctl.RevokeToken(a.Workspace, r.PathValue("id"))
 	} else {
-		err = ctl.RevokeOwnedToken(a.Workspace, r.PathValue("id"), a.Name)
+		err = ctl.RevokeOwnedToken(a.Workspace, r.PathValue("id"), a.Name, a.Scope)
 	}
 	if err != nil {
 		return err

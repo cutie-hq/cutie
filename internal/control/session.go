@@ -83,6 +83,19 @@ func (c *Control) createSession(a model.Actor, method, tokenHash, identityID str
 	return raw, nil
 }
 
+// liveSessions selects the sessions that can still sign in, with the
+// principal and scope of their source (pass the time as its one argument).
+// A revoked token or a removed person ends a session without deleting it.
+const liveSessions = `
+	SELECT s.hash, s.workspace_id, coalesce(i.principal, t.principal, s.principal), coalesce(i.scope, t.scope, s.scope),
+	       s.method, s.created_at, s.last_seen_at, s.expires_at
+	FROM sessions s
+	LEFT JOIN tokens t ON t.hash = s.token_hash
+	LEFT JOIN identities i ON i.id = s.identity_id
+	WHERE s.expires_at > ?
+	  AND (s.token_hash IS NULL OR (t.hash IS NOT NULL AND t.revoked_at IS NULL))
+	  AND (s.identity_id IS NULL OR i.id IS NOT NULL)`
+
 // AuthenticateSession resolves a session id to an actor, through the same
 // cache as tokens. The principal and scope come from the session's source
 // (its token or identity), so a revoked token or a removed identity ends
@@ -94,17 +107,11 @@ func (c *Control) AuthenticateSession(raw string) (model.Actor, error) {
 	}
 	return c.cachedAuth(hashToken(raw), unauth, func(h string) (model.Actor, error) {
 		var a model.Actor
-		var seen int64
+		var hash, method string
+		var created, seen, exp int64
 		now := time.Now()
-		err := c.db.QueryRow(`
-			SELECT s.workspace_id, coalesce(i.principal, t.principal, s.principal), coalesce(i.scope, t.scope, s.scope), s.last_seen_at
-			FROM sessions s
-			LEFT JOIN tokens t ON t.hash = s.token_hash
-			LEFT JOIN identities i ON i.id = s.identity_id
-			WHERE s.hash = ? AND s.expires_at > ?
-			  AND (s.token_hash IS NULL OR (t.hash IS NOT NULL AND t.revoked_at IS NULL))
-			  AND (s.identity_id IS NULL OR i.id IS NOT NULL)`, h, now.UnixNano()).
-			Scan(&a.Workspace, &a.Name, &a.Scope, &seen)
+		err := c.db.QueryRow(liveSessions+` AND s.hash = ?`, now.UnixNano(), h).
+			Scan(&hash, &a.Workspace, &a.Name, &a.Scope, &method, &created, &seen, &exp)
 		if err != nil {
 			return a, err
 		}
@@ -119,8 +126,7 @@ func (c *Control) AuthenticateSession(raw string) (model.Actor, error) {
 
 // Sessions lists the workspace's live sessions, most recently used first.
 func (c *Control) Sessions(workspaceID string) ([]SessionInfo, error) {
-	rows, err := c.db.Query(`SELECT hash, principal, scope, method, created_at, last_seen_at, expires_at FROM sessions
-		WHERE workspace_id = ? AND expires_at > ? ORDER BY last_seen_at DESC`, workspaceID, time.Now().UnixNano())
+	rows, err := c.db.Query(liveSessions+` AND s.workspace_id = ? ORDER BY s.last_seen_at DESC`, time.Now().UnixNano(), workspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -128,10 +134,10 @@ func (c *Control) Sessions(workspaceID string) ([]SessionInfo, error) {
 	var out []SessionInfo
 	for rows.Next() {
 		var s SessionInfo
-		var h string
+		var h, ws string
 		var sc model.Scope
 		var created, seen, exp int64
-		if err := rows.Scan(&h, &s.Principal, &sc, &s.Method, &created, &seen, &exp); err != nil {
+		if err := rows.Scan(&h, &ws, &s.Principal, &sc, &s.Method, &created, &seen, &exp); err != nil {
 			return nil, err
 		}
 		s.ID = h[:12]

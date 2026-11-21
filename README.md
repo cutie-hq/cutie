@@ -299,10 +299,10 @@ confirm), needs `admin`. A `write` scope can delete its own comments.
 Settings → **Agent tokens** is where anyone mints tokens for their agents,
 CLIs and scripts: at most their own scope, shown once, and acting as them
 (so their agents' work shows up under their name). Each person lists and
-revokes their own; admins see everyone's, revoke any, and can mint a service
-token that acts as another principal (`ci-bot`). Admins also get **People**
-(who may sign in) and **Sessions** (end another browser's session; it is
-signed out at once).
+revokes their own (revoking a token also revokes any minted with it); admins
+see everyone's, revoke any, and can mint a service token that acts as
+another principal (`ci-bot`). Admins also get **People** (who may sign in)
+and **Sessions** (end another browser's session; it is signed out at once).
 
 ### Sign in with an identity provider (OIDC)
 

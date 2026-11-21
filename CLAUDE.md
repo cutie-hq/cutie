@@ -159,7 +159,8 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   auth cache as tokens and end with their token or person. The cookie is
   accepted on `/v1/*` and `/v1/ws` only; **`/mcp` is bearer-only**.
 - Tokens are owned by the person who minted them and act as them; any scope
-  manages its own, admins everyone's. Removing a person revokes their tokens.
+  manages its own, admins everyone's. Removing a person revokes their tokens,
+  and revoking a token revokes the tokens minted with it (`tokens.parent`).
 - OIDC tests use an in-test provider (`internal/api/oidc_test.go`,
   `web/e2e/oidc-issuer.ts`), never a real one.
 - Cookie-authenticated unsafe methods and WebSocket upgrades must pass

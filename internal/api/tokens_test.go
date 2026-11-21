@@ -75,6 +75,11 @@ func TestTokenOwnership(t *testing.T) {
 		t.Fatalf("admin's all: %v", all)
 	}
 
+	// A read credential can't revoke its owner's write token.
+	ro, _ := mint(e.agent, `{"scope":"read"}`, 201)
+	if r := e.do(ro, "DELETE", "/v1/tokens/"+info["id"].(string), nil); r.code != 404 {
+		t.Fatalf("read token revoking a write one: %d", r.code)
+	}
 	// A write user can't revoke someone else's token, or an ownerless one.
 	for _, id := range []string{svcInfo["id"].(string), ownerless} {
 		if r := e.do(e.agent, "DELETE", "/v1/tokens/"+id, nil); r.code != 404 {
@@ -102,9 +107,9 @@ func TestTokenOwnership(t *testing.T) {
 			t.Fatalf("after admin revoke: %d", r.code)
 		}
 	}
-	// viewer's own minted token is separate from the ownerless one.
-	if r := e.do(viewers, "GET", "/v1/me", nil); r.code != 200 {
-		t.Fatalf("viewer's own token: %d", r.code)
+	// viewer's token was minted with the ownerless one, so it went with it.
+	if r := e.do(viewers, "GET", "/v1/me", nil); r.code != 401 {
+		t.Fatalf("token minted with a revoked one: %d", r.code)
 	}
 }
 
@@ -135,5 +140,39 @@ func TestRemovingPersonRevokesTheirTokens(t *testing.T) {
 		if r := e.do(tok, "GET", "/v1/me", nil); r.code != 200 {
 			t.Fatalf("unrelated token after removal: %d", r.code)
 		}
+	}
+}
+
+// A token minted with a token, directly or through a token sign-in, is
+// revoked with it, down the whole chain: a leaked token can't mint its way
+// past its own revocation.
+func TestMintedTokensAreRevokedWithTheirParent(t *testing.T) {
+	e := newEnv(t)
+	mint := func(r resp) string {
+		t.Helper()
+		if r.code != 201 {
+			t.Fatalf("mint: %d %s", r.code, r.raw)
+		}
+		return r.body["token"].(string)
+	}
+	parent, info, err := e.svc.Ctl.CreateToken(e.ws, "ann", model.ScopeWrite)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := mint(e.do(parent, "POST", "/v1/tokens", `{"scope":"write"}`))
+	grandchild := mint(e.do(child, "POST", "/v1/tokens", `{"scope":"read"}`))
+	viaSession := mint(e.cookieDo(e.signIn(t, parent), "POST", "/v1/tokens", map[string]any{"scope": "write"}, "Sec-Fetch-Site", "same-origin"))
+	unrelated := mint(e.do(e.agent, "POST", "/v1/tokens", `{"scope":"write"}`))
+
+	if r := e.do(e.admin, "DELETE", "/v1/tokens/"+info.ID, nil); r.code != 204 {
+		t.Fatalf("revoke parent: %d %s", r.code, r.raw)
+	}
+	for name, tok := range map[string]string{"child": child, "grandchild": grandchild, "minted in a token session": viaSession} {
+		if r := e.do(tok, "GET", "/v1/me", nil); r.code != 401 {
+			t.Fatalf("%s after its parent's revocation: %d", name, r.code)
+		}
+	}
+	if r := e.do(unrelated, "GET", "/v1/me", nil); r.code != 200 {
+		t.Fatalf("unrelated token: %d", r.code)
 	}
 }

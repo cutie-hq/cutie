@@ -1623,13 +1623,18 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
   without `principal` **acts as its owner**, so attribution and
   qt-commander's `--exclude-actor me` (workers share the human's identity)
   are unchanged. Any scope mints for itself at most its own scope, and
-  lists and revokes its own; an admin also lists every token
+  lists and revokes its own up to that scope; an admin also lists every token
   (`?all=true`), revokes any, and mints service tokens for another
   principal (`ci-bot`), owned by the admin. Someone else's token is
   `not_found` to a non-admin. Tokens made on the server (`qt admin`) have no
-  owner and only admins see them. **Removing a person** deletes their
-  identity and sessions and revokes the tokens they own, in one
-  transaction; ownerless tokens with the same principal stay. The
+  owner and only admins see them. **A token minted with a token** (as the
+  bearer, or through a token sign-in) records it as `parent` and is revoked
+  with it, down the chain (found in review): otherwise a leaked token could
+  mint replacements that outlive its revocation. An OIDC session's mints
+  have no parent; removing the person covers them. **Removing a person**
+  deletes their identity and sessions and revokes the tokens they own and
+  those minted with them, in one transaction; ownerless tokens with the
+  same principal stay. The
   `/v1/tokens` routes stopped being admin-only on purpose
   (`TestOpenAPIScopes`); the handlers apply the rules above.
 - **Tests.** Go: an in-test provider (go-oidc's `oidctest` for discovery

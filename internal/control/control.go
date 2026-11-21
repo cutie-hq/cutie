@@ -123,7 +123,8 @@ func Open(path string) (*Control, error) {
 		db.Close()
 		return nil, fmt.Errorf("control schema: %w", err)
 	}
-	if err := addColumns(db, "tokens", "owner TEXT", "name TEXT"); err != nil {
+	// parent: the token a token was minted with (MintToken), revoked with it.
+	if err := addColumns(db, "tokens", "owner TEXT", "name TEXT", "parent TEXT"); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("control schema: %w", err)
 	}
@@ -270,15 +271,19 @@ func (c *Control) Workspaces() ([]Workspace, error) {
 // server's qt admin). The raw token is returned once and only its hash is
 // stored.
 func (c *Control) CreateToken(workspaceID, principal string, scope model.Scope) (string, *TokenInfo, error) {
-	return c.MintToken(workspaceID, principal, scope, "", "")
+	return c.MintToken(workspaceID, principal, scope, "", "", "")
 }
 
 // MaxTokenName bounds a token's label.
 const MaxTokenName = 64
 
 // MintToken mints a token owned by owner (a principal; "" for none) with
-// an optional label. Who may mint what is the caller's check.
-func (c *Control) MintToken(workspaceID, principal string, scope model.Scope, owner, name string) (string, *TokenInfo, error) {
+// an optional label. with is the raw credential the request came with (a
+// token or a session id; "" for none). When a token stands behind it,
+// directly or as the token a session signed in with, the new token is
+// revoked with that one, so a leaked token can't mint its way past its
+// own revocation. Who may mint what is the caller's check.
+func (c *Control) MintToken(workspaceID, principal string, scope model.Scope, owner, name, with string) (string, *TokenInfo, error) {
 	if err := ValidName(principal); err != nil {
 		return "", nil, err
 	}
@@ -292,14 +297,57 @@ func (c *Control) MintToken(workspaceID, principal string, scope model.Scope, ow
 	if _, err := c.Workspace(workspaceID); err != nil {
 		return "", nil, err
 	}
+	parent, err := c.tokenBehind(with)
+	if err != nil {
+		return "", nil, err
+	}
 	raw := randID(TokenPrefix, 32)
 	h := hashToken(raw)
 	now := time.Now().UTC()
-	if _, err := c.db.Exec(`INSERT INTO tokens(hash, workspace_id, principal, scope, created_at, owner, name) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		h, workspaceID, principal, scope, now.UnixNano(), nullable(owner), nullable(name)); err != nil {
+	// One statement, so a parent revoked since the request authenticated
+	// can't leave a live child behind.
+	res, err := c.db.Exec(`INSERT INTO tokens(hash, workspace_id, principal, scope, created_at, owner, name, parent)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM tokens WHERE hash = ? AND revoked_at IS NOT NULL)`,
+		h, workspaceID, principal, scope, now.UnixNano(), nullable(owner), nullable(name), nullable(parent), parent)
+	if err != nil {
 		return "", nil, err
 	}
+	if n, err := res.RowsAffected(); err != nil {
+		return "", nil, err
+	} else if n == 0 {
+		return "", nil, model.Errf(model.CodeUnauthorized, "invalid or revoked token")
+	}
 	return raw, &TokenInfo{ID: h[:12], Principal: principal, Scope: scope.String(), Owner: owner, Name: name, CreatedAt: now}, nil
+}
+
+// tokenBehind is the hash of the token behind a raw credential: the token
+// itself, or the one a session signed in with ("" for an OIDC session, or
+// no credential).
+func (c *Control) tokenBehind(raw string) (string, error) {
+	switch {
+	case strings.HasPrefix(raw, TokenPrefix):
+		return hashToken(raw), nil
+	case strings.HasPrefix(raw, SessionPrefix):
+		var h sql.NullString
+		err := c.db.QueryRow(`SELECT token_hash FROM sessions WHERE hash = ?`, hashToken(raw)).Scan(&h)
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", model.Errf(model.CodeUnauthorized, "session expired or signed out").WithHint("sign in again")
+		}
+		return h.String, err
+	}
+	return "", nil
+}
+
+// revokeMinted revokes every live token minted with a revoked one,
+// however long the chain (MintToken's parent).
+func revokeMinted(tx *sql.Tx, now int64) error {
+	_, err := tx.Exec(`
+		WITH RECURSIVE gone(hash) AS (
+			SELECT hash FROM tokens WHERE revoked_at IS NOT NULL
+			UNION SELECT t.hash FROM tokens t JOIN gone ON t.parent = gone.hash
+		)
+		UPDATE tokens SET revoked_at = ? WHERE revoked_at IS NULL AND hash IN (SELECT hash FROM gone)`, now)
+	return err
 }
 
 func nullable(s string) any {
@@ -345,22 +393,23 @@ func (c *Control) tokens(where string, args ...any) ([]TokenInfo, error) {
 }
 
 // RevokeToken revokes by token id (a unique hex prefix of the hash), any
-// owner's (admin). The local auth cache is cleared, so revocation is
-// immediate on this node.
+// owner's (admin), and every token minted with it. The local auth cache is
+// cleared, so revocation is immediate on this node.
 func (c *Control) RevokeToken(workspaceID, id string) error {
-	return c.revokeToken(workspaceID, id, "")
+	return c.revokeToken(workspaceID, id, "", model.ScopeAdmin)
 }
 
-// RevokeOwnedToken revokes one of owner's tokens; anyone else's, or an
-// ownerless one, is not found.
-func (c *Control) RevokeOwnedToken(workspaceID, id, owner string) error {
+// RevokeOwnedToken revokes one of owner's tokens of at most scope (the
+// caller's own, as for minting); anyone else's, an ownerless one or a
+// stronger one is not found.
+func (c *Control) RevokeOwnedToken(workspaceID, id, owner string, scope model.Scope) error {
 	if owner == "" {
 		return model.NotFound("no active token %q", id)
 	}
-	return c.revokeToken(workspaceID, id, owner)
+	return c.revokeToken(workspaceID, id, owner, scope)
 }
 
-func (c *Control) revokeToken(workspaceID, id, owner string) error {
+func (c *Control) revokeToken(workspaceID, id, owner string, upTo model.Scope) error {
 	id = strings.ToLower(id)
 	if len(id) < 8 || len(id) > 64 || strings.Trim(id, "0123456789abcdef") != "" {
 		return model.Invalid("token id must be 8-64 hex characters")
@@ -371,10 +420,10 @@ func (c *Control) revokeToken(workspaceID, id, owner string) error {
 	}
 	defer tx.Rollback()
 	var matches int
-	// owner "" matches every token; otherwise only that owner's.
-	const mine = ` AND (? = '' OR owner = ?)`
+	// owner "" matches every token; otherwise only that owner's, up to upTo.
+	const mine = ` AND (? = '' OR (owner = ? AND scope <= ?))`
 	if err := tx.QueryRow(`SELECT count(*) FROM tokens WHERE workspace_id = ? AND substr(hash, 1, ?) = ? AND revoked_at IS NULL`+mine,
-		workspaceID, len(id), id, owner, owner).Scan(&matches); err != nil {
+		workspaceID, len(id), id, owner, owner, upTo).Scan(&matches); err != nil {
 		return err
 	}
 	switch {
@@ -383,8 +432,12 @@ func (c *Control) revokeToken(workspaceID, id, owner string) error {
 	case matches > 1:
 		return model.Invalid("token id %q matches %d tokens; use a longer prefix", id, matches)
 	}
+	now := time.Now().UnixNano()
 	if _, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE workspace_id = ? AND substr(hash, 1, ?) = ? AND revoked_at IS NULL`+mine,
-		time.Now().UnixNano(), workspaceID, len(id), id, owner, owner); err != nil {
+		now, workspaceID, len(id), id, owner, owner, upTo); err != nil {
+		return err
+	}
+	if err := revokeMinted(tx, now); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

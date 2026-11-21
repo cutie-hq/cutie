@@ -92,8 +92,9 @@ func (c *Control) Identities(workspaceID string) ([]Identity, error) {
 }
 
 // DeleteIdentity removes a person: their invite, their sessions, and the
-// tokens they own (revoked, so the list keeps them). Tokens without an
-// owner are left alone even when they share the principal.
+// tokens they own and those minted with them (revoked, so the list keeps
+// them). Tokens without an owner are left alone even when they share the
+// principal.
 func (c *Control) DeleteIdentity(workspaceID, id string) error {
 	tx, err := c.db.Begin()
 	if err != nil {
@@ -111,8 +112,12 @@ func (c *Control) DeleteIdentity(workspaceID, id string) error {
 	if _, err := tx.Exec(`DELETE FROM sessions WHERE identity_id = ?`, id); err != nil {
 		return err
 	}
+	now := time.Now().UnixNano()
 	if _, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE workspace_id = ? AND owner = ? AND revoked_at IS NULL`,
-		time.Now().UnixNano(), workspaceID, principal); err != nil {
+		now, workspaceID, principal); err != nil {
+		return err
+	}
+	if err := revokeMinted(tx, now); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM identities WHERE id = ?`, id); err != nil {

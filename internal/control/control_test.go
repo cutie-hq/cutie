@@ -138,11 +138,11 @@ func TestOldSchemaGainsTokenColumns(t *testing.T) {
 func TestOwnedTokens(t *testing.T) {
 	c := open(t)
 	w, _ := c.CreateWorkspace("acme")
-	mine, info, err := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "laptop")
+	mine, info, err := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "laptop", "")
 	if err != nil || info.Owner != "ann" || info.Name != "laptop" {
 		t.Fatalf("mint: %+v %v", info, err)
 	}
-	_, bobs, _ := c.MintToken(w.ID, "bob", model.ScopeWrite, "bob", "")
+	_, bobs, _ := c.MintToken(w.ID, "bob", model.ScopeWrite, "bob", "", "")
 	_, server, _ := c.CreateToken(w.ID, "ann", model.ScopeAdmin) // ownerless, same principal
 
 	if ts, _ := c.TokensOwnedBy(w.ID, "ann"); len(ts) != 1 || ts[0].ID != info.ID {
@@ -153,20 +153,44 @@ func TestOwnedTokens(t *testing.T) {
 	}
 	// Someone else's token, or an ownerless one, is not found to an owner.
 	for _, id := range []string{bobs.ID, server.ID} {
-		if err := c.RevokeOwnedToken(w.ID, id, "ann"); code(err) != model.CodeNotFound {
+		if err := c.RevokeOwnedToken(w.ID, id, "ann", model.ScopeAdmin); code(err) != model.CodeNotFound {
 			t.Fatalf("revoke %s as ann: %v", id, err)
 		}
 	}
-	if err := c.RevokeOwnedToken(w.ID, server.ID, ""); code(err) != model.CodeNotFound {
+	if err := c.RevokeOwnedToken(w.ID, server.ID, "", model.ScopeAdmin); code(err) != model.CodeNotFound {
 		t.Fatalf("revoke with no owner: %v", err)
 	}
-	if err := c.RevokeOwnedToken(w.ID, info.ID, "ann"); err != nil {
+	// Minted with mine (directly, or through a session it signed in), so
+	// revoked with it, down the chain.
+	child, _, err := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "", mine)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Authenticate(mine); code(err) != model.CodeUnauthorized {
-		t.Fatalf("revoked: %v", err)
+	sess, _, _ := c.SessionFromToken(mine)
+	viaSession, _, _ := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "", sess)
+	grandchild, _, _ := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "", child)
+	// No stronger than the caller: a read credential can't revoke a write token.
+	if err := c.RevokeOwnedToken(w.ID, info.ID, "ann", model.ScopeRead); code(err) != model.CodeNotFound {
+		t.Fatalf("revoke a write token at read: %v", err)
 	}
-	if _, _, err := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", strings.Repeat("x", MaxTokenName+1)); code(err) != model.CodeInvalid {
+	if err := c.RevokeOwnedToken(w.ID, info.ID, "ann", model.ScopeWrite); err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{mine, child, viaSession, grandchild} {
+		if _, err := c.Authenticate(raw); code(err) != model.CodeUnauthorized {
+			t.Fatalf("revoked: %v", err)
+		}
+	}
+	// A revoked token, or a session it signed in, mints nothing more.
+	for _, with := range []string{mine, sess} {
+		if _, _, err := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "", with); code(err) != model.CodeUnauthorized {
+			t.Fatalf("mint with a revoked parent: %v", err)
+		}
+	}
+	if ts, _ := c.Tokens(w.ID); len(ts) != 6 {
+		t.Fatalf("revoked tokens stay listed: %+v", ts)
+	}
+	if _, _, err := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", strings.Repeat("x", MaxTokenName+1), ""); code(err) != model.CodeInvalid {
 		t.Fatalf("long name: %v", err)
 	}
 }
@@ -215,12 +239,12 @@ func TestIdentityBindAndRemove(t *testing.T) {
 	if err != nil || a.Name != "ann" || a.Scope != model.ScopeWrite {
 		t.Fatalf("session: %+v %v", a, err)
 	}
-	owned, _, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "agent")
+	owned, _, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "agent", "")
 	ownedSess, _, err := c.SessionFromToken(owned)
 	if err != nil {
 		t.Fatal(err)
 	}
-	bobs, _, _ := c.MintToken(w.ID, "bob", model.ScopeWrite, "bob", "")
+	bobs, _, _ := c.MintToken(w.ID, "bob", model.ScopeWrite, "bob", "", "")
 	server, _, _ := c.CreateToken(w.ID, "ann", model.ScopeWrite)
 	for _, raw := range []string{sess, ownedSess} {
 		if _, err := c.AuthenticateSession(raw); err != nil {
@@ -271,12 +295,15 @@ func TestSessions(t *testing.T) {
 		t.Fatalf("sessions: %+v", ss)
 	}
 
-	// Revoking the token ends its sessions.
+	// Revoking the token ends its sessions, and they leave the list.
 	if err := c.RevokeToken(w.ID, info.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.AuthenticateSession(raw); code(err) != model.CodeUnauthorized {
 		t.Fatalf("after token revoke: %v", err)
+	}
+	if ss, _ := c.Sessions(w.ID); len(ss) != 0 {
+		t.Fatalf("a dead session is listed: %+v", ss)
 	}
 
 	tok2, _, _ := c.CreateToken(w.ID, "bob", model.ScopeRead)

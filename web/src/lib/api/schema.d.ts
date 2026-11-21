@@ -788,7 +788,7 @@ export interface paths {
         put?: never;
         /**
          * Mint a token
-         * @description Any scope may mint tokens for itself, at most its own scope; the token acts as you and you own it. An admin may name another `principal` (a service token such as ci-bot), which the admin owns. The raw token is returned once; only its hash is stored.
+         * @description Any scope may mint tokens for itself, at most its own scope; the token acts as you and you own it. An admin may name another `principal` (a service token such as ci-bot), which the admin owns. A token minted with a token (as the bearer, or through a token sign-in) is revoked with it. The raw token is returned once; only its hash is stored.
          *
          *     Requires `read` scope.
          */
@@ -811,7 +811,7 @@ export interface paths {
         post?: never;
         /**
          * Revoke a token
-         * @description One of yours; an admin may revoke any. Takes effect immediately, including open WebSocket streams.
+         * @description One of yours, at most your own scope; an admin may revoke any. Also revokes the tokens minted with it. Takes effect immediately, including open WebSocket streams.
          *
          *     Requires `read` scope.
          */

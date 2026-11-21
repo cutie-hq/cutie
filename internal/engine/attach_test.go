@@ -13,7 +13,7 @@ const testSum = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a0
 func attach(t *testing.T, tn *Tenant, a model.Actor, id, name string) (*AttachResult, error) {
 	t.Helper()
 	return do(t, tn, a, func(tx *Tx) (*AttachResult, error) {
-		return tx.Attach(n(id), AttachInput{Name: name, ContentType: "text/plain", Size: 4, SHA256: testSum})
+		return tx.Attach(n(id), AttachInput{Name: name, ContentType: "text/plain", Size: 4, SHA256: testSum, Object: "o-" + a.Name})
 	})
 }
 
@@ -49,7 +49,7 @@ func TestAttachments(t *testing.T) {
 	}
 	var payload map[string]any
 	_ = json.Unmarshal(last.Events[0].Payload, &payload)
-	if last.Events[0].Type != model.EvAttachmentAdded || payload["sha256"] != testSum || payload["name"] != "log.txt" {
+	if last.Events[0].Type != model.EvAttachmentAdded || payload["sha256"] != testSum || payload["object"] != "o-bob" || payload["name"] != "log.txt" {
 		t.Fatalf("event %s %s", last.Events[0].Type, last.Events[0].Payload)
 	}
 
@@ -59,8 +59,12 @@ func TestAttachments(t *testing.T) {
 		t.Fatalf("read detach: %v", err)
 	}
 	r := must(do(t, tn, bob, func(tx *Tx) (*DeleteResult, error) { return tx.Detach(n(x), a.Attachment) }))
-	if r.Attachment != a.Attachment || !r.Deleted {
+	// It hands back the removed attachment's object to delete, never sent.
+	if r.Attachment != a.Attachment || !r.Deleted || strings.Join(r.Objects, ",") != "o-alice" {
 		t.Fatalf("detach %+v", r)
+	}
+	if b, _ := json.Marshal(r); strings.Contains(string(b), "o-alice") {
+		t.Fatalf("objects on the wire: %s", b)
 	}
 	if got := attachments(t, tn, x); len(got) != 1 || got[0].ID != b.Attachment {
 		t.Fatalf("after detach %+v", got)
@@ -70,6 +74,11 @@ func TestAttachments(t *testing.T) {
 	}
 	if rm := p.batches[len(p.batches)-1].RemovedAttachments; len(rm) != 1 || rm[0] != a.Attachment {
 		t.Fatalf("removed %v", rm)
+	}
+	// Deleting the ticket hands back the objects of all its attachments.
+	must(attach(t, tn, alice, x, "c.txt"))
+	if d := must(del(t, tn, admin, x, ver(1))); strings.Join(d.Objects, ",") != "o-bob,o-alice" {
+		t.Fatalf("ticket delete objects %v", d.Objects)
 	}
 }
 
@@ -86,7 +95,7 @@ func TestAttachLimits(t *testing.T) {
 	}
 	must(do(t, tn, alice, func(tx *Tx) (any, error) {
 		for range MaxAttachments {
-			if _, err := tx.Attach(n(x), AttachInput{Name: "f", ContentType: "text/plain", SHA256: testSum}); err != nil {
+			if _, err := tx.Attach(n(x), AttachInput{Name: "f", ContentType: "text/plain", SHA256: testSum, Object: "o"}); err != nil {
 				return nil, err
 			}
 		}
@@ -103,10 +112,10 @@ func TestAttachRollback(t *testing.T) {
 	x := create(t, tn, CreateInput{Title: "x"})
 	before := snapshotJSON(t, tn)
 	if _, err := do(t, tn, alice, func(tx *Tx) (any, error) {
-		if _, err := tx.Attach(n(x), AttachInput{Name: "a", ContentType: "text/plain", SHA256: testSum}); err != nil {
+		if _, err := tx.Attach(n(x), AttachInput{Name: "a", ContentType: "text/plain", SHA256: testSum, Object: "o"}); err != nil {
 			return nil, err
 		}
-		return tx.Attach(n(x), AttachInput{Name: "a/b", ContentType: "text/plain", SHA256: testSum})
+		return tx.Attach(n(x), AttachInput{Name: "a/b", ContentType: "text/plain", SHA256: testSum, Object: "o"})
 	}); err == nil {
 		t.Fatal("want an error")
 	}
@@ -142,7 +151,7 @@ func TestReplayAttachments(t *testing.T) {
 		t.Fatalf("replay differs:\nlive     %s\nreplayed %s", live, replayed)
 	}
 	got := rp.State().Attachments(n(y))
-	if len(got) != 1 || got[0].ID != keep.Attachment || rp.State().Attachments(n(x)) != nil {
+	if len(got) != 1 || got[0].ID != keep.Attachment || got[0].Object != "o-alice" || rp.State().Attachments(n(x)) != nil {
 		t.Fatalf("replayed attachments %+v", rp.State().Snapshot().Attachments)
 	}
 	if rp.State().nextAttach != drop.Attachment+1 {

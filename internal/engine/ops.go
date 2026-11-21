@@ -129,6 +129,10 @@ type DeleteResult struct {
 	Comment    uint64 `json:"comment,omitempty"`
 	Attachment uint64 `json:"attachment,omitempty"`
 	Deleted    bool   `json:"deleted"`
+	// Objects are the blob store objects the delete orphaned (a removed
+	// attachment's, or a deleted ticket's attachments'). The caller deletes
+	// them once the command has committed; never sent.
+	Objects []string `json:"-"`
 }
 
 // --- id resolution --------------------------------------------------------
@@ -916,12 +920,13 @@ func (tx *Tx) Comment(n uint32, body string) (*CommentResult, error) {
 // --- attachments ----------------------------------------------------------
 
 // AttachInput is an uploaded file's metadata; the bytes are already in the
-// blob store under SHA256.
+// blob store as Object.
 type AttachInput struct {
 	Name        string
 	ContentType string
 	Size        int64
 	SHA256      string
+	Object      string
 }
 
 // CheckAttachmentName validates a file name: 1-255 bytes of UTF-8 with no
@@ -954,7 +959,7 @@ func (tx *Tx) Attach(n uint32, in AttachInput) (*AttachResult, error) {
 	if err := CheckAttachmentName(in.Name); err != nil {
 		return nil, err
 	}
-	if in.ContentType == "" || len(in.ContentType) > 255 || in.Size < 0 || len(in.SHA256) != 64 {
+	if in.ContentType == "" || len(in.ContentType) > 255 || in.Size < 0 || len(in.SHA256) != 64 || in.Object == "" || len(in.Object) > 64 {
 		return nil, model.Invalid("attachment metadata is incomplete")
 	}
 	cur := s.attach[n]
@@ -966,18 +971,19 @@ func (tx *Tx) Attach(n uint32, in AttachInput) (*AttachResult, error) {
 	s.nextAttach++
 	tx.undo = append(tx.undo, func() { s.nextAttach-- })
 	a := model.Attachment{ID: id, Name: in.Name, Size: in.Size, ContentType: in.ContentType,
-		SHA256: in.SHA256, Author: tx.actor.Name, CreatedAt: tx.now}
+		SHA256: in.SHA256, Object: in.Object, Author: tx.actor.Name, CreatedAt: tx.now}
 	tx.setAttachments(n, append(slices.Clip(cur), a))
 	tx.emit(model.EvAttachmentAdded, n, map[string]any{
 		"attachment": id, "name": a.Name, "size": a.Size, "content_type": a.ContentType, "sha256": a.SHA256,
+		"object": a.Object,
 	})
 	tx.atts = append(tx.atts, AttachmentRow{N: n, Attachment: a})
 	return &AttachResult{ID: tx.s.id(n), Attachment: id}, nil
 }
 
-// Detach removes attachment id from ticket n. Any write token may. The
-// blob is left in place: identical files share one, and unreferenced blobs
-// are swept separately.
+// Detach removes attachment id from ticket n. Any write token may. Its
+// stored object is returned in Objects for the caller to delete after the
+// commit; the writer does no blob IO.
 func (tx *Tx) Detach(n uint32, id uint64) (*DeleteResult, error) {
 	s := tx.s
 	if !tx.actor.Can(model.ScopeWrite) {
@@ -994,7 +1000,7 @@ func (tx *Tx) Detach(n uint32, id uint64) (*DeleteResult, error) {
 	tx.setAttachments(n, slices.Concat(cur[:i], cur[i+1:]))
 	tx.delAtts = append(tx.delAtts, id)
 	tx.emit(model.EvAttachmentRemoved, n, map[string]any{"attachment": id})
-	return &DeleteResult{ID: tx.s.id(n), Attachment: id, Deleted: true}, nil
+	return &DeleteResult{ID: tx.s.id(n), Attachment: id, Deleted: true, Objects: objects(cur[i : i+1])}, nil
 }
 
 // --- deletes (admin) -------------------------------------------------------
@@ -1011,7 +1017,9 @@ const OwnCommentHint = "only the comment's author or an admin can delete it"
 // lease, while the ticket has children, or while an open ticket depends on
 // it. Edges into n from the remaining tickets (satisfied dependents, links)
 // are stripped first as ordinary updates, so the log states every change.
-// The ticket's earlier events stay in the log; its id is never reused.
+// The ticket's earlier events stay in the log; its id is never reused. Its
+// attachments' stored objects are returned in Objects for the caller to
+// delete after the commit.
 func (tx *Tx) Delete(n uint32, ifVersion *uint64) (*DeleteResult, error) {
 	s := tx.s
 	if !tx.actor.Can(model.ScopeAdmin) {
@@ -1077,10 +1085,22 @@ func (tx *Tx) Delete(n uint32, ifVersion *uint64) (*DeleteResult, error) {
 		tx.setLease(n, nil)
 		tx.emit(model.EvLeaseReleased, n, map[string]any{"holder": l.Holder, "reason": "deleted"})
 	}
+	objs := objects(s.attach[n])
 	// Emitted before the removal, while the ticket's id still renders.
 	tx.emit(model.EvTicketDeleted, n, map[string]any{"version": old.Version})
 	tx.remove(old)
-	return &DeleteResult{ID: id, Deleted: true}, nil
+	return &DeleteResult{ID: id, Deleted: true, Objects: objs}, nil
+}
+
+// objects lists the stored objects of as, skipping any without one.
+func objects(as []model.Attachment) []string {
+	var out []string
+	for _, a := range as {
+		if a.Object != "" {
+			out = append(out, a.Object)
+		}
+	}
+	return out
 }
 
 // DeleteComment permanently removes comment id from ticket n. Its author

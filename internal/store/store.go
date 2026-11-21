@@ -290,7 +290,7 @@ func (db *DB) prepare() error {
 	db.insComment = p(`INSERT INTO comments(id, n, author, body, seq, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
 	db.delComment = p(`DELETE FROM comments WHERE id = ?`)
 	db.delTicketComments = p(`DELETE FROM comments WHERE n = ?`)
-	db.insAttachment = p(`INSERT INTO attachments(id, n, name, size, content_type, sha256, author, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+	db.insAttachment = p(`INSERT INTO attachments(id, n, name, size, content_type, sha256, object, author, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	db.delAttachment = p(`DELETE FROM attachments WHERE id = ?`)
 	db.delTicketAttachments = p(`DELETE FROM attachments WHERE n = ?`)
 	db.upIdem = p(`INSERT OR REPLACE INTO idempotency(key, body, at) VALUES (?, ?, ?)`)
@@ -430,7 +430,7 @@ func (db *DB) Commit(ctx context.Context, b *engine.Batch) error {
 	if len(b.Attachments) > 0 {
 		s := st(db.insAttachment)
 		for _, a := range b.Attachments {
-			if _, err := s.Exec(a.ID, a.N, a.Name, a.Size, a.ContentType, a.SHA256, a.Author, a.CreatedAt.UnixNano()); err != nil {
+			if _, err := s.Exec(a.ID, a.N, a.Name, a.Size, a.ContentType, a.SHA256, a.Object, a.Author, a.CreatedAt.UnixNano()); err != nil {
 				return fmt.Errorf("attachment %d: %w", a.ID, err)
 			}
 		}
@@ -564,14 +564,14 @@ func (db *DB) Load() (*engine.Snapshot, []engine.IdemRecord, error) {
 	// Ids are never reused; the kv counter is written with every batch that
 	// adds one, and max(id) guards a store written before it existed.
 	snap.NextAttachmentID, _ = strconv.ParseUint(kv["next_attachment_id"], 10, 64)
-	if rows, err = db.w.Query(`SELECT id, n, name, size, content_type, sha256, author, created_at FROM attachments ORDER BY id`); err != nil {
+	if rows, err = db.w.Query(`SELECT id, n, name, size, content_type, sha256, object, author, created_at FROM attachments ORDER BY id`); err != nil {
 		return nil, nil, err
 	}
 	for rows.Next() {
 		var n uint32
 		var a model.Attachment
 		var ca int64
-		if err := rows.Scan(&a.ID, &n, &a.Name, &a.Size, &a.ContentType, &a.SHA256, &a.Author, &ca); err != nil {
+		if err := rows.Scan(&a.ID, &n, &a.Name, &a.Size, &a.ContentType, &a.SHA256, &a.Object, &a.Author, &ca); err != nil {
 			rows.Close()
 			return nil, nil, err
 		}

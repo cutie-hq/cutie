@@ -4,6 +4,7 @@ package engine
 
 import (
 	"container/heap"
+	"encoding/json"
 	"sort"
 	"strings"
 
@@ -40,6 +41,34 @@ type Snapshot struct {
 	// never reused.
 	Attachments      map[uint32][]model.Attachment `json:",omitempty"`
 	NextAttachmentID uint64
+}
+
+// MarshalJSON is the form `qt admin verify` and the store tests compare a
+// loaded snapshot against a replayed one in. It is never sent on the wire,
+// so it keeps each attachment's stored object, which model.Attachment
+// leaves out of its JSON: a projection whose object differs from the
+// event log fails the comparison.
+func (s *Snapshot) MarshalJSON() ([]byte, error) {
+	type plain Snapshot
+	type attachment struct {
+		model.Attachment
+		Object string `json:"object"` // shadows the embedded json:"-" field
+	}
+	out := struct {
+		*plain
+		Attachments map[uint32][]attachment `json:",omitempty"`
+	}{plain: (*plain)(s)}
+	if len(s.Attachments) > 0 {
+		out.Attachments = make(map[uint32][]attachment, len(s.Attachments))
+		for n, as := range s.Attachments {
+			list := make([]attachment, len(as))
+			for i, a := range as {
+				list[i] = attachment{a, a.Object}
+			}
+			out.Attachments[n] = list
+		}
+	}
+	return json.Marshal(out)
 }
 
 // CommentOwner is a live comment's ticket and author (the principal that

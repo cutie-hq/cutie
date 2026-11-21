@@ -254,7 +254,7 @@ func TestMCPLocalSocket(t *testing.T) {
 	// No URL can reach the socket: the attachment tools return a command,
 	// for a ticket (and attachment) that exists, as the session's actor.
 	if _, err := svc.Write(ctx, model.Actor{Workspace: "local", Name: "impl-1", Scope: model.ScopeWrite}, model.ScopeWrite, "", func(tx *engine.Tx) (any, error) {
-		return tx.Attach(1, engine.AttachInput{Name: "a.log", ContentType: "text/plain", Size: 1, SHA256: strings.Repeat("0", 64)})
+		return tx.Attach(1, engine.AttachInput{Name: "a.log", ContentType: "text/plain", Size: 1, SHA256: strings.Repeat("0", 64), Object: "o"})
 	}); err != nil {
 		t.Fatal(err)
 	}

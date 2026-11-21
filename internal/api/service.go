@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -34,13 +35,36 @@ func (s *Service) handle(ctx context.Context, a model.Actor, need model.Scope) (
 	return s.Reg.Get(ctx, a.Workspace)
 }
 
-// Write runs fn as a durable command with optional idempotency key.
+// Write runs fn as a durable command with optional idempotency key. A
+// delete that orphaned stored objects (an attachment's, a ticket's
+// attachments') has them deleted here, once it has committed.
 func (s *Service) Write(ctx context.Context, a model.Actor, need model.Scope, idem string, fn func(tx *engine.Tx) (any, error)) (engine.Result, error) {
 	h, err := s.handle(ctx, a, need)
 	if err != nil {
 		return engine.Result{}, err
 	}
-	return h.Tenant.Do(ctx, a, idem, fn)
+	res, err := h.Tenant.Do(ctx, a, idem, fn)
+	if d, ok := res.Value.(*engine.DeleteResult); ok && err == nil && len(d.Objects) > 0 {
+		s.deleteObjects(ctx, a.Workspace, d.Objects)
+	}
+	return res, err
+}
+
+// deleteObjects removes stored objects nothing references any more. It
+// runs in the request, after the event that dropped the reference has
+// committed and never in the Tenant writer: event first, delete second, so
+// a crash in between leaves a stray object, never a dangling reference. A
+// client hanging up doesn't stop it, and a failure only leaves a stray.
+func (s *Service) deleteObjects(ctx context.Context, ws string, objects []string) {
+	if s.Blobs == nil {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	for _, o := range objects {
+		if err := s.Blobs.Delete(ctx, ws, o); err != nil {
+			slog.Warn("attachment object left in the blob store", "workspace", ws, "object", o, "err", err)
+		}
+	}
 }
 
 // Read runs fn under the workspace read lock.

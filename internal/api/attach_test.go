@@ -7,16 +7,18 @@ import (
 	"io/fs"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/brendanstennett/quick-ticket/internal/api"
 	"github.com/brendanstennett/quick-ticket/internal/blob"
+	"github.com/brendanstennett/quick-ticket/internal/engine"
 	"github.com/brendanstennett/quick-ticket/internal/model"
 )
 
-// blobFiles counts the complete blobs the workspace holds (not .tmp-*).
+// blobFiles counts the complete objects the workspace holds (not .tmp-*).
 func (e *env) blobFiles() int {
 	e.t.Helper()
 	n := 0
@@ -48,8 +50,8 @@ func TestAttachmentHTTP(t *testing.T) {
 	if r := e.do(e.agent, "PUT", "/v1/tickets/T-1/attachments?name=c", "abc", "Content-Type", "png"); r.code != 201 {
 		t.Fatalf("token-typed upload: %d %s", r.code, r.raw)
 	}
-	if e.blobFiles() != 2 { // a.log and b share their bytes
-		t.Fatalf("blobs = %d, want 2", e.blobFiles())
+	if e.blobFiles() != 4 { // a.log and b hold the same bytes, in two objects
+		t.Fatalf("blobs = %d, want 4", e.blobFiles())
 	}
 	r = e.do(e.read, "GET", "/v1/tickets/T-1?fields=attachments", nil)
 	atts, _ := r.body["attachments"].([]any)
@@ -116,33 +118,119 @@ func TestAttachmentHTTP(t *testing.T) {
 	if r1.raw != r2.raw || r2.header.Get("Idempotent-Replay") != "true" {
 		t.Fatalf("idempotent upload: %s / %s %v", r1.raw, r2.raw, r2.header)
 	}
+	// The replay's bytes were stored again, then deleted: six attachments,
+	// six objects.
+	if e.blobFiles() != 6 {
+		t.Fatalf("blobs after replayed upload = %d, want 6", e.blobFiles())
+	}
 
-	// Remove: metadata only; the blob stays (GC is separate).
-	before := e.blobFiles()
+	// Remove deletes the attachment's object, and only its own: b (3) keeps
+	// the bytes it shared with a.log (2).
 	if r := e.do(e.agent, "DELETE", "/v1/tickets/T-1/attachments/1", nil); r.code != 200 || r.body["attachment"] != float64(1) || r.body["deleted"] != true {
 		t.Fatalf("remove: %d %s", r.code, r.raw)
 	}
-	if e.blobFiles() != before {
-		t.Fatal("remove deleted the blob")
+	if r := e.do(e.agent, "DELETE", "/v1/tickets/T-1/attachments/2", nil); r.code != 200 {
+		t.Fatalf("remove: %d %s", r.code, r.raw)
+	}
+	if e.blobFiles() != 4 {
+		t.Fatalf("blobs after removing two = %d, want 4", e.blobFiles())
 	}
 	if r := e.do(e.read, "GET", "/v1/tickets/T-1/attachments/1", nil); r.code != 404 {
 		t.Fatalf("removed download: %d", r.code)
 	}
+	if r := e.do(e.read, "GET", "/v1/tickets/T-1/attachments/3", nil); r.code != 200 || r.raw != "abc" {
+		t.Fatalf("same bytes after the other's removal: %d %q", r.code, r.raw)
+	}
 	r = e.do(e.read, "GET", "/v1/changes?since=0&types=attachment.added,attachment.removed", nil)
-	if evs, _ := r.body["events"].([]any); len(evs) != 7 {
+	if evs, _ := r.body["events"].([]any); len(evs) != 8 {
 		t.Fatalf("attachment events: %s", r.raw)
+	}
+}
+
+// eventFirst fails the test if an object is deleted while a live
+// attachment still references it: the delete must follow the commit.
+type eventFirst struct {
+	blob.Store
+	e       *env
+	deleted []string
+}
+
+func (s *eventFirst) Delete(ctx context.Context, ws, object string) error {
+	a, _ := s.e.svc.Ctl.Authenticate(s.e.read)
+	_, _ = s.e.svc.Read(ctx, a, func(st *engine.State) (any, error) {
+		for _, as := range st.Snapshot().Attachments {
+			for _, att := range as {
+				if att.Object == object {
+					s.e.t.Errorf("object of live attachment %d deleted", att.ID)
+				}
+			}
+		}
+		return nil, nil
+	})
+	s.deleted = append(s.deleted, object)
+	return s.Store.Delete(ctx, ws, object)
+}
+
+// Removing an attachment or deleting its ticket deletes the stored
+// objects once the event has committed; a replay deletes nothing more, and
+// an upload the engine refuses leaves no object behind.
+func TestAttachmentObjects(t *testing.T) {
+	e := newEnv(t)
+	st := &eventFirst{Store: e.svc.Blobs, e: e}
+	e.svc.Blobs = st
+	e.do(e.agent, "POST", "/v1/tickets", map[string]any{"title": "x"})
+	e.do(e.agent, "PUT", "/v1/tickets/T-1/attachments?name=a", "same")
+	e.do(e.agent, "PUT", "/v1/tickets/T-1/attachments?name=b", "same")
+	if r := e.do(e.agent, "DELETE", "/v1/tickets/T-1/attachments/1", nil, "Idempotency-Key", "rm1"); r.code != 200 {
+		t.Fatalf("remove: %d %s", r.code, r.raw)
+	}
+	if r := e.do(e.agent, "DELETE", "/v1/tickets/T-1/attachments/1", nil, "Idempotency-Key", "rm1"); r.header.Get("Idempotent-Replay") != "true" {
+		t.Fatalf("replayed remove: %d %s", r.code, r.raw)
+	}
+	if len(st.deleted) != 1 || e.blobFiles() != 1 {
+		t.Fatalf("after remove: deleted %v, %d objects", st.deleted, e.blobFiles())
+	}
+
+	// Deleting the ticket deletes the objects of all its attachments.
+	e.do(e.agent, "PUT", "/v1/tickets/T-1/attachments?name=c", "more")
+	if r := e.do(e.admin, "DELETE", "/v1/tickets/T-1?if_version=1", nil); r.code != 200 {
+		t.Fatalf("delete ticket: %d %s", r.code, r.raw)
+	}
+	if len(st.deleted) != 3 || e.blobFiles() != 0 {
+		t.Fatalf("after ticket delete: deleted %v, %d objects", st.deleted, e.blobFiles())
+	}
+
+	// An upload past the per-ticket cap is refused after its bytes are
+	// stored; they are deleted again.
+	e.do(e.agent, "POST", "/v1/tickets", map[string]any{"title": "full"})
+	agent, _ := e.svc.Ctl.Authenticate(e.agent)
+	if _, err := e.svc.Write(t.Context(), agent, model.ScopeWrite, "", func(tx *engine.Tx) (any, error) {
+		for i := range engine.MaxAttachments {
+			if _, err := tx.Attach(2, engine.AttachInput{Name: "f", ContentType: "text/plain", SHA256: strings.Repeat("0", 64), Object: "x" + strconv.Itoa(i)}); err != nil {
+				return nil, err
+			}
+		}
+		return nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.do(e.agent, "PUT", "/v1/tickets/T-2/attachments?name=over", "bytes"); r.code != 400 {
+		t.Fatalf("upload past the cap: %d %s", r.code, r.raw)
+	}
+	if e.blobFiles() != 0 {
+		t.Fatalf("refused upload left %d objects", e.blobFiles())
 	}
 }
 
 // streamOnly hides Seek from what Get returns, as S3's GetObject body does.
 type streamOnly struct{ blob.Store }
 
-func (s streamOnly) Get(ctx context.Context, ws, sum string) (io.ReadCloser, blob.Info, error) {
-	rc, info, err := s.Store.Get(ctx, ws, sum)
+func (s streamOnly) Get(ctx context.Context, ws, object string) (io.ReadCloser, int64, error) {
+	rc, size, err := s.Store.Get(ctx, ws, object)
 	if err != nil {
-		return nil, info, err
+		return nil, size, err
 	}
-	return struct{ io.ReadCloser }{rc}, info, nil
+	return struct{ io.ReadCloser }{rc}, size, nil
 }
 
 // A blob that can't seek is streamed whole (no Range) with the same
@@ -225,6 +313,9 @@ func TestSignedURLs(t *testing.T) {
 	r2 := e.do("", "PUT", path(up), "two")
 	if r1.code != 201 || r1.raw != r2.raw || r2.header.Get("Idempotent-Replay") != "true" {
 		t.Fatalf("signed uploads: %d %s / %d %s", r1.code, r1.raw, r2.code, r2.raw)
+	}
+	if e.blobFiles() != 1 { // the repeat's bytes are deleted again
+		t.Fatalf("blobs after a repeated signed upload = %d, want 1", e.blobFiles())
 	}
 	r := e.do(e.read, "GET", "/v1/tickets/T-1?fields=attachments", nil)
 	if atts, _ := r.body["attachments"].([]any); len(atts) != 1 || atts[0].(map[string]any)["author"] != "agent-1" ||

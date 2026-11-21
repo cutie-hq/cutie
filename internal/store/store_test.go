@@ -526,7 +526,7 @@ func TestAttachmentRoundTrip(t *testing.T) {
 		return num(r.Value.(*engine.WriteResult).ID)
 	}
 	att := func(tx *engine.Tx, n uint32, name string) (*engine.AttachResult, error) {
-		return tx.Attach(n, engine.AttachInput{Name: name, ContentType: "image/png", Size: 7, SHA256: sum})
+		return tx.Attach(n, engine.AttachInput{Name: name, ContentType: "image/png", Size: 7, SHA256: sum, Object: "o-" + name})
 	}
 	x, y := create("x"), create("y")
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return att(tx, x, "gone.png") })
@@ -556,7 +556,7 @@ func TestAttachmentRoundTrip(t *testing.T) {
 	if before != after {
 		t.Fatalf("reload mismatch:\n%s\n%s", before, after)
 	}
-	if len(kept) != 1 || kept[0].Name != "kept.png" || kept[0].Author != alice.Name || kept[0].CreatedAt.IsZero() {
+	if len(kept) != 1 || kept[0].Name != "kept.png" || kept[0].Object != "o-kept.png" || kept[0].Author != alice.Name || kept[0].CreatedAt.IsZero() {
 		t.Fatalf("kept %+v", kept)
 	}
 	var rows int
@@ -574,5 +574,38 @@ func TestAttachmentRoundTrip(t *testing.T) {
 	r := do(t, tn, "", func(tx *engine.Tx) (any, error) { return att(tx, y, "next.png") })
 	if id := r.Value.(*engine.AttachResult).Attachment; id != last+1 {
 		t.Fatalf("attachment id after reload = %d, want %d", id, last+1)
+	}
+}
+
+// The stored object is not on the wire, but the snapshot comparison (the
+// one qt admin verify makes) still sees a projection whose object differs
+// from the event log.
+func TestAttachmentObjectCompared(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "w.db")
+	db, tn := open(t, path)
+	project(t, tn, "T", "Main")
+	r := do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Create(&engine.CreateInput{Title: "x"}) })
+	n := num(r.Value.(*engine.WriteResult).ID)
+	do(t, tn, "", func(tx *engine.Tx) (any, error) {
+		return tx.Attach(n, engine.AttachInput{Name: "a.png", ContentType: "image/png", Size: 1, SHA256: strings.Repeat("0", 64), Object: "o-a"})
+	})
+	tn.Close()
+	if _, err := db.w.Exec(`UPDATE attachments SET object = 'o-tampered'`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	db, tn = open(t, path)
+	defer db.Close()
+	defer tn.Close()
+	var loaded string
+	_ = tn.Read(func(s *engine.State) error { loaded = snapJSON(t, s); return nil })
+	rp := engine.NewReplayer()
+	if err := db.AllEvents(context.Background(), rp.Apply); err != nil {
+		t.Fatal(err)
+	}
+	replayed := snapJSON(t, rp.State())
+	if loaded == replayed || !strings.Contains(loaded, `"object":"o-tampered"`) || !strings.Contains(replayed, `"object":"o-a"`) {
+		t.Fatalf("tampered object not seen:\nloaded   %s\nreplayed %s", loaded, replayed)
 	}
 }

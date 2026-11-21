@@ -45,6 +45,7 @@ type evPayload struct {
 	Size        int64  `json:"size"`
 	ContentType string `json:"content_type"`
 	SHA256      string `json:"sha256"`
+	Object      string `json:"object"`
 
 	Statuses      []model.Status `json:"statuses"`
 	StrictLabels  *bool          `json:"strict_labels"`
@@ -154,7 +155,7 @@ func (r *Replayer) Apply(e model.Event) error {
 			return fmt.Errorf("event %d: attachment on missing ticket %d", e.Seq, n)
 		}
 		a := model.Attachment{ID: p.Attachment, Size: p.Size, ContentType: p.ContentType, SHA256: p.SHA256,
-			Author: e.Actor, CreatedAt: e.TS}
+			Object: p.Object, Author: e.Actor, CreatedAt: e.TS}
 		if p.Name != nil {
 			a.Name = *p.Name
 		}

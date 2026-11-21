@@ -11,13 +11,13 @@ import (
 	"path/filepath"
 )
 
-// FS is the filesystem Store: <root>/<ws>/<sum[:2]>/<sum[2:]>.
+// FS is the filesystem Store: <root>/<ws>/<object[:2]>/<object[2:]>.
 //
 // A Put streams into a temp file (.tmp-*) in <root>/<ws>, fsyncs it, and
-// renames it into place, so a hash path only ever holds complete bytes; a
-// crash mid-Put leaves a .tmp-* file and nothing else. Everything is
-// fsynced whatever the server's --sync mode, because the event that
-// references a blob is committed after it.
+// renames it to a new object name, so an object path only ever holds
+// complete bytes; a crash mid-Put leaves a .tmp-* file and nothing else.
+// Everything is fsynced whatever the server's --sync mode, because the
+// event that references an object is committed after it.
 type FS struct {
 	root string
 }
@@ -32,18 +32,22 @@ func NewFS(root string) (*FS, error) {
 	return &FS{root: root}, nil
 }
 
-func (s *FS) path(ws, sum string) (string, error) {
+func (s *FS) path(ws, object string) (string, error) {
 	if err := checkWS(ws); err != nil {
 		return "", err
 	}
-	if err := checkSum(sum); err != nil {
+	if err := checkObject(object); err != nil {
 		return "", err
 	}
-	return filepath.Join(s.root, ws, sum[:2], sum[2:]), nil
+	return filepath.Join(s.root, ws, object[:2], object[2:]), nil
 }
 
 func (s *FS) Put(ctx context.Context, ws string, r io.Reader) (Info, error) {
 	if err := checkWS(ws); err != nil {
+		return Info{}, err
+	}
+	object, err := newObject()
+	if err != nil {
 		return Info{}, err
 	}
 	wsDir := filepath.Join(s.root, ws)
@@ -74,51 +78,43 @@ func (s *FS) Put(ctx context.Context, ws string, r io.Reader) (Info, error) {
 	if err := f.Close(); err != nil {
 		return Info{}, err
 	}
-	info := Info{SHA256: hex.EncodeToString(h.Sum(nil)), Size: n}
-	final := filepath.Join(wsDir, info.SHA256[:2], info.SHA256[2:])
-	if _, err := os.Lstat(final); err == nil {
-		os.Remove(tmp) // already stored: dedupe
-		done = true
-		// The Put that stored it may not have synced its rename yet.
-		return info, syncDir(filepath.Dir(final))
-	}
 	if err := ctx.Err(); err != nil {
 		return Info{}, err
 	}
-	shard := filepath.Dir(final)
+	shard := filepath.Join(wsDir, object[:2])
 	if err := mkdirSynced(shard); err != nil {
 		return Info{}, err
 	}
-	if err := os.Rename(tmp, final); err != nil {
+	if err := os.Rename(tmp, filepath.Join(shard, object[2:])); err != nil {
 		return Info{}, err
 	}
 	done = true
-	return info, syncDir(shard)
+	return Info{Object: object, SHA256: hex.EncodeToString(h.Sum(nil)), Size: n}, syncDir(shard)
 }
 
-func (s *FS) Get(_ context.Context, ws, sum string) (io.ReadCloser, Info, error) {
-	p, err := s.path(ws, sum)
+func (s *FS) Get(_ context.Context, ws, object string) (io.ReadCloser, int64, error) {
+	p, err := s.path(ws, object)
 	if err != nil {
-		return nil, Info{}, err
+		return nil, 0, err
 	}
 	f, err := os.Open(p)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, Info{}, ErrNotFound
+		return nil, 0, ErrNotFound
 	}
 	if err != nil {
-		return nil, Info{}, err
+		return nil, 0, err
 	}
 	st, err := f.Stat()
 	if err != nil {
 		f.Close()
-		return nil, Info{}, err
+		return nil, 0, err
 	}
 	// The *os.File is an io.ReadSeeker too (for http.ServeContent).
-	return f, Info{SHA256: sum, Size: st.Size()}, nil
+	return f, st.Size(), nil
 }
 
-func (s *FS) Delete(_ context.Context, ws, sum string) error {
-	p, err := s.path(ws, sum)
+func (s *FS) Delete(_ context.Context, ws, object string) error {
+	p, err := s.path(ws, object)
 	if err != nil {
 		return err
 	}
@@ -130,8 +126,8 @@ func (s *FS) Delete(_ context.Context, ws, sum string) error {
 	return nil
 }
 
-func (s *FS) Exists(_ context.Context, ws, sum string) (bool, error) {
-	p, err := s.path(ws, sum)
+func (s *FS) Exists(_ context.Context, ws, object string) (bool, error) {
+	p, err := s.path(ws, object)
 	if err != nil {
 		return false, err
 	}

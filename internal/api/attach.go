@@ -78,10 +78,10 @@ func attachmentType(header, name string) string {
 	return "application/octet-stream"
 }
 
-// Upload streams body into the blob store and records it on ticket id.
-// The blob is written first and the event second, so a crash leaves an
-// orphan blob, never an attachment without bytes. size is the declared
-// length (-1 if unknown).
+// Upload streams body into a new blob store object and records it on
+// ticket id. The object is written first and the event second, so a crash
+// leaves a stray object, never an attachment without bytes. size is the
+// declared length (-1 if unknown).
 func (s *Service) Upload(ctx context.Context, a model.Actor, id, name, ctype string, body io.Reader, size int64, idem string) (engine.Result, error) {
 	h, err := s.handle(ctx, a, model.ScopeWrite)
 	if err != nil {
@@ -110,25 +110,34 @@ func (s *Service) Upload(ctx context.Context, a model.Actor, id, name, ctype str
 	case err != nil:
 		return engine.Result{}, err
 	}
-	in := engine.AttachInput{Name: name, ContentType: ctype, Size: info.Size, SHA256: info.SHA256}
-	return h.Tenant.Do(ctx, a, idem, func(tx *engine.Tx) (any, error) {
+	in := engine.AttachInput{Name: name, ContentType: ctype, Size: info.Size, SHA256: info.SHA256, Object: info.Object}
+	res, err := h.Tenant.Do(ctx, a, idem, func(tx *engine.Tx) (any, error) {
 		n, err := tx.Resolve(id)
 		if err != nil {
 			return nil, err
 		}
 		return tx.Attach(n, in)
 	})
+	// The object is certainly unreferenced when the key replayed an earlier
+	// upload (a repeated signed URL) or the command refused it (a
+	// *model.Error, rolled back: the per-ticket cap, a deleted ticket). A
+	// cancelled or closed tenant may still commit it, so it stays then.
+	var me *model.Error
+	if res.Replay != nil || errors.As(err, &me) {
+		s.deleteObjects(ctx, a.Workspace, []string{info.Object})
+	}
+	return res, err
 }
 
 // OpenAttachment opens attachment att on ticket id for reading. The caller
 // closes the reader.
-func (s *Service) OpenAttachment(ctx context.Context, a model.Actor, id string, att uint64) (io.ReadCloser, blob.Info, model.Attachment, error) {
+func (s *Service) OpenAttachment(ctx context.Context, a model.Actor, id string, att uint64) (io.ReadCloser, int64, model.Attachment, error) {
 	h, err := s.handle(ctx, a, model.ScopeRead)
 	if err != nil {
-		return nil, blob.Info{}, model.Attachment{}, err
+		return nil, 0, model.Attachment{}, err
 	}
 	if s.Blobs == nil {
-		return nil, blob.Info{}, model.Attachment{}, model.Errf(model.CodeUnavailable, "attachments are not configured on this server")
+		return nil, 0, model.Attachment{}, model.Errf(model.CodeUnavailable, "attachments are not configured on this server")
 	}
 	var m model.Attachment
 	if err := h.Tenant.Read(func(st *engine.State) error {
@@ -142,16 +151,16 @@ func (s *Service) OpenAttachment(ctx context.Context, a model.Actor, id string, 
 		}
 		return nil
 	}); err != nil {
-		return nil, blob.Info{}, model.Attachment{}, err
+		return nil, 0, model.Attachment{}, err
 	}
-	rc, info, err := s.Blobs.Get(ctx, a.Workspace, m.SHA256)
-	if errors.Is(err, blob.ErrNotFound) {
-		return nil, blob.Info{}, model.Attachment{}, model.NotFound("attachment %d's file is missing from the blob store", att)
+	rc, size, err := s.Blobs.Get(ctx, a.Workspace, m.Object)
+	if errors.Is(err, blob.ErrNotFound) || errors.Is(err, blob.ErrInvalid) {
+		return nil, 0, model.Attachment{}, model.NotFound("attachment %d's file is missing from the blob store", att)
 	}
 	if err != nil {
-		return nil, blob.Info{}, model.Attachment{}, err
+		return nil, 0, model.Attachment{}, err
 	}
-	return rc, info, m, nil
+	return rc, size, m, nil
 }
 
 // serveBlob is the one place that decides how an attachment's bytes reach
@@ -162,7 +171,7 @@ func (s *Service) OpenAttachment(ctx context.Context, a model.Actor, id string, 
 // The headers keep an uploaded file from running on this origin: it is
 // always a download (Content-Disposition: attachment), never sniffed into
 // another type, and sandboxed if a browser renders it anyway.
-func serveBlob(w http.ResponseWriter, r *http.Request, rc io.ReadCloser, info blob.Info, a model.Attachment) {
+func serveBlob(w http.ResponseWriter, r *http.Request, rc io.ReadCloser, size int64, a model.Attachment) {
 	defer rc.Close()
 	hd := w.Header()
 	hd.Set("Content-Type", a.ContentType)
@@ -170,16 +179,16 @@ func serveBlob(w http.ResponseWriter, r *http.Request, rc io.ReadCloser, info bl
 	hd.Set("X-Content-Type-Options", "nosniff")
 	hd.Set("Content-Security-Policy", "sandbox; default-src 'none'")
 	hd.Set("Cache-Control", "private, max-age=31536000, immutable")
-	hd.Set("ETag", `"`+info.SHA256+`"`)
+	hd.Set("ETag", `"`+a.SHA256+`"`)
 	if rs, ok := rc.(io.ReadSeeker); ok {
 		http.ServeContent(w, r, "", a.CreatedAt, rs)
 		return
 	}
-	if match := r.Header.Get("If-None-Match"); match != "" && strings.Contains(match, `"`+info.SHA256+`"`) {
+	if match := r.Header.Get("If-None-Match"); match != "" && strings.Contains(match, `"`+a.SHA256+`"`) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	hd.Set("Content-Length", strconv.FormatInt(info.Size, 10))
+	hd.Set("Content-Length", strconv.FormatInt(size, 10))
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {
 		_, _ = io.Copy(w, rc)
@@ -362,11 +371,11 @@ func (s *Server) downloadAttachment(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
-	rc, info, a, err := s.Svc.OpenAttachment(r.Context(), actor(r), r.PathValue("id"), att)
+	rc, size, a, err := s.Svc.OpenAttachment(r.Context(), actor(r), r.PathValue("id"), att)
 	if err != nil {
 		return err
 	}
-	serveBlob(w, r, rc, info, a)
+	serveBlob(w, r, rc, size, a)
 	return nil
 }
 
@@ -415,10 +424,10 @@ func (s *Server) signedDownload(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	a := model.Actor{Workspace: c.W, Name: c.P, Scope: model.ScopeRead}
-	rc, info, m, err := s.Svc.OpenAttachment(r.Context(), a, c.T, c.A)
+	rc, size, m, err := s.Svc.OpenAttachment(r.Context(), a, c.T, c.A)
 	if err != nil {
 		return err
 	}
-	serveBlob(w, r, rc, info, m)
+	serveBlob(w, r, rc, size, m)
 	return nil
 }

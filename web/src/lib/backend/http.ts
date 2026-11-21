@@ -16,6 +16,16 @@ import {
 	type TicketPatch
 } from '$lib/types';
 import type {
+	AuthMethods,
+	IdentitiesResponse,
+	Identity,
+	IdentityRequest,
+	SessionInfo,
+	SessionsResponse,
+	TokenCreated,
+	TokenInfo,
+	TokenRequest,
+	TokensResponse,
 	AttachResult,
 	CommentRequest,
 	CommentResult,
@@ -584,6 +594,38 @@ export class HttpBackend implements Backend {
 		return this.projects;
 	}
 
+	async tokens(all: boolean): Promise<TokenInfo[]> {
+		return (await this.req<TokensResponse>('GET', all ? '/v1/tokens?all=true' : '/v1/tokens')).tokens;
+	}
+
+	async mintToken(body: TokenRequest): Promise<TokenCreated> {
+		return this.req<TokenCreated, TokenRequest>('POST', '/v1/tokens', body);
+	}
+
+	async revokeToken(id: string) {
+		await this.req<void>('DELETE', `/v1/tokens/${encodeURIComponent(id)}`);
+	}
+
+	async identities(): Promise<Identity[]> {
+		return (await this.req<IdentitiesResponse>('GET', '/v1/identities')).identities;
+	}
+
+	async invite(body: IdentityRequest): Promise<Identity> {
+		return this.req<Identity, IdentityRequest>('POST', '/v1/identities', body);
+	}
+
+	async removeIdentity(id: string) {
+		await this.req<void>('DELETE', `/v1/identities/${encodeURIComponent(id)}`);
+	}
+
+	async sessions(): Promise<SessionInfo[]> {
+		return (await this.req<SessionsResponse>('GET', '/v1/sessions')).sessions;
+	}
+
+	async revokeSession(id: string) {
+		await this.req<void>('DELETE', `/v1/sessions/${encodeURIComponent(id)}`);
+	}
+
 	async signOut() {
 		await this.req<void>('DELETE', '/v1/session');
 	}
@@ -618,7 +660,12 @@ async function req<Res, Body = never>(method: string, path: string, body?: Body,
 	return data as Res;
 }
 
-/** Exchange a token for the session cookie. */
+/** Sign in with a token: the server starts a session and sets its cookie. */
 export async function signIn(token: string): Promise<Me> {
 	return req<Me, SessionRequest>('POST', '/v1/session', { token });
+}
+
+/** What the sign-in page can offer besides a token. */
+export async function authMethods(): Promise<AuthMethods> {
+	return req<AuthMethods>('GET', '/v1/auth/methods');
 }

@@ -10,6 +10,9 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Pin from '@lucide/svelte/icons/pin';
 	import { pins } from '$lib/pins.svelte';
+	import Tokens from '$lib/components/settings/Tokens.svelte';
+	import People from '$lib/components/settings/People.svelte';
+	import Sessions from '$lib/components/settings/Sessions.svelte';
 
 	const clone = () => board.ordered.map((s) => ({ ...s }));
 	let rows = $state<Status[]>(clone());
@@ -313,6 +316,12 @@
 				{/each}
 			</ul>
 		</section>
+
+		<Tokens />
+		{#if board.isAdmin}
+			<People />
+			<Sessions />
+		{/if}
 
 		<section id="about" class="mt-4 rounded-lg border border-hairline bg-surface">
 			<header class="border-b border-hairline px-5 py-4">

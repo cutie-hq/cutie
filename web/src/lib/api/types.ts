@@ -46,6 +46,19 @@ export type StatusInput = S['StatusInput'];
 export type StatusesRequest = S['StatusesRequest'];
 export type StatusesResponse = S['StatusesResponse'];
 export type SessionRequest = S['SessionRequest'];
+/** GET /v1/auth/methods: what the sign-in page can offer besides a token. */
+export type AuthMethods = S['AuthMethods'];
+
+// Access: tokens, invited people, browser sessions
+export type TokenInfo = S['TokenInfo'];
+export type TokenRequest = S['TokenRequest'];
+export type TokenCreated = S['TokenCreated'];
+export type TokensResponse = S['TokensResponse'];
+export type Identity = S['Identity'];
+export type IdentityRequest = S['IdentityRequest'];
+export type IdentitiesResponse = S['IdentitiesResponse'];
+export type SessionInfo = S['SessionInfo'];
+export type SessionsResponse = S['SessionsResponse'];
 /** GET /v1/vocabulary: statuses, labels and settings (incl. ready_status) read together. */
 export type Vocabulary = S['Vocabulary'];
 export type ErrorEnvelope = S['ErrorEnvelope'];

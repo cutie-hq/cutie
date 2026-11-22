@@ -1655,8 +1655,8 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
 login` does: qt runs its own device authorization grant (RFC 8628's shape,
 provider-agnostic), and approval happens in the web UI under a T-114
 session. Code: `internal/control/device.go`, `internal/api/device.go`,
-`cmd/qt/device.go` (`deviceLogin`, which T-116's `qt mcp setup` is to
-reuse), and
+`cmd/qt/device.go` (`deviceLogin`, which T-116's `qt mcp setup` reuses
+through `qt auth login`), and
 `web/src/routes/device`.
 
 - **Flow.**
@@ -1734,6 +1734,52 @@ reuse), and
   - The smoke suite runs the browser step through the fake provider:
     signed out → provider → `/device` → Approve → the poll's token is the
     SSO user's, write.
+
+### One-command MCP setup (T-116)
+
+`qt mcp setup [claude|opencode]...` (`cmd/qt/mcpsetup.go`) connects an
+agent harness that runs a command. It signs in first by running `qt auth
+login` itself (device login, client `qt-cli`, so the CLI and MCP share one
+token), unless a local board, `QT_URL`+`QT_TOKEN` or a login the server
+accepts (`/v1/me`) makes that unnecessary. Then it registers a
+`quick-ticket` server running `qt mcp`.
+
+- **User level by default.** `qt mcp` resolves the board per directory, so
+  one user entry serves every repo, including new worktrees, which get no
+  untracked project config. `--project` writes the repo's entry (at `git
+  rev-parse --show-toplevel`) under the **same name**, since a different
+  name would load both and duplicate every tool. Claude Code's precedence
+  is local > project > user, and OpenCode's project config overrides the
+  global one. Verified with Claude Code 2.1.330 and OpenCode 2.3.2: one
+  `quick-ticket`, the project's. Claude's `mcp list` adds a "conflicting
+  scopes" diagnostic (aimed at OAuth endpoints), and qt's output says that's
+  expected. A same-named entry elsewhere that wins here (Claude's local
+  scope, a project file, OpenCode's `opencode.jsonc` read after
+  `opencode.json`) is named in a note and left alone.
+- **Writes go through each client's own CLI; qt only reads their files**
+  (to show the diff and for `--dry-run`).
+  - Claude Code: `claude mcp add-json --scope user|project quick-ticket -`,
+    with the JSON on stdin so no token sits in argv. Claude rewrites
+    `~/.claude.json` while running, so qt never writes it.
+    `add-json` refuses a name that exists, so a replace is `remove` then
+    `add-json`. If the add fails, qt puts the saved old entry back the same
+    way, and if that fails too it prints the command to re-add it, token
+    masked. The user is never left without an entry.
+  - OpenCode (2.x keeps servers under `mcp.servers`): `opencode mcp add
+    [--global]`. It replaces a same-named entry in place and keeps the
+    file's other keys, formatting and JSONC comments.
+- **Shown, then replaced.** An existing entry (e.g. a URL with a pasted
+  token) is replaced without a prompt, since agents run this too. The
+  change is printed as a diff with `qt_` tokens masked. `--dry-run` signs
+  nobody in and runs no client. The old entry's `/mcp` URL is the default
+  server to sign in to.
+- The entry runs plain `qt` when that finds this binary on `PATH`, else its
+  absolute path.
+- Tests use fake `claude`/`opencode` scripts that log their calls. The real
+  clients were checked by hand in a sandboxed `HOME`/`XDG_*`/
+  `CLAUDE_CONFIG_DIR`/`TMPDIR`. A sandboxed OpenCode needs `--standalone`
+  for commands that talk to its background service, which listens on a
+  fixed per-user port.
 
 ### Deploy hand-off (writer lock)
 

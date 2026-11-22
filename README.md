@@ -36,7 +36,7 @@ make test   # QT_TEST_S3_REQUIRE=1 makes an unreachable endpoint fail instead of
 qt init                  # .qt/ next to the repo's .git (asks first; --yes, --path, --name, --prefix for scripts)
 qt new "Token store"     # T-1
 qt claim                 # leases the next ready ticket, as $USER (--as / QT_AS for agents)
-claude mcp add quick-ticket -- qt mcp    # agents: MCP over stdio, same board
+qt mcp setup             # agents: registers `qt mcp` (MCP over stdio, same board) in Claude Code / OpenCode
 ```
 
 `qt init` creates `.qt/db` with the default statuses and one project (Main,
@@ -193,9 +193,33 @@ repo's project as the session's default), so one config line works in every
 repo:
 
 ```sh
-claude mcp add quick-ticket -- qt mcp            # add --as <agent> to give each session its own lease identity (local boards)
+qt mcp setup claude      # or opencode; no name: every supported client on PATH
+qt mcp setup --project --as w1   # this repo's entry instead, e.g. its own lease identity on a local board
+qt mcp setup --dry-run   # show the change only
+```
+
+`qt mcp setup` signs in first (`qt auth login`, one browser approval)
+unless there is a working login or a local board, so one sign-in serves the
+CLI and MCP. It then registers a `quick-ticket` server running `qt mcp`:
+
+| Client | Default (user level, every repo) | `--project` (this repo) |
+|---|---|---|
+| Claude Code | `claude mcp add-json --scope user` (`~/.claude.json`) | `claude mcp add-json --scope project` (`.mcp.json` at the repo's top) |
+| OpenCode | `opencode mcp add --global` (`~/.config/opencode/opencode.json`) | `opencode mcp add` (`opencode.json` at the repo's top) |
+
+The project entry has the same name, so it overrides the user one with
+nothing duplicated (`--as`, `-e KEY=VALUE` add what that repo needs). Claude
+Code asks once to approve a project's `.mcp.json` servers. An existing
+`quick-ticket` entry, such as a URL with a pasted token, is replaced, with
+the change shown and tokens masked. Entries with other names are never
+touched. If `qt mcp` starts without a board or login it exits with one line
+on stderr saying to run `qt auth login` (or `qt init`).
+
+Without qt, point a client at `/mcp` directly:
+
+```sh
 claude mcp add --transport http quick-ticket http://localhost:8080/mcp \
-  --header "Authorization: Bearer $QT_TOKEN"     # direct, without qt
+  --header "Authorization: Bearer $QT_TOKEN"
 ```
 
 An `X-QT-Project: <prefix>` header on the MCP session's first request makes

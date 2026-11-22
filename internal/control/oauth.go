@@ -1,0 +1,219 @@
+package control
+
+import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/brendanstennett/quick-ticket/internal/model"
+)
+
+// MCP OAuth (T-117): qt is the authorization server for URL-only MCP
+// clients (claude.ai connectors). A client registers itself (RFC 7591),
+// the person approves it in the web UI signed in, and the client trades
+// the code for an ordinary owned token (authorization code + PKCE S256).
+// The protocol checks live in api/oauth.go; this file keeps the state.
+
+// TokenOAuth is the kind of a token issued to an MCP client.
+const TokenOAuth = "oauth"
+
+// idleLapses: tokens of this kind stop working after DeviceIdleTTL unused.
+func idleLapses(kind string) bool { return kind == TokenDevice || kind == TokenOAuth }
+
+// OAuthCodeTTL is how long an authorization code can be exchanged. A var
+// so tests can shorten it.
+var OAuthCodeTTL = 2 * time.Minute
+
+// OAuth error codes (RFC 6749 §5.2), the token endpoint's answers.
+const (
+	OAuthInvalidGrant  = "invalid_grant"
+	OAuthInvalidClient = "invalid_client"
+)
+
+// OAuthClient is a registered MCP client. Its id is public; it has no
+// secret (a public client: PKCE protects the code).
+type OAuthClient struct {
+	ID           string
+	Name         string
+	RedirectURIs []string
+	CreatedAt    time.Time
+}
+
+// RegisterOAuthClient registers a client (the caller validated name and
+// redirect URIs). Registration is open, and Claude registers on every
+// fresh connection, so clients never used a day after registering, or
+// unused for DeviceIdleTTL, are dropped here.
+func (c *Control) RegisterOAuthClient(name string, redirectURIs []string) (*OAuthClient, error) {
+	now := time.Now()
+	if _, err := c.db.Exec(`DELETE FROM oauth_clients WHERE (used_at IS NULL AND created_at < ?) OR coalesce(used_at, created_at) < ?`,
+		now.Add(-24*time.Hour).UnixNano(), now.Add(-DeviceIdleTTL).UnixNano()); err != nil {
+		return nil, err
+	}
+	uris, err := json.Marshal(redirectURIs)
+	if err != nil {
+		return nil, err
+	}
+	cl := &OAuthClient{ID: randID("qc_", 18), Name: name, RedirectURIs: redirectURIs, CreatedAt: now.UTC()}
+	if _, err := c.db.Exec(`INSERT INTO oauth_clients(id, name, redirect_uris, created_at) VALUES (?, ?, ?, ?)`,
+		cl.ID, name, string(uris), now.UnixNano()); err != nil {
+		return nil, err
+	}
+	return cl, nil
+}
+
+// OAuthClientByID looks up a registered client.
+func (c *Control) OAuthClientByID(id string) (*OAuthClient, error) {
+	var cl OAuthClient
+	var uris string
+	var at int64
+	err := c.db.QueryRow(`SELECT id, name, redirect_uris, created_at FROM oauth_clients WHERE id = ?`, id).Scan(&cl.ID, &cl.Name, &uris, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, model.NotFound("no client %q", id)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal([]byte(uris), &cl.RedirectURIs); err != nil {
+		return nil, err
+	}
+	cl.CreatedAt = time.Unix(0, at).UTC()
+	return &cl, nil
+}
+
+// OAuthGrant is what an approval grants: the code is bound to the client,
+// its redirect URI and PKCE challenge, and the token gets scope and name.
+type OAuthGrant struct {
+	ClientID, RedirectURI, Challenge string
+	Scope                            model.Scope
+	// Name labels the token, e.g. "Claude (claude.ai)".
+	Name string
+}
+
+// IssueOAuthCode records an approval by the browser session sessionRaw
+// (the caller checked it may grant g.Scope) and returns the code, raw,
+// once. The token is minted at the exchange, as whoever that session is
+// then.
+func (c *Control) IssueOAuthCode(g OAuthGrant, sessionRaw string) (string, error) {
+	now := time.Now()
+	// An hour past expiry, a code can no longer be replayed to revoke its
+	// token; drop it.
+	if _, err := c.db.Exec(`DELETE FROM oauth_codes WHERE expires_at <= ?`, now.Add(-time.Hour).UnixNano()); err != nil {
+		return "", err
+	}
+	code := randID("qo_", 32)
+	if _, err := c.db.Exec(`INSERT INTO oauth_codes(hash, client_id, redirect_uri, challenge, scope, name, session_hash, expires_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		hashToken(code), g.ClientID, g.RedirectURI, g.Challenge, g.Scope, g.Name, hashToken(sessionRaw), now.Add(OAuthCodeTTL).UnixNano()); err != nil {
+		return "", err
+	}
+	if _, err := c.db.Exec(`UPDATE oauth_clients SET used_at = ? WHERE id = ?`, now.UnixNano(), g.ClientID); err != nil {
+		return "", err
+	}
+	return code, nil
+}
+
+// pkceOK checks a PKCE S256 verifier against the challenge (RFC 7636
+// §4.6), in constant time.
+func pkceOK(verifier, challenge string) bool {
+	sum := sha256.Sum256([]byte(verifier))
+	return subtle.ConstantTimeCompare([]byte(base64.RawURLEncoding.EncodeToString(sum[:])), []byte(challenge)) == 1
+}
+
+func invalidGrant(f string, a ...any) error { return model.Errf(OAuthInvalidGrant, f, a...) }
+
+// ExchangeOAuthCode trades a code for a token: owned by and acting as the
+// approving session's person, named and scoped as approved (capped at
+// their scope now), its parent the token that session signed in with.
+// It returns the token raw, once. Errors carry OAuthInvalidGrant. A code
+// works once; presenting it again revokes the token it minted (OAuth 2.1
+// §4.1.3), and any mismatch burns it.
+func (c *Control) ExchangeOAuthCode(code, clientID, redirectURI, verifier string) (string, *TokenInfo, error) {
+	h := hashToken(code)
+	tx, err := c.db.Begin()
+	if err != nil {
+		return "", nil, err
+	}
+	defer tx.Rollback()
+	var cl, redirect, challenge, name, sess string
+	var scope model.Scope
+	var exp int64
+	var minted sql.NullString
+	err = tx.QueryRow(`SELECT client_id, redirect_uri, challenge, scope, name, session_hash, expires_at, token_hash FROM oauth_codes WHERE hash = ?`, h).
+		Scan(&cl, &redirect, &challenge, &scope, &name, &sess, &exp, &minted)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil, invalidGrant("unknown or expired code")
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	now := time.Now()
+	// burn ends the code and commits, then returns e.
+	burn := func(e error) (string, *TokenInfo, error) {
+		if _, err := tx.Exec(`DELETE FROM oauth_codes WHERE hash = ?`, h); err != nil {
+			return "", nil, err
+		}
+		if err := tx.Commit(); err != nil {
+			return "", nil, err
+		}
+		return "", nil, e
+	}
+	if minted.Valid {
+		if _, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE hash = ? AND revoked_at IS NULL`, now.UnixNano(), minted.String); err != nil {
+			return "", nil, err
+		}
+		if err := revokeMinted(tx, now.UnixNano()); err != nil {
+			return "", nil, err
+		}
+		if _, _, err := burn(nil); err != nil {
+			return "", nil, err
+		}
+		c.clearCache()
+		return "", nil, invalidGrant("this code was already used; the token it gave is now revoked")
+	}
+	switch {
+	case now.UnixNano() >= exp:
+		return burn(invalidGrant("the code expired"))
+	case clientID != cl:
+		return burn(invalidGrant("the code was issued to another client"))
+	case redirectURI != redirect:
+		return burn(invalidGrant("redirect_uri differs from the authorization request's"))
+	case !pkceOK(verifier, challenge):
+		return burn(invalidGrant("code_verifier does not match the code_challenge"))
+	}
+	// Mint as whoever the approving session is now: one that has ended
+	// (signed out, revoked, its token or person removed) grants nothing.
+	var a model.Actor
+	var sh, method string
+	var created, seen, sexp int64
+	err = tx.QueryRow(liveSessions+` AND s.hash = ?`, now.UnixNano(), sess).
+		Scan(&sh, &a.Workspace, &a.Name, &a.Scope, &method, &created, &seen, &sexp)
+	if errors.Is(err, sql.ErrNoRows) {
+		return burn(invalidGrant("the browser sign-in that approved this has ended"))
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	var parent sql.NullString
+	if err := tx.QueryRow(`SELECT token_hash FROM sessions WHERE hash = ?`, sess).Scan(&parent); err != nil {
+		return "", nil, err
+	}
+	raw, ti, err := insertToken(tx, a.Workspace, a.Name, min(scope, a.Scope), a.Name, name, parent.String, TokenOAuth)
+	var me *model.Error
+	if errors.As(err, &me) && me.Code == model.CodeUnauthorized {
+		return burn(invalidGrant("the token the approving browser signed in with was revoked"))
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	if _, err := tx.Exec(`UPDATE oauth_codes SET token_hash = ? WHERE hash = ?`, hashToken(raw), h); err != nil {
+		return "", nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", nil, err
+	}
+	return raw, ti, nil
+}

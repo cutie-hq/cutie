@@ -292,6 +292,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/oauth/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * An MCP client's authorization request, for the approve page
+         * @description The query is the authorization request as the client sent it to /oauth/authorize (the authorization endpoint in /.well-known/oauth-authorization-server). Returns who is asking and where approving sends the access. `invalid` for a bad request; when the client should hear about it, `extra.redirect` is where to send the browser. The OAuth protocol endpoints (protected resource and authorization server metadata, POST /v1/oauth/register, POST /v1/oauth/token) speak OAuth's own wire format and are outside this document.
+         *
+         *     Requires `read` scope.
+         */
+        get: operations["getOAuthRequest"];
+        put?: never;
+        /**
+         * Approve or deny an MCP client's authorization request
+         * @description Browser sessions only (same-origin), not bearer tokens. Returns where to send the browser: back to the client with a code, which it exchanges for a token of `access` owned by and acting as you (named `<client> (<redirect host>)`, lapsing after 90 days unused), or with access_denied. Errors as for getOAuthRequest.
+         *
+         *     Requires `read` scope.
+         */
+        post: operations["decideOAuthRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/plan/{id}": {
         parameters: {
             query?: never;
@@ -1357,6 +1385,32 @@ export interface components {
             /** @enum {string} */
             scope: "read" | "write" | "admin";
         };
+        OAuthDecision: {
+            /** @description the authorization request's query string, as the approve page received it */
+            request: string;
+            approve?: boolean;
+            /**
+             * @description the token's scope, at most your own; default the request's access
+             * @enum {string}
+             */
+            access?: "read" | "write" | "admin";
+        };
+        OAuthRedirect: {
+            redirect: string;
+        };
+        OAuthRequest: {
+            /** @description the app's name, as it registered itself (unverified) */
+            client: string;
+            /** @description where approving sends the access: the host the app registered */
+            redirect_host: string;
+            /** @description the redirect is to a program on this computer (a loopback address) */
+            local?: boolean;
+            /**
+             * @description the default access: write, or read if the app asked only for read; at most yours
+             * @enum {string}
+             */
+            access: "read" | "write" | "admin";
+        };
         Plan: {
             root: string;
             waves: components["schemas"]["PlanNode"][][];
@@ -2005,6 +2059,67 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getOAuthRequest: {
+        parameters: {
+            query?: {
+                /** @description code */
+                response_type?: string;
+                client_id?: string;
+                /** @description one the client registered (any port for a loopback one) */
+                redirect_uri?: string;
+                state?: string;
+                /** @description PKCE: base64url(sha256(code_verifier)) */
+                code_challenge?: string;
+                /** @description S256 */
+                code_challenge_method?: string;
+                /** @description space-separated; only sets the default access (read if read alone is asked for, else write) */
+                scope?: string;
+                /** @description RFC 8707: this server's /mcp URL */
+                resource?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthRequest"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    decideOAuthRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OAuthDecision"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthRedirect"];
                 };
             };
             default: components["responses"]["Error"];

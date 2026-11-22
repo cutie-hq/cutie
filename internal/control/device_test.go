@@ -120,9 +120,31 @@ func TestDeviceReloginReplaces(t *testing.T) {
 	}
 	// A token named like a device but minted by hand is not replaced.
 	hand, _, _ := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "ann@laptop qt-cli", "")
-	approvedDevice(t, c, ann, "ann@laptop", model.ScopeWrite)
+	laptop, _ := approvedDevice(t, c, ann, "ann@laptop", model.ScopeWrite)
 	if _, err := c.Authenticate(hand); err != nil {
 		t.Fatalf("hand-made token was replaced: %v", err)
+	}
+
+	// A browser signed in with the laptop's token can't approve the
+	// laptop's next sign-in, which would revoke that very token.
+	st, _ := c.StartDevice("ann@laptop", "qt-cli", "")
+	sess, _, _ := c.SessionFromToken(laptop)
+	if err := c.ApproveDevice(st.UserCode, sess, model.ScopeWrite); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.PollDevice(st.DeviceCode); code(err) != model.CodeAccessDenied {
+		t.Fatalf("approved with the token it replaces: %v", err)
+	}
+	if _, err := c.Authenticate(laptop); err != nil {
+		t.Fatalf("refused sign-in revoked the old token: %v", err)
+	}
+
+	// A device token dies with the token the approving browser signed in with.
+	if err := c.RevokeToken(w.ID, hashToken(ann)[:12]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Authenticate(laptop); code(err) != model.CodeUnauthorized {
+		t.Fatalf("device token outlived its approver's token: %v", err)
 	}
 }
 

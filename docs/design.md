@@ -1655,7 +1655,8 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
 login` does: qt runs its own device authorization grant (RFC 8628's shape,
 provider-agnostic), and approval happens in the web UI under a T-114
 session. Code: `internal/control/device.go`, `internal/api/device.go`,
-`cmd/qt/device.go` (`deviceLogin`, which `qt mcp setup` reuses), and
+`cmd/qt/device.go` (`deviceLogin`, which T-116's `qt mcp setup` is to
+reuse), and
 `web/src/routes/device`.
 
 - **Flow.**

@@ -134,7 +134,7 @@
             "name": "code",
             "in": "path",
             "required": true,
-            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
+            "description": "The user code qt auth login shows, e.g. BCDF-GHJK (case, dashes and spaces don't matter)",
             "schema": {
               "type": "string"
             }
@@ -171,7 +171,7 @@
             "name": "code",
             "in": "path",
             "required": true,
-            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
+            "description": "The user code qt auth login shows, e.g. BCDF-GHJK (case, dashes and spaces don't matter)",
             "schema": {
               "type": "string"
             }
@@ -211,7 +211,7 @@
             "name": "code",
             "in": "path",
             "required": true,
-            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
+            "description": "The user code qt auth login shows, e.g. BCDF-GHJK (case, dashes and spaces don't matter)",
             "schema": {
               "type": "string"
             }

@@ -1680,7 +1680,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
+                /** @description The user code qt auth login shows, e.g. BCDF-GHJK (case, dashes and spaces don't matter) */
                 code: string;
             };
             cookie?: never;
@@ -1704,7 +1704,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
+                /** @description The user code qt auth login shows, e.g. BCDF-GHJK (case, dashes and spaces don't matter) */
                 code: string;
             };
             cookie?: never;
@@ -1730,7 +1730,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
+                /** @description The user code qt auth login shows, e.g. BCDF-GHJK (case, dashes and spaces don't matter) */
                 code: string;
             };
             cookie?: never;

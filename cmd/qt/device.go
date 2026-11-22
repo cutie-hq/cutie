@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/user"
@@ -40,7 +41,7 @@ func deviceLogin(ctx context.Context, out io.Writer, srvURL, clientName string, 
 		return "", fmt.Errorf("starting a browser sign-in at %s: %w", srvURL, err)
 	}
 	fmt.Fprintf(out, "Open %s and enter %s\n", da.VerificationURI, da.UserCode)
-	if browser && openBrowser(da.VerificationURIComplete) == nil {
+	if browser && onServer(da.VerificationURIComplete, srvURL) && openBrowser(da.VerificationURIComplete) == nil {
 		fmt.Fprintf(out, "(opened in your browser: check it shows %s)\n", da.UserCode)
 	}
 	fmt.Fprintln(out, "Waiting for approval...")
@@ -72,6 +73,15 @@ func deviceLogin(ctx context.Context, out io.Writer, srvURL, clientName string, 
 			return "", err
 		}
 	}
+}
+
+// onServer reports whether link is an http(s) URL on srvURL's host: the
+// only kind of link from the server qt hands to the OS opener, which would
+// also launch file: or custom-scheme URLs.
+func onServer(link, srvURL string) bool {
+	u, err := url.Parse(link)
+	s, serr := url.Parse(srvURL)
+	return err == nil && serr == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host == s.Host
 }
 
 // deviceName names this machine for the approval page and the token:

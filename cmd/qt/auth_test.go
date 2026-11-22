@@ -251,6 +251,21 @@ func TestAuthLoginDevice(t *testing.T) {
 	}
 }
 
+// The CLI opens only http(s) links on the server it signs in to.
+func TestOnServer(t *testing.T) {
+	for link, want := range map[string]bool{
+		"https://qt.example/device?code=BCDF-GHJK": true,
+		"http://qt.example/device":                 true, // behind a TLS proxy the scheme can differ
+		"https://evil.example/device":              false,
+		"file:///usr/bin/xterm":                    false,
+		"javascript:alert(1)":                      false,
+	} {
+		if got := onServer(link, "https://qt.example"); got != want {
+			t.Errorf("%s: %v, want %v", link, got, want)
+		}
+	}
+}
+
 // Without OIDC there is no browser sign-in: with no terminal to paste a
 // token into, login says to pass one; --device fails the same way.
 func TestAuthLoginNoDeviceSignIn(t *testing.T) {

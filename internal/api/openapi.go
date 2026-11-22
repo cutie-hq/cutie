@@ -312,6 +312,8 @@ func (g *gen) operation(rt *route) *operation {
 			desc = "Attachment id, from the ticket's attachments (fields=attachments)"
 		case m[1] == "token":
 			desc = "The signed token, as issued in the URL"
+		case m[1] == "code":
+			desc = "The user code qt auth login shows, e.g. BCDF-GHJK (case, dashes and spaces don't matter)"
 		case strings.HasPrefix(rt.Path, "/v1/tokens"):
 			desc = "Token id from GET /v1/tokens"
 		case strings.HasPrefix(rt.Path, "/v1/skills"):

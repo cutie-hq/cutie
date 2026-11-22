@@ -1737,7 +1737,8 @@ through `qt auth login`), and
 
 ### One-command MCP setup (T-116)
 
-`qt mcp setup [claude|opencode]...` (`cmd/qt/mcpsetup.go`) connects an
+`qt mcp setup [claude|opencode]...` (the command in `cmd/qt/mcpsetup.go`;
+the clients in `internal/mcpsetup`) connects an
 agent harness that runs a command. It registers a `quick-ticket` server
 running `qt mcp`, at a scope that follows the board `qt mcp` would find
 here, and signs in first only when that is the login.
@@ -1799,6 +1800,16 @@ here, and signs in first only when that is the login.
   server to sign in to.
 - The entry runs plain `qt` when that finds this binary on `PATH`, else its
   absolute path.
+- **One adapter per client, in `internal/mcpsetup`.** `mcpsetup.go` has
+  the `Client` interface, the `clients` registry and the shared flow
+  (pick, plan, diff, apply); `claude.go` and `opencode.go` each plan their
+  target (where the entry lives, the old entry, precedence notes), write
+  it through the client's CLI, and add any after-write hints; `json.go`
+  reads JSON/JSONC and masks tokens. The command (flags, scope choice,
+  sign-in) stays in `cmd/qt/mcpsetup.go`.
+  **Adding a client:** a file in `internal/mcpsetup` implementing `Client`
+  (`plan`, `write`, `afterWrite`) plus one entry in `clients`, its line in
+  the command's help text, and a test beside the others in `cmd/qt`.
 - Tests use fake `claude`/`opencode` scripts that log their calls. The real
   clients were checked by hand in a sandboxed `HOME`/`XDG_*`/
   `CLAUDE_CONFIG_DIR`/`TMPDIR`. OpenCode commands such as `mcp list`

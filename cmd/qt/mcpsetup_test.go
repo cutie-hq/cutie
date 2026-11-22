@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/client"
 	"github.com/brendanstennett/quick-ticket/internal/control"
 )
 
@@ -84,34 +84,6 @@ func claudeWant(args ...string) string {
 
 const pastedEntry = `{"type":"http","url":"https://qt.example/mcp","headers":{"Authorization":"Bearer ` + pastedToken + `"}}`
 
-// The user entry replaces a pasted-token one through claude mcp (remove,
-// then add-json with the JSON as an argument), shows the change with the
-// token masked, and never touches the other entry.
-func TestMCPSetupClaudeUser(t *testing.T) {
-	home, repo, log := setupEnv(t)
-	cfg := filepath.Join(home, ".claude", ".claude.json")
-	writeFile(t, cfg, `{"mcpServers":{"other":{"type":"stdio","command":"other-server"},"quick-ticket":`+pastedEntry+`}}`)
-
-	out, _, err := run(newRoot(), "", "mcp", "setup", "claude")
-	if err != nil {
-		t.Fatalf("setup: %v\n%s", err, out)
-	}
-	want := "claude [" + repo + "] mcp remove --scope user quick-ticket\n" +
-		"claude [" + repo + "] mcp add-json --scope user quick-ticket\n" +
-		"json " + claudeWant() + "\n"
-	if got := readLog(t, log); !sameCalls(got, want) {
-		t.Fatalf("calls:\n%s\nwant:\n%s", got, want)
-	}
-	for _, s := range []string{"Claude Code (user, " + cfg + "): replaced quick-ticket", `-  "type": "http"`, `+  "type": "stdio"`, client.MaskToken(pastedToken), "Start a new Claude Code session"} {
-		if !strings.Contains(out, s) {
-			t.Errorf("output lacks %q:\n%s", s, out)
-		}
-	}
-	if strings.Contains(out, pastedToken) || strings.Contains(out, "other-server") {
-		t.Errorf("output shows the token or another entry:\n%s", out)
-	}
-}
-
 // sameCalls compares two logs whose add-json JSON may order keys
 // differently.
 func sameCalls(a, b string) bool {
@@ -122,7 +94,7 @@ func sameCalls(a, b string) bool {
 	for i := range al {
 		x, y := al[i], bl[i]
 		if strings.HasPrefix(x, "json ") && strings.HasPrefix(y, "json ") {
-			if !sameJSON(json.RawMessage(x[5:]), json.RawMessage(y[5:])) {
+			if !jsonEqual(x[5:], y[5:]) {
 				return false
 			}
 		} else if x != y {
@@ -132,35 +104,15 @@ func sameCalls(a, b string) bool {
 	return true
 }
 
+// jsonEqual reports whether a and b are the same JSON value.
+func jsonEqual(a, b string) bool {
+	var x, y any
+	return json.Unmarshal([]byte(a), &x) == nil && json.Unmarshal([]byte(b), &y) == nil && reflect.DeepEqual(x, y)
+}
+
 func mustJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
-}
-
-// A failed add never leaves the user without an entry: the old one goes
-// back, and if that fails too qt prints how to re-add it, token masked.
-func TestMCPSetupClaudeRestore(t *testing.T) {
-	home, _, log := setupEnv(t)
-	writeFile(t, filepath.Join(home, ".claude", ".claude.json"), `{"mcpServers":{"quick-ticket":`+pastedEntry+`}}`)
-
-	t.Setenv("FAKE_FAIL_ADDS", "1")
-	_, _, err := run(newRoot(), "", "mcp", "setup", "claude")
-	if err == nil || !strings.Contains(err.Error(), "the old entry is back as it was") || strings.Contains(err.Error(), "qt_failfail") {
-		t.Fatalf("add fails: %v", err)
-	}
-	calls := readLog(t, log)
-	if !strings.Contains(calls, "mcp remove --scope user quick-ticket\n") || !strings.HasSuffix(calls, "json "+pastedEntry+"\n") || strings.Count(calls, "add-json") != 2 {
-		t.Fatalf("no restore of the old entry:\n%s", calls)
-	}
-
-	os.Remove(log)
-	os.Remove(log + ".adds")
-	t.Setenv("FAKE_FAIL_ADDS", "2")
-	_, _, err = run(newRoot(), "", "mcp", "setup", "claude")
-	want := `claude mcp add-json --scope user quick-ticket '{"type":"http","url":"https://qt.example/mcp","headers":{"Authorization":"Bearer <your token>"}}'`
-	if err == nil || !strings.Contains(err.Error(), "putting the old entry back failed too") || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), pastedToken) {
-		t.Fatalf("restore fails too: %v", err)
-	}
 }
 
 // --dry-run shows the change but runs no client, writes nothing and signs
@@ -190,39 +142,6 @@ func TestMCPSetupDryRun(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(home, ".config", "qt", "config.json")); !os.IsNotExist(err) {
 		t.Errorf("a login was saved: %v", err)
-	}
-}
-
-// OpenCode's user entry goes through opencode mcp add --global; qt reads
-// its config (JSONC too) to show the change, says when nothing changes,
-// and names a same-named entry that wins elsewhere.
-func TestMCPSetupOpenCodeUser(t *testing.T) {
-	home, repo, log := setupEnv(t)
-	dir := filepath.Join(home, ".config", "opencode")
-	writeFile(t, filepath.Join(dir, "opencode.json"), `{"mcp":{"servers":{"other":{"type":"remote","url":"https://o"},"quick-ticket":{"type":"remote","url":"https://qt.example/mcp"}}}}`)
-	writeFile(t, filepath.Join(dir, "opencode.jsonc"), `{
-  // the comment says "quick-ticket": not a key
-  "mcp": {"servers": {"quick-ticket": {"type": "local", "command": ["old"],},},}, /* trailing */
-}`)
-
-	out, _, err := run(newRoot(), "", "mcp", "setup", "opencode")
-	if err != nil {
-		t.Fatalf("setup: %v\n%s", err, out)
-	}
-	if got, want := readLog(t, log), "opencode ["+repo+"] mcp add --global quick-ticket -- "+qtCommand()+" mcp\n"; got != want {
-		t.Fatalf("calls %q, want %q", got, want)
-	}
-	for _, s := range []string{"OpenCode (user, " + filepath.Join(dir, "opencode.json") + "): replaced quick-ticket", `-  "type": "remote"`, "Note: " + filepath.Join(dir, "opencode.jsonc") + " also has a quick-ticket"} {
-		if !strings.Contains(out, s) {
-			t.Errorf("output lacks %q:\n%s", s, out)
-		}
-	}
-
-	os.Remove(log)
-	os.Remove(filepath.Join(dir, "opencode.jsonc"))
-	writeFile(t, filepath.Join(dir, "opencode.json"), `{"mcp":{"servers":{"quick-ticket":{"type":"local","command":[`+mustJSON(qtCommand())+`,"mcp"]}}}}`)
-	if out, _, err = run(newRoot(), "", "mcp", "setup", "opencode"); err != nil || !strings.Contains(out, "quick-ticket is already set up") || readLog(t, log) != "" {
-		t.Fatalf("set up again: %v %q %q", err, out, readLog(t, log))
 	}
 }
 

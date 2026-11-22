@@ -116,6 +116,7 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 | `internal/watch` | event hub (ring + backfill) behind SSE, long-poll and WebSocket |
 | `internal/api` | HTTP API (`http.go`), service layer, `/v1/snapshot` + `/v1/ws` (`ws.go`) |
 | `internal/mcp` | MCP over streamable HTTP at `/mcp` |
+| `internal/mcpsetup` | `qt mcp setup`'s client adapters: one file per MCP client (Claude Code, OpenCode) plus the registry |
 | `internal/replica` | `qt sync`: local replica that replays the event stream |
 | `internal/ui` | `go:embed all:dist` + SPA handler; `dist/` is build output (only `.keep` is committed) |
 | `web/` | SvelteKit + shadcn-svelte admin UI |

@@ -189,27 +189,38 @@ migrated: wipe such a workspace rather than upgrade it.
 MCP (streamable HTTP) is served at `/mcp` with the same bearer token.
 `qt mcp` serves it over stdio instead, with whatever board `qt` resolves in
 the agent's working directory (a local board, or the login's server with the
-repo's project as the session's default), so one config line works in every
-repo:
+repo's project as the session's default):
 
 ```sh
 qt mcp setup claude      # or opencode; no name: every supported client on PATH
-qt mcp setup --project --as w1   # this repo's entry instead, e.g. its own lease identity on a local board
+qt mcp setup --as w1     # in a local-board repo: its own lease identity
 qt mcp setup --dry-run   # show the change only
 ```
 
-`qt mcp setup` signs in first (`qt auth login`, one browser approval)
-unless there is a working login or a local board, so one sign-in serves the
-CLI and MCP. It then registers a `quick-ticket` server running `qt mcp`:
+`qt mcp setup` registers a `quick-ticket` server running `qt mcp`. Where
+it goes depends on where you run it:
 
-| Client | Default (user level, every repo) | `--project` (this repo) |
-|---|---|---|
-| Claude Code | `claude mcp add-json --scope user` (`~/.claude.json`) | `claude mcp add-json --scope project` (`.mcp.json` at the repo's top) |
-| OpenCode | `opencode mcp add --global` (`~/.config/opencode/opencode.json`) | `opencode mcp add` (`opencode.json` at the repo's top) |
+- **In a repo with a local board** (`qt init`), it writes that repo's entry,
+  with no sign-in, so sessions elsewhere never start a server with no
+  board behind it.
+- **Anywhere else**, it signs in first (`qt auth login`: it asks for the
+  server's URL, then one browser approval) unless there is a working login,
+  and writes the user-level entry, which serves every repo. One sign-in
+  serves the CLI and MCP.
 
-The project entry has the same name, so it overrides the user one with
-nothing duplicated (`--as`, `-e KEY=VALUE` add what that repo needs). Claude
-Code asks once to approve a project's `.mcp.json` servers. An existing
+`--scope local|project|user` picks one instead:
+
+| Client | `local` (local board's default) | `project` (for a team to commit) | `user` (default elsewhere) |
+|---|---|---|---|
+| Claude Code | `claude mcp add-json --scope local`: private, filed under the main checkout, so the repo's worktrees share it | `--scope project` (`.mcp.json` at the repo's top) | `--scope user` (`~/.claude.json`) |
+| OpenCode | `opencode mcp add` (`opencode.json` at the repo's top) | the same | `opencode mcp add --global` (`~/.config/opencode/opencode.json`) |
+
+OpenCode has no private per-repo config, so its repo entry is a file that a
+new worktree only gets once it's committed (or run `qt mcp setup` in each
+worktree). A repo's entry has the same name as the user one, so it
+overrides it with nothing duplicated (`--as`, `-e KEY=VALUE` add what that
+repo needs). Claude Code asks once to approve a project's `.mcp.json`
+servers. An existing
 `quick-ticket` entry, such as a URL with a pasted token, is replaced, with
 the change shown and tokens masked. Entries with other names are never
 touched. If `qt mcp` starts without a board or login it exits with one line

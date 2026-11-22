@@ -225,7 +225,7 @@ func TestMCPSetupOpenCodeUser(t *testing.T) {
 	}
 }
 
-// --project writes this repo's entries at its top level, with --as and
+// --scope project writes this repo's entries at its top level, with --as and
 // --env, through each client's CLI run there; an unrelated entry stays.
 func TestMCPSetupProject(t *testing.T) {
 	_, repo, log := setupEnv(t)
@@ -234,7 +234,7 @@ func TestMCPSetupProject(t *testing.T) {
 	os.Mkdir(sub, 0o755)
 	t.Chdir(sub)
 
-	out, _, err := run(newRoot(), "", "mcp", "setup", "--project", "--as", "w1", "-e", "K=V", "claude", "opencode")
+	out, _, err := run(newRoot(), "", "mcp", "setup", "--scope", "project", "--as", "w1", "-e", "K=V", "claude", "opencode")
 	if err != nil {
 		t.Fatalf("setup: %v\n%s", err, out)
 	}
@@ -257,28 +257,49 @@ func TestMCPSetupProject(t *testing.T) {
 	// A -e key must be a variable name, never something opencode would
 	// read as a flag (--env -h=1 prints its help and exits 0).
 	os.Remove(log)
-	if _, _, err := run(newRoot(), "", "mcp", "setup", "--project", "-e", "-h=1", "opencode"); err == nil || !strings.Contains(err.Error(), `--env "-h=1": want KEY=VALUE`) || readLog(t, log) != "" {
+	if _, _, err := run(newRoot(), "", "mcp", "setup", "--scope", "project", "-e", "-h=1", "opencode"); err == nil || !strings.Contains(err.Error(), `--env "-h=1": want KEY=VALUE`) || readLog(t, log) != "" {
 		t.Fatalf("a flag-like -e key: %v %q", err, readLog(t, log))
 	}
 }
 
-// A repo with a local board needs no sign-in; with no client named, every
-// supported one on PATH is set up.
+// A repo with a local board gets this repo's entry, with no sign-in:
+// Claude Code's local scope (filed under the main checkout, so worktrees
+// share it, and read from there to show the change) and OpenCode's project
+// file, with a note on worktrees. With no client named, every supported
+// one on PATH is set up.
 func TestMCPSetupLocalBoard(t *testing.T) {
-	_, repo, log := setupEnv(t)
+	home, repo, log := setupEnv(t)
 	t.Setenv("QT_URL", "")
 	t.Setenv("QT_TOKEN", "")
 	writeFile(t, boardDB(repo), "")
+	key, _ := filepath.EvalSymlinks(repo)
+	cfg := filepath.Join(home, ".claude", ".claude.json")
+	writeFile(t, cfg, `{"projects":{`+mustJSON(key)+`:{"mcpServers":{"quick-ticket":`+pastedEntry+`}}}}`)
 
 	out, _, err := run(newRoot(), "", "mcp", "setup")
 	if err != nil {
 		t.Fatalf("setup: %v\n%s", err, out)
 	}
-	if !strings.HasPrefix(out, "Local board "+boardDB(repo)+": no sign-in needed\n") {
-		t.Errorf("output: %s", out)
+	want := "claude [" + repo + "] mcp remove --scope local quick-ticket\n" +
+		"claude [" + repo + "] mcp add-json --scope local quick-ticket\n" +
+		"json " + claudeWant() + "\n" +
+		"opencode [" + repo + "] mcp add quick-ticket -- " + qtCommand() + " mcp\n"
+	if got := readLog(t, log); !sameCalls(got, want) {
+		t.Fatalf("calls:\n%s\nwant:\n%s", got, want)
 	}
-	if calls := readLog(t, log); !strings.Contains(calls, "claude [") || !strings.Contains(calls, "opencode [") {
-		t.Errorf("calls:\n%s", calls)
+	for _, s := range []string{"Local board " + boardDB(repo) + ": no sign-in needed\n", "Claude Code (local, " + cfg + "): replaced quick-ticket", "the local entry wins in this repo", "OpenCode (project, " + filepath.Join(repo, "opencode.json") + "): added quick-ticket", "new worktrees get it once it's committed"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("output lacks %q:\n%s", s, out)
+		}
+	}
+
+	// --scope user still writes the user entry; --as and --env don't go in it.
+	os.Remove(log)
+	if _, _, err := run(newRoot(), "", "mcp", "setup", "claude", "--scope", "user"); err != nil || !strings.Contains(readLog(t, log), "add-json --scope user quick-ticket") {
+		t.Fatalf("--scope user: %v %q", err, readLog(t, log))
+	}
+	if _, _, err := run(newRoot(), "", "mcp", "setup", "--scope", "user", "--as", "w1"); err == nil || !strings.Contains(err.Error(), "--as and --env go in a repo's entry") {
+		t.Fatalf("--as in the user entry: %v", err)
 	}
 }
 

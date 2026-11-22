@@ -1738,27 +1738,47 @@ through `qt auth login`), and
 ### One-command MCP setup (T-116)
 
 `qt mcp setup [claude|opencode]...` (`cmd/qt/mcpsetup.go`) connects an
-agent harness that runs a command. It signs in first by running `qt auth
-login` itself (device login, client `qt-cli`, so the CLI and MCP share one
-token), unless a local board, `QT_URL`+`QT_TOKEN` or a login the server
-accepts (`/v1/me`) makes that unnecessary. Then it registers a
-`quick-ticket` server running `qt mcp`.
+agent harness that runs a command. It registers a `quick-ticket` server
+running `qt mcp`, at a scope that follows the board `qt mcp` would find
+here, and signs in first only when that is the login.
 
-- **User level by default.** `qt mcp` resolves the board per directory, so
-  one user entry serves every repo, including new worktrees, which get no
-  untracked project config. `--project` writes the repo's entry (at `git
-  rev-parse --show-toplevel`) under the **same name**, since a different
-  name would load both and duplicate every tool. Claude Code's precedence
-  is local > project > user, and OpenCode's project config overrides the
-  global one. Verified with Claude Code 2.1.330 and OpenCode 2.3.2: one
-  `quick-ticket`, the project's. Claude's `mcp list` adds a "conflicting
-  scopes" diagnostic (aimed at OAuth endpoints), and qt's output says that's
-  expected. A same-named entry elsewhere that wins here (Claude's local
-  scope, a project file, OpenCode's `opencode.jsonc` read after
-  `opencode.json`) is named in a note and left alone.
+- **A local board gets the repo's entry; anything else gets the user
+  entry.** The board is found the way `qt mcp` finds it (`QT_DB`, then
+  `QT_URL`+`QT_TOKEN`, then a `.qt/db` here or in the main checkout),
+  with `-e` values over the environment.
+  - *Local board:* no sign-in, and Claude Code's `local` scope. A user
+    entry would start in every session on the machine and fail, with no
+    board, wherever there is no login. Local scope is private (no file
+    in the repo), and Claude files it under the main checkout's path, so
+    linked worktrees share it. Verified with Claude Code 2.1.330 from a
+    subdirectory and a sibling worktree, where it connects to the main
+    checkout's board. OpenCode has no private per-repo scope, so its entry
+    is the project `opencode.json`. An untracked one is not read from a
+    worktree (verified with `opencode debug config --standalone`), and qt
+    says so unless git tracks the file.
+  - *No board:* `qt auth login` (device login, client `qt-cli`, so the CLI
+    and MCP share one token; it asks for the URL on a terminal, and an
+    agent passes `--url`), unless `QT_URL`+`QT_TOKEN` or a login the
+    server accepts (`/v1/me`) makes it unnecessary. Then the user entry:
+    one serves every repo, including new worktrees, since `qt mcp`
+    resolves the board per directory.
+  - `--scope local|project|user` overrides the choice. `project` is
+    `.mcp.json` / `opencode.json` at `git rev-parse --show-toplevel`, for a
+    team to commit. `--as` and `-e` belong in a repo's entry (they imply
+    `local`, and `user` refuses them).
+- **One name everywhere.** A repo's entry uses the same name as the user
+  one, since a different name would load both and duplicate every tool.
+  Claude Code's precedence is local > project > user, and OpenCode's
+  project config overrides the global one. Verified with Claude Code
+  2.1.330 and OpenCode 2.3.2: one `quick-ticket`, the repo's. Claude's
+  `mcp list` adds a "conflicting scopes" diagnostic (aimed at OAuth
+  endpoints), and qt's output says that's expected. A same-named entry
+  elsewhere that wins here (Claude's local scope, a project file,
+  OpenCode's `opencode.jsonc` read after `opencode.json`) is named in a
+  note and left alone.
 - **Writes go through each client's own CLI; qt only reads their files**
   (to show the diff and for `--dry-run`).
-  - Claude Code: `claude mcp add-json --scope user|project quick-ticket
+  - Claude Code: `claude mcp add-json --scope local|project|user quick-ticket
     '<json>'`. The JSON is an argument because `add-json` refuses stdin
     inside a Claude Code session (2.1.330), where agents run this. The
     entry holds no token unless `-e` adds one; only putting back a

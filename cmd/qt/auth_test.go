@@ -97,7 +97,7 @@ func TestAuthLoginGetLogout(t *testing.T) {
 	}
 	out, _, err = run(authCmd(), "", "status")
 	if err != nil || !strings.Contains(out, "principal  root") || !strings.Contains(out, "project    OPS") ||
-		!strings.Contains(out, "token      "+maskToken(tok)) || strings.Contains(out, tok) {
+		!strings.Contains(out, "token      "+client.MaskToken(tok)) || strings.Contains(out, tok) {
 		t.Fatalf("get: %q %v", out, err)
 	}
 	if out, _, err = run(authCmd(), "", "logout"); err != nil || !strings.Contains(out, "Logged out of "+srvURL) {
@@ -127,18 +127,6 @@ func TestConfigMigrates(t *testing.T) {
 	b, _ := os.ReadFile(path)
 	if !strings.Contains(string(b), `"version": 2`) || !strings.Contains(string(b), `"logins"`) || strings.HasPrefix(string(b), `{"url"`) {
 		t.Fatalf("not rewritten: %s", b)
-	}
-}
-
-func TestMaskToken(t *testing.T) {
-	for in, want := range map[string]string{
-		"qt_abcdefghijklmnopqrstuvwxyz": "qt_abcd…wxyz",
-		"qt_short":                      "qt_…",
-		"nope":                          "…",
-	} {
-		if got := maskToken(in); got != want {
-			t.Errorf("maskToken(%q) = %q, want %q", in, got, want)
-		}
 	}
 }
 

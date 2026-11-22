@@ -8,6 +8,8 @@ import (
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
+
+	"github.com/brendanstennett/quick-ticket/internal/client"
 )
 
 func configCmd() *cobra.Command {
@@ -132,7 +134,7 @@ func (t *target) describe() [][2]string {
 		add("as", t.as)
 	} else {
 		add("board", t.url)
-		add("token", maskToken(t.token))
+		add("token", client.MaskToken(t.token))
 	}
 	add("via", t.via)
 	project := t.project

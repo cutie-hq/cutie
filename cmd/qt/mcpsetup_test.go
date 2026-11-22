@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brendanstennett/quick-ticket/internal/client"
 	"github.com/brendanstennett/quick-ticket/internal/control"
 )
 
@@ -101,7 +102,7 @@ func TestMCPSetupClaudeUser(t *testing.T) {
 	if got := readLog(t, log); !sameCalls(got, want) {
 		t.Fatalf("calls:\n%s\nwant:\n%s", got, want)
 	}
-	for _, s := range []string{"Claude Code (user, " + cfg + "): replaced quick-ticket", `-  "type": "http"`, `+  "type": "stdio"`, maskToken(pastedToken), "Start a new Claude Code session"} {
+	for _, s := range []string{"Claude Code (user, " + cfg + "): replaced quick-ticket", `-  "type": "http"`, `+  "type": "stdio"`, client.MaskToken(pastedToken), "Start a new Claude Code session"} {
 		if !strings.Contains(out, s) {
 			t.Errorf("output lacks %q:\n%s", s, out)
 		}

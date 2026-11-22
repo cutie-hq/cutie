@@ -345,18 +345,6 @@ func authLogoutCmd() *cobra.Command {
 	}
 }
 
-// maskToken keeps enough of a token to tell tokens apart: qt_abcd…wxyz.
-func maskToken(t string) string {
-	body, ok := strings.CutPrefix(t, "qt_")
-	if !ok {
-		return "…"
-	}
-	if len(body) < 12 {
-		return "qt_…"
-	}
-	return "qt_" + body[:4] + "…" + body[len(body)-4:]
-}
-
 func authStatusCmd() *cobra.Command {
 	return &cobra.Command{
 		Use: "status", SuggestFor: []string{"get"}, Short: "Show the login and who the server says you are: URL, principal, workspace, scope, default project and the masked token", Args: cobra.NoArgs,
@@ -382,7 +370,7 @@ func authStatusCmd() *cobra.Command {
 			var who me
 			callErr := client.New(l.URL, l.Token).Do(context.Background(), "GET", "/v1/me", nil, &who)
 			if asJSON {
-				out := map[string]string{"url": l.URL, "token": maskToken(l.Token)}
+				out := map[string]string{"url": l.URL, "token": client.MaskToken(l.Token)}
 				for k, v := range map[string]string{"principal": who.Principal, "workspace": who.Workspace, "scope": who.Scope, "project": l.Project} {
 					if v != "" {
 						out[k] = v
@@ -402,7 +390,7 @@ func authStatusCmd() *cobra.Command {
 				row("workspace", who.Workspace)
 				row("scope", who.Scope)
 				row("project", l.Project)
-				row("token", maskToken(l.Token))
+				row("token", client.MaskToken(l.Token))
 				tw.Flush()
 			}
 			if len(notes) > 0 {

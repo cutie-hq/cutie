@@ -625,7 +625,7 @@ var tokenRE = regexp.MustCompile(`qt_[A-Za-z0-9_-]+`)
 var envNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // maskTokens masks every qt token in s.
-func maskTokens(s string) string { return tokenRE.ReplaceAllStringFunc(s, maskToken) }
+func maskTokens(s string) string { return tokenRE.ReplaceAllStringFunc(s, client.MaskToken) }
 
 func sameJSON(a, b json.RawMessage) bool {
 	var x, y any

@@ -967,7 +967,7 @@ draft above. Where they conflict, this section wins.
   a draft toasts; sign-out asks before discarding drafts. (T-67 made the
   drafts persistent; see below.)
 - **Drafts survive a reload** (T-67). Title and description edits, the
-  comment being written (per ticket) and the New ticket form are kept in
+  comment being written (per ticket) and the Create ticket form are kept in
   `localStorage` (`web/src/lib/stash.ts`), one key per draft:
   `qt.draft:<workspace>:<principal>:<form>`, with forms `new-ticket`,
   `comment:<id>` and `edit:<id>:title|body`. They're keyed by ticket id,

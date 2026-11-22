@@ -68,7 +68,7 @@
 			</button>
 		{/each}
 		{#if board.isAdmin}
-			<a href="/settings#projects" class={btn} title="New project" aria-label="New project"><Plus class="size-[18px]" /></a>
+			<a href="/settings#projects" class={btn} title="Create project" aria-label="Create project"><Plus class="size-[18px]" /></a>
 		{/if}
 	</div>
 	<a

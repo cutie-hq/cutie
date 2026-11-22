@@ -198,7 +198,7 @@
 						<input bind:value={newPrefix} placeholder="PREFIX" maxlength={10} class="h-8 w-28 rounded-md border border-hairline bg-surface px-2 font-mono uppercase focus:border-signal focus:outline-none" aria-label="New project's prefix" />
 						<input bind:value={newName} placeholder="Name" maxlength={64} class="h-8 w-56 rounded-md border border-hairline bg-surface px-2 focus:border-signal focus:outline-none" aria-label="New project's name" />
 						<Button type="submit" variant="ghost" size="sm" disabled={!validPrefix(newPrefix) || !newName.trim()}>
-							<Plus class="size-4" /> Add project
+							<Plus class="size-4" /> Create project
 						</Button>
 					</form>
 				{/if}

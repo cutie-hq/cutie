@@ -49,7 +49,7 @@ class Drafts {
 	#comments = new SvelteMap<number, string>();
 	#booted = false;
 	#storedNewTicket: stash.Stored | undefined;
-	/** The New ticket dialog holds unsaved text. Not reactive: for the sign-out notice. */
+	/** The Create ticket dialog holds unsaved text. Not reactive: for the sign-out notice. */
 	newTicket = false;
 
 	/** Load this principal's stored drafts (once, when the board is ready). */
@@ -174,7 +174,7 @@ class Drafts {
 		return r;
 	}
 
-	/** Store the New ticket form while its title or body holds text; forget it when both are blank. */
+	/** Store the Create ticket form while its title or body holds text; forget it when both are blank. */
 	setNewTicket(data: { project: string; title: string; body: string; status: string; priority: number; labels: string[] }) {
 		this.newTicket = !!(data.title.trim() || data.body.trim());
 		if (this.newTicket) stash.put(NEW_TICKET, data);

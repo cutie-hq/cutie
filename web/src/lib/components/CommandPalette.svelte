@@ -22,7 +22,7 @@
 					{ label: `Close ${fmtId(open)}`, key: 'Esc', run: () => board.closeTicket() }
 				]
 			: []),
-		...(board.canCreate ? [{ label: 'New ticket', key: 'C', run: () => (board.creating = true) }] : []),
+		...(board.canCreate ? [{ label: 'Create ticket', key: 'C', run: () => (board.creating = true) }] : []),
 		// The rail switches projects too, but it isn't shown on narrow screens.
 		...(board.projects.length > 1
 			? [
@@ -37,7 +37,7 @@
 		{ label: 'Toggle dark theme', key: '', run: toggleMode },
 		// The simulator's agents only exist in dev:mock; a real server's agents can't be paused.
 		...(board.mock ? [{ label: board.sim.paused ? 'Resume agents' : 'Pause agents', key: '', run: () => board.setPaused(!board.sim.paused) }] : []),
-		{ label: 'Clear filters', key: '', run: () => board.clearFilters() }
+		{ label: 'Clear filters', key: 'X', run: () => board.clearFilters() }
 	]);
 	const shownActions = $derived(actions.filter((a) => a.label.toLowerCase().includes(q.trim().toLowerCase())));
 

@@ -1,0 +1,183 @@
+// Package mcpsetup registers qt's MCP server with agent harnesses (qt mcp
+// setup): each client is an adapter in its own file, listed in clients.
+// docs/design.md (One-command MCP setup) lists what adding a client takes.
+package mcpsetup
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os/exec"
+	"slices"
+	"strings"
+
+	"github.com/brendanstennett/quick-ticket/internal/skills"
+)
+
+// serverName is the one name qt's MCP server goes by in every client config.
+// A repo's entry uses it too, so it overrides the user one: under two
+// names both would load and every tool would appear twice.
+const serverName = "quick-ticket"
+
+// adapter is an agent harness setup can register with.
+type adapter interface {
+	// name is the client's CLI on PATH, and its setup argument.
+	name() string
+	// label is the client's name for people, e.g. "Claude Code".
+	label() string
+	// plan finds where the entry goes, what is there now, and same-named
+	// entries elsewhere that win here.
+	plan(s Spot) (*Target, error)
+	// write sets t.want through the client's own CLI.
+	write(t *Target) error
+	// afterWrite is lines to print after a real (not dry-run) write.
+	afterWrite(t *Target) []string
+}
+
+// clients is the registry, in the order setup runs them.
+var clients = []adapter{claudeClient{}, opencodeClient{}}
+
+// Spot is what every client plans from.
+type Spot struct {
+	Scope   string            // the entry asked for: local, project or user
+	Root    string            // the repo's top level, else WD
+	WD      string            // the working directory
+	Main    string            // the repo's main checkout; "" outside git
+	Command []string          // what the entry runs: qt mcp [--as N]
+	Env     map[string]string // its -e variables
+}
+
+// Names is every supported client's name.
+func Names() []string {
+	names := make([]string, len(clients))
+	for i, c := range clients {
+		names[i] = c.name()
+	}
+	return names
+}
+
+// Plan resolves the clients named (none: every supported one on PATH) and
+// plans each one's target for s.
+func Plan(names []string, s Spot) ([]*Target, error) {
+	cs, err := pick(names)
+	if err != nil {
+		return nil, err
+	}
+	var ts []*Target
+	for _, c := range cs {
+		t, err := c.plan(s)
+		if err != nil {
+			return nil, err
+		}
+		ts = append(ts, t)
+	}
+	return ts, nil
+}
+
+// pick resolves the clients named, or every supported one on PATH.
+func pick(args []string) ([]adapter, error) {
+	names := Names()
+	if len(args) == 0 {
+		var found []adapter
+		for _, c := range clients {
+			if _, err := exec.LookPath(c.name()); err == nil {
+				found = append(found, c)
+			}
+		}
+		if len(found) == 0 {
+			return nil, fmt.Errorf("no supported MCP client on PATH (%s)", strings.Join(names, ", "))
+		}
+		return found, nil
+	}
+	var out []adapter
+	for _, a := range args {
+		i := slices.IndexFunc(clients, func(c adapter) bool { return c.name() == a })
+		if i < 0 {
+			return nil, fmt.Errorf("unknown client %q: want %s", a, strings.Join(names, " or "))
+		}
+		if _, err := exec.LookPath(a); err != nil {
+			return nil, fmt.Errorf("%s isn't on PATH: install %s first", a, clients[i].label())
+		}
+		if !slices.ContainsFunc(out, func(c adapter) bool { return c.name() == a }) {
+			out = append(out, clients[i])
+		}
+	}
+	return out, nil
+}
+
+// Target is one client config setup writes.
+type Target struct {
+	client adapter
+	scope  string // the client's scope: "user", "local" or "project"
+	file   string // where the entry is read from
+	dir    string // working directory for the client's CLI
+	old    json.RawMessage
+	want   json.RawMessage
+	notes  []string // same-named entries elsewhere that win here
+}
+
+// PreviousURL is the server an existing quick-ticket entry points at
+// (https://host/mcp → https://host), the default when signing in.
+func PreviousURL(ts []*Target) string {
+	for _, t := range ts {
+		var e struct {
+			URL string `json:"url"`
+		}
+		if json.Unmarshal(t.old, &e) == nil && strings.HasSuffix(e.URL, "/mcp") {
+			return strings.TrimSuffix(e.URL, "/mcp")
+		}
+	}
+	return ""
+}
+
+// Apply writes the entry (unless dryRun) and says what changed.
+func (t *Target) Apply(out io.Writer, dryRun bool) error {
+	where := fmt.Sprintf("%s (%s, %s)", t.client.label(), t.scope, t.file)
+	var verb, change string
+	switch {
+	case t.old != nil && sameJSON(t.old, t.want):
+		fmt.Fprintf(out, "%s: quick-ticket is already set up\n", where)
+		t.printNotes(out)
+		return nil
+	case t.old == nil:
+		verb, change = "added", indent(prettyEntry(t.want))
+	default:
+		verb, change = "replaced", skills.Unified("before", "after", prettyEntry(t.old), prettyEntry(t.want))
+	}
+	if dryRun {
+		verb = "would have " + verb
+	} else if err := t.client.write(t); err != nil {
+		return fmt.Errorf("%s (%s): %w", t.client.label(), t.scope, err)
+	}
+	fmt.Fprintf(out, "%s: %s quick-ticket\n%s", where, verb, change)
+	t.printNotes(out)
+	if dryRun {
+		return nil
+	}
+	for _, l := range t.client.afterWrite(t) {
+		fmt.Fprintln(out, l)
+	}
+	fmt.Fprintf(out, "Start a new %s session to load it.\n", t.client.label())
+	return nil
+}
+
+func (t *Target) printNotes(out io.Writer) {
+	for _, n := range t.notes {
+		fmt.Fprintf(out, "Note: %s\n", n)
+	}
+}
+
+// runClient runs a client's CLI in dir.
+func runClient(dir, name string, args ...string) error {
+	c := exec.Command(name, args...)
+	c.Dir = dir
+	out, err := c.CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(maskTokens(string(out)))
+		if msg != "" {
+			msg = ": " + msg
+		}
+		return fmt.Errorf("%s %s %s: %v%s", name, args[0], args[1], err, msg)
+	}
+	return nil
+}

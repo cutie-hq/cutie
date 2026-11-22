@@ -1655,8 +1655,8 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
 login` does: qt runs its own device authorization grant (RFC 8628's shape,
 provider-agnostic), and approval happens in the web UI under a T-114
 session. Code: `internal/control/device.go`, `internal/api/device.go`,
-`cmd/qt/device.go` (`deviceLogin`, which T-116's `qt mcp setup` is to
-reuse), and
+`cmd/qt/device.go` (`deviceLogin`, which T-116's `qt mcp setup` reuses
+through `qt auth login`), and
 `web/src/routes/device`.
 
 - **Flow.**
@@ -1734,6 +1734,92 @@ reuse), and
   - The smoke suite runs the browser step through the fake provider:
     signed out → provider → `/device` → Approve → the poll's token is the
     SSO user's, write.
+
+### One-command MCP setup (T-116)
+
+`qt mcp setup [claude|opencode]...` (the command in `cmd/qt/mcpsetup.go`;
+the clients in `internal/mcpsetup`) connects an
+agent harness that runs a command. It registers a `quick-ticket` server
+running `qt mcp`, at a scope that follows the board `qt mcp` would find
+here, and signs in first only when that is the login.
+
+- **A local board gets the repo's entry; anything else gets the user
+  entry.** The board is found the way `qt mcp` finds it (`QT_DB`, then
+  `QT_URL`+`QT_TOKEN`, then a `.qt/db` here or in the main checkout),
+  with `-e` values over the environment.
+  - *Local board:* no sign-in, and Claude Code's `local` scope. A user
+    entry would start in every session on the machine and fail, with no
+    board, wherever there is no login. Local scope is private (no file
+    in the repo), and Claude files it under the main checkout's path, so
+    linked worktrees share it. Verified with Claude Code 2.1.330 from a
+    subdirectory and a sibling worktree, where it connects to the main
+    checkout's board. OpenCode has no private per-repo scope, so its entry
+    is the project `opencode.json`. An untracked one is not read from a
+    worktree (verified with `opencode debug config --standalone`), and qt
+    says so unless git tracks the file.
+  - *No board:* `qt auth login` (device login, client `qt-cli`, so the CLI
+    and MCP share one token; it asks for the URL on a terminal, and an
+    agent passes `--url`), unless `QT_URL`+`QT_TOKEN` or a login the
+    server accepts (`/v1/me`) makes it unnecessary. Then the user entry:
+    one serves every repo, including new worktrees, since `qt mcp`
+    resolves the board per directory.
+  - `--scope local|project|user` overrides the choice. `project` is
+    `.mcp.json` / `opencode.json` at `git rev-parse --show-toplevel`, for a
+    team to commit. `--as` and `-e` belong in a repo's entry (they imply
+    `local`, and `user` refuses them).
+- **One name everywhere.** A repo's entry uses the same name as the user
+  one, since a different name would load both and duplicate every tool.
+  Claude Code's precedence is local > project > user, and OpenCode's
+  project config overrides the global one. Verified with Claude Code
+  2.1.330 and OpenCode 2.3.2: one `quick-ticket`, the repo's. Claude's
+  `mcp list` adds a "conflicting scopes" diagnostic (aimed at OAuth
+  endpoints), and qt's output says that's expected. A same-named entry
+  elsewhere that wins here (Claude's local scope, a project file,
+  OpenCode's `opencode.jsonc` read after `opencode.json`) is named in a
+  note and left alone.
+- **Writes go through each client's own CLI; qt only reads their files**
+  (to show the diff and for `--dry-run`).
+  - Claude Code: `claude mcp add-json --scope local|project|user quick-ticket
+    '<json>'`. The JSON is an argument because `add-json` refuses stdin
+    inside a Claude Code session (2.1.330), where agents run this. The
+    entry holds no token unless `-e` adds one; only putting back a
+    pasted-token entry puts a token in argv, as OpenCode's `--env` does
+    for `-e` values. Claude rewrites `~/.claude.json` while running, so qt
+    never writes it.
+    `add-json` refuses a name that exists, so a replace is `remove` then
+    `add-json`. If the add fails, qt puts the saved old entry back the same
+    way, and if that fails too it prints the command to re-add it, token
+    masked. The user is never left without an entry.
+  - OpenCode (2.x keeps servers under `mcp.servers`): `opencode mcp add
+    [--global]`. It replaces a same-named entry in place and keeps the
+    file's other keys, formatting and JSONC comments.
+- **Shown, then replaced.** An existing entry (e.g. a URL with a pasted
+  token) is replaced without a prompt, since agents run this too. The
+  change is printed as a diff with `qt_` tokens masked. `--dry-run` signs
+  nobody in and runs no client. The old entry's `/mcp` URL is the default
+  server to sign in to.
+- The entry runs plain `qt` when that finds this binary on `PATH`, else its
+  absolute path.
+- **One adapter per client, in `internal/mcpsetup`.** `mcpsetup.go` has
+  the `adapter` interface, the `clients` registry and the shared flow
+  (pick, plan, diff, apply); `claude.go` and `opencode.go` each plan their
+  target (where the entry lives, the old entry, precedence notes), write
+  it through the client's CLI, and add any after-write hints; `json.go`
+  reads JSON/JSONC and masks tokens. The command (flags, scope choice,
+  sign-in) stays in `cmd/qt/mcpsetup.go`.
+  **Adding a client:** a file in `internal/mcpsetup` implementing
+  `adapter` plus one entry in `clients`, its line in the command's help
+  text, and a test next to its adapter (`<client>_test.go`). Both
+  packages' tests share the fake-client harness in
+  `internal/mcpsetup/mcpsetuptest`; a new client's CLI goes in its fake.
+- Tests use fake `claude`/`opencode` scripts that log their calls. The real
+  clients were checked by hand in a sandboxed `HOME`/`XDG_*`/
+  `CLAUDE_CONFIG_DIR`/`TMPDIR`. OpenCode commands such as `mcp list`
+  talk to a per-user background service on a fixed port, which from a
+  sandbox would be the real one: give the sandbox its own (`opencode
+  service set port <free port>`), run `opencode serve --service` there,
+  then `opencode mcp list` (repeat it if the first call races the boot).
+  `--standalone` avoids the service but lists no MCP servers.
 
 ### Deploy hand-off (writer lock)
 

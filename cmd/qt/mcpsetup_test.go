@@ -1,0 +1,247 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/brendanstennett/quick-ticket/internal/control"
+	"github.com/brendanstennett/quick-ticket/internal/mcpsetup/mcpsetuptest"
+)
+
+// The fake-client harness is mcpsetuptest's, shared with internal/mcpsetup's
+// tests.
+var (
+	writeFile = mcpsetuptest.WriteFile
+	readLog   = mcpsetuptest.ReadLog
+	sameCalls = mcpsetuptest.SameCalls
+)
+
+const pastedEntry = mcpsetuptest.PastedEntry
+
+// setupEnv sandboxes the clients' configs with fake clients on PATH (see
+// mcpsetuptest.Sandbox) and works in a new repo with no board. The QT_URL
+// and QT_TOKEN pair counts as signed in; tests that sign in clear it.
+func setupEnv(t *testing.T) (home, repo, log string) {
+	t.Helper()
+	localEnv(t)
+	home, log = mcpsetuptest.Sandbox(t)
+	t.Setenv("QT_URL", "http://qt.invalid")
+	t.Setenv("QT_TOKEN", "qt_envenvenvenv")
+	repo = newRepo(t, "")
+	t.Chdir(repo)
+	return home, repo, log
+}
+
+// claudeWant is the entry qt mcp setup gives Claude Code for args.
+func claudeWant(args ...string) string {
+	b, _ := json.Marshal(map[string]any{"type": "stdio", "command": qtCommand(), "args": append([]string{"mcp"}, args...)})
+	return string(b)
+}
+
+func mustJSON(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+// --dry-run shows the change but runs no client, writes nothing and signs
+// nobody in; the old entry's server is the one it would sign in to.
+func TestMCPSetupDryRun(t *testing.T) {
+	home, _, log := setupEnv(t)
+	t.Setenv("QT_URL", "")
+	t.Setenv("QT_TOKEN", "")
+	cfg := filepath.Join(home, ".claude", ".claude.json")
+	body := `{"mcpServers":{"quick-ticket":` + pastedEntry + `}}`
+	writeFile(t, cfg, body)
+
+	out, _, err := run(newRoot(), "", "mcp", "setup", "claude", "opencode", "--dry-run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"Would sign in to https://qt.example\n", "): would have replaced quick-ticket", "OpenCode (user, " + filepath.Join(home, ".config", "opencode", "opencode.json") + "): would have added quick-ticket"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("output lacks %q:\n%s", s, out)
+		}
+	}
+	if calls := readLog(t, log); calls != "" {
+		t.Errorf("clients ran:\n%s", calls)
+	}
+	if b, _ := os.ReadFile(cfg); string(b) != body {
+		t.Errorf("config changed: %s", b)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".config", "qt", "config.json")); !os.IsNotExist(err) {
+		t.Errorf("a login was saved: %v", err)
+	}
+}
+
+// --scope project writes this repo's entries at its top level, with --as and
+// --env, through each client's CLI run there; an unrelated entry stays.
+func TestMCPSetupProject(t *testing.T) {
+	_, repo, log := setupEnv(t)
+	writeFile(t, filepath.Join(repo, ".mcp.json"), `{"mcpServers":{"other":{"type":"stdio","command":"x"}}}`)
+	sub := filepath.Join(repo, "sub")
+	os.Mkdir(sub, 0o755)
+	t.Chdir(sub)
+
+	out, _, err := run(newRoot(), "", "mcp", "setup", "--scope", "project", "--as", "w1", "-e", "K=V", "claude", "opencode")
+	if err != nil {
+		t.Fatalf("setup: %v\n%s", err, out)
+	}
+	entry := mustJSON(map[string]any{"type": "stdio", "command": qtCommand(), "args": []string{"mcp", "--as", "w1"}, "env": map[string]string{"K": "V"}})
+	want := "claude [" + repo + "] mcp add-json --scope project quick-ticket\n" +
+		"json " + entry + "\n" +
+		"opencode [" + repo + "] mcp add quick-ticket --env K=V -- " + qtCommand() + " mcp --as w1\n"
+	if got := readLog(t, log); !sameCalls(got, want) {
+		t.Fatalf("calls:\n%s\nwant:\n%s", got, want)
+	}
+	for _, s := range []string{"Claude Code (project, " + filepath.Join(repo, ".mcp.json") + "): added quick-ticket", "approve quick-ticket when the next session starts", "OpenCode (project, " + filepath.Join(repo, "opencode.json") + "): added quick-ticket"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("output lacks %q:\n%s", s, out)
+		}
+	}
+	if strings.Contains(out, `"other"`) {
+		t.Errorf("output names the other entry:\n%s", out)
+	}
+
+	// A -e key must be a variable name, never something opencode would
+	// read as a flag (--env -h=1 prints its help and exits 0).
+	os.Remove(log)
+	if _, _, err := run(newRoot(), "", "mcp", "setup", "--scope", "project", "-e", "-h=1", "opencode"); err == nil || !strings.Contains(err.Error(), `--env "-h=1": want KEY=VALUE`) || readLog(t, log) != "" {
+		t.Fatalf("a flag-like -e key: %v %q", err, readLog(t, log))
+	}
+}
+
+// A repo with a local board gets this repo's entry, with no sign-in:
+// Claude Code's local scope (filed under the main checkout, so worktrees
+// share it, and read from there to show the change) and OpenCode's project
+// file, with a note on worktrees. With no client named, every supported
+// one on PATH is set up.
+func TestMCPSetupLocalBoard(t *testing.T) {
+	home, repo, log := setupEnv(t)
+	t.Setenv("QT_URL", "")
+	t.Setenv("QT_TOKEN", "")
+	writeFile(t, boardDB(repo), "")
+	key, _ := filepath.EvalSymlinks(repo)
+	cfg := filepath.Join(home, ".claude", ".claude.json")
+	writeFile(t, cfg, `{"projects":{`+mustJSON(key)+`:{"mcpServers":{"quick-ticket":`+pastedEntry+`}}}}`)
+
+	out, _, err := run(newRoot(), "", "mcp", "setup")
+	if err != nil {
+		t.Fatalf("setup: %v\n%s", err, out)
+	}
+	want := "claude [" + repo + "] mcp remove --scope local quick-ticket\n" +
+		"claude [" + repo + "] mcp add-json --scope local quick-ticket\n" +
+		"json " + claudeWant() + "\n" +
+		"opencode [" + repo + "] mcp add quick-ticket -- " + qtCommand() + " mcp\n"
+	if got := readLog(t, log); !sameCalls(got, want) {
+		t.Fatalf("calls:\n%s\nwant:\n%s", got, want)
+	}
+	for _, s := range []string{"Local board " + boardDB(repo) + ": no sign-in needed\n", "Claude Code (local, " + cfg + "): replaced quick-ticket", "the local entry wins in this repo", "OpenCode (project, " + filepath.Join(repo, "opencode.json") + "): added quick-ticket", "new worktrees get it once it's committed"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("output lacks %q:\n%s", s, out)
+		}
+	}
+
+	// From a linked worktree: the Claude entry is the one filed under the
+	// main checkout, and OpenCode's is the worktree's committed
+	// opencode.jsonc, so no note about committing it.
+	writeFile(t, filepath.Join(repo, "opencode.jsonc"), "{}\n")
+	git(t, repo, "add", "opencode.jsonc")
+	git(t, repo, "commit", "-q", "-m", "opencode")
+	wt := filepath.Join(filepath.Dir(repo), "wt")
+	git(t, repo, "worktree", "add", "-q", wt)
+	t.Chdir(wt)
+	os.Remove(log)
+	out, _, err = run(newRoot(), "", "mcp", "setup")
+	if err != nil {
+		t.Fatalf("setup in a worktree: %v\n%s", err, out)
+	}
+	want = "claude [" + wt + "] mcp remove --scope local quick-ticket\n" +
+		"claude [" + wt + "] mcp add-json --scope local quick-ticket\n" +
+		"json " + claudeWant() + "\n" +
+		"opencode [" + wt + "] mcp add quick-ticket -- " + qtCommand() + " mcp\n"
+	if got := readLog(t, log); !sameCalls(got, want) {
+		t.Fatalf("calls in a worktree:\n%s\nwant:\n%s", got, want)
+	}
+	if !strings.Contains(out, "OpenCode (project, "+filepath.Join(wt, "opencode.jsonc")+"): added quick-ticket") || strings.Contains(out, "once it's committed") {
+		t.Errorf("worktree output:\n%s", out)
+	}
+	t.Chdir(repo)
+
+	// --scope user still writes the user entry; --as and --env don't go in it.
+	os.Remove(log)
+	if _, _, err := run(newRoot(), "", "mcp", "setup", "claude", "--scope", "user"); err != nil || !strings.Contains(readLog(t, log), "add-json --scope user quick-ticket") {
+		t.Fatalf("--scope user: %v %q", err, readLog(t, log))
+	}
+	if _, _, err := run(newRoot(), "", "mcp", "setup", "--scope", "user", "--as", "w1"); err == nil || !strings.Contains(err.Error(), "--as and --env go in a repo's entry") {
+		t.Fatalf("--as in the user entry: %v", err)
+	}
+}
+
+// With no working login, setup runs qt auth login first, and writes nothing
+// if that fails: a rejected saved login signs in again at its server.
+func TestMCPSetupLoginFails(t *testing.T) {
+	srvURL, _ := hostedEnv(t)
+	home, _, log := setupEnv(t)
+	t.Setenv("QT_URL", "")
+	t.Setenv("QT_TOKEN", "")
+
+	if _, _, err := run(newRoot(), "", "mcp", "setup", "claude", "--url", srvURL); err == nil || !strings.Contains(err.Error(), "pass --token-stdin") || !strings.Contains(err.Error(), "sign in with qt auth login, then run qt mcp setup again") {
+		t.Fatalf("no login, no OIDC, no terminal: %v", err)
+	}
+	writeFile(t, filepath.Join(home, ".config", "qt", "config.json"), `{"url":"`+srvURL+`","token":"qt_revokedrevokedrevoked"}`)
+	_, stderr, err := run(newRoot(), "", "mcp", "setup", "claude")
+	if err == nil || !strings.Contains(err.Error(), "pass --token-stdin") || !strings.Contains(stderr, "The saved login for "+srvURL+" no longer works") {
+		t.Fatalf("rejected login: %v %q", err, stderr)
+	}
+	if calls := readLog(t, log); calls != "" {
+		t.Errorf("clients ran:\n%s", calls)
+	}
+}
+
+// On a fresh machine setup takes one device approval, saves the login, and
+// then registers the server.
+func TestMCPSetupDeviceLogin(t *testing.T) {
+	srvURL, tok := hostedEnv(t, withOIDC)
+	_, repo, log := setupEnv(t)
+	t.Setenv("QT_URL", "")
+	t.Setenv("QT_TOKEN", "")
+	defer func(d time.Duration) { control.DevicePollInterval = d }(control.DevicePollInterval)
+	control.DevicePollInterval = time.Second
+	opened := ""
+	defer func(f func(string) error) { openBrowser = f }(openBrowser)
+	openBrowser = func(u string) error { opened = u; return nil }
+
+	cmd := newRoot()
+	var stdout bytes.Buffer
+	var stderr syncBuffer
+	cmd.SetIn(strings.NewReader(""))
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	cmd.SetArgs([]string{"mcp", "setup", "claude", "--url", srvURL})
+	cmd.SilenceErrors, cmd.SilenceUsage = true, true
+	done := make(chan error, 1)
+	go func() { done <- cmd.Execute() }()
+	approveDevice(t, srvURL, tok, &stderr, &opened)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("setup: %v\n%s", err, stderr.String())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("setup still waiting: %s", stderr.String())
+	}
+	if g, err := loadGlobal(); err != nil || g.login() == nil || g.login().URL != srvURL {
+		t.Fatalf("saved login: %v", err)
+	}
+	if out := stdout.String(); !strings.HasPrefix(out, "Logged in to "+srvURL) || !strings.Contains(out, "added quick-ticket") {
+		t.Errorf("output: %s", out)
+	}
+	if calls := readLog(t, log); !sameCalls(calls, "claude ["+repo+"] mcp add-json --scope user quick-ticket\njson "+claudeWant()+"\n") {
+		t.Errorf("calls:\n%s", readLog(t, log))
+	}
+}

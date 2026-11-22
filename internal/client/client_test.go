@@ -155,3 +155,15 @@ func TestNewUnixRedials(t *testing.T) {
 		t.Fatalf("redials %d, headers %v", redials, got)
 	}
 }
+
+func TestMaskToken(t *testing.T) {
+	for in, want := range map[string]string{
+		"qt_abcdefghijklmnopqrstuvwxyz": "qt_abcd…wxyz",
+		"qt_short":                      "qt_…",
+		"nope":                          "…",
+	} {
+		if got := client.MaskToken(in); got != want {
+			t.Errorf("MaskToken(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -257,7 +257,7 @@ func TestMCPSetupProject(t *testing.T) {
 	// A -e key must be a variable name, never something opencode would
 	// read as a flag (--env -h=1 prints its help and exits 0).
 	os.Remove(log)
-	if _, _, err := run(newRoot(), "", "mcp", "setup", "--project", "-e", "-h=1", "opencode"); err == nil || readLog(t, log) != "" {
+	if _, _, err := run(newRoot(), "", "mcp", "setup", "--project", "-e", "-h=1", "opencode"); err == nil || !strings.Contains(err.Error(), `--env "-h=1": want KEY=VALUE`) || readLog(t, log) != "" {
 		t.Fatalf("a flag-like -e key: %v %q", err, readLog(t, log))
 	}
 }

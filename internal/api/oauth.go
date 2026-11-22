@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -365,8 +366,16 @@ func (s *Server) parseAuthorize(r *http.Request, raw string) (*authzReq, error) 
 	if res := q.Get("resource"); res != "" && !resourceOK(r, res) {
 		return nil, ar.fail("invalid_target", "resource must be this server's MCP endpoint, "+mcpResource(r))
 	}
+	// The scope only sets the default: read when read is all the app asked
+	// for among qt's scopes (others, e.g. offline_access, are ignored).
+	var asked []string
+	for _, s := range strings.Fields(q.Get("scope")) {
+		if s == "read" || s == "write" || s == "admin" {
+			asked = append(asked, s)
+		}
+	}
 	ar.access = model.ScopeWrite
-	if sc := strings.Fields(q.Get("scope")); len(sc) == 1 && sc[0] == "read" {
+	if len(asked) > 0 && !slices.ContainsFunc(asked, func(s string) bool { return s != "read" }) {
 		ar.access = model.ScopeRead
 	}
 	ar.name = cl.Name + " (" + ar.redirectHost + ")"

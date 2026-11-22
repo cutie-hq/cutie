@@ -236,6 +236,9 @@ func TestOAuthAuthorizeRequest(t *testing.T) {
 	if r := get(first(authz(app, appRedirect, "scope", "read"))); r.body["access"] != "read" {
 		t.Fatalf("read asked for: %s", r.raw)
 	}
+	if r := get(first(authz(app, appRedirect, "scope", "read offline_access"))); r.body["access"] != "read" {
+		t.Fatalf("read with an unknown scope: %s", r.raw)
+	}
 }
 
 func first(a, _ string) string { return a }

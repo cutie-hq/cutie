@@ -254,13 +254,13 @@ func planTarget(c mcpClient, scope, root, wd string, command []string, env map[s
 		if t.scope != "user" {
 			// OpenCode has no private per-repo scope: a local entry is the
 			// project one, in the repo.
-			if t.scope == "local" && !gitTracked(root, "opencode.json") {
+			t.file = opencodeFile(root)
+			if name := filepath.Base(t.file); t.scope == "local" && !gitTracked(root, name) {
 				if _, ok := repoAt(root); ok {
-					t.notes = append(t.notes, "OpenCode has no private per-repo entry, so this one is opencode.json in the repo: new worktrees get it once it's committed (or run qt mcp setup in each)")
+					t.notes = append(t.notes, fmt.Sprintf("OpenCode has no private per-repo entry, so this one is %s in the repo: new worktrees get it once it's committed (or run qt mcp setup in each)", name))
 				}
 			}
 			t.scope = "project"
-			t.file = opencodeFile(root)
 			t.old, err = readEntry(t.file, "mcp", "servers", mcpName)
 			break
 		}

@@ -293,6 +293,32 @@ func TestMCPSetupLocalBoard(t *testing.T) {
 		}
 	}
 
+	// From a linked worktree: the Claude entry is the one filed under the
+	// main checkout, and OpenCode's is the worktree's committed
+	// opencode.jsonc, so no note about committing it.
+	writeFile(t, filepath.Join(repo, "opencode.jsonc"), "{}\n")
+	git(t, repo, "add", "opencode.jsonc")
+	git(t, repo, "commit", "-q", "-m", "opencode")
+	wt := filepath.Join(filepath.Dir(repo), "wt")
+	git(t, repo, "worktree", "add", "-q", wt)
+	t.Chdir(wt)
+	os.Remove(log)
+	out, _, err = run(newRoot(), "", "mcp", "setup")
+	if err != nil {
+		t.Fatalf("setup in a worktree: %v\n%s", err, out)
+	}
+	want = "claude [" + wt + "] mcp remove --scope local quick-ticket\n" +
+		"claude [" + wt + "] mcp add-json --scope local quick-ticket\n" +
+		"json " + claudeWant() + "\n" +
+		"opencode [" + wt + "] mcp add quick-ticket -- " + qtCommand() + " mcp\n"
+	if got := readLog(t, log); !sameCalls(got, want) {
+		t.Fatalf("calls in a worktree:\n%s\nwant:\n%s", got, want)
+	}
+	if !strings.Contains(out, "OpenCode (project, "+filepath.Join(wt, "opencode.jsonc")+"): added quick-ticket") || strings.Contains(out, "once it's committed") {
+		t.Errorf("worktree output:\n%s", out)
+	}
+	t.Chdir(repo)
+
 	// --scope user still writes the user entry; --as and --env don't go in it.
 	os.Remove(log)
 	if _, _, err := run(newRoot(), "", "mcp", "setup", "claude", "--scope", "user"); err != nil || !strings.Contains(readLog(t, log), "add-json --scope user quick-ticket") {

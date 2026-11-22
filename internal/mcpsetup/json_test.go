@@ -7,7 +7,7 @@ import (
 )
 
 // stripJSONC leaves strings alone, escaped quotes included, and drops a
-// comment that never ends. (cmd/qt's setup tests cover line and block
+// comment that never ends. (TestOpenCodeUser covers line and block
 // comments and trailing commas.)
 func TestStripJSONC(t *testing.T) {
 	for in, want := range map[string]string{

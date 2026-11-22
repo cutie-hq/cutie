@@ -1,4 +1,4 @@
-package main
+package mcpsetup
 
 import (
 	"os"
@@ -11,18 +11,22 @@ import (
 
 // The user entry replaces a pasted-token one through claude mcp (remove,
 // then add-json with the JSON as an argument), shows the change with the
-// token masked, and never touches the other entry.
-func TestMCPSetupClaudeUser(t *testing.T) {
-	home, repo, log := setupEnv(t)
+// token masked, and never touches the other entry. The old entry's server
+// is the one sign-in defaults to.
+func TestClaudeUser(t *testing.T) {
+	home, dir, log := setupEnv(t)
 	cfg := filepath.Join(home, ".claude", ".claude.json")
 	writeFile(t, cfg, `{"mcpServers":{"other":{"type":"stdio","command":"other-server"},"quick-ticket":`+pastedEntry+`}}`)
 
-	out, _, err := run(newRoot(), "", "mcp", "setup", "claude")
+	tg, out, err := setup(t, claudeClient{}, userSpot(dir))
 	if err != nil {
 		t.Fatalf("setup: %v\n%s", err, out)
 	}
-	want := "claude [" + repo + "] mcp remove --scope user quick-ticket\n" +
-		"claude [" + repo + "] mcp add-json --scope user quick-ticket\n" +
+	if got := PreviousURL([]*Target{tg}); got != "https://qt.example" {
+		t.Errorf("PreviousURL = %q", got)
+	}
+	want := "claude [" + dir + "] mcp remove --scope user quick-ticket\n" +
+		"claude [" + dir + "] mcp add-json --scope user quick-ticket\n" +
 		"json " + claudeWant() + "\n"
 	if got := readLog(t, log); !sameCalls(got, want) {
 		t.Fatalf("calls:\n%s\nwant:\n%s", got, want)
@@ -39,12 +43,12 @@ func TestMCPSetupClaudeUser(t *testing.T) {
 
 // A failed add never leaves the user without an entry: the old one goes
 // back, and if that fails too qt prints how to re-add it, token masked.
-func TestMCPSetupClaudeRestore(t *testing.T) {
-	home, _, log := setupEnv(t)
+func TestClaudeRestore(t *testing.T) {
+	home, dir, log := setupEnv(t)
 	writeFile(t, filepath.Join(home, ".claude", ".claude.json"), `{"mcpServers":{"quick-ticket":`+pastedEntry+`}}`)
 
 	t.Setenv("FAKE_FAIL_ADDS", "1")
-	_, _, err := run(newRoot(), "", "mcp", "setup", "claude")
+	_, _, err := setup(t, claudeClient{}, userSpot(dir))
 	if err == nil || !strings.Contains(err.Error(), "the old entry is back as it was") || strings.Contains(err.Error(), "qt_failfail") {
 		t.Fatalf("add fails: %v", err)
 	}
@@ -56,7 +60,7 @@ func TestMCPSetupClaudeRestore(t *testing.T) {
 	os.Remove(log)
 	os.Remove(log + ".adds")
 	t.Setenv("FAKE_FAIL_ADDS", "2")
-	_, _, err = run(newRoot(), "", "mcp", "setup", "claude")
+	_, _, err = setup(t, claudeClient{}, userSpot(dir))
 	want := `claude mcp add-json --scope user quick-ticket '{"type":"http","url":"https://qt.example/mcp","headers":{"Authorization":"Bearer <your token>"}}'`
 	if err == nil || !strings.Contains(err.Error(), "putting the old entry back failed too") || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), pastedToken) {
 		t.Fatalf("restore fails too: %v", err)

@@ -1809,7 +1809,9 @@ here, and signs in first only when that is the login.
   sign-in) stays in `cmd/qt/mcpsetup.go`.
   **Adding a client:** a file in `internal/mcpsetup` implementing `Client`
   (`plan`, `write`, `afterWrite`) plus one entry in `clients`, its line in
-  the command's help text, and a test beside the others in `cmd/qt`.
+  the command's help text, and a test next to its adapter in
+  `internal/mcpsetup` (`<client>_test.go`, on the fake-client harness in
+  `fakeclient_test.go`).
 - Tests use fake `claude`/`opencode` scripts that log their calls. The real
   clients were checked by hand in a sandboxed `HOME`/`XDG_*`/
   `CLAUDE_CONFIG_DIR`/`TMPDIR`. OpenCode commands such as `mcp list`

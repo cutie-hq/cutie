@@ -316,6 +316,10 @@ func (g *gen) operation(rt *route) *operation {
 			desc = "The user code qt auth login shows, e.g. BCDF-GHJK (case, dashes and spaces don't matter)"
 		case strings.HasPrefix(rt.Path, "/v1/tokens"):
 			desc = "Token id from GET /v1/tokens"
+		case strings.HasPrefix(rt.Path, "/v1/sessions"):
+			desc = "Session id from GET /v1/sessions"
+		case strings.HasPrefix(rt.Path, "/v1/identities"):
+			desc = "Identity id from GET /v1/identities"
 		case strings.HasPrefix(rt.Path, "/v1/skills"):
 			desc = "Skill name from GET /v1/skills, e.g. quick-ticket"
 		}

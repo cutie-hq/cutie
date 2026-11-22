@@ -532,7 +532,7 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
+            "description": "Identity id from GET /v1/identities",
             "schema": {
               "type": "string"
             }
@@ -971,7 +971,7 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
+            "description": "Session id from GET /v1/sessions",
             "schema": {
               "type": "string"
             }

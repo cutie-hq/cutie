@@ -1916,7 +1916,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
+                /** @description Identity id from GET /v1/identities */
                 id: string;
             };
             cookie?: never;
@@ -2213,7 +2213,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
+                /** @description Session id from GET /v1/sessions */
                 id: string;
             };
             cookie?: never;

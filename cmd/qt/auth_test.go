@@ -266,6 +266,33 @@ func TestOnServer(t *testing.T) {
 	}
 }
 
+// A server that stops answering mid-wait (a restart, a deploy) doesn't end
+// the sign-in: the CLI keeps polling until the code expires.
+func TestDeviceLoginRidesOutOutage(t *testing.T) {
+	var polls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/auth/device" {
+			w.Write([]byte(`{"device_code":"qd_x","user_code":"BCDF-GHJK","verification_uri":"x","verification_uri_complete":"x","interval":0,"expires_in":30}`))
+			return
+		}
+		switch polls++; polls {
+		case 1: // an ingress with no backend
+			http.Error(w, "upstream unavailable", http.StatusServiceUnavailable)
+		case 2: // the server dies mid-request
+			c, _, _ := w.(http.Hijacker).Hijack()
+			c.Close()
+		default:
+			w.Write([]byte(`{"token":"qt_device"}`))
+		}
+	}))
+	defer srv.Close()
+	var out bytes.Buffer
+	tok, err := deviceLogin(context.Background(), &out, srv.URL, "qt-cli", false)
+	if err != nil || tok != "qt_device" || polls != 3 || strings.Count(out.String(), "isn't answering") != 1 {
+		t.Fatalf("token %q, err %v, polls %d, output %q", tok, err, polls, out.String())
+	}
+}
+
 // Without OIDC there is no browser sign-in: with no terminal to paste a
 // token into, login says to pass one; --device fails the same way.
 func TestAuthLoginNoDeviceSignIn(t *testing.T) {

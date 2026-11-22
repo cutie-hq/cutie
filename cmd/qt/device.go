@@ -45,21 +45,34 @@ func deviceLogin(ctx context.Context, out io.Writer, srvURL, clientName string, 
 		fmt.Fprintf(out, "(opened in your browser: check it shows %s)\n", da.UserCode)
 	}
 	fmt.Fprintln(out, "Waiting for approval...")
-	interval := time.Duration(da.Interval) * time.Second
+	interval := time.Duration(da.Interval) * time.Second // the server's, raised by slow_down
+	wait, down := interval, false
 	deadline := time.Now().Add(time.Duration(da.ExpiresIn) * time.Second)
 	for {
-		if time.Now().Add(interval).After(deadline) {
+		if time.Now().Add(wait).After(deadline) {
 			return "", errors.New("the code expired before it was approved: run qt auth login again")
 		}
 		select {
 		case <-ctx.Done():
 			return "", ctx.Err()
-		case <-time.After(interval):
+		case <-time.After(wait):
 		}
 		var tc struct {
 			Token string `json:"token"`
 		}
 		err := c.Do(ctx, "POST", "/v1/auth/device/token", map[string]string{"device_code": da.DeviceCode}, &tc)
+		var ae *client.Error
+		if err != nil && ctx.Err() == nil && (!errors.As(err, &ae) || ae.Status >= 500) {
+			// No answer, or a failing one (a restart, a deploy, a network
+			// blip): the sign-in is still pending on the server, so back
+			// off and keep polling until the code expires (RFC 8628 §3.5).
+			if !down {
+				fmt.Fprintf(out, "The server isn't answering (%v); still waiting...\n", err)
+			}
+			wait, down = max(interval, min(2*wait, 30*time.Second)), true
+			continue
+		}
+		wait, down = interval, false
 		switch client.Code(err) {
 		case "":
 			if err != nil {
@@ -69,6 +82,7 @@ func deviceLogin(ctx context.Context, out io.Writer, srvURL, clientName string, 
 		case model.CodeAuthPending:
 		case model.CodeSlowDown:
 			interval += 5 * time.Second
+			wait = interval
 		default:
 			return "", err
 		}

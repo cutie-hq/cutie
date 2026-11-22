@@ -1676,7 +1676,9 @@ reuse), and
      our error codes (HTTP 400): `authorization_pending`, `slow_down` (the
      interval grows by 5 s, and `extra.interval` says the new one),
      `access_denied` and `expired_token`. On approval it returns
-     `{token, info}` once.
+     `{token, info}` once. When the server doesn't answer, or answers
+     5xx (a restart or deploy), the CLI backs off (up to 30 s) and keeps
+     polling until the code expires.
 - **Approval takes a browser session.** `POST
   /v1/auth/device/{code}/approve|deny` accepts only the session cookie, so
   the same-origin check applies, and refuses a bearer token. Any scope may
@@ -1712,7 +1714,7 @@ reuse), and
   device token lives out its own 30 days.
 - **One limit, per device code: the poll interval.** No general rate
   limiter. A user code is single-use, lasts 10 minutes, and has 20^8
-  values, and looking one up needs a signed-in session.
+  values, and looking one up needs a token or a signed-in session.
 - **Without OIDC there is no device sign-in.** `POST /v1/auth/device` is
   `not_found`, and the CLI falls back:
   - in a terminal, to the masked token paste;

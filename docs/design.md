@@ -1855,12 +1855,19 @@ approval runs under any browser session. Code: `internal/api/oauth.go`,
   where `/mcp` and a control DB do, so never on a local board's socket.
 - **Registration is open DCR; no CIMD yet.** Nothing is granted without a
   signed-in person approving, so anyone may register. Redirect URIs: 1–5,
-  https or http to a loopback host, no fragment; the name is trimmed to 40
-  printable bytes. The reply always says `token_endpoint_auth_method:
-  none` and grant `authorization_code`, whatever was asked (RFC 7591 lets a
-  server replace values). Claude registers on every fresh connection, so
-  clients never used a day after registering, or unused for 90 days, are
-  dropped at the next registration. Client ID Metadata Documents (the
+  https or http to a loopback host, no fragment, the host in ASCII (an IDN
+  in its `xn--` form: the approve page shows the host, and a Unicode
+  look-alike such as `claude.аi` would pass for another); the name is
+  trimmed to 40 printable bytes. The reply always says
+  `token_endpoint_auth_method: none` and grant `authorization_code`,
+  whatever was asked (RFC 7591 lets a server replace values).
+  Registrations never approved within 90 days are dropped at the next
+  registration; approved ones are kept. Clients keep their client id and
+  send it on every later sign-in (Claude Code does, even after an
+  abandoned first try), and one whose registration is gone can't sign in
+  until the person clears its saved sign-in, so pruning by the last
+  approval would strand a client whose token was in use all along.
+  Client ID Metadata Documents (the
   spec's SHOULD) mean fetching arbitrary URLs from the server (SSRF
   guards, caching) and are left for their own change; Claude uses CIMD only
   when it is advertised and falls back to DCR.
@@ -1871,8 +1878,11 @@ approval runs under any browser session. Code: `internal/api/oauth.go`,
   `code_challenge_method=S256` with a 43-character challenge, and a
   `resource`, if given, naming this `/mcp` (case-insensitive scheme and
   host, a trailing slash ignored). A bad client or redirect URI is shown on
-  the page and never redirected to; other errors, and Deny, send the
-  browser back with `error`, `state` and `iss`. `scope` only sets the
+  the page and never redirected to. Deny sends the browser back with
+  `error`, `state` and `iss`; other errors are shown with a link back
+  carrying them, never followed by itself: anyone can register a redirect
+  URI, so following it unasked would make the page an open redirect (RFC
+  9700 §4.11.2). `scope` only sets the
   default access (read if the client asked only for read, else write,
   never admin); the person picks at most their own. Signed out, the page
   goes through `/signin` and back with the query, as `/device` does, so a

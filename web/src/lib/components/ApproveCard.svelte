@@ -33,7 +33,7 @@
 		/** After deciding: what happened. */
 		done?: { title: string; text: string } | null;
 		scope: Scope;
-		/** Shown instead of a request, when there is none to load yet (e.g. a code to type). */
+		/** Shown instead of a request (e.g. a code to type, or the way back to an app after an error). */
 		entry?: Snippet;
 		/** The loaded request's details; it renders the Access row it is given (a <dt>/<dd> pair). */
 		request?: Snippet<[Snippet]>;

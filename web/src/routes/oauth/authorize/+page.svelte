@@ -2,6 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { Button } from '$lib/components/ui/button';
 	import ApproveCard from '$lib/components/ApproveCard.svelte';
 	import { decideOAuth, oauthRequest, whoAmI } from '$lib/backend/http';
 	import { ApiError, type Scope } from '$lib/types';
@@ -22,6 +23,8 @@
 	let scope = $state<Scope>('write');
 	let busy = $state(false);
 	let done = $state<{ title: string; text: string } | null>(null);
+	/** Where to tell the app its request failed: offered, never followed by itself. */
+	let back = $state('');
 
 	/** The authorization request, exactly as the app sent it: the server checks it again on approval. */
 	const query = $derived(page.url.search.replace(/^\?/, ''));
@@ -31,12 +34,11 @@
 			goto('/signin?next=' + encodeURIComponent(location.pathname + location.search));
 			return;
 		}
-		// A request the app should hear about: back to it, with the error.
-		const back = err instanceof ApiError ? err.extra?.redirect : undefined;
-		if (typeof back === 'string') {
-			location.assign(back);
-			return;
-		}
+		// A request the app should hear about carries the way back to it.
+		// Anyone can register a redirect URI, so following it unasked would
+		// make this page an open redirect (RFC 9700 §4.11.2): offer it.
+		const to = err instanceof ApiError ? err.extra?.redirect : undefined;
+		if (typeof to === 'string') back = to;
 		error = !(err instanceof ApiError) ? 'Could not reach the server.' : err.hint ? `${err.message}. ${err.hint}.` : err.message;
 	}
 
@@ -97,6 +99,11 @@
 	{/if}
 {/snippet}
 
+{#snippet returnToApp()}
+	<p class="mt-3 text-[12.5px] text-muted-ink">Nothing was connected. The app can be told so at:</p>
+	<Button href={back} variant="outline" class="mt-3 w-full font-mono break-all">Return to {new URL(back).host}</Button>
+{/snippet}
+
 <ApproveCard
 	title="Connect an app"
 	{me}
@@ -104,6 +111,7 @@
 	{busy}
 	{done}
 	bind:scope
+	entry={back ? returnToApp : undefined}
 	request={req ? details : undefined}
 	onapprove={() => decide(true)}
 	ondeny={() => decide(false)}

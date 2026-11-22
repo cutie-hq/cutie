@@ -44,13 +44,16 @@ type OAuthClient struct {
 }
 
 // RegisterOAuthClient registers a client (the caller validated name and
-// redirect URIs). Registration is open, and Claude registers on every
-// fresh connection, so clients never used a day after registering, or
-// unused for DeviceIdleTTL, are dropped here.
+// redirect URIs). Registration is open, so registrations never approved
+// within DeviceIdleTTL are dropped here. Approved ones are kept: clients
+// such as Claude Code keep their client id and send it on every later
+// sign-in (after a revocation, or an abandoned first try), and one that is
+// gone can't sign in again until the person clears the client's saved
+// sign-in.
 func (c *Control) RegisterOAuthClient(name string, redirectURIs []string) (*OAuthClient, error) {
 	now := time.Now()
-	if _, err := c.db.Exec(`DELETE FROM oauth_clients WHERE (used_at IS NULL AND created_at < ?) OR coalesce(used_at, created_at) < ?`,
-		now.Add(-24*time.Hour).UnixNano(), now.Add(-DeviceIdleTTL).UnixNano()); err != nil {
+	if _, err := c.db.Exec(`DELETE FROM oauth_clients WHERE used_at IS NULL AND created_at < ?`,
+		now.Add(-DeviceIdleTTL).UnixNano()); err != nil {
 		return nil, err
 	}
 	uris, err := json.Marshal(redirectURIs)

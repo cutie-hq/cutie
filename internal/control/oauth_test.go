@@ -151,10 +151,19 @@ func TestOAuthTokenIdleAndClientPruning(t *testing.T) {
 		t.Fatalf("idle OAuth token still works: %v", err)
 	}
 
-	// A registration never used for a day is dropped at the next one; a
-	// used one stays.
+	// A registration never approved within DeviceIdleTTL is dropped at the
+	// next one. A younger one stays (the client may still come back with
+	// it), and an approved one always does, however long ago.
+	long := time.Now().Add(-DeviceIdleTTL - time.Hour).UnixNano()
 	stale, _ := c.RegisterOAuthClient("Stale", []string{testRedirect})
-	if _, err := c.db.Exec(`UPDATE oauth_clients SET created_at = ? WHERE id IN (?, ?)`, time.Now().Add(-25*time.Hour).UnixNano(), stale.ID, cl.ID); err != nil {
+	young, _ := c.RegisterOAuthClient("Young", []string{testRedirect})
+	if _, err := c.db.Exec(`UPDATE oauth_clients SET created_at = ? WHERE id = ?`, time.Now().Add(-25*time.Hour).UnixNano(), young.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.db.Exec(`UPDATE oauth_clients SET created_at = ?, used_at = ? WHERE id = ?`, long, long, cl.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.db.Exec(`UPDATE oauth_clients SET created_at = ? WHERE id = ?`, long, stale.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.RegisterOAuthClient("New", []string{testRedirect}); err != nil {
@@ -163,7 +172,10 @@ func TestOAuthTokenIdleAndClientPruning(t *testing.T) {
 	if _, err := c.OAuthClientByID(stale.ID); code0(err) != model.CodeNotFound {
 		t.Fatalf("stale client kept: %v", err)
 	}
+	if _, err := c.OAuthClientByID(young.ID); err != nil {
+		t.Fatalf("a day-old registration dropped: %v", err)
+	}
 	if got, err := c.OAuthClientByID(cl.ID); err != nil || got.Name != "App" || got.RedirectURIs[0] != testRedirect {
-		t.Fatalf("used client: %+v %v", got, err)
+		t.Fatalf("client approved long ago: %+v %v", got, err)
 	}
 }

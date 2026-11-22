@@ -150,6 +150,9 @@ func TestOAuthRegister(t *testing.T) {
 		`{"redirect_uris":["https://a.example/cb#x"]}`: "invalid_redirect_uri",
 		`{"redirect_uris":["javascript:alert(1)"]}`:    "invalid_redirect_uri",
 		`{"redirect_uris":["/cb"]}`:                    "invalid_redirect_uri",
+		// A look-alike host (Cyrillic а), raw or escaped, would read as claude.ai on the approve page.
+		`{"redirect_uris":["https://claude.аi/cb"]}`:                                                              "invalid_redirect_uri",
+		`{"redirect_uris":["https://claude.%D0%B0i/cb"]}`:                                                         "invalid_redirect_uri",
 		`{"redirect_uris":["https://a/1","https://a/2","https://a/3","https://a/4","https://a/5","https://a/6"]}`: "invalid_redirect_uri",
 		`not json`: "invalid_client_metadata",
 	} {

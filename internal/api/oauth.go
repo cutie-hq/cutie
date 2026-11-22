@@ -137,7 +137,9 @@ func loopback(host string) bool {
 }
 
 // checkRedirectURI accepts https, or http to a loopback host (the MCP
-// spec's rule), absolute, with no fragment or user info.
+// spec's rule), absolute, with no fragment or user info, and its host in
+// ASCII: the approve page shows that host as where the access goes, and a
+// Unicode look-alike (claude.аi with a Cyrillic а) would pass for another.
 func checkRedirectURI(s string) error {
 	if len(s) > maxRedirectURI {
 		return errors.New("redirect URI longer than 512 bytes")
@@ -145,6 +147,11 @@ func checkRedirectURI(s string) error {
 	u, err := url.Parse(s)
 	if err != nil || u.Host == "" || u.Fragment != "" || strings.Contains(s, "#") || u.User != nil {
 		return errors.New("redirect URI " + s + " must be an absolute URL with no fragment or user info")
+	}
+	for _, b := range []byte(u.Hostname()) {
+		if b >= utf8.RuneSelf {
+			return errors.New("redirect URI " + s + " must name its host in ASCII (an internationalized domain in its xn-- form)")
+		}
 	}
 	if u.Scheme != "https" && !(u.Scheme == "http" && loopback(u.Hostname())) {
 		return errors.New("redirect URI " + s + " must use https, or http to localhost")
@@ -330,7 +337,7 @@ func (s *Server) parseAuthorize(r *http.Request, raw string) (*authzReq, error) 
 	}
 	cl, err := ctl.OAuthClientByID(id)
 	if err != nil {
-		return nil, model.Invalid("this app's registration is unknown here (client %q)", id).WithHint("start again from the app you are connecting: it registers itself anew")
+		return nil, model.Invalid("this app's registration is unknown here (client %q)", id).WithHint("connect again from the app; if it brings you back here, remove this server from the app (or clear its saved sign-in) and add it again, so it registers anew")
 	}
 	if !redirectMatches(cl.RedirectURIs, redirect) {
 		return nil, model.Invalid("redirect_uri %q is not one %s registered", redirect, cl.Name).WithHint("start again from the app you are connecting")

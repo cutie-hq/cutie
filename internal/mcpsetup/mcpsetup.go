@@ -1,6 +1,6 @@
 // Package mcpsetup registers qt's MCP server with agent harnesses (qt mcp
 // setup): each client is an adapter in its own file, listed in clients.
-// Adding a client is one file here plus one entry in clients.
+// docs/design.md (One-command MCP setup) lists what adding a client takes.
 package mcpsetup
 
 import (
@@ -19,8 +19,8 @@ import (
 // names both would load and every tool would appear twice.
 const serverName = "quick-ticket"
 
-// Client is an agent harness setup can register with.
-type Client interface {
+// adapter is an agent harness setup can register with.
+type adapter interface {
 	// name is the client's CLI on PATH, and its setup argument.
 	name() string
 	// label is the client's name for people, e.g. "Claude Code".
@@ -35,7 +35,7 @@ type Client interface {
 }
 
 // clients is the registry, in the order setup runs them.
-var clients = []Client{claudeClient{}, opencodeClient{}}
+var clients = []adapter{claudeClient{}, opencodeClient{}}
 
 // Spot is what every client plans from.
 type Spot struct {
@@ -56,11 +56,29 @@ func Names() []string {
 	return names
 }
 
-// Pick resolves the clients named, or every supported one on PATH.
-func Pick(args []string) ([]Client, error) {
+// Plan resolves the clients named (none: every supported one on PATH) and
+// plans each one's target for s.
+func Plan(names []string, s Spot) ([]*Target, error) {
+	cs, err := pick(names)
+	if err != nil {
+		return nil, err
+	}
+	var ts []*Target
+	for _, c := range cs {
+		t, err := c.plan(s)
+		if err != nil {
+			return nil, err
+		}
+		ts = append(ts, t)
+	}
+	return ts, nil
+}
+
+// pick resolves the clients named, or every supported one on PATH.
+func pick(args []string) ([]adapter, error) {
 	names := Names()
 	if len(args) == 0 {
-		var found []Client
+		var found []adapter
 		for _, c := range clients {
 			if _, err := exec.LookPath(c.name()); err == nil {
 				found = append(found, c)
@@ -71,28 +89,25 @@ func Pick(args []string) ([]Client, error) {
 		}
 		return found, nil
 	}
-	var out []Client
+	var out []adapter
 	for _, a := range args {
-		i := slices.IndexFunc(clients, func(c Client) bool { return c.name() == a })
+		i := slices.IndexFunc(clients, func(c adapter) bool { return c.name() == a })
 		if i < 0 {
 			return nil, fmt.Errorf("unknown client %q: want %s", a, strings.Join(names, " or "))
 		}
 		if _, err := exec.LookPath(a); err != nil {
 			return nil, fmt.Errorf("%s isn't on PATH: install %s first", a, clients[i].label())
 		}
-		if !slices.Contains(out, clients[i]) {
+		if !slices.ContainsFunc(out, func(c adapter) bool { return c.name() == a }) {
 			out = append(out, clients[i])
 		}
 	}
 	return out, nil
 }
 
-// Plan is c's target for s.
-func Plan(c Client, s Spot) (*Target, error) { return c.plan(s) }
-
 // Target is one client config setup writes.
 type Target struct {
-	client Client
+	client adapter
 	scope  string // the client's scope: "user", "local" or "project"
 	file   string // where the entry is read from
 	dir    string // working directory for the client's CLI

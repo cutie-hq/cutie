@@ -1801,17 +1801,17 @@ here, and signs in first only when that is the login.
 - The entry runs plain `qt` when that finds this binary on `PATH`, else its
   absolute path.
 - **One adapter per client, in `internal/mcpsetup`.** `mcpsetup.go` has
-  the `Client` interface, the `clients` registry and the shared flow
+  the `adapter` interface, the `clients` registry and the shared flow
   (pick, plan, diff, apply); `claude.go` and `opencode.go` each plan their
   target (where the entry lives, the old entry, precedence notes), write
   it through the client's CLI, and add any after-write hints; `json.go`
   reads JSON/JSONC and masks tokens. The command (flags, scope choice,
   sign-in) stays in `cmd/qt/mcpsetup.go`.
-  **Adding a client:** a file in `internal/mcpsetup` implementing `Client`
-  (`plan`, `write`, `afterWrite`) plus one entry in `clients`, its line in
-  the command's help text, and a test next to its adapter in
-  `internal/mcpsetup` (`<client>_test.go`, on the fake-client harness in
-  `fakeclient_test.go`).
+  **Adding a client:** a file in `internal/mcpsetup` implementing
+  `adapter` plus one entry in `clients`, its line in the command's help
+  text, and a test next to its adapter (`<client>_test.go`). Both
+  packages' tests share the fake-client harness in
+  `internal/mcpsetup/mcpsetuptest`; a new client's CLI goes in its fake.
 - Tests use fake `claude`/`opencode` scripts that log their calls. The real
   clients were checked by hand in a sandboxed `HOME`/`XDG_*`/
   `CLAUDE_CONFIG_DIR`/`TMPDIR`. OpenCode commands such as `mcp list`

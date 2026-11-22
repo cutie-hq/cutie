@@ -78,10 +78,6 @@ Entries with other names are never touched.`,
 			if scope == "user" && (asFlag != "" || len(envs) > 0) {
 				return errors.New("--as and --env go in a repo's entry (--scope local or project): the user entry stays plain qt mcp, for every repo")
 			}
-			clients, err := mcpsetup.Pick(args)
-			if err != nil {
-				return err
-			}
 			wd, err := os.Getwd()
 			if err != nil {
 				return err
@@ -91,18 +87,13 @@ Entries with other names are never touched.`,
 				root, checkout = r.top, r.mainCheckout()
 			}
 			qt := qtCommand()
-			qtArgs := []string{"mcp"}
+			command := []string{qt, "mcp"}
 			if asFlag != "" {
-				qtArgs = append(qtArgs, "--as", asFlag)
+				command = append(command, "--as", asFlag)
 			}
-			spot := mcpsetup.Spot{Scope: scope, Root: root, WD: wd, Main: checkout, Command: append([]string{qt}, qtArgs...), Env: env}
-			var targets []*mcpsetup.Target
-			for _, c := range clients {
-				t, err := mcpsetup.Plan(c, spot)
-				if err != nil {
-					return err
-				}
-				targets = append(targets, t)
+			targets, err := mcpsetup.Plan(args, mcpsetup.Spot{Scope: scope, Root: root, WD: wd, Main: checkout, Command: command, Env: env})
+			if err != nil {
+				return err
 			}
 			if err := ensureLogin(cmd, db, hosted, srvURL, mcpsetup.PreviousURL(targets), dryRun, noBrowser); err != nil {
 				return err

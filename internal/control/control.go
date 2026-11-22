@@ -115,7 +115,12 @@ type cached struct {
 const authCacheTTL = 30 * time.Second
 
 func Open(path string) (*Control, error) {
-	db, err := sql.Open("sqlite3", "file:"+url.PathEscape(path)+"?_journal_mode=WAL&_synchronous=FULL&_busy_timeout=5000&_foreign_keys=on")
+	// Requests write this DB concurrently (sessions, sign-ins, tokens), and
+	// every transaction here reads then writes. _txlock=immediate takes the
+	// write lock at BEGIN, where the busy timeout applies; a deferred
+	// transaction whose snapshot went stale fails its write at once with
+	// "database is locked".
+	db, err := sql.Open("sqlite3", "file:"+url.PathEscape(path)+"?_journal_mode=WAL&_synchronous=FULL&_busy_timeout=5000&_foreign_keys=on&_txlock=immediate")
 	if err != nil {
 		return nil, err
 	}

@@ -2,8 +2,10 @@ package control
 
 import (
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/brendanstennett/quick-ticket/internal/model"
@@ -269,6 +271,49 @@ func TestIdentityBindAndRemove(t *testing.T) {
 	}
 	if err := c.DeleteIdentity(w.ID, id); code(err) != model.CodeNotFound {
 		t.Fatalf("double delete: %v", err)
+	}
+}
+
+// A first sign-in binds its invite while other sign-ins write sessions.
+// Each Begin must take the write lock up front: a deferred transaction that
+// read before another connection committed fails its write at once with
+// "database is locked", whatever the busy timeout (the CI failure on T-114).
+func TestBindUnderConcurrentWrites(t *testing.T) {
+	c := open(t)
+	w, _ := c.CreateWorkspace("acme")
+	tok, _, _ := c.CreateToken(w.ID, "bot", model.ScopeWrite)
+	const rounds, binds = 10, 4
+	for r := 0; r < rounds; r++ {
+		start := make(chan struct{})
+		errs := make(chan error, 2*binds)
+		var wg sync.WaitGroup
+		for i := 0; i < binds; i++ {
+			email := fmt.Sprintf("p%d-%d@example.com", r, i)
+			if _, err := c.CreateIdentity(w.ID, email, fmt.Sprintf("p%d-%d", r, i), model.ScopeWrite); err != nil {
+				t.Fatal(err)
+			}
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				<-start
+				_, err := c.ResolveIdentity("https://idp.example", "sub-"+email, email, true)
+				errs <- err
+			}()
+			go func() {
+				defer wg.Done()
+				<-start
+				_, _, err := c.SessionFromToken(tok)
+				errs <- err
+			}()
+		}
+		close(start)
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			if err != nil {
+				t.Fatalf("round %d: %v", r, err)
+			}
+		}
 	}
 }
 

@@ -56,6 +56,39 @@ test('sign in through the identity provider, sign out; the uninvited are turned 
 	expect((await page.request.get('/v1/me')).status()).toBe(401);
 });
 
+/*
+ * qt auth login's browser step: the CLI's link, opened signed out, goes
+ * through the provider and comes back to the approval page with its code.
+ * The CLI side is played through the API (cmd/qt tests drive the real CLI).
+ */
+test('approve a CLI sign-in after signing in through the identity provider', async ({ page, playwright, baseURL }) => {
+	const cli = await playwright.request.newContext({ baseURL });
+	const device = `${tag()}@laptop`;
+	const start = await (await cli.post('/v1/auth/device', { data: { device } })).json();
+
+	await page.goto(start.verification_uri_complete);
+	await expect(page).toHaveURL(/\/signin\?next=/);
+	await page.getByRole('link', { name: 'Sign in with Test IdP' }).click();
+	await page.getByLabel('Email').fill(ssoEmail);
+	await page.getByRole('button', { name: 'Continue' }).click();
+
+	await expect(page).toHaveURL(/\/device\?code=/);
+	await expect(page.getByText(device)).toBeVisible();
+	await expect(page.getByLabel('Code')).toHaveText(start.user_code);
+	// A write user is offered read and write, never admin.
+	await expect(page.getByRole('combobox', { name: 'Access' })).toHaveValue('write');
+	await expect(page.getByRole('option', { name: 'admin' })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Approve' }).click();
+	await expect(page.getByRole('heading', { name: 'Device signed in' })).toBeVisible();
+
+	const res = await cli.post('/v1/auth/device/token', { data: { device_code: start.device_code } });
+	expect(res.status()).toBe(200);
+	const { token } = await res.json();
+	const me = await (await cli.get('/v1/me', { headers: { Authorization: `Bearer ${token}` } })).json();
+	expect(me).toMatchObject({ principal: 'e2e-sso', scope: 'write' });
+	await cli.dispose();
+});
+
 test('drag a card to another status; it persists, priority unchanged', async ({ page, api, signIn }) => {
 	await signIn(tokens.admin);
 	await page.goto('/board');

@@ -72,6 +72,43 @@ func (s *Server) routes() []route {
 				"or to `/signin?error=not_invited|denied|failed`.",
 			Resp: AuthMethods{},
 		},
+		// --- device sign-in (RFC 8628 shape): qt auth login ---------------
+		{
+			Method: "POST", Path: "/v1/auth/device", Handler: s.startDevice, Public: true,
+			Tag: "session", ID: "startDeviceSignIn", Summary: "Start a device sign-in (the CLI's browser login)",
+			Desc: "Show `user_code` and send the person to `verification_uri` (or open `verification_uri_complete`), where they approve it signed in; " +
+				"then poll POST /v1/auth/device/token every `interval` seconds. The codes last `expires_in` seconds. " +
+				"`not_found` when the server has no OIDC sign-in: log in with a token instead.",
+			Body: deviceStartReq{}, Resp: DeviceAuthorization{},
+		},
+		{
+			Method: "POST", Path: "/v1/auth/device/token", Handler: s.deviceToken, Public: true,
+			Tag: "session", ID: "pollDeviceSignIn", Summary: "Poll a device sign-in for its token",
+			Desc: "Once approved, returns the new token, once: it acts as and is owned by the person who approved, is named `<device> <client>`, " +
+				"replaces their earlier token with that name, and stops working after 90 days unused. " +
+				"Until then the error code says why: `authorization_pending` (poll again), `slow_down` (add 5 s to the interval; `extra.interval` has the new one), " +
+				"`access_denied` or `expired_token` (start again).",
+			Body: deviceTokenReq{}, Resp: tokenCreated{},
+		},
+		{
+			Method: "GET", Path: "/v1/auth/device/{code}", Handler: s.getDevice,
+			Tag: "session", ID: "getDeviceSignIn", Summary: "A pending device sign-in, for the approval page",
+			Desc: "The device, client, address and time it was asked from, so the person can tell it is theirs. `not_found` once expired or used.",
+			Resp: control.DeviceInfo{},
+		},
+		{
+			Method: "POST", Path: "/v1/auth/device/{code}/approve", Handler: s.approveDevice,
+			Tag: "session", ID: "approveDeviceSignIn", Summary: "Approve a device sign-in",
+			Desc:   "Browser sessions only (same-origin), not bearer tokens. The device's next poll gets a token of `scope`, as you.",
+			Body:   deviceApproveReq{},
+			Status: http.StatusNoContent,
+		},
+		{
+			Method: "POST", Path: "/v1/auth/device/{code}/deny", Handler: s.denyDevice,
+			Tag: "session", ID: "denyDeviceSignIn", Summary: "Deny a device sign-in",
+			Desc:   "Browser sessions only (same-origin). The device's next poll is `access_denied`.",
+			Status: http.StatusNoContent,
+		},
 		{
 			Method: "GET", Path: "/v1/me", Handler: s.me,
 			Tag: "session", ID: "getMe", Summary: "Who the token belongs to",

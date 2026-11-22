@@ -98,12 +98,24 @@ mapping lives in your config, not the repo, and every clone and worktree of
 the repo (same origin) shares it:
 
 ```sh
-qt auth login            # prompts for the URL, the token (shown as *) and a default project (its prefix or name); checks them first
-qt auth login --url https://qt.example.com --token-stdin --project AUTH < token-file   # non-interactive
+qt auth login            # prompts for the URL, then signs in through the browser: approve the code it shows
+qt auth login --url https://qt.example.com --project AUTH --no-browser   # print the link instead of opening it
+qt auth login --url https://qt.example.com --token-stdin --project AUTH < token-file   # a token instead (CI, servers without OIDC)
 qt auth status           # URL, principal, workspace, scope, project, token masked (qt_abcd…wxyz)
 qt config set project AUTH   # this repo's default project
 qt auth logout           # forgets the login (doesn't revoke the token)
 ```
+
+On a server with [OIDC sign-in](#sign-in-with-an-identity-provider-oidc),
+`qt auth login` prints a link and a code (and opens the link on a desktop);
+you approve it in the web UI, signed in, and the CLI saves a token of its
+own: named for the machine (`ann@laptop qt-cli`), acting as you, write
+access unless you pick otherwise (admins can choose admin). It shows up in
+Settings → Agent tokens, where revoking it signs the CLI out; it also stops
+working after 90 days unused, and signing in again from the same machine
+replaces it. A server without OIDC has no browser sign-in: in a terminal,
+`qt auth login` asks for a token instead (`--device` refuses to); without
+one, pass `--token-stdin`.
 
 A ticket belongs to a project, which owns its id prefix (AUTH in AUTH-12)
 and numbers its tickets. A new workspace has none and there is no default

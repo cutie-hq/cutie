@@ -68,6 +68,24 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires_at   INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sessions_ws ON sessions(workspace_id);
+-- Device sign-ins in progress (T-115, RFC 8628): the CLI holds the device
+-- code, the person types the user code into /device. Both are stored
+-- hashed. Approval records the session that approved and the scope; the
+-- CLI's next poll mints the token and deletes the row.
+CREATE TABLE IF NOT EXISTS device_grants (
+    hash         TEXT PRIMARY KEY,           -- sha256(device code), hex
+    user_hash    TEXT NOT NULL UNIQUE,       -- sha256(normalized user code)
+    device       TEXT NOT NULL,
+    client       TEXT NOT NULL,
+    ip           TEXT NOT NULL,
+    created_at   INTEGER NOT NULL,
+    expires_at   INTEGER NOT NULL,
+    interval_ns  INTEGER NOT NULL,
+    polled_at    INTEGER,
+    state        TEXT NOT NULL,              -- pending | approved | denied
+    session_hash TEXT,                       -- the approving session
+    scope        INTEGER
+);
 -- Server secrets, created on first use. signing signs short-lived
 -- attachment URLs (T-13); deleting its row rotates it.
 CREATE TABLE IF NOT EXISTS keys (
@@ -97,6 +115,9 @@ type TokenInfo struct {
 	Name      string     `json:"name,omitempty"`
 	CreatedAt time.Time  `json:"created_at"`
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
+	// ExpiresAt is when a device sign-in's token stops working unless it
+	// is used again (each use pushes it back); absent for other tokens.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 }
 
 type Control struct {
@@ -129,7 +150,9 @@ func Open(path string) (*Control, error) {
 		return nil, fmt.Errorf("control schema: %w", err)
 	}
 	// parent: the token a token was minted with (MintToken), revoked with it.
-	if err := addColumns(db, "tokens", "owner TEXT", "name TEXT", "parent TEXT"); err != nil {
+	// kind: 'device' for a device sign-in's token (T-115), which expires
+	// after DeviceIdleTTL without use; last_used_at tracks that use.
+	if err := addColumns(db, "tokens", "owner TEXT", "name TEXT", "parent TEXT", "kind TEXT", "last_used_at INTEGER"); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("control schema: %w", err)
 	}
@@ -306,14 +329,30 @@ func (c *Control) MintToken(workspaceID, principal string, scope model.Scope, ow
 	if err != nil {
 		return "", nil, err
 	}
+	return insertToken(c.db, workspaceID, principal, scope, owner, name, parent, "")
+}
+
+// execer is a *sql.DB or a *sql.Tx.
+type execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+// insertToken stores a new token and returns it raw, once. parent is the
+// hash of the token it was minted with ("" for none); kind is "" or
+// "device".
+func insertToken(q execer, workspaceID, principal string, scope model.Scope, owner, name, parent, kind string) (string, *TokenInfo, error) {
 	raw := randID(TokenPrefix, 32)
 	h := hashToken(raw)
 	now := time.Now().UTC()
+	var lastUsed any
+	if kind == TokenDevice {
+		lastUsed = now.UnixNano()
+	}
 	// One statement, so a parent revoked since the request authenticated
 	// can't leave a live child behind.
-	res, err := c.db.Exec(`INSERT INTO tokens(hash, workspace_id, principal, scope, created_at, owner, name, parent)
-		SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM tokens WHERE hash = ? AND revoked_at IS NOT NULL)`,
-		h, workspaceID, principal, scope, now.UnixNano(), nullable(owner), nullable(name), nullable(parent), parent)
+	res, err := q.Exec(`INSERT INTO tokens(hash, workspace_id, principal, scope, created_at, owner, name, parent, kind, last_used_at)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM tokens WHERE hash = ? AND revoked_at IS NOT NULL)`,
+		h, workspaceID, principal, scope, now.UnixNano(), nullable(owner), nullable(name), nullable(parent), nullable(kind), lastUsed, parent)
 	if err != nil {
 		return "", nil, err
 	}
@@ -322,7 +361,12 @@ func (c *Control) MintToken(workspaceID, principal string, scope model.Scope, ow
 	} else if n == 0 {
 		return "", nil, model.Errf(model.CodeUnauthorized, "invalid or revoked token")
 	}
-	return raw, &TokenInfo{ID: h[:12], Principal: principal, Scope: scope.String(), Owner: owner, Name: name, CreatedAt: now}, nil
+	ti := &TokenInfo{ID: h[:12], Principal: principal, Scope: scope.String(), Owner: owner, Name: name, CreatedAt: now}
+	if kind == TokenDevice {
+		exp := now.Add(DeviceIdleTTL)
+		ti.ExpiresAt = &exp
+	}
+	return raw, ti, nil
 }
 
 // tokenBehind is the hash of the token behind a raw credential: the token
@@ -373,24 +417,28 @@ func (c *Control) TokensOwnedBy(workspaceID, owner string) ([]TokenInfo, error) 
 }
 
 func (c *Control) tokens(where string, args ...any) ([]TokenInfo, error) {
-	rows, err := c.db.Query(`SELECT hash, principal, scope, created_at, revoked_at, coalesce(owner, ''), coalesce(name, '') FROM tokens `+where+` ORDER BY created_at`, args...)
+	rows, err := c.db.Query(`SELECT hash, principal, scope, created_at, revoked_at, coalesce(owner, ''), coalesce(name, ''), coalesce(kind, ''), coalesce(last_used_at, 0) FROM tokens `+where+` ORDER BY created_at`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []TokenInfo
 	for rows.Next() {
-		var h, p, owner, name string
+		var h, p, owner, name, kind string
 		var sc model.Scope
-		var at int64
+		var at, used int64
 		var rev sql.NullInt64
-		if err := rows.Scan(&h, &p, &sc, &at, &rev, &owner, &name); err != nil {
+		if err := rows.Scan(&h, &p, &sc, &at, &rev, &owner, &name, &kind, &used); err != nil {
 			return nil, err
 		}
 		ti := TokenInfo{ID: h[:12], Principal: p, Scope: sc.String(), Owner: owner, Name: name, CreatedAt: time.Unix(0, at).UTC()}
 		if rev.Valid {
 			t := time.Unix(0, rev.Int64).UTC()
 			ti.RevokedAt = &t
+		}
+		if kind == TokenDevice {
+			t := time.Unix(0, used).Add(DeviceIdleTTL).UTC()
+			ti.ExpiresAt = &t
 		}
 		out = append(out, ti)
 	}
@@ -460,9 +508,26 @@ func (c *Control) Authenticate(raw string) (model.Actor, error) {
 	}
 	return c.cachedAuth(hashToken(raw), unauth, func(h string) (model.Actor, error) {
 		var a model.Actor
-		err := c.db.QueryRow(`SELECT workspace_id, principal, scope FROM tokens WHERE hash = ? AND revoked_at IS NULL`, h).
-			Scan(&a.Workspace, &a.Name, &a.Scope)
-		return a, err
+		var kind string
+		var used int64
+		err := c.db.QueryRow(`SELECT workspace_id, principal, scope, coalesce(kind, ''), coalesce(last_used_at, 0) FROM tokens WHERE hash = ? AND revoked_at IS NULL`, h).
+			Scan(&a.Workspace, &a.Name, &a.Scope, &kind, &used)
+		if err != nil || kind != TokenDevice {
+			return a, err
+		}
+		// A device token lapses after DeviceIdleTTL unused; each use (at
+		// most one write per lastSeenEvery) pushes that back.
+		now := time.Now()
+		idle := now.Sub(time.Unix(0, used))
+		if idle > DeviceIdleTTL {
+			return model.Actor{}, sql.ErrNoRows
+		}
+		if idle > lastSeenEvery {
+			if _, err := c.db.Exec(`UPDATE tokens SET last_used_at = ? WHERE hash = ?`, now.UnixNano(), h); err != nil {
+				return a, err
+			}
+		}
+		return a, nil
 	})
 }
 

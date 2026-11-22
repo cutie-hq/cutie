@@ -48,6 +48,9 @@ export type StatusesResponse = S['StatusesResponse'];
 export type SessionRequest = S['SessionRequest'];
 /** GET /v1/auth/methods: what the sign-in page can offer besides a token. */
 export type AuthMethods = S['AuthMethods'];
+/** GET /v1/auth/device/{code}: a pending CLI sign-in, for the approval page. */
+export type DeviceInfo = S['DeviceInfo'];
+export type DeviceApproveRequest = S['DeviceApproveRequest'];
 
 // Access: tokens, invited people, browser sessions
 export type TokenInfo = S['TokenInfo'];

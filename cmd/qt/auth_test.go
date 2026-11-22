@@ -188,38 +188,7 @@ func TestAuthLoginDevice(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- cmd.Execute() }()
 
-	// The person opens the link, signs in (a token sign-in here) and
-	// approves the code.
-	// (Waiting... comes after the browser is opened.)
-	code := regexp.MustCompile(`Open (\S+)/device and enter ([A-Z]{4}-[A-Z]{4})\n(?:.*\n)?Waiting for approval`)
-	var m []string
-	for deadline := time.Now().Add(5 * time.Second); m == nil; {
-		if time.Now().After(deadline) {
-			t.Fatalf("no code printed: %q", stderr.String())
-		}
-		time.Sleep(10 * time.Millisecond)
-		m = code.FindStringSubmatch(stderr.String())
-	}
-	if m[1] != srvURL || opened != srvURL+"/device?code="+m[2] {
-		t.Fatalf("link %q, opened %q", m[1], opened)
-	}
-	browser := client.New(srvURL, "")
-	same := client.Req{Headers: map[string]string{"Sec-Fetch-Site": "same-origin"}}
-	req, _ := http.NewRequest("POST", srvURL+"/v1/session", strings.NewReader(`{"token":"`+tok+`"}`))
-	req.Header.Set("Sec-Fetch-Site", "same-origin")
-	res, err := http.DefaultClient.Do(req)
-	if err != nil || res.StatusCode != 200 {
-		t.Fatalf("browser sign-in: %v %v", res, err)
-	}
-	res.Body.Close()
-	c, err := http.ParseSetCookie(res.Header.Get("Set-Cookie"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	browser.Header = http.Header{"Cookie": {c.Name + "=" + c.Value}}
-	if err := browser.Do(context.Background(), "POST", "/v1/auth/device/"+m[2]+"/approve", map[string]string{}, nil, same); err != nil {
-		t.Fatal(err)
-	}
+	approveDevice(t, srvURL, tok, &stderr, &opened)
 
 	select {
 	case err := <-done:
@@ -248,6 +217,45 @@ func TestAuthLoginDevice(t *testing.T) {
 	}
 	if _, _, err := run(authCmd(), "", "status"); err == nil || !strings.Contains(err.Error(), "unauthorized") {
 		t.Fatalf("status after revoking the device token: %v", err)
+	}
+}
+
+// approveDevice waits for the device link and code on stderr, checks the
+// browser was opened at it, and approves the code as tok's person signed
+// in to the web UI.
+func approveDevice(t *testing.T, srvURL, tok string, stderr *syncBuffer, opened *string) {
+	t.Helper()
+	// The person opens the link, signs in (a token sign-in here) and
+	// approves the code.
+	// (Waiting... comes after the browser is opened.)
+	code := regexp.MustCompile(`Open (\S+)/device and enter ([A-Z]{4}-[A-Z]{4})\n(?:.*\n)?Waiting for approval`)
+	var m []string
+	for deadline := time.Now().Add(5 * time.Second); m == nil; {
+		if time.Now().After(deadline) {
+			t.Fatalf("no code printed: %q", stderr.String())
+		}
+		time.Sleep(10 * time.Millisecond)
+		m = code.FindStringSubmatch(stderr.String())
+	}
+	if m[1] != srvURL || *opened != srvURL+"/device?code="+m[2] {
+		t.Fatalf("link %q, opened %q", m[1], *opened)
+	}
+	browser := client.New(srvURL, "")
+	same := client.Req{Headers: map[string]string{"Sec-Fetch-Site": "same-origin"}}
+	req, _ := http.NewRequest("POST", srvURL+"/v1/session", strings.NewReader(`{"token":"`+tok+`"}`))
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil || res.StatusCode != 200 {
+		t.Fatalf("browser sign-in: %v %v", res, err)
+	}
+	res.Body.Close()
+	c, err := http.ParseSetCookie(res.Header.Get("Set-Cookie"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	browser.Header = http.Header{"Cookie": {c.Name + "=" + c.Value}}
+	if err := browser.Do(context.Background(), "POST", "/v1/auth/device/"+m[2]+"/approve", map[string]string{}, nil, same); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -8,6 +8,10 @@ import (
 
 const diffContext = 3
 
+// Unified renders a unified diff of a → b (empty when equal), for small
+// texts such as a config entry.
+func Unified(nameA, nameB, a, b string) string { return unified(nameA, nameB, a, b) }
+
 // unified renders a unified diff of a → b (empty when equal). Skill files
 // are small, so a plain O(n·m) LCS is fine and avoids a dependency.
 func unified(nameA, nameB, a, b string) string {

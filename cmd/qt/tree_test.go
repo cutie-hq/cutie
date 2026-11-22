@@ -35,6 +35,8 @@ func TestCommandTree(t *testing.T) {
 		{"auth status", "qt auth status"},
 		{"config set project T", "qt config set project"},
 		{"skill ls", "qt skill ls"},
+		{"mcp", "qt mcp"},
+		{"mcp setup claude opencode", "qt mcp setup"},
 		{"admin workspace ls", "qt admin workspace ls"},
 		{"admin workspace add w", "qt admin workspace add"},
 		{"admin token ls w", "qt admin token ls"},
@@ -62,6 +64,7 @@ func TestCommandTree(t *testing.T) {
 		{"admin create-token w p", `unknown command "create-token" for "qt admin"`},
 		{"attachment T-1 1", `unknown command "T-1" for "qt attachment"`},
 		{"auth get", `unknown command "get" for "qt auth"`},
+		{"mcp serve", `unknown command "serve" for "qt mcp"`},
 	} {
 		root := newRoot()
 		root.SetArgs(strings.Fields(c.args))

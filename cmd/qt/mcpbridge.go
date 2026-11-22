@@ -24,14 +24,16 @@ import (
 )
 
 func mcpCmd() *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "mcp",
 		Short: "Serve MCP over stdio for the board qt resolves here (local or hosted)",
 		Long: `qt mcp is an MCP server on stdin/stdout for agents (e.g. claude mcp add
 quick-ticket -- qt mcp). It finds the board the way every qt command does:
 a local board through its daemon (no token; --as names this session's agent),
 else the global login's server with its token and the repo's project as the
-session's default project. It never creates a board: run qt init first.`,
+session's default project. It never creates a board: run qt init first.
+
+qt mcp setup registers it with Claude Code or OpenCode in one command.`,
 		Args:              cobra.NoArgs,
 		PersistentPreRunE: func(*cobra.Command, []string) error { return nil },
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -66,6 +68,8 @@ session's default project. It never creates a board: run qt init first.`,
 			return b.run(ctx, cmd.InOrStdin(), cmd.OutOrStdout())
 		},
 	}
+	cmd.AddCommand(mcpSetupCmd())
+	return cmd
 }
 
 // bridge relays MCP between stdio (one JSON-RPC message per line) and a

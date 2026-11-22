@@ -34,7 +34,7 @@ func (c opencodeClient) plan(s Spot) (*Target, error) {
 			}
 		}
 		t.scope = "project"
-		t.old, err = readEntry(t.file, "mcp", "servers", name)
+		t.old, err = readEntry(t.file, "mcp", "servers", serverName)
 		return t, err
 	}
 	dir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "opencode")
@@ -46,17 +46,17 @@ func (c opencodeClient) plan(s Spot) (*Target, error) {
 		dir = filepath.Join(home, ".config", "opencode")
 	}
 	t.file = opencodeFile(dir)
-	if t.old, err = readEntry(t.file, "mcp", "servers", name); err != nil {
+	if t.old, err = readEntry(t.file, "mcp", "servers", serverName); err != nil {
 		return t, err
 	}
 	// OpenCode reads opencode.jsonc after opencode.json, so its keys win.
 	if jc := filepath.Join(dir, "opencode.jsonc"); jc != t.file {
-		if e, _ := readEntry(jc, "mcp", "servers", name); e != nil {
+		if e, _ := readEntry(jc, "mcp", "servers", serverName); e != nil {
 			t.notes = append(t.notes, fmt.Sprintf("%s also has a quick-ticket and is read after %s, so it wins: remove it there", jc, filepath.Base(t.file)))
 		}
 	}
 	if p := opencodeFile(s.Root); p != t.file {
-		if e, _ := readEntry(p, "mcp", "servers", name); e != nil {
+		if e, _ := readEntry(p, "mcp", "servers", serverName); e != nil {
 			t.notes = append(t.notes, fmt.Sprintf("%s has a project quick-ticket, which wins in this repo", p))
 		}
 	}
@@ -75,7 +75,7 @@ func (opencodeClient) write(t *Target) error {
 		Environment map[string]string `json:"environment"`
 	}
 	json.Unmarshal(t.want, &e)
-	args = append(args, name)
+	args = append(args, serverName)
 	keys := make([]string, 0, len(e.Environment))
 	for k := range e.Environment {
 		keys = append(keys, k)

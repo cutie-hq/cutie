@@ -30,23 +30,23 @@ func (c claudeClient) plan(s Spot) (*Target, error) {
 	key := claudeProjectKey(s)
 	// Claude Code's precedence is local > project > user.
 	localWins := func() {
-		if e, _ := readEntry(t.file, "projects", key, "mcpServers", name); e != nil {
-			t.notes = append(t.notes, fmt.Sprintf("a local-scope quick-ticket wins in this repo (claude mcp remove --scope local %s, run here, drops it)", name))
+		if e, _ := readEntry(t.file, "projects", key, "mcpServers", serverName); e != nil {
+			t.notes = append(t.notes, fmt.Sprintf("a local-scope quick-ticket wins in this repo (claude mcp remove --scope local %s, run here, drops it)", serverName))
 		}
 	}
 	switch t.scope {
 	case "local":
-		t.old, err = readEntry(t.file, "projects", key, "mcpServers", name)
+		t.old, err = readEntry(t.file, "projects", key, "mcpServers", serverName)
 	case "project":
 		localWins()
 		t.file = projFile
-		t.old, err = readEntry(t.file, "mcpServers", name)
+		t.old, err = readEntry(t.file, "mcpServers", serverName)
 	default:
-		if t.old, err = readEntry(t.file, "mcpServers", name); err != nil {
+		if t.old, err = readEntry(t.file, "mcpServers", serverName); err != nil {
 			break
 		}
 		localWins()
-		if e, _ := readEntry(projFile, "mcpServers", name); e != nil {
+		if e, _ := readEntry(projFile, "mcpServers", serverName); e != nil {
 			t.notes = append(t.notes, fmt.Sprintf("%s has a project quick-ticket, which wins in this repo", projFile))
 		}
 	}
@@ -64,10 +64,10 @@ func (claudeClient) write(t *Target) error {
 		if err := json.Compact(&compact, entry); err != nil {
 			return err
 		}
-		return runClient(t.dir, "claude", "mcp", "add-json", "--scope", t.scope, name, compact.String())
+		return runClient(t.dir, "claude", "mcp", "add-json", "--scope", t.scope, serverName, compact.String())
 	}
 	if t.old != nil {
-		if err := runClient(t.dir, "claude", "mcp", "remove", "--scope", t.scope, name); err != nil {
+		if err := runClient(t.dir, "claude", "mcp", "remove", "--scope", t.scope, serverName); err != nil {
 			return err
 		}
 	}
@@ -84,7 +84,7 @@ func (claudeClient) write(t *Target) error {
 		if t.scope != "user" {
 			in = " (in " + t.dir + ")"
 		}
-		return fmt.Errorf("%w\nputting the old entry back failed too (%v); re-add it%s with:\n  claude mcp add-json --scope %s %s '%s'", err, rerr, in, t.scope, name, old)
+		return fmt.Errorf("%w\nputting the old entry back failed too (%v); re-add it%s with:\n  claude mcp add-json --scope %s %s '%s'", err, rerr, in, t.scope, serverName, old)
 	}
 	return fmt.Errorf("%w (the old entry is back as it was)", err)
 }

@@ -14,10 +14,10 @@ import (
 	"github.com/brendanstennett/quick-ticket/internal/skills"
 )
 
-// name is the one name qt's MCP server goes by in every client config.
+// serverName is the one name qt's MCP server goes by in every client config.
 // A repo's entry uses it too, so it overrides the user one: under two
 // names both would load and every tool would appear twice.
-const name = "quick-ticket"
+const serverName = "quick-ticket"
 
 // Client is an agent harness setup can register with.
 type Client interface {

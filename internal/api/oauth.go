@@ -300,8 +300,9 @@ func (q *authzReq) back(params url.Values) string {
 	return u.String()
 }
 
-// fail is an error the client should hear about: the page sends the
-// browser back to it (extra.redirect).
+// fail is an error the client should hear about: extra.redirect is the way
+// back to it, which the page offers and never follows by itself (anyone
+// can register a redirect URI, so that would be an open redirect).
 func (q *authzReq) fail(code, desc string) error {
 	return model.Invalid("%s", desc).With("redirect", q.back(url.Values{"error": {code}, "error_description": {desc}}))
 }

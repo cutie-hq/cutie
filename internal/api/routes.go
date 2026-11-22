@@ -115,7 +115,8 @@ func (s *Server) routes() []route {
 			Tag: "session", ID: "getOAuthRequest", Summary: "An MCP client's authorization request, for the approve page",
 			Desc: "The query is the authorization request as the client sent it to /oauth/authorize (the authorization endpoint in " +
 				"/.well-known/oauth-authorization-server). Returns who is asking and where approving sends the access. " +
-				"`invalid` for a bad request; when the client should hear about it, `extra.redirect` is where to send the browser. " +
+				"`invalid` for a bad request; when the client should hear about it, `extra.redirect` is the way back to the client with the error: " +
+				"offer it, never follow it unasked (anyone can register a redirect URI). " +
 				"The OAuth protocol endpoints (protected resource and authorization server metadata, POST /v1/oauth/register, POST /v1/oauth/token) " +
 				"speak OAuth's own wire format and are outside this document.",
 			Query: authorizeQuery{}, Resp: OAuthRequest{},

@@ -1,4 +1,20 @@
-import type { Attachment, Change, Comment, LinkState, Project, Snapshot, Status, Ticket, TicketPatch } from '$lib/types';
+import type {
+	Attachment,
+	Change,
+	Comment,
+	Identity,
+	IdentityRequest,
+	LinkState,
+	Project,
+	SessionInfo,
+	Snapshot,
+	Status,
+	Ticket,
+	TicketPatch,
+	TokenCreated,
+	TokenInfo,
+	TokenRequest
+} from '$lib/types';
 
 /** Receives the live stream. */
 export interface Subscriber {
@@ -52,5 +68,18 @@ export interface Backend {
 	updateProject(id: number, patch: { prefix?: string; name?: string }): Promise<Project[]>;
 	/** Only a project that has issued no ids, and not the last one. */
 	deleteProject(id: number): Promise<Project[]>;
+	/** Your tokens; `all` (admin) lists every token in the workspace. */
+	tokens(all: boolean): Promise<TokenInfo[]>;
+	/** The raw token is in the result once, never again. */
+	mintToken(req: TokenRequest): Promise<TokenCreated>;
+	revokeToken(id: string): Promise<void>;
+	/** Admin: people invited to sign in through OIDC. */
+	identities(): Promise<Identity[]>;
+	invite(req: IdentityRequest): Promise<Identity>;
+	/** Also ends their sessions and revokes the tokens they own. */
+	removeIdentity(id: string): Promise<void>;
+	/** Admin: the workspace's browser sessions. */
+	sessions(): Promise<SessionInfo[]>;
+	revokeSession(id: string): Promise<void>;
 	signOut(): Promise<void>;
 }

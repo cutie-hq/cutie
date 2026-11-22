@@ -3,6 +3,7 @@ package api
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brendanstennett/quick-ticket/internal/control"
 	"github.com/brendanstennett/quick-ticket/internal/engine"
 	"github.com/brendanstennett/quick-ticket/internal/model"
 	"github.com/brendanstennett/quick-ticket/internal/skills"
@@ -55,6 +57,10 @@ type Server struct {
 	// Version is the build (short git commit, or "dev"): it stamps served
 	// agent skills (qt_skill_version) and is reported by /v1/snapshot.
 	Version string
+	// OIDC, when set, turns on sign-in through an OpenID Connect provider.
+	OIDC *OIDCConfig
+
+	oidc *oidcAuth
 }
 
 // Handler returns the public API handler.
@@ -62,6 +68,15 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	mux.Handle("GET /v1/openapi.json", s.instrument("GET /v1/openapi.json", http.HandlerFunc(s.serveOpenAPI)))
+	// Browser redirects, not JSON API calls: outside the route table.
+	if s.OIDC != nil && s.oidc == nil {
+		s.oidc = &oidcAuth{cfg: *s.OIDC}
+		if s.oidc.cfg.Name == "" {
+			s.oidc.cfg.Name = "single sign-on"
+		}
+	}
+	mux.Handle("GET "+oidcLoginPath, s.instrument("GET "+oidcLoginPath, http.HandlerFunc(s.oidcLogin)))
+	mux.Handle("GET "+oidcCallbackPath, s.instrument("GET "+oidcCallbackPath, http.HandlerFunc(s.oidcCallback)))
 	for _, rt := range s.routes() {
 		h := s.auth(rt.scope(), rt.ScopeHint, strictQuery(rt.Handler))
 		if rt.Public {
@@ -146,10 +161,23 @@ func (s *Server) instrument(route string, next http.Handler) http.Handler {
 	})
 }
 
-// SessionCookie carries a browser's token. It holds the token itself (no
-// server-side session state), is HttpOnly so scripts never see it, and is
-// SameSite=Strict.
+// SessionCookie carries a browser's session id (control.SessionPrefix),
+// never a token. It is HttpOnly so scripts never see it, and SameSite=Strict.
 const SessionCookie = "qt_session"
+
+// setSessionCookie signs the browser in with a session id.
+func setSessionCookie(w http.ResponseWriter, r *http.Request, raw string) {
+	http.SetCookie(w, &http.Cookie{
+		Name: SessionCookie, Value: raw, Path: "/",
+		MaxAge: int(control.SessionTTL / time.Second), HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		Secure: secure(r),
+	})
+}
+
+// secure: the browser reached us over TLS (directly or via a proxy).
+func secure(r *http.Request) bool {
+	return r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
+}
 
 // authenticate resolves the request's token: the Authorization header, or —
 // when allowCookie — the session cookie. viaCookie reports which, because
@@ -169,11 +197,24 @@ func (s *Server) authenticate(r *http.Request, allowCookie bool) (a model.Actor,
 	}
 	if allowCookie {
 		if c, err := r.Cookie(SessionCookie); err == nil && c.Value != "" {
-			a, err = s.Svc.Ctl.Authenticate(c.Value)
+			a, err = s.Svc.Ctl.AuthenticateSession(c.Value)
 			return a, true, err
 		}
 	}
 	return model.Actor{}, false, model.Errf(model.CodeUnauthorized, "missing bearer token").WithHint("send Authorization: Bearer qt_...")
+}
+
+// credential is the raw secret an authenticated request came with: the
+// session id when auth took the cookie, else the bearer token.
+func credential(r *http.Request) string {
+	if via, _ := r.Context().Value(viaCookieKey).(bool); via {
+		if c, err := r.Cookie(SessionCookie); err == nil {
+			return c.Value
+		}
+		return ""
+	}
+	tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	return strings.TrimSpace(tok)
 }
 
 // sameOrigin reports whether a browser request came from this site. Fetch
@@ -273,7 +314,8 @@ func capBody(next http.Handler) http.Handler {
 	})
 }
 
-// createSession exchanges a token for the session cookie the web UI uses.
+// createSession exchanges a token for a session; the cookie carries the
+// session id, not the token.
 func (s *Server) createSession(w http.ResponseWriter, r *http.Request) error {
 	if !sameOrigin(r) {
 		return errCrossSite
@@ -286,15 +328,11 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	a, err := ctl.Authenticate(strings.TrimSpace(in.Token))
+	raw, a, err := ctl.SessionFromToken(strings.TrimSpace(in.Token))
 	if err != nil {
 		return err
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name: SessionCookie, Value: strings.TrimSpace(in.Token), Path: "/",
-		MaxAge: 30 * 24 * 3600, HttpOnly: true, SameSite: http.SameSiteStrictMode,
-		Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
-	})
+	setSessionCookie(w, r, raw)
 	writeJSON(w, 200, s.Svc.Me(a))
 	return nil
 }
@@ -305,6 +343,12 @@ func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) error {
 	}
 	if err := decode(r, &struct{}{}); err != nil {
 		return err
+	}
+	// Signing out ends the session on the server, not just in this browser.
+	if c, err := r.Cookie(SessionCookie); err == nil && s.Svc.Ctl != nil {
+		if err := s.Svc.Ctl.DeleteSession(c.Value); err != nil {
+			return err
+		}
 	}
 	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	w.WriteHeader(http.StatusNoContent)
@@ -1093,9 +1137,24 @@ func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	a := actor(r)
-	ts, err := ctl.Tokens(a.Workspace)
+	all, err := strconv.ParseBool(cmp.Or(r.URL.Query().Get("all"), "false"))
+	if err != nil {
+		return model.Invalid("all must be true or false")
+	}
+	var ts []control.TokenInfo
+	switch {
+	case all && !a.Can(model.ScopeAdmin):
+		return model.Forbidden("only an admin sees everyone's tokens").WithHint("leave out all to list yours")
+	case all:
+		ts, err = ctl.Tokens(a.Workspace)
+	default:
+		ts, err = ctl.TokensOwnedBy(a.Workspace, a.Name)
+	}
 	if err != nil {
 		return err
+	}
+	if ts == nil {
+		ts = []control.TokenInfo{}
 	}
 	writeJSON(w, 200, tokensResp{Tokens: ts})
 	return nil
@@ -1111,11 +1170,19 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if !a.Can(sc) {
+		return model.Forbidden("a %s token cannot mint a %s token", a.Scope, sc).WithHint("mint at most your own scope")
+	}
+	// A token acts as its owner unless an admin names a service principal.
+	principal := cmp.Or(in.Principal, a.Name)
+	if principal != a.Name && !a.Can(model.ScopeAdmin) {
+		return model.Forbidden("only an admin can mint a token for another principal").WithHint("leave out principal: the token acts as you")
+	}
 	ctl, err := s.ctl()
 	if err != nil {
 		return err
 	}
-	raw, info, err := ctl.CreateToken(a.Workspace, in.Principal, sc)
+	raw, info, err := ctl.MintToken(a.Workspace, principal, sc, a.Name, in.Name, credential(r))
 	if err != nil {
 		return err
 	}
@@ -1132,7 +1199,101 @@ func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	a := actor(r)
-	if err := ctl.RevokeToken(a.Workspace, r.PathValue("id")); err != nil {
+	if a.Can(model.ScopeAdmin) {
+		err = ctl.RevokeToken(a.Workspace, r.PathValue("id"))
+	} else {
+		err = ctl.RevokeOwnedToken(a.Workspace, r.PathValue("id"), a.Name, a.Scope)
+	}
+	if err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (s *Server) listIdentities(w http.ResponseWriter, r *http.Request) error {
+	ctl, err := s.ctl()
+	if err != nil {
+		return err
+	}
+	ids, err := ctl.Identities(actor(r).Workspace)
+	if err != nil {
+		return err
+	}
+	if ids == nil {
+		ids = []control.Identity{}
+	}
+	writeJSON(w, 200, identitiesResp{Identities: ids})
+	return nil
+}
+
+func (s *Server) createIdentity(w http.ResponseWriter, r *http.Request) error {
+	var in identityReq
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	sc, err := model.ParseScope(in.Scope)
+	if err != nil {
+		return err
+	}
+	ctl, err := s.ctl()
+	if err != nil {
+		return err
+	}
+	id, err := ctl.CreateIdentity(actor(r).Workspace, in.Email, in.Principal, sc)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 201, id)
+	return nil
+}
+
+func (s *Server) deleteIdentity(w http.ResponseWriter, r *http.Request) error {
+	if err := decode(r, &struct{}{}); err != nil {
+		return err
+	}
+	ctl, err := s.ctl()
+	if err != nil {
+		return err
+	}
+	if err := ctl.DeleteIdentity(actor(r).Workspace, r.PathValue("id")); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) error {
+	ctl, err := s.ctl()
+	if err != nil {
+		return err
+	}
+	ss, err := ctl.Sessions(actor(r).Workspace)
+	if err != nil {
+		return err
+	}
+	if ss == nil {
+		ss = []control.SessionInfo{}
+	}
+	if c, err := r.Cookie(SessionCookie); err == nil {
+		cur := control.SessionID(c.Value)
+		for i := range ss {
+			ss[i].Current = ss[i].ID == cur
+		}
+	}
+	writeJSON(w, 200, sessionsResp{Sessions: ss})
+	return nil
+}
+
+func (s *Server) revokeSession(w http.ResponseWriter, r *http.Request) error {
+	if err := decode(r, &struct{}{}); err != nil {
+		return err
+	}
+	ctl, err := s.ctl()
+	if err != nil {
+		return err
+	}
+	if err := ctl.RevokeSession(actor(r).Workspace, r.PathValue("id")); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

@@ -1,7 +1,11 @@
 package control
 
 import (
+	"database/sql"
+	"fmt"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/brendanstennett/quick-ticket/internal/model"
@@ -96,5 +100,294 @@ func TestCreateTokenValidation(t *testing.T) {
 	}
 	if _, err := c.CreateWorkspace("acme"); code(err) != model.CodeInvalid {
 		t.Fatalf("duplicate workspace: %v", err)
+	}
+}
+
+func TestOldSchemaGainsTokenColumns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "system.db")
+	db, err := sql.Open("sqlite3", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The tokens table as it was before owner and name.
+	for _, q := range []string{
+		`CREATE TABLE workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL)`,
+		`CREATE TABLE tokens (hash TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id), principal TEXT NOT NULL, scope INTEGER NOT NULL, created_at INTEGER NOT NULL, revoked_at INTEGER)`,
+		`INSERT INTO workspaces VALUES ('ws_old', 'old', 1)`,
+		`INSERT INTO tokens VALUES ('` + hashToken("qt_old") + `', 'ws_old', 'legacy', 3, 1, NULL)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	for range 2 { // reopening is a no-op
+		c, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a, err := c.Authenticate("qt_old"); err != nil || a.Name != "legacy" {
+			t.Fatalf("old token: %+v %v", a, err)
+		}
+		ts, err := c.Tokens("ws_old")
+		if err != nil || len(ts) != 1 || ts[0].Owner != "" {
+			t.Fatalf("tokens: %+v %v", ts, err)
+		}
+		c.Close()
+	}
+}
+
+func TestOwnedTokens(t *testing.T) {
+	c := open(t)
+	w, _ := c.CreateWorkspace("acme")
+	mine, info, err := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "laptop", "")
+	if err != nil || info.Owner != "ann" || info.Name != "laptop" {
+		t.Fatalf("mint: %+v %v", info, err)
+	}
+	_, bobs, _ := c.MintToken(w.ID, "bob", model.ScopeWrite, "bob", "", "")
+	_, server, _ := c.CreateToken(w.ID, "ann", model.ScopeAdmin) // ownerless, same principal
+
+	if ts, _ := c.TokensOwnedBy(w.ID, "ann"); len(ts) != 1 || ts[0].ID != info.ID {
+		t.Fatalf("ann's tokens: %+v", ts)
+	}
+	if ts, _ := c.Tokens(w.ID); len(ts) != 3 {
+		t.Fatalf("all tokens: %+v", ts)
+	}
+	// Someone else's token, or an ownerless one, is not found to an owner.
+	for _, id := range []string{bobs.ID, server.ID} {
+		if err := c.RevokeOwnedToken(w.ID, id, "ann", model.ScopeAdmin); code(err) != model.CodeNotFound {
+			t.Fatalf("revoke %s as ann: %v", id, err)
+		}
+	}
+	if err := c.RevokeOwnedToken(w.ID, server.ID, "", model.ScopeAdmin); code(err) != model.CodeNotFound {
+		t.Fatalf("revoke with no owner: %v", err)
+	}
+	// Minted with mine (directly, or through a session it signed in), so
+	// revoked with it, down the chain.
+	child, _, err := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "", mine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, _, _ := c.SessionFromToken(mine)
+	viaSession, _, _ := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "", sess)
+	grandchild, _, _ := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "", child)
+	// No stronger than the caller: a read credential can't revoke a write token.
+	if err := c.RevokeOwnedToken(w.ID, info.ID, "ann", model.ScopeRead); code(err) != model.CodeNotFound {
+		t.Fatalf("revoke a write token at read: %v", err)
+	}
+	if err := c.RevokeOwnedToken(w.ID, info.ID, "ann", model.ScopeWrite); err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{mine, child, viaSession, grandchild} {
+		if _, err := c.Authenticate(raw); code(err) != model.CodeUnauthorized {
+			t.Fatalf("revoked: %v", err)
+		}
+	}
+	// A revoked token, or a session it signed in, mints nothing more.
+	for _, with := range []string{mine, sess} {
+		if _, _, err := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "", with); code(err) != model.CodeUnauthorized {
+			t.Fatalf("mint with a revoked parent: %v", err)
+		}
+	}
+	if ts, _ := c.Tokens(w.ID); len(ts) != 6 {
+		t.Fatalf("revoked tokens stay listed: %+v", ts)
+	}
+	if _, _, err := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", strings.Repeat("x", MaxTokenName+1), ""); code(err) != model.CodeInvalid {
+		t.Fatalf("long name: %v", err)
+	}
+}
+
+func TestIdentityBindAndRemove(t *testing.T) {
+	c := open(t)
+	w, _ := c.CreateWorkspace("acme")
+	ann, err := c.CreateIdentity(w.ID, " Ann@Example.COM ", "ann", model.ScopeWrite)
+	if err != nil || ann.Email != "ann@example.com" {
+		t.Fatalf("invite: %+v %v", ann, err)
+	}
+	if _, err := c.CreateIdentity(w.ID, "ann@example.com", "ann2", model.ScopeRead); code(err) != model.CodeInvalid {
+		t.Fatalf("duplicate email: %v", err)
+	}
+	if _, err := c.CreateIdentity(w.ID, "other@example.com", "ann", model.ScopeRead); code(err) != model.CodeInvalid {
+		t.Fatalf("duplicate principal: %v", err)
+	}
+	if _, err := c.CreateIdentity(w.ID, "not-an-email", "x", model.ScopeRead); code(err) != model.CodeInvalid {
+		t.Fatalf("bad email: %v", err)
+	}
+
+	const iss = "https://idp.example"
+	if _, err := c.ResolveIdentity(iss, "sub-1", "ann@example.com", false); err != ErrNotInvited {
+		t.Fatalf("unverified email: %v", err)
+	}
+	if _, err := c.ResolveIdentity(iss, "sub-1", "nobody@example.com", true); err != ErrNotInvited {
+		t.Fatalf("uninvited: %v", err)
+	}
+	id, err := c.ResolveIdentity(iss, "sub-1", "ANN@example.com", true)
+	if err != nil || id != ann.ID {
+		t.Fatalf("bind: %q %v", id, err)
+	}
+	// Bound: the subject alone matches (the email changed at the provider) ...
+	if id, err := c.ResolveIdentity(iss, "sub-1", "ann@new.example", true); err != nil || id != ann.ID {
+		t.Fatalf("rebind by subject: %q %v", id, err)
+	}
+	// ... and another subject with the invited email is refused.
+	if _, err := c.ResolveIdentity(iss, "sub-2", "ann@example.com", true); err != ErrNotInvited {
+		t.Fatalf("second subject: %v", err)
+	}
+	if ids, _ := c.Identities(w.ID); len(ids) != 1 || ids[0].BoundAt == nil {
+		t.Fatalf("identities: %+v", ids)
+	}
+
+	sess, a, err := c.SessionFromIdentity(id)
+	if err != nil || a.Name != "ann" || a.Scope != model.ScopeWrite {
+		t.Fatalf("session: %+v %v", a, err)
+	}
+	owned, _, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "agent", "")
+	ownedSess, _, err := c.SessionFromToken(owned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bobs, _, _ := c.MintToken(w.ID, "bob", model.ScopeWrite, "bob", "", "")
+	server, _, _ := c.CreateToken(w.ID, "ann", model.ScopeWrite)
+	for _, raw := range []string{sess, ownedSess} {
+		if _, err := c.AuthenticateSession(raw); err != nil {
+			t.Fatal(err) // cached as valid before the removal
+		}
+	}
+	if err := c.DeleteIdentity(w.ID, id); err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{sess, ownedSess} {
+		if _, err := c.AuthenticateSession(raw); code(err) != model.CodeUnauthorized {
+			t.Fatalf("session after removal: %v", err)
+		}
+	}
+	if _, err := c.Authenticate(owned); code(err) != model.CodeUnauthorized {
+		t.Fatalf("owned token after removal: %v", err)
+	}
+	for _, raw := range []string{bobs, server} {
+		if _, err := c.Authenticate(raw); err != nil {
+			t.Fatalf("unrelated token revoked: %v", err)
+		}
+	}
+	if err := c.DeleteIdentity(w.ID, id); code(err) != model.CodeNotFound {
+		t.Fatalf("double delete: %v", err)
+	}
+}
+
+// A first sign-in binds its invite while other sign-ins write sessions.
+// Each Begin must take the write lock up front: a deferred transaction that
+// read before another connection committed fails its write at once with
+// "database is locked", whatever the busy timeout (the CI failure on T-114).
+func TestBindUnderConcurrentWrites(t *testing.T) {
+	c := open(t)
+	w, _ := c.CreateWorkspace("acme")
+	tok, _, _ := c.CreateToken(w.ID, "bot", model.ScopeWrite)
+	const rounds, binds = 10, 4
+	for r := 0; r < rounds; r++ {
+		start := make(chan struct{})
+		errs := make(chan error, 2*binds)
+		var wg sync.WaitGroup
+		for i := 0; i < binds; i++ {
+			email := fmt.Sprintf("p%d-%d@example.com", r, i)
+			if _, err := c.CreateIdentity(w.ID, email, fmt.Sprintf("p%d-%d", r, i), model.ScopeWrite); err != nil {
+				t.Fatal(err)
+			}
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				<-start
+				_, err := c.ResolveIdentity("https://idp.example", "sub-"+email, email, true)
+				errs <- err
+			}()
+			go func() {
+				defer wg.Done()
+				<-start
+				_, _, err := c.SessionFromToken(tok)
+				errs <- err
+			}()
+		}
+		close(start)
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			if err != nil {
+				t.Fatalf("round %d: %v", r, err)
+			}
+		}
+	}
+}
+
+func TestSessions(t *testing.T) {
+	c := open(t)
+	w, _ := c.CreateWorkspace("acme")
+	tok, info, _ := c.CreateToken(w.ID, "ann", model.ScopeAdmin)
+	raw, a, err := c.SessionFromToken(tok)
+	if err != nil || a.Name != "ann" || !strings.HasPrefix(raw, SessionPrefix) || strings.Contains(raw, tok) {
+		t.Fatalf("session: %q %+v %v", raw, a, err)
+	}
+	if got, err := c.AuthenticateSession(raw); err != nil || got != a {
+		t.Fatalf("authenticate: %+v %v", got, err)
+	}
+	// A token is not a session id, and a session id is not a token.
+	if _, err := c.AuthenticateSession(tok); code(err) != model.CodeUnauthorized {
+		t.Fatalf("token as session: %v", err)
+	}
+	if _, err := c.Authenticate(raw); code(err) != model.CodeUnauthorized {
+		t.Fatalf("session as token: %v", err)
+	}
+	ss, _ := c.Sessions(w.ID)
+	if len(ss) != 1 || ss[0].ID != SessionID(raw) || ss[0].Method != SessionToken {
+		t.Fatalf("sessions: %+v", ss)
+	}
+
+	// Revoking the token ends its sessions, and they leave the list.
+	if err := c.RevokeToken(w.ID, info.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.AuthenticateSession(raw); code(err) != model.CodeUnauthorized {
+		t.Fatalf("after token revoke: %v", err)
+	}
+	if ss, _ := c.Sessions(w.ID); len(ss) != 0 {
+		t.Fatalf("a dead session is listed: %+v", ss)
+	}
+
+	tok2, _, _ := c.CreateToken(w.ID, "bob", model.ScopeRead)
+	s2, _, _ := c.SessionFromToken(tok2)
+	s3, _, _ := c.SessionFromToken(tok2)
+	c.AuthenticateSession(s2)
+	if err := c.RevokeSession(w.ID, SessionID(s2)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.AuthenticateSession(s2); code(err) != model.CodeUnauthorized {
+		t.Fatalf("revoked session: %v", err)
+	}
+	if err := c.RevokeSession(w.ID, "zz"); code(err) != model.CodeInvalid {
+		t.Fatalf("bad id: %v", err)
+	}
+	other, _ := c.CreateWorkspace("other")
+	if err := c.RevokeSession(other.ID, SessionID(s3)); code(err) != model.CodeNotFound {
+		t.Fatalf("cross-workspace revoke: %v", err)
+	}
+	if err := c.DeleteSession(s3); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.AuthenticateSession(s3); code(err) != model.CodeUnauthorized {
+		t.Fatalf("signed out: %v", err)
+	}
+
+	// Expired sessions are refused (and pruned on the next sign-in).
+	s4, _, _ := c.SessionFromToken(tok2)
+	if _, err := c.db.Exec(`UPDATE sessions SET expires_at = 1`); err != nil {
+		t.Fatal(err)
+	}
+	c.clearCache()
+	if _, err := c.AuthenticateSession(s4); code(err) != model.CodeUnauthorized {
+		t.Fatalf("expired: %v", err)
+	}
+	c.SessionFromToken(tok2)
+	var n int
+	c.db.QueryRow(`SELECT count(*) FROM sessions`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("expired sessions not pruned: %d rows", n)
 	}
 }

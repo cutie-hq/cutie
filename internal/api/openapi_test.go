@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/brendanstennett/quick-ticket/internal/api"
+	"github.com/brendanstennett/quick-ticket/internal/control"
 )
 
 var update = flag.Bool("update", false, "rewrite docs/openapi.json from the route table")
@@ -284,6 +285,26 @@ func TestOpenAPIConformance(t *testing.T) {
 	noBody(e.admin, "DELETE", "/v1/tokens/"+tokID, "x")
 	call("DELETE /v1/tokens/{id}", e.admin, "/v1/tokens/"+tokID, "", 204)
 
+	// People and sessions.
+	call("GET /v1/auth/methods", "", "/v1/auth/methods", "", 200)
+	call("GET /v1/identities", e.admin, "/v1/identities", "", 200)
+	r = call("POST /v1/identities", e.admin, "/v1/identities", `{"email":"ann@example.com","principal":"ann","scope":"write"}`, 201)
+	call("POST /v1/identities", e.admin, "/v1/identities", `{"email":"ann@example.com","principal":"ann2","scope":"write"}`, 400)
+	call("GET /v1/identities", e.admin, "/v1/identities", "", 200)
+	idnID := r.body["id"].(string)
+	noBody(e.admin, "DELETE", "/v1/identities/"+idnID, "x")
+	call("DELETE /v1/identities/{id}", e.admin, "/v1/identities/"+idnID, "", 204)
+	call("DELETE /v1/identities/{id}", e.admin, "/v1/identities/"+idnID, "", 404)
+	sess := e.signIn(t, e.read)
+	r = call("GET /v1/sessions", e.admin, "/v1/sessions", "", 200, "Cookie", api.SessionCookie+"="+sess)
+	if ss := r.body["sessions"].([]any); len(ss) == 0 || ss[0].(map[string]any)["current"] != true {
+		t.Fatalf("sessions: %s", r.raw)
+	}
+	sessID := control.SessionID(sess)
+	noBody(e.admin, "DELETE", "/v1/sessions/"+sessID, "x")
+	call("DELETE /v1/sessions/{id}", e.admin, "/v1/sessions/"+sessID, "", 204)
+	call("DELETE /v1/sessions/{id}", e.admin, "/v1/sessions/"+sessID, "", 404)
+
 	// Projects. A second one makes project required on create.
 	call("GET /v1/projects", e.read, "/v1/projects", "", 200)
 	call("POST /v1/projects", e.agent, "/v1/projects", `{"prefix":"OPS","name":"Ops"}`, 403)
@@ -462,10 +483,13 @@ func TestOpenAPIScopes(t *testing.T) {
 	}
 	// Pinned independently of the route table: dropping Scope from one of
 	// these routes must fail here, not just change the golden file.
+	// /v1/tokens left this list on purpose (T-114): every scope manages its
+	// own tokens, and the handlers keep everyone else's to admins
+	// (TestTokenOwnership).
 	admin := []string{
-		"DELETE /v1/projects/{prefix}", "DELETE /v1/tickets/{id}",
-		"DELETE /v1/tokens/{id}", "GET /v1/tokens", "PATCH /v1/projects/{prefix}", "PATCH /v1/settings",
-		"POST /v1/labels", "POST /v1/projects", "POST /v1/tokens", "PUT /v1/statuses",
+		"DELETE /v1/identities/{id}", "DELETE /v1/projects/{prefix}", "DELETE /v1/sessions/{id}", "DELETE /v1/tickets/{id}",
+		"GET /v1/identities", "GET /v1/sessions", "PATCH /v1/projects/{prefix}", "PATCH /v1/settings",
+		"POST /v1/identities", "POST /v1/labels", "POST /v1/projects", "PUT /v1/statuses",
 	}
 	var gotAdmin []string
 	below := map[string][]string{"write": {e.read}, "admin": {e.read, e.agent}}

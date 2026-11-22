@@ -55,14 +55,22 @@ func (s *Server) routes() []route {
 		// --- session --------------------------------------------------------
 		{
 			Method: "POST", Path: "/v1/session", Handler: s.createSession, Public: true,
-			Tag: "session", ID: "createSession", Summary: "Exchange a token for a session cookie",
-			Desc: "Sets the HttpOnly `qt_session` cookie the web UI uses. Same-origin requests only.",
+			Tag: "session", ID: "createSession", Summary: "Sign in with a token",
+			Desc: "Creates a server-side session and sets its id (never the token) as the HttpOnly `qt_session` cookie the web UI uses. Revoking the token ends the session. Same-origin requests only.",
 			Body: sessionReq{}, Resp: Me{},
 		},
 		{
 			Method: "DELETE", Path: "/v1/session", Handler: s.deleteSession, Public: true,
-			Tag: "session", ID: "deleteSession", Summary: "Clear the session cookie",
+			Tag: "session", ID: "deleteSession", Summary: "Sign out: end the session and clear its cookie",
 			Status: http.StatusNoContent,
+		},
+		{
+			Method: "GET", Path: "/v1/auth/methods", Handler: s.authMethods, Public: true,
+			Tag: "session", ID: "getAuthMethods", Summary: "How a browser can sign in",
+			Desc: "Token sign-in (POST /v1/session) always works. With `oidc`, the server also offers sign-in through an OpenID Connect provider: " +
+				"send the browser to `GET /v1/auth/oidc/login?next=<path>` (a redirect, not a JSON call); it returns through `/v1/auth/oidc/callback` to `next`, " +
+				"or to `/signin?error=not_invited|denied|failed`.",
+			Resp: AuthMethods{},
 		},
 		{
 			Method: "GET", Path: "/v1/me", Handler: s.me,
@@ -319,22 +327,57 @@ func (s *Server) routes() []route {
 			Body: engine.SettingsInput{}, Resp: engine.SettingsView{},
 		},
 
-		// --- tokens ---------------------------------------------------------
+		// --- people and sessions --------------------------------------------
 		{
-			Method: "GET", Path: "/v1/tokens", Handler: s.listTokens, Scope: model.ScopeAdmin,
-			Tag: "tokens", ID: "listTokens", Summary: "List the workspace's tokens",
-			Resp: tokensResp{},
+			Method: "GET", Path: "/v1/identities", Handler: s.listIdentities, Scope: model.ScopeAdmin,
+			Tag: "access", ID: "listIdentities", Summary: "List the people invited to sign in",
+			Resp: identitiesResp{},
 		},
 		{
-			Method: "POST", Path: "/v1/tokens", Handler: s.createToken, Scope: model.ScopeAdmin,
-			Tag: "tokens", ID: "createToken", Summary: "Create a token",
-			Desc: "The raw token is returned once; only its hash is stored.",
+			Method: "POST", Path: "/v1/identities", Handler: s.createIdentity, Scope: model.ScopeAdmin,
+			Tag: "access", ID: "createIdentity", Summary: "Invite someone to sign in through OIDC",
+			Desc: "Their first sign-in with this email (verified by the provider) binds their provider account; later sign-ins match that account. " +
+				"An email can be invited to one workspace.",
+			Body: identityReq{}, Resp: control.Identity{}, Status: http.StatusCreated,
+		},
+		{
+			Method: "DELETE", Path: "/v1/identities/{id}", Handler: s.deleteIdentity, Scope: model.ScopeAdmin,
+			Tag: "access", ID: "deleteIdentity", Summary: "Remove a person",
+			Desc:   "Also ends their sessions and revokes the tokens they own, at once (open WebSocket streams included).",
+			Status: http.StatusNoContent,
+		},
+		{
+			Method: "GET", Path: "/v1/sessions", Handler: s.listSessions, Scope: model.ScopeAdmin,
+			Tag: "access", ID: "listSessions", Summary: "List the workspace's browser sessions",
+			Resp: sessionsResp{},
+		},
+		{
+			Method: "DELETE", Path: "/v1/sessions/{id}", Handler: s.revokeSession, Scope: model.ScopeAdmin,
+			Tag: "access", ID: "revokeSession", Summary: "End a browser session",
+			Desc:   "Signs that browser out at once, including its open WebSocket stream.",
+			Status: http.StatusNoContent,
+		},
+
+		// --- tokens ---------------------------------------------------------
+		{
+			Method: "GET", Path: "/v1/tokens", Handler: s.listTokens,
+			Tag: "tokens", ID: "listTokens", Summary: "List your tokens",
+			Desc:  "The tokens you minted. An admin passes `all=true` for every token in the workspace, including those made on the server (no `owner`).",
+			Query: tokensQuery{}, Resp: tokensResp{},
+		},
+		{
+			Method: "POST", Path: "/v1/tokens", Handler: s.createToken,
+			Tag: "tokens", ID: "createToken", Summary: "Mint a token",
+			Desc: "Any scope may mint tokens for itself, at most its own scope; the token acts as you and you own it. " +
+				"An admin may name another `principal` (a service token such as ci-bot), which the admin owns. " +
+				"A token minted with a token (as the bearer, or through a token sign-in) is revoked with it. " +
+				"The raw token is returned once; only its hash is stored.",
 			Body: tokenReq{}, Resp: tokenCreated{}, Status: http.StatusCreated,
 		},
 		{
-			Method: "DELETE", Path: "/v1/tokens/{id}", Handler: s.revokeToken, Scope: model.ScopeAdmin,
+			Method: "DELETE", Path: "/v1/tokens/{id}", Handler: s.revokeToken,
 			Tag: "tokens", ID: "revokeToken", Summary: "Revoke a token",
-			Desc:   "Takes effect immediately, including open WebSocket streams.",
+			Desc:   "One of yours, at most your own scope; an admin may revoke any. Also revokes the tokens minted with it. Takes effect immediately, including open WebSocket streams.",
 			Status: http.StatusNoContent,
 		},
 	}
@@ -420,13 +463,39 @@ type labelsCreated struct {
 	Created []string `json:"created" jsonschema:"labels that did not exist before"`
 }
 
+// AuthMethods says what the sign-in page can offer.
+type AuthMethods struct {
+	OIDC     bool   `json:"oidc,omitempty" jsonschema:"sign-in through an OpenID Connect provider is configured"`
+	OIDCName string `json:"oidc_name,omitempty" jsonschema:"the provider's label for the sign-in button"`
+}
+
+type identitiesResp struct {
+	Identities []control.Identity `json:"identities"`
+}
+
+type identityReq struct {
+	Email     string `json:"email" jsonschema:"the address the provider vouches for"`
+	Principal string `json:"principal" jsonschema:"who they act as here: 1-64 of a-z 0-9 - _ ."`
+	Scope     string `json:"scope" enum:"read,write,admin"`
+}
+
+type sessionsResp struct {
+	Sessions []control.SessionInfo `json:"sessions"`
+}
+
 type tokensResp struct {
 	Tokens []control.TokenInfo `json:"tokens"`
 }
 
 type tokenReq struct {
-	Principal string `json:"principal" jsonschema:"who acts with this token (agent or person name)"`
-	Scope     string `json:"scope" enum:"read,write,admin"`
+	Scope string `json:"scope" enum:"read,write,admin" jsonschema:"at most your own"`
+	Name  string `json:"name,omitempty" jsonschema:"a label for listing and revoking, e.g. laptop or claude-code (at most 64 bytes)"`
+	// Principal defaults to the caller's own.
+	Principal string `json:"principal,omitempty" jsonschema:"who acts with this token; default you. Another principal (a service token) needs admin"`
+}
+
+type tokensQuery struct {
+	All bool `query:"all" jsonschema:"admin: every token in the workspace, not just yours"`
 }
 
 type tokenCreated struct {

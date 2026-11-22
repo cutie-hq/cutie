@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import type { Page } from '@playwright/test';
-import { column, expect, test, tokens } from './fixtures';
+import { column, expect, tag, test, tokens } from './fixtures';
 
 /*
- * Admin and onboarding: statuses in Settings, and a fresh workspace's first
- * project. Policy: CLAUDE.md "Verifying changes". The status spec adds a
+ * Admin and onboarding: statuses in Settings, agent tokens, people and
+ * sessions, and a fresh workspace's first project. Policy: CLAUDE.md "Verifying changes". The status spec adds a
  * board column on the shared server; no other spec depends on the set of
  * columns, only on its own tickets and the stock ones.
  */
@@ -57,4 +58,45 @@ test('first run: a workspace with no projects creates one and lands on the board
 
 	await expect(column(page, 'Todo')).toBeVisible();
 	await expect.poll(async () => (await page.request.get('/v1/projects')).text()).toContain('"FRS"');
+});
+
+test('mint a token and revoke it; invite a person; end another browser\'s session', async ({ page, signIn, playwright, baseURL }) => {
+	await signIn(tokens.admin);
+	await page.goto('/settings');
+	const me = (tok: string) => page.request.get('/v1/me', { headers: { Authorization: `Bearer ${tok}` } });
+
+	// Agent tokens: shown once, works, revoked.
+	const name = tag();
+	const tokens_ = page.locator('#tokens');
+	await tokens_.getByLabel("New token's name").fill(name);
+	await tokens_.getByRole('button', { name: 'Mint token' }).click();
+	const minted = await page.getByLabel('New token', { exact: true }).inputValue();
+	expect(minted).toMatch(/^qt_/);
+	expect((await me(minted)).status()).toBe(200);
+	await tokens_.getByRole('button', { name: 'Done', exact: true }).click();
+	await expect(page.getByLabel('New token', { exact: true })).toHaveCount(0);
+	await tokens_.getByRole('button', { name: `Revoke ${name}` }).click();
+	await page.getByRole('button', { name: 'Revoke token' }).click();
+	await expect(tokens_.getByRole('button', { name: `Revoke ${name}` })).toHaveCount(0);
+	expect((await me(minted)).status()).toBe(401);
+
+	// People: invite by email; the principal follows the email.
+	const email = `${name}@example.test`;
+	const people = page.locator('#people');
+	await people.getByLabel('Email to invite').fill(email);
+	await expect(people.getByLabel("Invitee's principal")).toHaveValue(name);
+	await people.getByRole('button', { name: 'Invite' }).click();
+	await expect(people.getByRole('row').filter({ hasText: email })).toContainText('Invited');
+
+	// Sessions: another browser signs in; ending its session signs it out.
+	const other = await playwright.request.newContext({ baseURL });
+	const res = await other.post('/v1/session', { data: { token: tokens.read }, headers: { Origin: baseURL! } });
+	expect(res.ok()).toBe(true);
+	const sess = (await other.storageState()).cookies.find((c) => c.name === 'qt_session')!.value;
+	const id = createHash('sha256').update(sess).digest('hex').slice(0, 12);
+	await page.reload();
+	await page.getByRole('button', { name: `End session of e2e-reader (${id})` }).click();
+	await expect(page.getByRole('button', { name: `End session of e2e-reader (${id})` })).toHaveCount(0);
+	expect((await other.get('/v1/me')).status()).toBe(401);
+	await other.dispose();
 });

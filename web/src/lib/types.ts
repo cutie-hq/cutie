@@ -4,6 +4,7 @@
 import type { BoardRow, Category, Comment, EventType, Priority, Project, Scope, Status } from '$lib/api/types';
 
 export type { Attachment, BoardLease as Lease, Category, Comment, EventType, Priority, Project, Scope, Status } from '$lib/api/types';
+export type { Identity, IdentityRequest, SessionInfo, TokenCreated, TokenInfo, TokenRequest } from '$lib/api/types';
 export { fmtId, idMatcher, internId, linkedId, parseId, prefixOf } from '$lib/ids';
 
 export const CATEGORY_ORDER: Category[] = ['todo', 'active', 'done', 'cancelled'];

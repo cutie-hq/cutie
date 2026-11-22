@@ -98,7 +98,7 @@ func TestAttachmentHTTP(t *testing.T) {
 		t.Fatalf("disposition %q", r.header.Get("Content-Disposition"))
 	}
 	// The browser downloads with its session cookie.
-	if r := e.cookieDo(e.read, "GET", "/v1/tickets/T-1/attachments/1", nil); r.code != 200 {
+	if r := e.cookieDo(e.signIn(t, e.read), "GET", "/v1/tickets/T-1/attachments/1", nil); r.code != 200 {
 		t.Fatalf("cookie download: %d %s", r.code, r.raw)
 	}
 

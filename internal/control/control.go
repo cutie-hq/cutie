@@ -1,4 +1,5 @@
-// Package control is the system database: workspaces and API tokens.
+// Package control is the system database: workspaces, API tokens, invited
+// identities and browser sessions.
 package control
 
 import (
@@ -34,6 +35,39 @@ CREATE TABLE IF NOT EXISTS tokens (
     revoked_at   INTEGER
 );
 CREATE INDEX IF NOT EXISTS tokens_ws ON tokens(workspace_id);
+-- People invited to sign in through OIDC (T-114). An admin invites an
+-- email; the first sign-in with that verified email binds (issuer,
+-- subject), and later sign-ins match on those alone. One workspace per
+-- email for now (a picker would make email unique per workspace).
+CREATE TABLE IF NOT EXISTS identities (
+    id           TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+    email        TEXT NOT NULL UNIQUE,       -- lowercased
+    principal    TEXT NOT NULL,
+    scope        INTEGER NOT NULL,
+    issuer       TEXT,                       -- set on first sign-in
+    subject      TEXT,
+    created_at   INTEGER NOT NULL,
+    bound_at     INTEGER
+);
+CREATE UNIQUE INDEX IF NOT EXISTS identities_sub ON identities(issuer, subject) WHERE subject IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS identities_principal ON identities(workspace_id, principal);
+-- Browser sessions: the qt_session cookie holds the raw id, only its hash
+-- is stored. A session comes from a token sign-in (token_hash) or an OIDC
+-- sign-in (identity_id), and ends with its source.
+CREATE TABLE IF NOT EXISTS sessions (
+    hash         TEXT PRIMARY KEY,           -- sha256(raw id), hex
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+    principal    TEXT NOT NULL,
+    scope        INTEGER NOT NULL,
+    method       TEXT NOT NULL,              -- token | oidc
+    token_hash   TEXT,
+    identity_id  TEXT,
+    created_at   INTEGER NOT NULL,
+    last_seen_at INTEGER NOT NULL,
+    expires_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessions_ws ON sessions(workspace_id);
 -- Server secrets, created on first use. signing signs short-lived
 -- attachment URLs (T-13); deleting its row rotates it.
 CREATE TABLE IF NOT EXISTS keys (
@@ -54,9 +88,13 @@ type Workspace struct {
 }
 
 type TokenInfo struct {
-	ID        string     `json:"id"` // first 12 hex chars of the hash
-	Principal string     `json:"principal"`
-	Scope     string     `json:"scope" enum:"read,write,admin"`
+	ID        string `json:"id"` // first 12 hex chars of the hash
+	Principal string `json:"principal"`
+	Scope     string `json:"scope" enum:"read,write,admin"`
+	// Owner is the principal who minted it; absent for tokens made on the
+	// server (qt admin), which only admins see.
+	Owner     string     `json:"owner,omitempty"`
+	Name      string     `json:"name,omitempty"`
 	CreatedAt time.Time  `json:"created_at"`
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
 }
@@ -77,7 +115,12 @@ type cached struct {
 const authCacheTTL = 30 * time.Second
 
 func Open(path string) (*Control, error) {
-	db, err := sql.Open("sqlite3", "file:"+url.PathEscape(path)+"?_journal_mode=WAL&_synchronous=FULL&_busy_timeout=5000&_foreign_keys=on")
+	// Requests write this DB concurrently (sessions, sign-ins, tokens), and
+	// every transaction here reads then writes. _txlock=immediate takes the
+	// write lock at BEGIN, where the busy timeout applies; a deferred
+	// transaction whose snapshot went stale fails its write at once with
+	// "database is locked".
+	db, err := sql.Open("sqlite3", "file:"+url.PathEscape(path)+"?_journal_mode=WAL&_synchronous=FULL&_busy_timeout=5000&_foreign_keys=on&_txlock=immediate")
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +128,50 @@ func Open(path string) (*Control, error) {
 		db.Close()
 		return nil, fmt.Errorf("control schema: %w", err)
 	}
+	// parent: the token a token was minted with (MintToken), revoked with it.
+	if err := addColumns(db, "tokens", "owner TEXT", "name TEXT", "parent TEXT"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("control schema: %w", err)
+	}
 	return &Control{db: db, cache: map[string]cached{}}, nil
+}
+
+// addColumns adds each column ("name TYPE") the table lacks: the control
+// schema only ever grows, and an older system.db gains them on open.
+func addColumns(db *sql.DB, table string, cols ...string) error {
+	rows, err := db.Query(`SELECT name FROM pragma_table_info(?)`, table)
+	if err != nil {
+		return err
+	}
+	have := map[string]bool{}
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			rows.Close()
+			return err
+		}
+		have[n] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, c := range cols {
+		if name, _, _ := strings.Cut(c, " "); !have[name] {
+			if _, err := db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + c); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// clearCache drops every cached authentication, so a revocation takes
+// effect at once on this node.
+func (c *Control) clearCache() {
+	c.mu.Lock()
+	c.cache = map[string]cached{}
+	c.mu.Unlock()
 }
 
 func (c *Control) Close() error { return c.db.Close() }
@@ -186,11 +272,29 @@ func (c *Control) Workspaces() ([]Workspace, error) {
 	return out, rows.Err()
 }
 
-// CreateToken mints a token for principal in workspace. The raw token is
-// returned once and only its hash is stored.
+// CreateToken mints an ownerless token for principal in workspace (the
+// server's qt admin). The raw token is returned once and only its hash is
+// stored.
 func (c *Control) CreateToken(workspaceID, principal string, scope model.Scope) (string, *TokenInfo, error) {
+	return c.MintToken(workspaceID, principal, scope, "", "", "")
+}
+
+// MaxTokenName bounds a token's label.
+const MaxTokenName = 64
+
+// MintToken mints a token owned by owner (a principal; "" for none) with
+// an optional label. with is the raw credential the request came with (a
+// token or a session id; "" for none). When a token stands behind it,
+// directly or as the token a session signed in with, the new token is
+// revoked with that one, so a leaked token can't mint its way past its
+// own revocation. Who may mint what is the caller's check.
+func (c *Control) MintToken(workspaceID, principal string, scope model.Scope, owner, name, with string) (string, *TokenInfo, error) {
 	if err := ValidName(principal); err != nil {
 		return "", nil, err
+	}
+	name = strings.TrimSpace(name)
+	if len(name) > MaxTokenName {
+		return "", nil, model.Invalid("token name must be at most %d bytes", MaxTokenName)
 	}
 	if scope < model.ScopeRead || scope > model.ScopeAdmin {
 		return "", nil, model.Invalid("invalid scope")
@@ -198,32 +302,92 @@ func (c *Control) CreateToken(workspaceID, principal string, scope model.Scope) 
 	if _, err := c.Workspace(workspaceID); err != nil {
 		return "", nil, err
 	}
+	parent, err := c.tokenBehind(with)
+	if err != nil {
+		return "", nil, err
+	}
 	raw := randID(TokenPrefix, 32)
 	h := hashToken(raw)
 	now := time.Now().UTC()
-	if _, err := c.db.Exec(`INSERT INTO tokens(hash, workspace_id, principal, scope, created_at) VALUES (?, ?, ?, ?, ?)`,
-		h, workspaceID, principal, scope, now.UnixNano()); err != nil {
+	// One statement, so a parent revoked since the request authenticated
+	// can't leave a live child behind.
+	res, err := c.db.Exec(`INSERT INTO tokens(hash, workspace_id, principal, scope, created_at, owner, name, parent)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM tokens WHERE hash = ? AND revoked_at IS NOT NULL)`,
+		h, workspaceID, principal, scope, now.UnixNano(), nullable(owner), nullable(name), nullable(parent), parent)
+	if err != nil {
 		return "", nil, err
 	}
-	return raw, &TokenInfo{ID: h[:12], Principal: principal, Scope: scope.String(), CreatedAt: now}, nil
+	if n, err := res.RowsAffected(); err != nil {
+		return "", nil, err
+	} else if n == 0 {
+		return "", nil, model.Errf(model.CodeUnauthorized, "invalid or revoked token")
+	}
+	return raw, &TokenInfo{ID: h[:12], Principal: principal, Scope: scope.String(), Owner: owner, Name: name, CreatedAt: now}, nil
 }
 
+// tokenBehind is the hash of the token behind a raw credential: the token
+// itself, or the one a session signed in with ("" for an OIDC session, or
+// no credential).
+func (c *Control) tokenBehind(raw string) (string, error) {
+	switch {
+	case strings.HasPrefix(raw, TokenPrefix):
+		return hashToken(raw), nil
+	case strings.HasPrefix(raw, SessionPrefix):
+		var h sql.NullString
+		err := c.db.QueryRow(`SELECT token_hash FROM sessions WHERE hash = ?`, hashToken(raw)).Scan(&h)
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", model.Errf(model.CodeUnauthorized, "session expired or signed out").WithHint("sign in again")
+		}
+		return h.String, err
+	}
+	return "", nil
+}
+
+// revokeMinted revokes every live token minted with a revoked one,
+// however long the chain (MintToken's parent).
+func revokeMinted(tx *sql.Tx, now int64) error {
+	_, err := tx.Exec(`
+		WITH RECURSIVE gone(hash) AS (
+			SELECT hash FROM tokens WHERE revoked_at IS NOT NULL
+			UNION SELECT t.hash FROM tokens t JOIN gone ON t.parent = gone.hash
+		)
+		UPDATE tokens SET revoked_at = ? WHERE revoked_at IS NULL AND hash IN (SELECT hash FROM gone)`, now)
+	return err
+}
+
+func nullable(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+// Tokens lists every token in the workspace (admin).
 func (c *Control) Tokens(workspaceID string) ([]TokenInfo, error) {
-	rows, err := c.db.Query(`SELECT hash, principal, scope, created_at, revoked_at FROM tokens WHERE workspace_id = ? ORDER BY created_at`, workspaceID)
+	return c.tokens(`WHERE workspace_id = ?`, workspaceID)
+}
+
+// TokensOwnedBy lists the tokens owner minted.
+func (c *Control) TokensOwnedBy(workspaceID, owner string) ([]TokenInfo, error) {
+	return c.tokens(`WHERE workspace_id = ? AND owner = ?`, workspaceID, owner)
+}
+
+func (c *Control) tokens(where string, args ...any) ([]TokenInfo, error) {
+	rows, err := c.db.Query(`SELECT hash, principal, scope, created_at, revoked_at, coalesce(owner, ''), coalesce(name, '') FROM tokens `+where+` ORDER BY created_at`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []TokenInfo
 	for rows.Next() {
-		var h, p string
+		var h, p, owner, name string
 		var sc model.Scope
 		var at int64
 		var rev sql.NullInt64
-		if err := rows.Scan(&h, &p, &sc, &at, &rev); err != nil {
+		if err := rows.Scan(&h, &p, &sc, &at, &rev, &owner, &name); err != nil {
 			return nil, err
 		}
-		ti := TokenInfo{ID: h[:12], Principal: p, Scope: sc.String(), CreatedAt: time.Unix(0, at).UTC()}
+		ti := TokenInfo{ID: h[:12], Principal: p, Scope: sc.String(), Owner: owner, Name: name, CreatedAt: time.Unix(0, at).UTC()}
 		if rev.Valid {
 			t := time.Unix(0, rev.Int64).UTC()
 			ti.RevokedAt = &t
@@ -233,9 +397,24 @@ func (c *Control) Tokens(workspaceID string) ([]TokenInfo, error) {
 	return out, rows.Err()
 }
 
-// RevokeToken revokes by token id (a unique hex prefix of the hash). The
-// local auth cache is cleared, so revocation is immediate on this node.
+// RevokeToken revokes by token id (a unique hex prefix of the hash), any
+// owner's (admin), and every token minted with it. The local auth cache is
+// cleared, so revocation is immediate on this node.
 func (c *Control) RevokeToken(workspaceID, id string) error {
+	return c.revokeToken(workspaceID, id, "", model.ScopeAdmin)
+}
+
+// RevokeOwnedToken revokes one of owner's tokens of at most scope (the
+// caller's own, as for minting); anyone else's, an ownerless one or a
+// stronger one is not found.
+func (c *Control) RevokeOwnedToken(workspaceID, id, owner string, scope model.Scope) error {
+	if owner == "" {
+		return model.NotFound("no active token %q", id)
+	}
+	return c.revokeToken(workspaceID, id, owner, scope)
+}
+
+func (c *Control) revokeToken(workspaceID, id, owner string, upTo model.Scope) error {
 	id = strings.ToLower(id)
 	if len(id) < 8 || len(id) > 64 || strings.Trim(id, "0123456789abcdef") != "" {
 		return model.Invalid("token id must be 8-64 hex characters")
@@ -246,8 +425,10 @@ func (c *Control) RevokeToken(workspaceID, id string) error {
 	}
 	defer tx.Rollback()
 	var matches int
-	if err := tx.QueryRow(`SELECT count(*) FROM tokens WHERE workspace_id = ? AND substr(hash, 1, ?) = ? AND revoked_at IS NULL`,
-		workspaceID, len(id), id).Scan(&matches); err != nil {
+	// owner "" matches every token; otherwise only that owner's, up to upTo.
+	const mine = ` AND (? = '' OR (owner = ? AND scope <= ?))`
+	if err := tx.QueryRow(`SELECT count(*) FROM tokens WHERE workspace_id = ? AND substr(hash, 1, ?) = ? AND revoked_at IS NULL`+mine,
+		workspaceID, len(id), id, owner, owner, upTo).Scan(&matches); err != nil {
 		return err
 	}
 	switch {
@@ -256,16 +437,18 @@ func (c *Control) RevokeToken(workspaceID, id string) error {
 	case matches > 1:
 		return model.Invalid("token id %q matches %d tokens; use a longer prefix", id, matches)
 	}
-	if _, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE workspace_id = ? AND substr(hash, 1, ?) = ? AND revoked_at IS NULL`,
-		time.Now().UnixNano(), workspaceID, len(id), id); err != nil {
+	now := time.Now().UnixNano()
+	if _, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE workspace_id = ? AND substr(hash, 1, ?) = ? AND revoked_at IS NULL`+mine,
+		now, workspaceID, len(id), id, owner, owner, upTo); err != nil {
+		return err
+	}
+	if err := revokeMinted(tx, now); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	c.mu.Lock()
-	c.cache = map[string]cached{}
-	c.mu.Unlock()
+	c.clearCache()
 	return nil
 }
 
@@ -275,7 +458,19 @@ func (c *Control) Authenticate(raw string) (model.Actor, error) {
 	if !strings.HasPrefix(raw, TokenPrefix) {
 		return model.Actor{}, unauth
 	}
-	h := hashToken(raw)
+	return c.cachedAuth(hashToken(raw), unauth, func(h string) (model.Actor, error) {
+		var a model.Actor
+		err := c.db.QueryRow(`SELECT workspace_id, principal, scope FROM tokens WHERE hash = ? AND revoked_at IS NULL`, h).
+			Scan(&a.Workspace, &a.Name, &a.Scope)
+		return a, err
+	})
+}
+
+// cachedAuth answers from the auth cache, or runs lookup (which returns
+// sql.ErrNoRows for "no such credential") and caches the answer, either
+// way, for authCacheTTL. Token and session hashes share the cache: they
+// are hashes of differently prefixed secrets, so they cannot collide.
+func (c *Control) cachedAuth(h string, unauth error, lookup func(h string) (model.Actor, error)) (model.Actor, error) {
 	now := time.Now()
 	c.mu.Lock()
 	if e, ok := c.cache[h]; ok && now.Sub(e.at) < authCacheTTL {
@@ -287,9 +482,7 @@ func (c *Control) Authenticate(raw string) (model.Actor, error) {
 	}
 	c.mu.Unlock()
 
-	var a model.Actor
-	err := c.db.QueryRow(`SELECT workspace_id, principal, scope FROM tokens WHERE hash = ? AND revoked_at IS NULL`, h).
-		Scan(&a.Workspace, &a.Name, &a.Scope)
+	a, err := lookup(h)
 	ok := err == nil
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return model.Actor{}, err

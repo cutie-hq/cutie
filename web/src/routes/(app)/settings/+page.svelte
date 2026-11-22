@@ -10,8 +10,13 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Pin from '@lucide/svelte/icons/pin';
 	import { pins } from '$lib/pins.svelte';
+	import Tokens from '$lib/components/settings/Tokens.svelte';
+	import People from '$lib/components/settings/People.svelte';
+	import Sessions from '$lib/components/settings/Sessions.svelte';
 
 	const clone = () => board.ordered.map((s) => ({ ...s }));
+	/** Bumped when a revoke or removal can end other tokens and sessions, so those sections reload. */
+	let authRev = $state(0);
 	let rows = $state<Status[]>(clone());
 	let saving = $state(false);
 	const shape = (xs: Status[]) =>
@@ -226,18 +231,18 @@
 							<tr class="border-b border-hairline/70 last:border-0">
 								<td class="px-5 py-1.5">
 									<div class="flex text-muted-ink">
-										<button class="rounded p-1 hover:bg-accent hover:text-ink disabled:opacity-30" disabled={i === 0} onclick={() => move(i, -1)} aria-label="Move up"><ArrowUp class="size-3.5" /></button>
-										<button class="rounded p-1 hover:bg-accent hover:text-ink disabled:opacity-30" disabled={i === rows.length - 1} onclick={() => move(i, 1)} aria-label="Move down"><ArrowDown class="size-3.5" /></button>
+										<button class="rounded p-1 hover:bg-accent hover:text-ink disabled:opacity-30" disabled={!board.isAdmin || i === 0} onclick={() => move(i, -1)} aria-label="Move up"><ArrowUp class="size-3.5" /></button>
+										<button class="rounded p-1 hover:bg-accent hover:text-ink disabled:opacity-30" disabled={!board.isAdmin || i === rows.length - 1} onclick={() => move(i, 1)} aria-label="Move down"><ArrowDown class="size-3.5" /></button>
 									</div>
 								</td>
 								<td class="px-2 py-1.5">
 									<div class="flex items-center gap-2">
 										<span class="h-3.5 w-[3px] rounded-full" style:background="var(--cat-{s.category})"></span>
-										<input bind:value={s.name} class="h-8 w-40 rounded-md border border-transparent bg-transparent px-2 hover:border-hairline focus:border-signal focus:outline-none" aria-label="Status name" />
+										<input bind:value={s.name} disabled={!board.isAdmin} class="h-8 w-40 rounded-md border border-transparent bg-transparent px-2 hover:border-hairline focus:border-signal focus:outline-none" aria-label="Status name" />
 									</div>
 								</td>
 								<td class="px-2 py-1.5">
-									<select bind:value={s.category} class="h-8 rounded-md border border-hairline bg-surface px-2" aria-label="Category" title={catHelp[s.category]}>
+									<select bind:value={s.category} disabled={!board.isAdmin} class="h-8 rounded-md border border-hairline bg-surface px-2" aria-label="Category" title={catHelp[s.category]}>
 										{#each CATEGORY_ORDER as c (c)}<option value={c}>{c}</option>{/each}
 									</select>
 								</td>
@@ -245,14 +250,14 @@
 									{#if s.category === 'done' || s.category === 'cancelled'}
 										<span class="text-muted-ink">Always</span>
 									{:else}
-										<input type="checkbox" bind:checked={s.satisfies_deps} class="accent-[var(--signal)]" aria-label="Reaching {s.name} unblocks dependents" />
+										<input type="checkbox" bind:checked={s.satisfies_deps} disabled={!board.isAdmin} class="accent-[var(--signal)]" aria-label="Reaching {s.name} unblocks dependents" />
 									{/if}
 								</td>
 								<td class="tnum px-2 py-1.5 text-right text-muted-ink">{count.toLocaleString()}</td>
 								<td class="px-5 py-1.5 text-right">
 									<button
 										class="rounded p-1 text-muted-ink hover:bg-accent hover:text-destructive disabled:opacity-30 disabled:hover:bg-transparent"
-										disabled={count > 0}
+										disabled={!board.isAdmin || count > 0}
 										title={count > 0 ? 'Move its tickets elsewhere before deleting' : 'Delete status'}
 										onclick={() => (rows = rows.filter((_, j) => j !== i))}
 										aria-label="Delete {s.name}"><Trash class="size-3.5" /></button
@@ -313,6 +318,12 @@
 				{/each}
 			</ul>
 		</section>
+
+		<Tokens rev={authRev} onchange={() => authRev++} />
+		{#if board.isAdmin}
+			<People onchange={() => authRev++} />
+			<Sessions rev={authRev} />
+		{/if}
 
 		<section id="about" class="mt-4 rounded-lg border border-hairline bg-surface">
 			<header class="border-b border-hairline px-5 py-4">

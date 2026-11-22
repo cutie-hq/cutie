@@ -12,7 +12,13 @@ import {
 	type Snapshot,
 	type Status,
 	type Ticket,
-	type TicketPatch
+	type TicketPatch,
+	type Identity,
+	type IdentityRequest,
+	type SessionInfo,
+	type TokenCreated,
+	type TokenInfo,
+	type TokenRequest
 } from '$lib/types';
 import type { Backend, Subscriber } from './transport';
 
@@ -203,6 +209,73 @@ export class MockBackend implements Backend {
 	}
 
 	async signOut() {}
+
+	// ── access: tokens, people, sessions (in memory) ──────────────────────
+
+	private accessTokens: TokenInfo[] = [
+		{ id: 'a1b2c3d4e5f6', principal: 'brendan', scope: 'write', owner: 'brendan', name: 'claude-code', created_at: new Date(Date.now() - 864e5 * 3).toISOString() },
+		{ id: '0f9e8d7c6b5a', principal: 'ci-bot', scope: 'write', owner: 'brendan', name: 'gitlab ci', created_at: new Date(Date.now() - 864e5 * 9).toISOString() },
+		{ id: '9a8b7c6d5e4f', principal: 'brendan', scope: 'admin', created_at: new Date(Date.now() - 864e5 * 30).toISOString() }
+	];
+	private people: Identity[] = [
+		{ id: 'idn_brendan', email: 'brendan@example.com', principal: 'brendan', scope: 'admin', created_at: new Date(Date.now() - 864e5 * 30).toISOString(), bound_at: new Date(Date.now() - 864e5 * 29).toISOString() }
+	];
+	private browserSessions: SessionInfo[] = [
+		{ id: 'c0ffee000001', principal: 'brendan', scope: 'admin', method: 'oidc', created_at: new Date(Date.now() - 36e5).toISOString(), last_seen_at: new Date().toISOString(), expires_at: new Date(Date.now() + 864e5 * 30).toISOString(), current: true }
+	];
+	private hex = (n: number) => Array.from({ length: n }, () => Math.floor(this.rnd() * 16).toString(16)).join('');
+
+	async tokens(all: boolean): Promise<TokenInfo[]> {
+		await this.latency();
+		return this.accessTokens.filter((t) => all || t.owner === this.me).map((t) => ({ ...t }));
+	}
+
+	async mintToken(req: TokenRequest): Promise<TokenCreated> {
+		await this.latency();
+		const info: TokenInfo = { id: this.hex(12), principal: req.principal || this.me, scope: req.scope, owner: this.me, name: req.name || undefined, created_at: new Date().toISOString() };
+		this.accessTokens.push(info);
+		return { token: 'qt_mock' + this.hex(40), info: { ...info } };
+	}
+
+	async revokeToken(id: string) {
+		await this.latency();
+		const t = this.accessTokens.find((x) => x.id === id && !x.revoked_at);
+		if (!t) throw new ApiError('not_found', `no active token "${id}"`);
+		t.revoked_at = new Date().toISOString();
+	}
+
+	async identities(): Promise<Identity[]> {
+		await this.latency();
+		return this.people.map((p) => ({ ...p }));
+	}
+
+	async invite(req: IdentityRequest): Promise<Identity> {
+		await this.latency();
+		const email = req.email.trim().toLowerCase();
+		if (this.people.some((p) => p.email === email)) throw new ApiError('invalid', `${email} is already invited`);
+		const id: Identity = { id: 'idn_' + this.hex(8), email, principal: req.principal, scope: req.scope, created_at: new Date().toISOString() };
+		this.people.push(id);
+		return { ...id };
+	}
+
+	async removeIdentity(id: string) {
+		await this.latency();
+		const p = this.people.find((x) => x.id === id);
+		if (!p) throw new ApiError('not_found', `no identity "${id}"`);
+		this.people = this.people.filter((x) => x !== p);
+		for (const t of this.accessTokens) if (t.owner === p.principal && !t.revoked_at) t.revoked_at = new Date().toISOString();
+		this.browserSessions = this.browserSessions.filter((s) => s.principal !== p.principal || s.method !== 'oidc');
+	}
+
+	async sessions(): Promise<SessionInfo[]> {
+		await this.latency();
+		return this.browserSessions.map((s) => ({ ...s }));
+	}
+
+	async revokeSession(id: string) {
+		await this.latency();
+		this.browserSessions = this.browserSessions.filter((s) => s.id !== id);
+	}
 
 	async create(fields: TicketPatch & { title: string }): Promise<Ticket> {
 		await this.latency();

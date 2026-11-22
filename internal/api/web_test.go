@@ -98,6 +98,21 @@ func (e *env) cookieDo(cookie, method, path string, body any, hdr ...string) res
 	return e.do("", method, path, body, append([]string{"Cookie", api.SessionCookie + "=" + cookie}, hdr...)...)
 }
 
+// signIn exchanges a token for a session (POST /v1/session) and returns
+// the session id the cookie carries.
+func (e *env) signIn(t *testing.T, tok string) string {
+	t.Helper()
+	r := e.do("", "POST", "/v1/session", map[string]any{"token": tok}, "Sec-Fetch-Site", "same-origin")
+	if r.code != 200 {
+		t.Fatalf("sign-in: %d %s", r.code, r.raw)
+	}
+	c, err := http.ParseSetCookie(r.header.Get("Set-Cookie"))
+	if err != nil || c.Name != api.SessionCookie {
+		t.Fatalf("session cookie: %q %v", r.header.Get("Set-Cookie"), err)
+	}
+	return c.Value
+}
+
 func TestSessionCookie(t *testing.T) {
 	e := newEnv(t)
 	same := []string{"Sec-Fetch-Site", "same-origin"}
@@ -114,31 +129,41 @@ func TestSessionCookie(t *testing.T) {
 		t.Fatalf("sign-in: %d %s", r.code, r.raw)
 	}
 	sc := r.header.Get("Set-Cookie")
-	for _, want := range []string{api.SessionCookie + "=" + e.agent, "HttpOnly", "SameSite=Strict", "Path=/"} {
+	for _, want := range []string{api.SessionCookie + "=" + control.SessionPrefix, "HttpOnly", "SameSite=Strict", "Path=/"} {
 		if !strings.Contains(sc, want) {
 			t.Fatalf("cookie %q missing %q", sc, want)
 		}
 	}
+	// The cookie carries a session id, never the token.
+	if strings.Contains(sc, e.agent) {
+		t.Fatalf("cookie holds the token: %q", sc)
+	}
+	c, _ := http.ParseSetCookie(sc)
+	sess := c.Value
 
 	// Reads work from the cookie alone.
-	if r := e.cookieDo(e.agent, "GET", "/v1/me", nil); r.code != 200 {
+	if r := e.cookieDo(sess, "GET", "/v1/me", nil); r.code != 200 || r.body["principal"] != "agent-1" {
 		t.Fatalf("cookie read: %d %s", r.code, r.raw)
 	}
+	// A cookie holding a raw token (an older server's) is refused.
+	if r := e.cookieDo(e.agent, "GET", "/v1/me", nil); r.code != 401 {
+		t.Fatalf("token in the cookie: %d", r.code)
+	}
 	// Writes need proof they came from this site.
-	if r := e.cookieDo(e.agent, "POST", "/v1/tickets", map[string]any{"title": "x"}); r.code != 403 {
+	if r := e.cookieDo(sess, "POST", "/v1/tickets", map[string]any{"title": "x"}); r.code != 403 {
 		t.Fatalf("cookie write without fetch metadata: %d", r.code)
 	}
-	if r := e.cookieDo(e.agent, "POST", "/v1/tickets", map[string]any{"title": "x"}, "Sec-Fetch-Site", "cross-site"); r.code != 403 {
+	if r := e.cookieDo(sess, "POST", "/v1/tickets", map[string]any{"title": "x"}, "Sec-Fetch-Site", "cross-site"); r.code != 403 {
 		t.Fatalf("cross-site cookie write: %d", r.code)
 	}
-	if r := e.cookieDo(e.agent, "POST", "/v1/tickets", map[string]any{"title": "x"}, "Origin", "https://evil.example"); r.code != 403 {
+	if r := e.cookieDo(sess, "POST", "/v1/tickets", map[string]any{"title": "x"}, "Origin", "https://evil.example"); r.code != 403 {
 		t.Fatalf("foreign-origin cookie write: %d", r.code)
 	}
-	if r := e.cookieDo(e.agent, "POST", "/v1/tickets", map[string]any{"title": "x"}, same...); r.code != 201 {
+	if r := e.cookieDo(sess, "POST", "/v1/tickets", map[string]any{"title": "x"}, same...); r.code != 201 {
 		t.Fatalf("same-site cookie write: %d %s", r.code, r.raw)
 	}
 	host := strings.TrimPrefix(e.srv.URL, "http://")
-	if r := e.cookieDo(e.agent, "POST", "/v1/tickets", map[string]any{"title": "y"}, "Origin", "http://"+host); r.code != 201 {
+	if r := e.cookieDo(sess, "POST", "/v1/tickets", map[string]any{"title": "y"}, "Origin", "http://"+host); r.code != 201 {
 		t.Fatalf("matching-origin cookie write: %d %s", r.code, r.raw)
 	}
 	// Bearer clients are unaffected by the cookie rules.
@@ -152,7 +177,7 @@ func TestSessionCookie(t *testing.T) {
 		hdr  string
 		val  string
 		want int
-	}{{"Cookie", api.SessionCookie + "=" + e.agent, 401}, {"Authorization", "Bearer " + e.agent, 200}} {
+	}{{"Cookie", api.SessionCookie + "=" + sess, 401}, {"Authorization", "Bearer " + e.agent, 200}} {
 		req, _ := http.NewRequest("POST", mcpSrv.URL+"/mcp", strings.NewReader("{}"))
 		req.Header.Set(auth.hdr, auth.val)
 		req.Header.Set("Sec-Fetch-Site", "same-origin")
@@ -166,9 +191,17 @@ func TestSessionCookie(t *testing.T) {
 		}
 	}
 
-	r = e.cookieDo(e.agent, "DELETE", "/v1/session", nil, same...)
+	r = e.cookieDo(sess, "DELETE", "/v1/session", nil, same...)
 	if r.code != 204 || !strings.Contains(r.header.Get("Set-Cookie"), "Max-Age=0") {
 		t.Fatalf("sign-out: %d %v", r.code, r.header)
+	}
+	// Signing out ended the session on the server: a kept cookie is dead.
+	if r := e.cookieDo(sess, "GET", "/v1/me", nil); r.code != 401 {
+		t.Fatalf("cookie after sign-out: %d", r.code)
+	}
+	// The token itself is unaffected.
+	if r := e.do(e.agent, "GET", "/v1/me", nil); r.code != 200 {
+		t.Fatalf("token after sign-out: %d", r.code)
 	}
 }
 
@@ -274,12 +307,13 @@ func TestWebSocketAuth(t *testing.T) {
 	if _, res, err := dialWS(t, e.srv.URL, "", "", nil); err == nil || res == nil || res.StatusCode != 401 {
 		t.Fatalf("anonymous dial: %v %v", err, res)
 	}
+	sess := e.signIn(t, e.read)
 	// A cookie-authenticated upgrade from another site is refused.
-	hdr := http.Header{"Cookie": {api.SessionCookie + "=" + e.read}, "Origin": {"https://evil.example"}}
+	hdr := http.Header{"Cookie": {api.SessionCookie + "=" + sess}, "Origin": {"https://evil.example"}}
 	if _, res, err := dialWS(t, e.srv.URL, "", "", hdr); err == nil || res == nil || res.StatusCode != 403 {
 		t.Fatalf("cross-site cookie dial: %v %v", err, res)
 	}
-	hdr = http.Header{"Cookie": {api.SessionCookie + "=" + e.read}, "Sec-Fetch-Site": {"same-origin"}}
+	hdr = http.Header{"Cookie": {api.SessionCookie + "=" + sess}, "Sec-Fetch-Site": {"same-origin"}}
 	c, _, err := dialWS(t, e.srv.URL, "", "", hdr)
 	if err != nil {
 		t.Fatalf("same-site cookie dial: %v", err)
@@ -312,6 +346,34 @@ func TestWebSocketStopsOnRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The next event must not reach the revoked session.
+	e.do(e.agent, "POST", "/v1/tickets", map[string]any{"title": "secret"})
+	if f := readFrame(t, c); f.Type != "error" {
+		t.Fatalf("want error frame after revocation, got %+v", f)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, _, err := c.Read(ctx); websocket.CloseStatus(err) != 4401 {
+		t.Fatalf("close status after revocation: %v", err)
+	}
+}
+
+// Revoking a session (an admin, from another browser) closes that
+// browser's open stream.
+func TestWebSocketStopsOnSessionRevoke(t *testing.T) {
+	e := newEnv(t)
+	sess := e.signIn(t, e.read)
+	hdr := http.Header{"Cookie": {api.SessionCookie + "=" + sess}, "Sec-Fetch-Site": {"same-origin"}}
+	c, _, err := dialWS(t, e.srv.URL, "", "", hdr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseNow()
+	if f := readFrame(t, c); f.Type != "hello" {
+		t.Fatalf("hello: %+v", f)
+	}
+	if err := e.svc.Ctl.RevokeSession(e.ws, control.SessionID(sess)); err != nil {
+		t.Fatal(err)
+	}
 	e.do(e.agent, "POST", "/v1/tickets", map[string]any{"title": "secret"})
 	if f := readFrame(t, c); f.Type != "error" {
 		t.Fatalf("want error frame after revocation, got %+v", f)

@@ -4,6 +4,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CLIENT_ID, CLIENT_SECRET, startIssuer } from './oidc-issuer';
 
 /**
  * Build qt with the UI once, serve a fresh workspace from a temp dir on a
@@ -14,6 +15,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const qt = join(root, 'bin/qt');
+
+/** Invited to sign in through the fake identity provider (oidc-issuer.ts). */
+export const ssoEmail = 'sso@example.test';
 
 /** The tickets the specs rely on, in creation order (SMK-1, SMK-2, ...). */
 export const seed = [
@@ -69,14 +73,23 @@ export default async function globalSetup() {
 	const fresh = JSON.parse(run(qt, ['admin', '--data', data, 'token', 'add', 'fresh', 'e2e-fresh', '--scope', 'admin', '--json'])).token as string;
 
 	const url = `http://127.0.0.1:${await freePort()}`;
+	const issuer = await startIssuer(await freePort());
 	const log = join(data, 'serve.log');
 	const out = openSync(log, 'a');
 	const child = spawn(qt, ['serve', '--data', data, '--addr', url.slice('http://'.length), '--internal-addr', ''], {
 		cwd: root,
-		stdio: ['ignore', out, out]
+		stdio: ['ignore', out, out],
+		env: {
+			...process.env,
+			QT_OIDC_ISSUER: issuer.url,
+			QT_OIDC_CLIENT_ID: CLIENT_ID,
+			QT_OIDC_CLIENT_SECRET: CLIENT_SECRET,
+			QT_OIDC_NAME: 'Test IdP'
+		}
 	});
 	const teardown = async () => {
 		await stop(child);
+		await issuer.close();
 		rmSync(data, { recursive: true, force: true });
 	};
 
@@ -94,6 +107,7 @@ export default async function globalSetup() {
 		await api('POST', '/v1/projects', { prefix: 'SMK', name: 'Smoke' });
 		const read = (await api('POST', '/v1/tokens', { principal: 'e2e-reader', scope: 'read' })).token as string;
 		for (const t of seed) await api('POST', '/v1/tickets', t);
+		await api('POST', '/v1/identities', { email: ssoEmail, principal: 'e2e-sso', scope: 'write' });
 
 		process.env.QT_E2E_URL = url;
 		process.env.QT_E2E_ADMIN = admin;
@@ -101,6 +115,7 @@ export default async function globalSetup() {
 		process.env.QT_E2E_FRESH = fresh;
 	} catch (e) {
 		await stop(child);
+		await issuer.close();
 		console.error(`qt serve log:\n` + safeRead(log));
 		rmSync(data, { recursive: true, force: true });
 		throw e;

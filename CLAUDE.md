@@ -152,9 +152,17 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 
 - Bearer tokens `qt_...`, scopes `read` / `write` / `admin`. Auth is cached;
   revoking a token clears the cache.
-- **Browser sessions:** `POST /v1/session {token}` sets cookie `qt_session`
-  (the token itself; HttpOnly, SameSite=Strict, Secure behind TLS). The cookie
-  is accepted on `/v1/*` and `/v1/ws` only; **`/mcp` is bearer-only**.
+- **Browser sessions:** OIDC sign-in (`/v1/auth/oidc/login`, when `qt serve`
+  has `--oidc-*`) or `POST /v1/session {token}` creates a server-side session;
+  cookie `qt_session` holds its id, **never a token** (HttpOnly,
+  SameSite=Strict, Secure behind TLS). Sessions resolve through the same
+  auth cache as tokens and end with their token or person. The cookie is
+  accepted on `/v1/*` and `/v1/ws` only; **`/mcp` is bearer-only**.
+- Tokens are owned by the person who minted them and act as them; any scope
+  manages its own, admins everyone's. Removing a person revokes their tokens,
+  and revoking a token revokes the tokens minted with it (`tokens.parent`).
+- OIDC tests use an in-test provider (`internal/api/oidc_test.go`,
+  `web/e2e/oidc-issuer.ts`), never a real one.
 - Cookie-authenticated unsafe methods and WebSocket upgrades must pass
   `sameOrigin()` (`Sec-Fetch-Site`, else Origin host == Host). Browsers send
   no `Sec-Fetch-Site` on WS handshakes, so **proxies must preserve `Host`**

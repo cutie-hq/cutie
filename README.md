@@ -289,11 +289,51 @@ panel shows the parent chain and an epic's plan in `get_plan`'s waves. The
 graph draws tickets as cards, dependencies as arrows and epics as nested
 trays; hover a card to trace what it waits on and what waits on it. `qt serve`
 hosts it at `/` when the binary was built with `make web` (or `make release`;
-the Docker image always includes it). Open it, paste a token on the sign-in
-page, and the server swaps it for an HttpOnly session cookie. A `read` token
-gives a view-only board; changing projects and statuses, and deleting tickets or
-other people's comments (each behind a confirm), needs `admin`. A `write`
-token can delete its own comments.
+the Docker image always includes it). Open it and sign in through your
+identity provider (when the server has one, below) or with a token: either
+way the server starts a session and the browser holds only its id, in an
+HttpOnly cookie. A `read` scope gives a view-only board; changing projects
+and statuses, and deleting tickets or other people's comments (each behind a
+confirm), needs `admin`. A `write` scope can delete its own comments.
+
+Settings → **Agent tokens** is where anyone mints tokens for their agents,
+CLIs and scripts: at most their own scope, shown once, and acting as them
+(so their agents' work shows up under their name). Each person lists and
+revokes their own (revoking a token also revokes any minted with it); admins
+see everyone's, revoke any, and can mint a service token that acts as
+another principal (`ci-bot`). Admins also get **People** (who may sign in)
+and **Sessions** (end another browser's session; it is signed out at once).
+
+### Sign in with an identity provider (OIDC)
+
+Give `qt serve` an OpenID Connect provider and people sign in with it
+instead of pasting tokens. Without these settings nothing changes.
+
+```sh
+export QT_OIDC_CLIENT_SECRET=...          # environment only, never a flag
+bin/qt serve --oidc-issuer https://gitlab.example.com --oidc-client-id <application id> --oidc-name GitLab
+# or QT_OIDC_ISSUER / QT_OIDC_CLIENT_ID / QT_OIDC_NAME
+```
+
+- **Register qt with the provider** as a confidential OAuth application with
+  the scopes `openid`, `email` and `profile`, and the redirect URI
+  `https://<qt host>/v1/auth/oidc/callback` (qt builds it from the request's
+  `Host` and `X-Forwarded-Proto`, so behind a proxy keep both). On GitLab:
+  Admin Area → Applications (instance-wide; tick *Trusted* to skip the
+  consent screen) or User Settings → Applications; *Confidential* on. The
+  issuer is the provider's base URL with no trailing slash, exactly as its
+  `/.well-known/openid-configuration` reports it.
+- **Invite people** in Settings → People: an email (as the provider has it,
+  verified), the principal they act as, and a scope. Their first sign-in
+  links their provider account; later sign-ins match that account even if
+  their email changes. Anyone not invited gets a "not invited" page and no
+  account. An email can be in one workspace. Removing a person signs them
+  out everywhere and revokes the tokens they minted.
+- **The first admin** signs in with an admin token (`qt admin`), invites
+  themselves, and signs in again through the provider.
+- The provider is contacted on the first sign-in, not at startup, so qt
+  starts while it is down. Try it locally with `make run` and the redirect
+  URI `http://127.0.0.1:8080/v1/auth/oidc/callback`.
 
 Development, with hot reload against a real server:
 

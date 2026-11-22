@@ -13,15 +13,18 @@ import (
 )
 
 // fakeClient stands in for claude and opencode: it logs each call (its
-// name, working directory and args, plus stdin for add-json) and fails the
-// first $FAKE_FAIL_ADDS add-json calls.
+// name, working directory and args, with add-json's JSON on a line of its
+// own) and fails the first $FAKE_FAIL_ADDS add-json calls. Like Claude Code
+// inside a session, it refuses add-json's JSON on stdin.
 const fakeClient = `#!/bin/sh
-printf '%s [%s] %s\n' "$(basename "$0")" "$PWD" "$*" >> "$FAKE_LOG"
-if [ "$2" = "add-json" ]; then
-  printf 'stdin %s\n' "$(cat)" >> "$FAKE_LOG"
-  n=$(cat "$FAKE_LOG.adds" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FAKE_LOG.adds"
-  if [ -n "$FAKE_FAIL_ADDS" ] && [ "$n" -le "$FAKE_FAIL_ADDS" ]; then echo "add failed for qt_failfailfailfail9999" >&2; exit 1; fi
+if [ "$2" != "add-json" ]; then
+  printf '%s [%s] %s\n' "$(basename "$0")" "$PWD" "$*" >> "$FAKE_LOG"
+  exit 0
 fi
+printf '%s [%s] %s %s %s %s %s\njson %s\n' "$(basename "$0")" "$PWD" "$1" "$2" "$3" "$4" "$5" "$6" >> "$FAKE_LOG"
+if [ "$6" = "-" ]; then echo "Reading the JSON from stdin is refused inside a Claude Code session" >&2; exit 1; fi
+n=$(cat "$FAKE_LOG.adds" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FAKE_LOG.adds"
+if [ -n "$FAKE_FAIL_ADDS" ] && [ "$n" -le "$FAKE_FAIL_ADDS" ]; then echo "add failed for qt_failfailfailfail9999" >&2; exit 1; fi
 `
 
 const pastedToken = "qt_pastedpastedpasted1234"
@@ -81,8 +84,8 @@ func claudeWant(args ...string) string {
 const pastedEntry = `{"type":"http","url":"https://qt.example/mcp","headers":{"Authorization":"Bearer ` + pastedToken + `"}}`
 
 // The user entry replaces a pasted-token one through claude mcp (remove,
-// then add-json on stdin), shows the change with the token masked, and
-// never touches the other entry.
+// then add-json with the JSON as an argument), shows the change with the
+// token masked, and never touches the other entry.
 func TestMCPSetupClaudeUser(t *testing.T) {
 	home, repo, log := setupEnv(t)
 	cfg := filepath.Join(home, ".claude", ".claude.json")
@@ -93,9 +96,9 @@ func TestMCPSetupClaudeUser(t *testing.T) {
 		t.Fatalf("setup: %v\n%s", err, out)
 	}
 	want := "claude [" + repo + "] mcp remove --scope user quick-ticket\n" +
-		"claude [" + repo + "] mcp add-json --scope user quick-ticket -\n" +
-		"stdin " + claudeWant() + "\n"
-	if got := readLog(t, log); !sameStdin(got, want) {
+		"claude [" + repo + "] mcp add-json --scope user quick-ticket\n" +
+		"json " + claudeWant() + "\n"
+	if got := readLog(t, log); !sameCalls(got, want) {
 		t.Fatalf("calls:\n%s\nwant:\n%s", got, want)
 	}
 	for _, s := range []string{"Claude Code (user, " + cfg + "): replaced quick-ticket", `-  "type": "http"`, `+  "type": "stdio"`, maskToken(pastedToken), "Start a new Claude Code session"} {
@@ -108,17 +111,17 @@ func TestMCPSetupClaudeUser(t *testing.T) {
 	}
 }
 
-// sameStdin compares two logs whose add-json stdin may order keys
+// sameCalls compares two logs whose add-json JSON may order keys
 // differently.
-func sameStdin(a, b string) bool {
+func sameCalls(a, b string) bool {
 	al, bl := strings.Split(a, "\n"), strings.Split(b, "\n")
 	if len(al) != len(bl) {
 		return false
 	}
 	for i := range al {
 		x, y := al[i], bl[i]
-		if strings.HasPrefix(x, "stdin ") && strings.HasPrefix(y, "stdin ") {
-			if !sameJSON(json.RawMessage(x[6:]), json.RawMessage(y[6:])) {
+		if strings.HasPrefix(x, "json ") && strings.HasPrefix(y, "json ") {
+			if !sameJSON(json.RawMessage(x[5:]), json.RawMessage(y[5:])) {
 				return false
 			}
 		} else if x != y {
@@ -145,7 +148,7 @@ func TestMCPSetupClaudeRestore(t *testing.T) {
 		t.Fatalf("add fails: %v", err)
 	}
 	calls := readLog(t, log)
-	if !strings.Contains(calls, "mcp remove --scope user quick-ticket\n") || !strings.HasSuffix(calls, "stdin "+pastedEntry+"\n") || strings.Count(calls, "add-json") != 2 {
+	if !strings.Contains(calls, "mcp remove --scope user quick-ticket\n") || !strings.HasSuffix(calls, "json "+pastedEntry+"\n") || strings.Count(calls, "add-json") != 2 {
 		t.Fatalf("no restore of the old entry:\n%s", calls)
 	}
 
@@ -235,11 +238,11 @@ func TestMCPSetupProject(t *testing.T) {
 	if err != nil {
 		t.Fatalf("setup: %v\n%s", err, out)
 	}
-	stdin := mustJSON(map[string]any{"type": "stdio", "command": qtCommand(), "args": []string{"mcp", "--as", "w1"}, "env": map[string]string{"K": "V"}})
-	want := "claude [" + repo + "] mcp add-json --scope project quick-ticket -\n" +
-		"stdin " + stdin + "\n" +
+	entry := mustJSON(map[string]any{"type": "stdio", "command": qtCommand(), "args": []string{"mcp", "--as", "w1"}, "env": map[string]string{"K": "V"}})
+	want := "claude [" + repo + "] mcp add-json --scope project quick-ticket\n" +
+		"json " + entry + "\n" +
 		"opencode [" + repo + "] mcp add quick-ticket --env K=V -- " + qtCommand() + " mcp --as w1\n"
-	if got := readLog(t, log); !sameStdin(got, want) {
+	if got := readLog(t, log); !sameCalls(got, want) {
 		t.Fatalf("calls:\n%s\nwant:\n%s", got, want)
 	}
 	for _, s := range []string{"Claude Code (project, " + filepath.Join(repo, ".mcp.json") + "): added quick-ticket", "approve quick-ticket when the next session starts", "OpenCode (project, " + filepath.Join(repo, "opencode.json") + "): added quick-ticket"} {
@@ -249,6 +252,13 @@ func TestMCPSetupProject(t *testing.T) {
 	}
 	if strings.Contains(out, `"other"`) {
 		t.Errorf("output names the other entry:\n%s", out)
+	}
+
+	// A -e key must be a variable name, never something opencode would
+	// read as a flag (--env -h=1 prints its help and exits 0).
+	os.Remove(log)
+	if _, _, err := run(newRoot(), "", "mcp", "setup", "--project", "-e", "-h=1", "opencode"); err == nil || readLog(t, log) != "" {
+		t.Fatalf("a flag-like -e key: %v %q", err, readLog(t, log))
 	}
 }
 
@@ -280,7 +290,7 @@ func TestMCPSetupLoginFails(t *testing.T) {
 	t.Setenv("QT_URL", "")
 	t.Setenv("QT_TOKEN", "")
 
-	if _, _, err := run(newRoot(), "", "mcp", "setup", "claude", "--url", srvURL); err == nil || !strings.Contains(err.Error(), "pass --token-stdin") {
+	if _, _, err := run(newRoot(), "", "mcp", "setup", "claude", "--url", srvURL); err == nil || !strings.Contains(err.Error(), "pass --token-stdin") || !strings.Contains(err.Error(), "sign in with qt auth login, then run qt mcp setup again") {
 		t.Fatalf("no login, no OIDC, no terminal: %v", err)
 	}
 	writeFile(t, filepath.Join(home, ".config", "qt", "config.json"), `{"url":"`+srvURL+`","token":"qt_revokedrevokedrevoked"}`)
@@ -331,7 +341,7 @@ func TestMCPSetupDeviceLogin(t *testing.T) {
 	if out := stdout.String(); !strings.HasPrefix(out, "Logged in to "+srvURL) || !strings.Contains(out, "added quick-ticket") {
 		t.Errorf("output: %s", out)
 	}
-	if calls := readLog(t, log); !sameStdin(calls, "claude ["+repo+"] mcp add-json --scope user quick-ticket -\nstdin "+claudeWant()+"\n") {
+	if calls := readLog(t, log); !sameCalls(calls, "claude ["+repo+"] mcp add-json --scope user quick-ticket\njson "+claudeWant()+"\n") {
 		t.Errorf("calls:\n%s", readLog(t, log))
 	}
 }

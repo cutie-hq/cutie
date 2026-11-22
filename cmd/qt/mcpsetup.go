@@ -66,8 +66,8 @@ Entries with other names are never touched.`,
 			env := map[string]string{}
 			for _, e := range envs {
 				k, v, ok := strings.Cut(e, "=")
-				if !ok || k == "" {
-					return fmt.Errorf("--env %q: want KEY=VALUE", e)
+				if !ok || !envNameRE.MatchString(k) {
+					return fmt.Errorf("--env %q: want KEY=VALUE, KEY of A-Z a-z 0-9 _ (not starting with a digit)", e)
 				}
 				env[k] = v
 			}
@@ -434,7 +434,10 @@ func ensureLogin(cmd *cobra.Command, srvURL, prevURL string, dryRun, noBrowser b
 	if noBrowser {
 		login.Flags().Set("no-browser", "true")
 	}
-	return login.RunE(login, nil)
+	if err := login.RunE(login, nil); err != nil {
+		return fmt.Errorf("signing in: %w (sign in with qt auth login, then run qt mcp setup again)", err)
+	}
+	return nil
 }
 
 // apply writes the entry (unless dryRun) and says what changed.
@@ -498,17 +501,21 @@ func (t *mcpTarget) write() error {
 			args = append(args, "--env", k+"="+e.Environment[k])
 		}
 		args = append(append(args, "--"), e.Command...)
-		return runClient(t.dir, "", "opencode", args...)
+		return runClient(t.dir, "opencode", args...)
 	}
 	// claude mcp add-json refuses a name that exists, so a replace is remove
 	// then add, with the old entry put back if the add fails: never leave
-	// the user without one. The JSON goes on stdin, keeping tokens out of
-	// argv.
+	// the user without one. The JSON is an argument: add-json refuses stdin
+	// inside a Claude Code session, where agents run this.
 	add := func(entry json.RawMessage) error {
-		return runClient(t.dir, string(entry), "claude", "mcp", "add-json", "--scope", t.scope, mcpName, "-")
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, entry); err != nil {
+			return err
+		}
+		return runClient(t.dir, "claude", "mcp", "add-json", "--scope", t.scope, mcpName, compact.String())
 	}
 	if t.old != nil {
-		if err := runClient(t.dir, "", "claude", "mcp", "remove", "--scope", t.scope, mcpName); err != nil {
+		if err := runClient(t.dir, "claude", "mcp", "remove", "--scope", t.scope, mcpName); err != nil {
 			return err
 		}
 	}
@@ -530,13 +537,10 @@ func (t *mcpTarget) write() error {
 	return fmt.Errorf("%w (the old entry is back as it was)", err)
 }
 
-// runClient runs a client's CLI in dir, with stdin when given.
-func runClient(dir, stdin, name string, args ...string) error {
+// runClient runs a client's CLI in dir.
+func runClient(dir, name string, args ...string) error {
 	c := exec.Command(name, args...)
 	c.Dir = dir
-	if stdin != "" {
-		c.Stdin = strings.NewReader(stdin)
-	}
 	out, err := c.CombinedOutput()
 	if err != nil {
 		msg := strings.TrimSpace(maskTokens(string(out)))
@@ -549,6 +553,10 @@ func runClient(dir, stdin, name string, args ...string) error {
 }
 
 var tokenRE = regexp.MustCompile(`qt_[A-Za-z0-9_-]+`)
+
+// envNameRE is an environment variable name. It also keeps a -e key from
+// reading as a flag to opencode mcp add.
+var envNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // maskTokens masks every qt token in s.
 func maskTokens(s string) string { return tokenRE.ReplaceAllStringFunc(s, maskToken) }

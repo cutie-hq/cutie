@@ -1758,9 +1758,13 @@ accepts (`/v1/me`) makes that unnecessary. Then it registers a
   `opencode.json`) is named in a note and left alone.
 - **Writes go through each client's own CLI; qt only reads their files**
   (to show the diff and for `--dry-run`).
-  - Claude Code: `claude mcp add-json --scope user|project quick-ticket -`,
-    with the JSON on stdin so no token sits in argv. Claude rewrites
-    `~/.claude.json` while running, so qt never writes it.
+  - Claude Code: `claude mcp add-json --scope user|project quick-ticket
+    '<json>'`. The JSON is an argument because `add-json` refuses stdin
+    inside a Claude Code session (2.1.330), where agents run this. The
+    entry holds no token unless `-e` adds one; only putting back a
+    pasted-token entry puts a token in argv, as OpenCode's `--env` does
+    for `-e` values. Claude rewrites `~/.claude.json` while running, so qt
+    never writes it.
     `add-json` refuses a name that exists, so a replace is `remove` then
     `add-json`. If the add fails, qt puts the saved old entry back the same
     way, and if that fails too it prints the command to re-add it, token
@@ -1777,9 +1781,12 @@ accepts (`/v1/me`) makes that unnecessary. Then it registers a
   absolute path.
 - Tests use fake `claude`/`opencode` scripts that log their calls. The real
   clients were checked by hand in a sandboxed `HOME`/`XDG_*`/
-  `CLAUDE_CONFIG_DIR`/`TMPDIR`. A sandboxed OpenCode needs `--standalone`
-  for commands that talk to its background service, which listens on a
-  fixed per-user port.
+  `CLAUDE_CONFIG_DIR`/`TMPDIR`. OpenCode commands such as `mcp list`
+  talk to a per-user background service on a fixed port, which from a
+  sandbox would be the real one: give the sandbox its own (`opencode
+  service set port <free port>`), run `opencode serve --service` there,
+  then `opencode mcp list` (repeat it if the first call races the boot).
+  `--standalone` avoids the service but lists no MCP servers.
 
 ### Deploy hand-off (writer lock)
 

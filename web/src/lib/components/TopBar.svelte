@@ -44,8 +44,8 @@
 	<div class="ml-auto flex items-center gap-2">
 		<LiveIndicator />
 		{#if board.canCreate}
-			<Button size="sm" onclick={() => (board.creating = true)} title="New ticket (c)">
-				<Plus class="size-4" /> New ticket
+			<Button size="sm" onclick={() => (board.creating = true)} title="Create ticket (c)">
+				<Plus class="size-4" /> Create ticket
 			</Button>
 		{:else if board.ready && !board.canWrite}
 			<span class="rounded-md bg-muted px-2 py-1 text-[12px] text-muted-ink" title="Your token can read but not change tickets">View only</span>

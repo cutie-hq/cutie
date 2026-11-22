@@ -36,6 +36,13 @@ test('the list renders, and a label filter narrows it (menu or pinned chip)', as
 	await expect(chip).toHaveAttribute('aria-pressed', 'false');
 	await expect(row(`Has none ${t}`)).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Labels', exact: true })).toBeVisible();
+
+	// x clears every filter, the search text included.
+	await chip.click();
+	await expect(chip).toHaveAttribute('aria-pressed', 'true');
+	await page.keyboard.press('x');
+	await expect(chip).toHaveAttribute('aria-pressed', 'false');
+	await expect(page.locator('#search')).toHaveValue('');
 });
 
 test('the graph renders nodes and a dependency edge', async ({ page, api }) => {

@@ -108,7 +108,7 @@
 <Dialog.Root bind:open={board.creating}>
 	<Dialog.Content class="sm:max-w-[560px]">
 		<Dialog.Header>
-			<Dialog.Title>New ticket</Dialog.Title>
+			<Dialog.Title>Create ticket</Dialog.Title>
 			<Dialog.Description>Agents read the description as their spec, so say what done looks like.</Dialog.Description>
 		</Dialog.Header>
 		<form class="flex min-w-0 flex-col gap-3" onsubmit={submit}>

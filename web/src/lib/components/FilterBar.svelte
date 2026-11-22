@@ -159,7 +159,7 @@
 	</div>
 
 	{#if board.filtering}
-		<button onclick={() => board.clearFilters()} class="inline-flex h-8 items-center gap-1 px-1.5 text-[12.5px] text-muted-ink hover:text-ink">
+		<button title="Clear filters (x)" onclick={() => board.clearFilters()} class="inline-flex h-8 items-center gap-1 px-1.5 text-[12.5px] text-muted-ink hover:text-ink">
 			<X class="size-3.5" /> Clear
 		</button>
 	{/if}

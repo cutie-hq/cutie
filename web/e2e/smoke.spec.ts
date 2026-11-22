@@ -108,21 +108,21 @@ test('create a ticket from the UI (its draft survives a reload); the API has it'
 	const title = `Created in the UI ${Date.now()}`;
 	await signIn(tokens.admin);
 	await page.goto('/board');
-	await page.getByRole('button', { name: 'New ticket' }).click();
+	await page.getByRole('button', { name: 'Create ticket' }).click();
 	await page.getByRole('textbox', { name: 'Title' }).fill(title);
 
 	// The unsent form is a draft kept in the browser: a reload brings it back.
 	await page.reload();
-	await page.getByRole('button', { name: 'New ticket' }).click();
+	await page.getByRole('button', { name: 'Create ticket' }).click();
 	await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue(title);
 	await expect(page.getByText(/^Draft from /)).toBeVisible();
-	await page.getByRole('button', { name: 'Create ticket' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Create ticket' }).click();
 
 	await expect(page.getByRole('button', { name: new RegExp(`^SMK-\\d+ ${title}$`) })).toBeVisible();
 	await expect.poll(async () => (await api.get('/v1/tickets')).text()).toContain(title);
 	// Creating it cleared the draft.
 	await page.reload();
-	await page.getByRole('button', { name: 'New ticket' }).click();
+	await page.getByRole('button', { name: 'Create ticket' }).click();
 	await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('');
 });
 
@@ -142,7 +142,7 @@ test('a read-only token gets a view-only board', async ({ page, signIn }) => {
 	await page.goto('/board');
 	await expect(card(page, 'SMK-3')).toBeVisible();
 	await expect(page.getByText('View only')).toBeVisible();
-	await expect(page.getByRole('button', { name: 'New ticket' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Create ticket' })).toHaveCount(0);
 
 	// Cards don't drag: a drag would clone the card into a ghost under the pointer.
 	await drag(page, 'SMK-3', 'In progress', () => expect(card(page, 'SMK-3')).toHaveCount(1));
@@ -154,7 +154,7 @@ test('a read-only token gets a view-only board', async ({ page, signIn }) => {
 	await page.goto('/settings');
 	await expect(page.getByText('Only an admin token can change statuses.')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Add status' })).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'Add project' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Create project' })).toHaveCount(0);
 });
 
 test('after the connection drops, the board catches up without a reload', async ({ page, context, api, signIn }) => {

@@ -79,6 +79,9 @@ export function onKey(e: KeyboardEvent) {
 			if (board.canCreate) board.creating = true;
 			else handled = false;
 			break;
+		case 'x':
+			board.clearFilters();
+			break;
 		case 'b':
 			goto('/board');
 			break;

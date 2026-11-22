@@ -92,7 +92,9 @@ export class ApiError extends Error {
 	constructor(
 		public code: string,
 		message: string,
-		public hint?: string
+		public hint?: string,
+		/** The error's `extra` details, e.g. an OAuth request's `redirect`. */
+		public extra?: Record<string, unknown>
 	) {
 		super(message);
 	}

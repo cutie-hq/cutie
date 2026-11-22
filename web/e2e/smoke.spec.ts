@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import type { Page, WebSocketRoute } from '@playwright/test';
 import { card, column, expect, newTicket, panel, search, tag, test, tokens } from './fixtures';
 import { seed, ssoEmail } from './global-setup';
@@ -87,6 +88,63 @@ test('approve a CLI sign-in after signing in through the identity provider', asy
 	const me = await (await cli.get('/v1/me', { headers: { Authorization: `Bearer ${token}` } })).json();
 	expect(me).toMatchObject({ principal: 'e2e-sso', scope: 'write' });
 	await cli.dispose();
+});
+
+/*
+ * A URL-only MCP client (a claude.ai connector), on the server's token
+ * sign-in (the path a server without OIDC has): its authorization link,
+ * opened signed out, goes through sign-in and back to the approve page;
+ * approving returns the browser to the client with a code it trades for a
+ * token as the approver. The client side is played through the API (Go
+ * tests drive a real MCP client).
+ */
+test('connect a URL-only MCP client after signing in with a token', async ({ page, playwright, baseURL }) => {
+	const app = await playwright.request.newContext({ baseURL });
+	const redirect = 'http://127.0.0.1:9/callback';
+	const name = `App ${tag()}`;
+	const reg = await (await app.post('/v1/oauth/register', { data: { client_name: name, redirect_uris: [redirect] } })).json();
+	const verifier = randomBytes(32).toString('base64url');
+	const q = new URLSearchParams({
+		response_type: 'code',
+		client_id: reg.client_id,
+		redirect_uri: redirect,
+		state: 'st',
+		code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+		code_challenge_method: 'S256',
+		resource: `${baseURL}/mcp`
+	});
+	let callback = '';
+	await page.route('http://127.0.0.1:9/**', (route) => {
+		callback = route.request().url();
+		return route.fulfill({ body: 'back in the app' });
+	});
+
+	await page.goto(`/oauth/authorize?${q}`);
+	await expect(page).toHaveURL(/\/signin\?next=/);
+	await page.getByRole('button', { name: 'Use an API token instead' }).click();
+	await page.getByLabel('API token').fill(tokens.admin);
+	await page.getByRole('button', { name: 'Sign in' }).click();
+
+	await expect(page).toHaveURL(/\/oauth\/authorize\?/);
+	await expect(page.getByText(`${name} wants to use quick-ticket as you`)).toBeVisible();
+	await expect(page.getByLabel('Destination')).toHaveText('127.0.0.1');
+	// An admin is offered admin, but write is the default.
+	await expect(page.getByRole('combobox', { name: 'Access' })).toHaveValue('write');
+	await page.getByRole('button', { name: 'Approve' }).click();
+	await expect.poll(() => callback).toContain('code=');
+
+	const back = new URL(callback).searchParams;
+	expect(back.get('state')).toBe('st');
+	expect(back.get('iss')).toBe(baseURL);
+	const res = await app.post('/v1/oauth/token', {
+		form: { grant_type: 'authorization_code', code: back.get('code')!, redirect_uri: redirect, client_id: reg.client_id, code_verifier: verifier }
+	});
+	expect(res.status()).toBe(200);
+	const { access_token, scope } = await res.json();
+	expect(scope).toBe('write');
+	const me = await (await app.get('/v1/me', { headers: { Authorization: `Bearer ${access_token}` } })).json();
+	expect(me).toMatchObject({ principal: 'e2e-admin', scope: 'write' });
+	await app.dispose();
 });
 
 test('drag a card to another status; it persists, priority unchanged', async ({ page, api, signIn }) => {

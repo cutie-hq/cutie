@@ -51,6 +51,10 @@ export type AuthMethods = S['AuthMethods'];
 /** GET /v1/auth/device/{code}: a pending CLI sign-in, for the approval page. */
 export type DeviceInfo = S['DeviceInfo'];
 export type DeviceApproveRequest = S['DeviceApproveRequest'];
+/** GET /v1/oauth/authorize: an MCP client's authorization request, for the approve page. */
+export type OAuthRequest = S['OAuthRequest'];
+export type OAuthDecision = S['OAuthDecision'];
+export type OAuthRedirect = S['OAuthRedirect'];
 
 // Access: tokens, invited people, browser sessions
 export type TokenInfo = S['TokenInfo'];

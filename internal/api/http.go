@@ -89,6 +89,9 @@ func (s *Server) Handler() http.Handler {
 		mcp := s.instrument("/mcp", s.authHTTP(capBody(s.MCP)))
 		mux.Handle("/mcp", mcp)
 		mux.Handle("/mcp/", mcp)
+		if s.Svc.Ctl != nil {
+			s.mountOAuth(mux)
+		}
 	}
 	notFound := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, model.NotFound("no route %s %s", r.Method, r.URL.Path))
@@ -288,11 +291,15 @@ func strictQuery(h func(w http.ResponseWriter, r *http.Request) error) func(w ht
 	}
 }
 
-// authHTTP guards non-browser surfaces (MCP): bearer tokens only.
+// authHTTP guards non-browser surfaces (MCP): bearer tokens only. A 401
+// says where an MCP client gets a token (T-117).
 func (s *Server) authHTTP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a, _, err := s.authenticate(r, false)
 		if err != nil {
+			if AsModelError(err).Code == model.CodeUnauthorized && s.Svc.Ctl != nil {
+				w.Header().Set("WWW-Authenticate", challenge(r))
+			}
 			writeErr(w, err)
 			return
 		}

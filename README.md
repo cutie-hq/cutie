@@ -238,6 +238,25 @@ that project the default for `create_ticket`, `batch` creates, `claim_next`
 and `query_tickets` (`project: "*"` means every project); `qt mcp` sends the
 repo's project.
 
+#### Connect a URL-only client (claude.ai)
+
+Clients that take only a URL, such as claude.ai custom connectors, connect
+through the MCP authorization flow, with qt as the authorization server. Add
+`https://qt.example.com/mcp` as the connector's URL and leave the OAuth client
+fields empty, then click Connect. The browser opens qt's approve page (signed
+out, it goes through sign-in first: the identity provider, or a token on a
+server without OIDC). It shows the app's name and where approving sends the
+access; choose the access (write by default) and Approve. Nothing is pasted
+into the client.
+
+The app gets an ordinary token that acts as you, named after it (e.g.
+`Claude (claude.ai)`). It appears in Settings → Agent tokens, and stops
+working after 90 days unused. Revoking it disconnects the app, which asks to
+connect again; so does revoking the token you signed in with. There are no
+refresh tokens. qt must be reachable over https from where the client runs
+(Anthropic's servers, for claude.ai). Command-launched clients are simpler
+with `qt mcp setup`.
+
 ### Agent skills
 
 quick-ticket ships agent skills (Agent Skills format: a `SKILL.md` plus

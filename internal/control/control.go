@@ -1,5 +1,5 @@
 // Package control is the system database: workspaces, API tokens, invited
-// identities and browser sessions.
+// identities, browser sessions, device sign-ins and MCP OAuth clients.
 package control
 
 import (
@@ -86,6 +86,29 @@ CREATE TABLE IF NOT EXISTS device_grants (
     session_hash TEXT,                       -- the approving session
     scope        INTEGER
 );
+-- MCP OAuth clients (T-117, RFC 7591): registered by the clients
+-- themselves, public (no secret). used_at is the last approval.
+CREATE TABLE IF NOT EXISTS oauth_clients (
+    id            TEXT PRIMARY KEY,          -- qc_<random>, public
+    name          TEXT NOT NULL,
+    redirect_uris TEXT NOT NULL,             -- JSON array
+    created_at    INTEGER NOT NULL,
+    used_at       INTEGER
+);
+-- Authorization codes, stored hashed: the approval (client, redirect URI,
+-- PKCE challenge, scope, token name, approving session) until the client
+-- exchanges it. token_hash marks it used, so a replay revokes that token.
+CREATE TABLE IF NOT EXISTS oauth_codes (
+    hash         TEXT PRIMARY KEY,           -- sha256(code), hex
+    client_id    TEXT NOT NULL,
+    redirect_uri TEXT NOT NULL,
+    challenge    TEXT NOT NULL,              -- PKCE S256
+    scope        INTEGER NOT NULL,
+    name         TEXT NOT NULL,
+    session_hash TEXT NOT NULL,
+    expires_at   INTEGER NOT NULL,
+    token_hash   TEXT
+);
 -- Server secrets, created on first use. signing signs short-lived
 -- attachment URLs (T-13); deleting its row rotates it.
 CREATE TABLE IF NOT EXISTS keys (
@@ -115,8 +138,9 @@ type TokenInfo struct {
 	Name      string     `json:"name,omitempty"`
 	CreatedAt time.Time  `json:"created_at"`
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
-	// ExpiresAt is when a device sign-in's token stops working unless it
-	// is used again (each use pushes it back); absent for other tokens.
+	// ExpiresAt is when a device sign-in's or an MCP client's token stops
+	// working unless it is used again (each use pushes it back); absent for
+	// other tokens.
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 }
 
@@ -150,8 +174,9 @@ func Open(path string) (*Control, error) {
 		return nil, fmt.Errorf("control schema: %w", err)
 	}
 	// parent: the token a token was minted with (MintToken), revoked with it.
-	// kind: 'device' for a device sign-in's token (T-115), which expires
-	// after DeviceIdleTTL without use; last_used_at tracks that use.
+	// kind: 'device' for a device sign-in's token (T-115) and 'oauth' for an
+	// MCP client's (T-117), which expire after DeviceIdleTTL without use;
+	// last_used_at tracks that use.
 	if err := addColumns(db, "tokens", "owner TEXT", "name TEXT", "parent TEXT", "kind TEXT", "last_used_at INTEGER"); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("control schema: %w", err)
@@ -338,14 +363,14 @@ type execer interface {
 }
 
 // insertToken stores a new token and returns it raw, once. parent is the
-// hash of the token it was minted with ("" for none); kind is "" or
-// "device".
+// hash of the token it was minted with ("" for none); kind is "",
+// "device" or "oauth".
 func insertToken(q execer, workspaceID, principal string, scope model.Scope, owner, name, parent, kind string) (string, *TokenInfo, error) {
 	raw := randID(TokenPrefix, 32)
 	h := hashToken(raw)
 	now := time.Now().UTC()
 	var lastUsed any
-	if kind == TokenDevice {
+	if idleLapses(kind) {
 		lastUsed = now.UnixNano()
 	}
 	// One statement, so a parent revoked since the request authenticated
@@ -362,7 +387,7 @@ func insertToken(q execer, workspaceID, principal string, scope model.Scope, own
 		return "", nil, model.Errf(model.CodeUnauthorized, "invalid or revoked token")
 	}
 	ti := &TokenInfo{ID: h[:12], Principal: principal, Scope: scope.String(), Owner: owner, Name: name, CreatedAt: now}
-	if kind == TokenDevice {
+	if idleLapses(kind) {
 		exp := now.Add(DeviceIdleTTL)
 		ti.ExpiresAt = &exp
 	}
@@ -436,7 +461,7 @@ func (c *Control) tokens(where string, args ...any) ([]TokenInfo, error) {
 			t := time.Unix(0, rev.Int64).UTC()
 			ti.RevokedAt = &t
 		}
-		if kind == TokenDevice {
+		if idleLapses(kind) {
 			t := time.Unix(0, used).Add(DeviceIdleTTL).UTC()
 			ti.ExpiresAt = &t
 		}
@@ -512,10 +537,10 @@ func (c *Control) Authenticate(raw string) (model.Actor, error) {
 		var used int64
 		err := c.db.QueryRow(`SELECT workspace_id, principal, scope, coalesce(kind, ''), coalesce(last_used_at, 0) FROM tokens WHERE hash = ? AND revoked_at IS NULL`, h).
 			Scan(&a.Workspace, &a.Name, &a.Scope, &kind, &used)
-		if err != nil || kind != TokenDevice {
+		if err != nil || !idleLapses(kind) {
 			return a, err
 		}
-		// A device token lapses after DeviceIdleTTL unused; each use (at
+		// A device or OAuth token lapses after DeviceIdleTTL unused; each use (at
 		// most one write per lastSeenEvery) pushes that back.
 		now := time.Now()
 		idle := now.Sub(time.Unix(0, used))

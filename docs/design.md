@@ -1821,6 +1821,120 @@ here, and signs in first only when that is the login.
   then `opencode mcp list` (repeat it if the first call races the boot).
   `--standalone` avoids the service but lists no MCP servers.
 
+### MCP OAuth for URL-only clients (T-117)
+
+Clients that take only a URL (claude.ai custom connectors) can't run
+`qt mcp` or send a header we hand them: they follow the MCP authorization
+spec (2026-07-28 at build time). qt is its own minimal authorization server
+for them: one grant (authorization code + PKCE S256), public clients, no
+refresh tokens, no JWTs. The access token is an ordinary owned `qt_` token,
+so `/mcp`'s bearer check is unchanged. It works with or without OIDC:
+approval runs under any browser session. Code: `internal/api/oauth.go`,
+`internal/control/oauth.go`, `web/src/routes/oauth/authorize`.
+
+- **Endpoints.** The issuer is the request's origin (Host + TLS /
+  `X-Forwarded-Proto`, as for OIDC); the resource is `<origin>/mcp`.
+  - `/.well-known/oauth-protected-resource[/mcp]` (RFC 9728) and
+    `/.well-known/oauth-authorization-server` (RFC 8414, with
+    `code_challenge_methods_supported: ["S256"]`, auth method `none`, and
+    RFC 9207's `authorization_response_iss_parameter_supported`).
+  - `POST /v1/oauth/register` (RFC 7591), `POST /v1/oauth/token`
+    (form-encoded).
+  - The authorization endpoint `/oauth/authorize` is the web UI's approve
+    page; its calls `GET`/`POST /v1/oauth/authorize` are in the route table.
+  - `/mcp`'s 401 carries `WWW-Authenticate: Bearer resource_metadata="…"`
+    (plus `error="invalid_token"` when a token was sent).
+
+  The protocol endpoints speak OAuth's wire format (form bodies,
+  `{error, error_description}`, unknown registration fields ignored as RFC
+  7591 requires, against the API's strict-input rule), so they sit outside
+  the route table and the OpenAPI document, like the OIDC redirects. Their
+  shapes are go-sdk's `oauthex` types; the server metadata wraps
+  `AuthServerMeta` to drop its always-written `jwks_uri` and add the RFC
+  9207 flag. They answer CORS `*` (no cookies are involved), and exist only
+  where `/mcp` and a control DB do, so never on a local board's socket.
+- **Registration is open DCR; no CIMD yet.** Nothing is granted without a
+  signed-in person approving, so anyone may register. Redirect URIs: 1–5,
+  https or http to a loopback host, no fragment, the host in ASCII (an IDN
+  in its `xn--` form: the approve page shows the host, and a Unicode
+  look-alike such as `claude.аi` would pass for another); the name is
+  trimmed to 40 printable bytes. The reply always says
+  `token_endpoint_auth_method: none` and grant `authorization_code`,
+  whatever was asked (RFC 7591 lets a server replace values).
+  Registrations never approved within 90 days are dropped at the next
+  registration; approved ones are kept. Clients keep their client id and
+  send it on every later sign-in (Claude Code does, even after an
+  abandoned first try), and one whose registration is gone can't sign in
+  until the person clears its saved sign-in, so pruning by the last
+  approval would strand a client whose token was in use all along.
+  Client ID Metadata Documents (the
+  spec's SHOULD) mean fetching arbitrary URLs from the server (SSRF
+  guards, caching) and are left for their own change; Claude uses CIMD only
+  when it is advertised and falls back to DCR.
+- **Authorize.** The page passes the request's query string verbatim to
+  the API, which checks it on reading and again on approval:
+  `response_type=code`, a known client, a registered redirect URI (exact;
+  for a loopback one any port, RFC 8252 §7.3, which Claude Code needs),
+  `code_challenge_method=S256` with a 43-character challenge, and a
+  `resource`, if given, naming this `/mcp` (case-insensitive scheme and
+  host, a trailing slash ignored). A bad client or redirect URI is shown on
+  the page and never redirected to. Deny sends the browser back with
+  `error`, `state` and `iss`; other errors are shown with a link back
+  carrying them, never followed by itself: anyone can register a redirect
+  URI, so following it unasked would make the page an open redirect (RFC
+  9700 §4.11.2). `scope` only sets the
+  default access (read if the client asked only for read, else write,
+  never admin); the person picks at most their own. Signed out, the page
+  goes through `/signin` and back with the query, as `/device` does, so a
+  server without OIDC uses the token sign-in. The page shows the client's
+  self-asserted name and, prominently, the redirect host (with a note for a
+  loopback one), and never approves by itself. It shares its card
+  (`ApproveCard.svelte`) with `/device`.
+- **Approval takes a browser session** (same-origin, never a bearer) and
+  records a code: random, stored as sha256 with the client, redirect URI,
+  challenge, scope, token name and approving session; it lasts 2 minutes.
+- **The exchange mints the token**, as T-115's poll does, as whoever the
+  approving session is then: an ended session is `invalid_grant`, and the
+  scope is capped at the session's current one.
+  - Owner and principal are the approver; the name is `<client> (<redirect
+    host>)`, e.g. `Claude (claude.ai)`; kind `oauth`, which lapses after 90
+    days unused exactly like `device` (`last_used_at`, `expires_at`).
+  - Its parent is the session's token for a token sign-in, so revoking that
+    token disconnects the client; an OIDC session's mint has none (removing
+    the person covers it).
+  - A code works once. Any mismatch (client, redirect URI, verifier) burns
+    it, and presenting a used code revokes the token it gave (OAuth 2.1
+    §4.1.3). The reply is `{access_token, token_type, scope}`, `no-store`.
+- **No refresh tokens, no replacement.** Claude refreshes only on a 401 or
+  before a stored expiry, so with no refresh token and no `expires_in` a
+  revoked or lapsed token makes it ask the person to connect again: exactly
+  "revoking disconnects". Short tokens plus rotating refresh tokens would
+  need a grant table, reuse detection and a new token row every hour, for
+  no gain over revocation that is already immediate. Every approval mints a
+  new token; earlier ones lapse or are revoked by hand. Replacing by name
+  (as device sign-ins do) would make two Claude accounts of one person
+  disconnect each other, and with no refresh tokens leftovers are rare.
+- **Hand-written, not `ory/fosite`.** The subset is small, and fosite
+  brings its own token formats and storage interfaces for about ten
+  entities, with no RFC 9728/8707 handling or registration endpoint; we'd
+  still write the consent page and the token minting.
+- **Device login stays OIDC-only** (T-115): the CLI can take a pasted
+  token, and its approve routes already work under token sessions.
+- **Tests.** Control: single use and replay revocation, expiry, mismatches
+  burning the code, an ended session, a second approval, idle lapse,
+  pruning. API: metadata (with `X-Forwarded-Proto`), the 401 challenge,
+  registration rules, every authorize error and which ones redirect,
+  loopback ports, browser-only approval, token errors, revoking the sign-in
+  token, an OIDC session's admin opt-in and person removal. MCP: go-sdk's
+  own spec client (`auth.AuthorizationCodeHandler`: discovery, DCR, PKCE,
+  `resource`) connects, calls a tool, and after the token is revoked asks
+  for approval again. The smoke suite approves a client signed out → token
+  sign-in → approve → code → token. Claude Code 2.1.330 was checked by hand
+  in a sandboxed config (`claude mcp login --no-browser` in a terminal):
+  it registers through DCR with a `localhost` loopback redirect, connects,
+  and is disconnected by revoking its token, its parent sign-in token, or
+  (on an OIDC server) the person.
+
 ### Deploy hand-off (writer lock)
 
 A deploy should be invisible to connected agents. This is not the multi-node

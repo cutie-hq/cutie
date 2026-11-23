@@ -109,6 +109,26 @@ func (s *Server) routes() []route {
 			Desc:   "Browser sessions only (same-origin). The device's next poll is `access_denied`.",
 			Status: http.StatusNoContent,
 		},
+		// --- MCP OAuth (T-117): the approve page's calls -------------------
+		{
+			Method: "GET", Path: "/v1/oauth/authorize", Handler: s.getAuthorize,
+			Tag: "session", ID: "getOAuthRequest", Summary: "An MCP client's authorization request, for the approve page",
+			Desc: "The query is the authorization request as the client sent it to /oauth/authorize (the authorization endpoint in " +
+				"/.well-known/oauth-authorization-server). Returns who is asking and where approving sends the access. " +
+				"`invalid` for a bad request; when the client should hear about it, `extra.redirect` is the way back to the client with the error: " +
+				"offer it, never follow it unasked (anyone can register a redirect URI). " +
+				"The OAuth protocol endpoints (protected resource and authorization server metadata, POST /v1/oauth/register, POST /v1/oauth/token) " +
+				"speak OAuth's own wire format and are outside this document.",
+			Query: authorizeQuery{}, Resp: OAuthRequest{},
+		},
+		{
+			Method: "POST", Path: "/v1/oauth/authorize", Handler: s.decideAuthorize,
+			Tag: "session", ID: "decideOAuthRequest", Summary: "Approve or deny an MCP client's authorization request",
+			Desc: "Browser sessions only (same-origin), not bearer tokens. Returns where to send the browser: back to the client with a code, " +
+				"which it exchanges for a token of `access` owned by and acting as you (named `<client> (<redirect host>)`, lapsing after 90 days unused), " +
+				"or with access_denied. Errors as for getOAuthRequest.",
+			Body: OAuthDecision{}, Resp: OAuthRedirect{},
+		},
 		{
 			Method: "GET", Path: "/v1/me", Handler: s.me,
 			Tag: "session", ID: "getMe", Summary: "Who the token belongs to",

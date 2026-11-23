@@ -19,6 +19,9 @@ import type {
 	AuthMethods,
 	DeviceApproveRequest,
 	DeviceInfo,
+	OAuthDecision,
+	OAuthRedirect,
+	OAuthRequest,
 	IdentitiesResponse,
 	Identity,
 	IdentityRequest,
@@ -657,7 +660,7 @@ async function req<Res, Body = never>(method: string, path: string, body?: Body,
 	if (!res.ok) {
 		const e: Partial<ErrorEnvelope['error']> = (data as Partial<ErrorEnvelope>).error ?? {};
 		const code = res.status === 401 ? 'unauthorized' : (e.code ?? `http_${res.status}`);
-		throw new ApiError(code, e.message ?? res.statusText, e.hint);
+		throw new ApiError(code, e.message ?? res.statusText, e.hint, e.extra);
 	}
 	return data as Res;
 }
@@ -689,4 +692,14 @@ export async function approveDevice(code: string, scope: DeviceApproveRequest['s
 
 export async function denyDevice(code: string): Promise<void> {
 	return req<void, Record<string, never>>('POST', `/v1/auth/device/${encodeURIComponent(code)}/deny`, {});
+}
+
+/** An MCP client's authorization request (its query string, as /oauth/authorize received it). */
+export async function oauthRequest(query: string): Promise<OAuthRequest> {
+	return req<OAuthRequest>('GET', `/v1/oauth/authorize?${query}`);
+}
+
+/** Approve or deny an authorization request; returns where to send the browser. */
+export async function decideOAuth(query: string, approve: boolean, access: OAuthDecision['access']): Promise<OAuthRedirect> {
+	return req<OAuthRedirect, OAuthDecision>('POST', '/v1/oauth/authorize', { request: query, approve, access });
 }

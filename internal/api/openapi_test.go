@@ -324,6 +324,16 @@ func TestOpenAPIConformance(t *testing.T) {
 	noBody("", "POST", "/v1/auth/device/"+userCode+"/deny", "x", append(cookie, same...)...)
 	call("POST /v1/auth/device/{code}/deny", "", "/v1/auth/device/"+userCode+"/deny", "", 204, append(cookie, same...)...)
 
+	// MCP OAuth's approve page (the protocol endpoints are outside the spec).
+	cl, err := e.svc.Ctl.RegisterOAuthClient("App", []string{appRedirect})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, _ := authz(cl.ID, appRedirect)
+	call("GET /v1/oauth/authorize", "", "/v1/oauth/authorize?"+q, "", 200, cookie...)
+	call("GET /v1/oauth/authorize", "", "/v1/oauth/authorize?"+first(authz("qc_nope", appRedirect)), "", 400, cookie...)
+	call("POST /v1/oauth/authorize", "", "/v1/oauth/authorize", fmt.Sprintf(`{"request":%q,"approve":true,"access":"read"}`, q), 200, append(cookie, same...)...)
+
 	// Projects. A second one makes project required on create.
 	call("GET /v1/projects", e.read, "/v1/projects", "", 200)
 	call("POST /v1/projects", e.agent, "/v1/projects", `{"prefix":"OPS","name":"Ops"}`, 403)

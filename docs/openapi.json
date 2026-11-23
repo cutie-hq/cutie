@@ -675,6 +675,130 @@
         "x-required-scope": "read"
       }
     },
+    "/v1/oauth/authorize": {
+      "get": {
+        "operationId": "getOAuthRequest",
+        "summary": "An MCP client's authorization request, for the approve page",
+        "description": "The query is the authorization request as the client sent it to /oauth/authorize (the authorization endpoint in /.well-known/oauth-authorization-server). Returns who is asking and where approving sends the access. `invalid` for a bad request; when the client should hear about it, `extra.redirect` is the way back to the client with the error: offer it, never follow it unasked (anyone can register a redirect URI). The OAuth protocol endpoints (protected resource and authorization server metadata, POST /v1/oauth/register, POST /v1/oauth/token) speak OAuth's own wire format and are outside this document.\n\nRequires `read` scope.",
+        "tags": [
+          "session"
+        ],
+        "parameters": [
+          {
+            "name": "response_type",
+            "in": "query",
+            "description": "code",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "client_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "redirect_uri",
+            "in": "query",
+            "description": "one the client registered (any port for a loopback one)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code_challenge",
+            "in": "query",
+            "description": "PKCE: base64url(sha256(code_verifier))",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code_challenge_method",
+            "in": "query",
+            "description": "S256",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "description": "space-separated; only sets the default access (read if read alone is asked for, else write)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "resource",
+            "in": "query",
+            "description": "RFC 8707: this server's /mcp URL",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthRequest"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "read"
+      },
+      "post": {
+        "operationId": "decideOAuthRequest",
+        "summary": "Approve or deny an MCP client's authorization request",
+        "description": "Browser sessions only (same-origin), not bearer tokens. Returns where to send the browser: back to the client with a code, which it exchanges for a token of `access` owned by and acting as you (named `\u003cclient\u003e (\u003credirect host\u003e)`, lapsing after 90 days unused), or with access_denied. Errors as for getOAuthRequest.\n\nRequires `read` scope.",
+        "tags": [
+          "session"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthRedirect"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "read"
+      }
+    },
     "/v1/plan/{id}": {
       "get": {
         "operationId": "getPlan",
@@ -3937,6 +4061,75 @@
           "principal",
           "workspace",
           "scope"
+        ],
+        "additionalProperties": false
+      },
+      "OAuthDecision": {
+        "type": "object",
+        "properties": {
+          "request": {
+            "type": "string",
+            "description": "the authorization request's query string, as the approve page received it"
+          },
+          "approve": {
+            "type": "boolean"
+          },
+          "access": {
+            "type": "string",
+            "description": "the token's scope, at most your own; default the request's access",
+            "enum": [
+              "read",
+              "write",
+              "admin"
+            ]
+          }
+        },
+        "required": [
+          "request"
+        ],
+        "additionalProperties": false
+      },
+      "OAuthRedirect": {
+        "type": "object",
+        "properties": {
+          "redirect": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirect"
+        ],
+        "additionalProperties": false
+      },
+      "OAuthRequest": {
+        "type": "object",
+        "properties": {
+          "client": {
+            "type": "string",
+            "description": "the app's name, as it registered itself (unverified)"
+          },
+          "redirect_host": {
+            "type": "string",
+            "description": "where approving sends the access: the host the app registered"
+          },
+          "local": {
+            "type": "boolean",
+            "description": "the redirect is to a program on this computer (a loopback address)"
+          },
+          "access": {
+            "type": "string",
+            "description": "the default access: write, or read if the app asked only for read; at most yours",
+            "enum": [
+              "read",
+              "write",
+              "admin"
+            ]
+          }
+        },
+        "required": [
+          "client",
+          "redirect_host",
+          "access"
         ],
         "additionalProperties": false
       },

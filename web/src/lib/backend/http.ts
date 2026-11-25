@@ -73,6 +73,7 @@ export class HttpBackend implements Backend {
 	private tickets = new Map<number, Ticket>();
 	private projects: Project[] = [];
 	private statuses: Status[] = [];
+	private members: string[] = [];
 	private labelIds = new Map<string, number>();
 	private freshLabels: Label[] = [];
 	private me = '';
@@ -132,6 +133,7 @@ export class HttpBackend implements Backend {
 		this.freshLabels = [];
 		this.projects = s.projects;
 		this.statuses = s.statuses;
+		this.members = s.members ?? [];
 		this.me = s.me.principal;
 		// labelIds survives reloads: a name keeps its id, so ids the store
 		// holds (an active label filter) still mean the same label after a reset.
@@ -172,6 +174,7 @@ export class HttpBackend implements Backend {
 			projects: s.projects,
 			statuses: s.statuses,
 			labels,
+			members: this.members,
 			tickets: [...this.tickets.values()],
 			readyStatusId
 		};
@@ -344,6 +347,13 @@ export class HttpBackend implements Backend {
 				else if (cur) this.projects = this.projects.map((p) => (p.id === id ? { ...p, ...(d as Partial<Project>), id } : p));
 				else this.projects = [...this.projects, { id, prefix: String(d.prefix), name: String(d.name) }].sort((a, b) => a.id - b.id);
 				return { ...base, projects: this.projects, summary: e.type.replace('project.', '') + ' a project' };
+			}
+			case 'member.added':
+			case 'member.removed': {
+				const p = String(d.principal);
+				const rest = this.members.filter((m) => m !== p);
+				this.members = e.type === 'member.added' ? [...rest, p].sort() : rest;
+				return { ...base, members: this.members, summary: (e.type === 'member.added' ? 'added ' : 'removed ') + p };
 			}
 			default:
 				return null;

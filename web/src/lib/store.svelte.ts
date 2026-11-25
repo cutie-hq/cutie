@@ -210,6 +210,8 @@ class BoardStore {
 	readonly uiVersion = __QT_VERSION__;
 	/** In id order. A new workspace has none until an admin creates one. */
 	projects = $state.raw<Project[]>([]);
+	/** Current members' principals, sorted (member.* keeps it live): who can be assigned. */
+	members = $state.raw<string[]>([]);
 	/** The project the board, list and graph show (null = every project). */
 	currentProject = $state<number | null>(storedProject());
 	statuses = $state.raw<Status[]>([]);
@@ -434,6 +436,7 @@ class BoardStore {
 		this.scope = snap.scope;
 		this.serverVersion = snap.version || 'dev';
 		this.setProjects(snap.projects);
+		this.members = snap.members;
 		this.statuses = snap.statuses;
 		this.labels = snap.labels;
 		this.readyStatusId = snap.readyStatusId;
@@ -529,6 +532,7 @@ class BoardStore {
 		if (c.deleted !== undefined) this.forget(c.deleted, c.actor !== this.me);
 		if (c.statuses) this.statuses = c.statuses;
 		if (c.projects) this.setProjects(c.projects);
+		if (c.members) this.members = c.members;
 		if (c.readyStatusId !== undefined) this.readyStatusId = c.readyStatusId;
 		if (c.labels) {
 			const have = new Set(this.labels.map((l) => l.id));

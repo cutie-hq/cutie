@@ -148,6 +148,8 @@ export class MockBackend implements Backend {
 	];
 	private triageAt = 0;
 	private timer: ReturnType<typeof setInterval> | null = null;
+	/** Current members' principals, sorted: the humans, the agents and ci-bot. */
+	private members: string[] = [...new Set([...HUMANS, ...this.agents.map((a) => a.name), 'ci-bot'])].sort();
 
 	constructor(count = 5000) {
 		this.seed(count);
@@ -166,6 +168,7 @@ export class MockBackend implements Backend {
 			projects: this.projects.map((p) => ({ ...p })),
 			statuses: this.statuses.map((s) => ({ ...s })),
 			labels: [...this.labels],
+			members: [...this.members],
 			tickets: [...this.tickets.values()],
 			readyStatusId: this.statuses.find((s) => s.name === 'todo')?.id ?? 0
 		};
@@ -255,6 +258,7 @@ export class MockBackend implements Backend {
 		if (this.people.some((p) => p.email === email)) throw new ApiError('invalid', `${email} is already invited`);
 		const id: Identity = { id: 'idn_' + this.hex(8), email, principal: req.principal, scope: req.scope, created_at: new Date().toISOString() };
 		this.people.push(id);
+		this.setMember(req.principal, true);
 		return { ...id };
 	}
 
@@ -264,7 +268,17 @@ export class MockBackend implements Backend {
 		if (!p) throw new ApiError('not_found', `no identity "${id}"`);
 		this.people = this.people.filter((x) => x !== p);
 		for (const t of this.accessTokens) if (t.owner === p.principal && !t.revoked_at) t.revoked_at = new Date().toISOString();
-		this.browserSessions = this.browserSessions.filter((s) => s.principal !== p.principal || s.method !== 'oidc');
+		for (const t of this.accessTokens) if (t.principal === p.principal && !t.revoked_at) t.revoked_at = new Date().toISOString();
+		this.browserSessions = this.browserSessions.filter((s) => s.principal !== p.principal);
+		this.setMember(p.principal, false);
+	}
+
+	/** Join or leave, as member.added / member.removed (removal also unassigns open tickets on the server). */
+	private setMember(principal: string, current: boolean) {
+		if (this.members.includes(principal) === current) return;
+		const rest = this.members.filter((m) => m !== principal);
+		this.members = current ? [...rest, principal].sort() : rest;
+		this.emit({ actor: this.me, type: current ? 'member.added' : 'member.removed', members: [...this.members], summary: (current ? 'added ' : 'removed ') + principal });
 	}
 
 	async sessions(): Promise<SessionInfo[]> {

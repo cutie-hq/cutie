@@ -450,7 +450,9 @@ server's. Builds without git info report `dev`. All state is under `/data`:
 SQLite (`system.db` plus one database per workspace under `tenants/`) and
 attachment bytes under `blobs/` (`<workspace id>/<object[:2]>/<rest>`, one
 randomly named object per attachment, nothing to configure); mount a host directory there. It must be a local
-filesystem (SQLite WAL does not work over NFS/SMB).
+filesystem (SQLite WAL does not work over NFS/SMB). `qt serve` migrates both kinds of database on
+open; an older `qt` refuses a database a newer one migrated, so roll back
+by restoring a backup rather than by running the old binary.
 
 Attachment bytes can live in S3 or an S3-compatible store (MinIO, Garage,
 SeaweedFS, R2, ...) instead. `qt serve` uses S3 only when

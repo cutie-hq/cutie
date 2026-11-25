@@ -3799,7 +3799,9 @@
               "settings.updated",
               "project.created",
               "project.updated",
-              "project.deleted"
+              "project.deleted",
+              "member.added",
+              "member.removed"
             ]
           },
           "id": {
@@ -4480,6 +4482,12 @@
           },
           "settings": {
             "$ref": "#/components/schemas/SettingsView"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "tickets": {
             "type": "array",

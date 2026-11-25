@@ -311,6 +311,12 @@ func (db *DB) Commit(ctx context.Context, b *engine.Batch) error {
 			}
 		}
 	}
+	for _, m := range b.Members {
+		if _, err := tx.Exec(`INSERT INTO members(principal, current) VALUES (?, ?)
+			ON CONFLICT(principal) DO UPDATE SET current=excluded.current`, m.Principal, m.Current); err != nil {
+			return fmt.Errorf("member %s: %w", m.Principal, err)
+		}
+	}
 	if b.Statuses {
 		if _, err := tx.Exec(`DELETE FROM statuses`); err != nil {
 			return err
@@ -549,6 +555,19 @@ func (db *DB) Load() (*engine.Snapshot, []engine.IdemRecord, error) {
 			return nil, nil, err
 		}
 		snap.Projects = append(snap.Projects, p)
+	}
+	rows.Close()
+
+	if rows, err = db.w.Query(`SELECT principal, current FROM members ORDER BY principal`); err != nil {
+		return nil, nil, err
+	}
+	for rows.Next() {
+		var m engine.Member
+		if err := rows.Scan(&m.Principal, &m.Current); err != nil {
+			rows.Close()
+			return nil, nil, err
+		}
+		snap.Members = append(snap.Members, m)
 	}
 	rows.Close()
 
@@ -853,6 +872,25 @@ func (db *DB) AllEvents(ctx context.Context, fn func(model.Event) error) error {
 		}
 	}
 	return rows.Err()
+}
+
+// Actors lists every principal that has written an event, except the
+// system actor (lease expiry). It backfills local boards' membership.
+func (db *DB) Actors(ctx context.Context) ([]string, error) {
+	rows, err := db.w.QueryContext(ctx, `SELECT DISTINCT actor FROM events WHERE actor <> 'system' ORDER BY actor`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
 }
 
 // AllComments returns every comment (used by rebuild verification).

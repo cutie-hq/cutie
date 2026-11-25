@@ -32,14 +32,16 @@ type Batch struct {
 	// bumps its project's NextNum); DeletedProjects are removed.
 	Projects        []model.Project
 	DeletedProjects []uint16
-	NewLabels       []Label
-	Statuses        bool
-	StatusList      []model.Status
-	SettingsDirty   bool
-	Settings        Settings
-	Idem            []IdemRecord
-	LastSeq         uint64
-	NextCommentID   uint64
+	// Members are upserts of principals whose membership changed.
+	Members       []Member
+	NewLabels     []Label
+	Statuses      bool
+	StatusList    []model.Status
+	SettingsDirty bool
+	Settings      Settings
+	Idem          []IdemRecord
+	LastSeq       uint64
+	NextCommentID uint64
 	// NextAttachmentID is meaningful only when Attachments is non-empty:
 	// the store writes it then and only then.
 	NextAttachmentID uint64
@@ -47,6 +49,7 @@ type Batch struct {
 	dirtyT    map[uint32]struct{}
 	dirtyL    map[uint32]struct{}
 	dirtyP    map[uint16]struct{}
+	dirtyM    map[string]struct{}
 	newLabels []uint32
 }
 
@@ -328,7 +331,7 @@ type pending struct {
 func (t *Tenant) process(cmds []*command) {
 	start := time.Now()
 	now := t.now()
-	b := &Batch{dirtyT: map[uint32]struct{}{}, dirtyL: map[uint32]struct{}{}, dirtyP: map[uint16]struct{}{}}
+	b := &Batch{dirtyT: map[uint32]struct{}{}, dirtyL: map[uint32]struct{}{}, dirtyP: map[uint16]struct{}{}, dirtyM: map[string]struct{}{}}
 	outs := make([]pending, 0, len(cmds))
 
 	// Keys evicted from memory are looked up on disk before taking the
@@ -495,6 +498,9 @@ func (t *Tenant) finalize(b *Batch) {
 		} else {
 			b.DeletedProjects = append(b.DeletedProjects, id)
 		}
+	}
+	for p := range b.dirtyM {
+		b.Members = append(b.Members, Member{Principal: p, Current: st.members[p]})
 	}
 	for _, id := range b.newLabels {
 		if int(id) < len(st.labelNames) {

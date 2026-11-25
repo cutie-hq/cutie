@@ -1316,7 +1316,7 @@ export interface components {
             ts: string;
             actor: string;
             /** @enum {string} */
-            type: "ticket.created" | "ticket.updated" | "ticket.deleted" | "lease.acquired" | "lease.renewed" | "lease.released" | "lease.expired" | "comment.added" | "comment.deleted" | "attachment.added" | "attachment.removed" | "statuses.set" | "labels.created" | "settings.updated" | "project.created" | "project.updated" | "project.deleted";
+            type: "ticket.created" | "ticket.updated" | "ticket.deleted" | "lease.acquired" | "lease.renewed" | "lease.released" | "lease.expired" | "comment.added" | "comment.deleted" | "attachment.added" | "attachment.removed" | "statuses.set" | "labels.created" | "settings.updated" | "project.created" | "project.updated" | "project.deleted" | "member.added" | "member.removed";
             id?: string;
             /** @description event payload; ticket.updated carries only the changed fields plus version */
             data?: {
@@ -1499,6 +1499,7 @@ export interface components {
             statuses: components["schemas"]["Status"][];
             labels: string[];
             settings: components["schemas"]["SettingsView"];
+            members?: string[];
             tickets: components["schemas"]["BoardRow"][];
             me: components["schemas"]["Me"];
             workspace_name: string;

@@ -612,7 +612,13 @@ func verify(path string) error {
 	for _, as := range snap.Attachments {
 		atts += len(as)
 	}
-	fmt.Printf("ok: %d tickets, %d comments, %d attachments, seq %d — projections match event replay\n", len(snap.Tickets), len(comments), atts, snap.LastSeq)
+	members := 0
+	for _, m := range snap.Members {
+		if m.Current {
+			members++
+		}
+	}
+	fmt.Printf("ok: %d tickets, %d comments, %d attachments, %d members, seq %d — projections match event replay\n", len(snap.Tickets), len(comments), atts, members, snap.LastSeq)
 	return nil
 }
 

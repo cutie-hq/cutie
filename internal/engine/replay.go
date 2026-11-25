@@ -54,6 +54,8 @@ type evPayload struct {
 	ProjectID *uint16 `json:"id"`
 	Name      *string `json:"name"`
 	Prefix    *string `json:"prefix"`
+
+	Principal string `json:"principal"`
 }
 
 // Apply folds one event into the state.
@@ -207,6 +209,11 @@ func (r *Replayer) Apply(e model.Event) error {
 		if p.ReadyStatusID != nil {
 			s.settings.ReadyStatusID = *p.ReadyStatusID
 		}
+	case model.EvMemberAdded, model.EvMemberRemoved:
+		if p.Principal == "" {
+			return fmt.Errorf("event %d: %s needs a principal", e.Seq, e.Type)
+		}
+		s.members[p.Principal] = e.Type == model.EvMemberAdded
 	default:
 		return fmt.Errorf("event %d: unknown type %q", e.Seq, e.Type)
 	}

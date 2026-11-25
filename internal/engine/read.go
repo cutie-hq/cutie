@@ -108,6 +108,9 @@ func (s *State) Snapshot() *Snapshot {
 	for n, l := range s.leases {
 		snap.Leases[n] = l
 	}
+	if len(s.members) > 0 {
+		snap.Members = s.Members(true)
+	}
 	return snap
 }
 
@@ -180,7 +183,9 @@ type Board struct {
 	Statuses []model.Status `json:"statuses"`
 	Labels   []string       `json:"labels"`
 	Settings SettingsView   `json:"settings"`
-	Tickets  []BoardRow     `json:"tickets"`
+	// Members are the current members' principals (T-129).
+	Members []string   `json:"members,omitempty"`
+	Tickets []BoardRow `json:"tickets"`
 }
 
 // Board exports the workspace for a board client. Caller holds RLock.
@@ -191,6 +196,7 @@ func (s *State) Board() *Board {
 		Statuses: s.statusList(),
 		Labels:   s.LabelNames(),
 		Settings: s.settingsView(),
+		Members:  s.memberNames(),
 		Tickets:  make([]BoardRow, 0, s.all.GetCardinality()),
 	}
 	for _, t := range s.tickets {

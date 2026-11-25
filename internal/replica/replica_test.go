@@ -188,9 +188,9 @@ func TestReplicaResyncsAfterHistoryReset(t *testing.T) {
 		}
 		return r
 	}
-	run(4) // project.created + 3 tickets
+	run(6) // two members joining, project.created + 3 tickets
 	c.BaseURL, c.Token = restored.URL, newTok
-	r := run(5)
+	r := run(7)
 	rec := httptest.NewRecorder()
 	r.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/v1/tickets/T-1", nil))
 	var v struct{ Title string }

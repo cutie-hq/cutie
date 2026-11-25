@@ -1,0 +1,223 @@
+package api
+
+import (
+	"cmp"
+	"context"
+	"net/http"
+	"strconv"
+
+	"github.com/brendanstennett/quick-ticket/internal/control"
+	"github.com/brendanstennett/quick-ticket/internal/engine"
+	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/brendanstennett/quick-ticket/internal/tenant"
+)
+
+// Workspace membership (T-129). The event log is its source of truth; the
+// control DB holds credentials and follows it. Joining writes the event
+// before the credential, leaving removes credentials before the event, so
+// an interruption can only leave a member without credentials: harmless,
+// and finished by retrying.
+
+// gate runs fn as a member's write. A principal that has never been a
+// member joins in the same commit (member.added before fn's events): its
+// credential, or the local socket, already vouches for it. A former member
+// is refused: membership ends only by removal and returns only by an
+// explicit re-add, so a write authenticated just before a removal can't
+// slip in after it and silently re-add them.
+func (s *Service) gate(a model.Actor, fn func(tx *engine.Tx) (any, error)) func(tx *engine.Tx) (any, error) {
+	return func(tx *engine.Tx) (any, error) {
+		switch tx.Membership(a.Name) {
+		case engine.NeverMember:
+			tx.AddMember(a.Name)
+		case engine.FormerMember:
+			return nil, s.formerErr(a.Name)
+		}
+		return fn(tx)
+	}
+}
+
+func (s *Service) formerErr(p string) *model.Error {
+	err := model.Forbidden("%s was removed from this workspace", p)
+	if s.Ctl == nil {
+		return err.WithHint("run `qt member add " + p + "` to re-add them")
+	}
+	return err.WithHint("an admin re-adds them: `qt member add " + p + "` (POST /v1/members)")
+}
+
+// join makes p a current member as admin a, before any credential for p is
+// written. A former member is re-added only with readd; otherwise the
+// principal is refused, so a new person never inherits an old one's
+// history.
+func (s *Service) join(ctx context.Context, a model.Actor, p string, readd bool) error {
+	if err := control.ValidName(p); err != nil {
+		return err
+	}
+	_, err := s.Write(ctx, a, model.ScopeAdmin, "", func(tx *engine.Tx) (any, error) {
+		if !readd && tx.Membership(p) == engine.FormerMember {
+			return nil, model.Invalid("%s is a former member of this workspace", p).
+				WithHint("to bring the same person back, an admin runs `qt member add " + p + "` first; otherwise pick another principal name")
+		}
+		tx.AddMember(p)
+		return nil, nil
+	})
+	return err
+}
+
+// RemoveMember ends p's membership as admin a: credentials first (invite,
+// sessions, every token acting as p or owned by p), then member.removed,
+// which unassigns p's open tickets and releases p's leases. Running it again
+// finishes an interrupted removal.
+func (s *Service) RemoveMember(ctx context.Context, a model.Actor, p string) (*engine.RemoveResult, error) {
+	if !a.Can(model.ScopeAdmin) {
+		return nil, model.Forbidden("removing a member needs admin scope")
+	}
+	if p == a.Name {
+		return nil, model.Forbidden("you can't remove yourself").WithHint("another admin removes you")
+	}
+	changed := false
+	if s.Ctl != nil {
+		admins, err := s.Ctl.AdminPrincipals(a.Workspace, p)
+		if err != nil {
+			return nil, err
+		}
+		if len(admins) == 0 {
+			return nil, model.Forbidden("removing %s would leave no admin in this workspace", p).
+				WithHint("make someone else an admin first; `qt admin token add <workspace> <name> admin` on the server always restores access")
+		}
+		if changed, err = s.Ctl.RemoveMember(a.Workspace, p); err != nil {
+			return nil, err
+		}
+	}
+	res, err := s.Write(ctx, a, model.ScopeAdmin, "", func(tx *engine.Tx) (any, error) {
+		if !changed && tx.Membership(p) == engine.NeverMember {
+			return nil, model.NotFound("no member %q in this workspace", p).WithHint("GET /v1/people lists members")
+		}
+		return tx.RemoveMember(p)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return res.Value.(*engine.RemoveResult), nil
+}
+
+// ReconcileMembers is the load-time membership sync (tenant.Options.OnLoad).
+// Hosted: every principal with an invite or an unrevoked token that isn't
+// a current member joins. The control DB is read inside the writer, so a
+// removal (credentials first, then the event) can't interleave and be
+// undone. Local boards have no credentials: a board that predates
+// membership gets every principal that ever wrote, once.
+func (s *Service) ReconcileMembers(ctx context.Context, h *tenant.Handle) error {
+	if s.Ctl == nil {
+		var has bool
+		_ = h.Tenant.Read(func(st *engine.State) error { has = st.HasMembers(); return nil })
+		if has {
+			return nil
+		}
+		actors, err := h.DB.Actors(ctx)
+		if err != nil || len(actors) == 0 {
+			return err
+		}
+		_, err = h.Tenant.Do(ctx, engine.SystemActor, "", func(tx *engine.Tx) (any, error) {
+			if tx.HasMembers() {
+				return nil, nil
+			}
+			for _, p := range actors {
+				tx.AddMember(p)
+			}
+			return nil, nil
+		})
+		return err
+	}
+	_, err := h.Tenant.Do(ctx, engine.SystemActor, "", func(tx *engine.Tx) (any, error) {
+		ps, err := s.Ctl.CredentialedPrincipals(h.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range ps {
+			tx.AddMember(p)
+		}
+		return nil, nil
+	})
+	return err
+}
+
+// Person is a workspace member as the people directory shows it.
+type Person struct {
+	Principal string `json:"principal"`
+	Email     string `json:"email,omitempty" jsonschema:"from their invite, when they have one"`
+	Former    bool   `json:"former,omitempty" jsonschema:"removed: still named on history, can't be newly assigned"`
+}
+
+type peopleResp struct {
+	People []Person `json:"people"`
+}
+
+type peopleQuery struct {
+	All bool `query:"all" jsonschema:"include former members"`
+}
+
+type memberReq struct {
+	Principal string `json:"principal" jsonschema:"who joins: 1-64 of a-z 0-9 - _ ."`
+}
+
+// People lists the workspace's members (with all, former ones too).
+func (s *Service) People(ctx context.Context, a model.Actor, all bool) ([]Person, error) {
+	v, err := s.Read(ctx, a, func(st *engine.State) (any, error) { return st.Members(all), nil })
+	if err != nil {
+		return nil, err
+	}
+	var email map[string]string
+	if s.Ctl != nil {
+		ids, err := s.Ctl.Identities(a.Workspace)
+		if err != nil {
+			return nil, err
+		}
+		email = make(map[string]string, len(ids))
+		for _, id := range ids {
+			email[id.Principal] = id.Email
+		}
+	}
+	ms := v.([]engine.Member)
+	out := make([]Person, len(ms))
+	for i, m := range ms {
+		out[i] = Person{Principal: m.Principal, Email: email[m.Principal], Former: !m.Current}
+	}
+	return out, nil
+}
+
+func (s *Server) listPeople(w http.ResponseWriter, r *http.Request) error {
+	all, err := strconv.ParseBool(cmp.Or(r.URL.Query().Get("all"), "false"))
+	if err != nil {
+		return model.Invalid("all must be true or false")
+	}
+	ps, err := s.Svc.People(r.Context(), actor(r), all)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, peopleResp{People: ps})
+	return nil
+}
+
+func (s *Server) addMember(w http.ResponseWriter, r *http.Request) error {
+	var in memberReq
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if err := s.Svc.join(r.Context(), actor(r), in.Principal, true); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (s *Server) removeMember(w http.ResponseWriter, r *http.Request) error {
+	if err := decode(r, &struct{}{}); err != nil {
+		return err
+	}
+	res, err := s.Svc.RemoveMember(r.Context(), actor(r), r.PathValue("principal"))
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, res)
+	return nil
+}

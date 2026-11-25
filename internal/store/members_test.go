@@ -36,7 +36,7 @@ func TestMembersRoundTrip(t *testing.T) {
 	defer tn.Close()
 	var got []engine.Member
 	_ = tn.Read(func(s *engine.State) error { got = s.Members(true); return nil })
-	if !slices.Equal(got, []engine.Member{{"ann", false}, {"bob", true}, {"cy", true}}) {
+	if !slices.Equal(got, []engine.Member{{Principal: "ann"}, {Principal: "bob", Current: true}, {Principal: "cy", Current: true}}) {
 		t.Fatalf("members after reopen = %+v", got)
 	}
 	if loaded := verifyReplay(t, db); loaded != want {

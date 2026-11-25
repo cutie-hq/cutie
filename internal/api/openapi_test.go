@@ -295,6 +295,11 @@ func TestOpenAPIConformance(t *testing.T) {
 	noBody(e.admin, "DELETE", "/v1/identities/"+idnID, "x")
 	call("DELETE /v1/identities/{id}", e.admin, "/v1/identities/"+idnID, "", 204)
 	call("DELETE /v1/identities/{id}", e.admin, "/v1/identities/"+idnID, "", 404)
+	call("POST /v1/members", e.admin, "/v1/members", `{"principal":"ci-bot"}`, 204)
+	call("GET /v1/people", e.read, "/v1/people", "", 200)
+	call("GET /v1/people", e.read, "/v1/people?all=true", "", 200)
+	call("DELETE /v1/members/{principal}", e.admin, "/v1/members/ci-bot", "", 200)
+	call("DELETE /v1/members/{principal}", e.admin, "/v1/members/nobody", "", 404)
 	sess := e.signIn(t, e.read)
 	r = call("GET /v1/sessions", e.admin, "/v1/sessions", "", 200, "Cookie", api.SessionCookie+"="+sess)
 	if ss := r.body["sessions"].([]any); len(ss) == 0 || ss[0].(map[string]any)["current"] != true {
@@ -516,9 +521,9 @@ func TestOpenAPIScopes(t *testing.T) {
 	// own tokens, and the handlers keep everyone else's to admins
 	// (TestTokenOwnership).
 	admin := []string{
-		"DELETE /v1/identities/{id}", "DELETE /v1/projects/{prefix}", "DELETE /v1/sessions/{id}", "DELETE /v1/tickets/{id}",
+		"DELETE /v1/identities/{id}", "DELETE /v1/members/{principal}", "DELETE /v1/projects/{prefix}", "DELETE /v1/sessions/{id}", "DELETE /v1/tickets/{id}",
 		"GET /v1/identities", "GET /v1/sessions", "PATCH /v1/projects/{prefix}", "PATCH /v1/settings",
-		"POST /v1/identities", "POST /v1/labels", "POST /v1/projects", "PUT /v1/statuses",
+		"POST /v1/identities", "POST /v1/labels", "POST /v1/members", "POST /v1/projects", "PUT /v1/statuses",
 	}
 	var gotAdmin []string
 	below := map[string][]string{"write": {e.read}, "admin": {e.read, e.agent}}

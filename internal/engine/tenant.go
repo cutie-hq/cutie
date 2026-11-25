@@ -99,10 +99,13 @@ var ErrClosed = model.Errf(model.CodeUnavailable, "workspace is reloading; retry
 const DefaultIdemCap = 50_000
 
 const (
-	maxDrain    = 256
-	idemTTL     = 24 * time.Hour
-	systemActor = "system"
+	maxDrain = 256
+	idemTTL  = 24 * time.Hour
 )
+
+// SystemActor is the server acting on its own: lease expiry and the
+// load-time membership sync. Its events carry actor "system".
+var SystemActor = model.Actor{Name: "system", Scope: model.ScopeAdmin}
 
 // Result is a command outcome. Replay is set when an idempotency key
 // matched a previous response; Value is then nil.
@@ -368,7 +371,7 @@ func (t *Tenant) process(cmds []*command) {
 	t.mu.Lock()
 	st := t.st
 	{
-		tx := newTx(st, model.Actor{Name: systemActor, Scope: model.ScopeAdmin}, now)
+		tx := newTx(st, SystemActor, now)
 		if tx.ExpireLeases() > 0 {
 			tx.mergeInto(b)
 		}

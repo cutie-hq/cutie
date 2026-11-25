@@ -523,7 +523,7 @@
       "delete": {
         "operationId": "deleteIdentity",
         "summary": "Remove a person",
-        "description": "Also ends their sessions and revokes the tokens they own, at once (open WebSocket streams included).\n\nRequires `admin` scope.",
+        "description": "Removes them as a member: the same as `DELETE /v1/members/{principal}` for their principal.\n\nRequires `admin` scope.",
         "tags": [
           "access"
         ],
@@ -675,6 +675,72 @@
         "x-required-scope": "read"
       }
     },
+    "/v1/members": {
+      "post": {
+        "operationId": "addMember",
+        "summary": "Add a member",
+        "description": "Makes a principal a member with no credentials (a no-op if it already is one). It re-adds a former member: the deliberate way to bring the same person back before inviting them again. Inviting someone or minting a token for a service principal also adds them.\n\nRequires `admin` scope.",
+        "tags": [
+          "access"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "admin"
+      }
+    },
+    "/v1/members/{principal}": {
+      "delete": {
+        "operationId": "removeMember",
+        "summary": "Remove a member",
+        "description": "Deletes their invite, ends their sessions and revokes every token acting as them or owned by them (with the tokens minted with those), then unassigns their open tickets and releases their leases. Done and cancelled tickets keep the assignee. Revoking tokens never removes anyone; this does. You can't remove yourself or the last admin. Running it again finishes an interrupted removal.\n\nRequires `admin` scope.",
+        "tags": [
+          "access"
+        ],
+        "parameters": [
+          {
+            "name": "principal",
+            "in": "path",
+            "required": true,
+            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoveResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "admin"
+      }
+    },
     "/v1/oauth/authorize": {
       "get": {
         "operationId": "getOAuthRequest",
@@ -788,6 +854,42 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OAuthRedirect"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "read"
+      }
+    },
+    "/v1/people": {
+      "get": {
+        "operationId": "listPeople",
+        "summary": "List the workspace's members",
+        "description": "Everyone who can be assigned: people and service principals, with the email of their invite when they have one. `all=true` adds former members (removed; still named on history).\n\nRequires `read` scope.",
+        "tags": [
+          "access"
+        ],
+        "parameters": [
+          {
+            "name": "all",
+            "in": "query",
+            "description": "include former members",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeopleResponse"
                 }
               }
             }
@@ -4066,6 +4168,19 @@
         ],
         "additionalProperties": false
       },
+      "MemberRequest": {
+        "type": "object",
+        "properties": {
+          "principal": {
+            "type": "string",
+            "description": "who joins: 1-64 of a-z 0-9 - _ ."
+          }
+        },
+        "required": [
+          "principal"
+        ],
+        "additionalProperties": false
+      },
       "OAuthDecision": {
         "type": "object",
         "properties": {
@@ -4132,6 +4247,41 @@
           "client",
           "redirect_host",
           "access"
+        ],
+        "additionalProperties": false
+      },
+      "PeopleResponse": {
+        "type": "object",
+        "properties": {
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Person"
+            }
+          }
+        },
+        "required": [
+          "people"
+        ],
+        "additionalProperties": false
+      },
+      "Person": {
+        "type": "object",
+        "properties": {
+          "principal": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "description": "from their invite, when they have one"
+          },
+          "former": {
+            "type": "boolean",
+            "description": "removed: still named on history, can't be newly assigned"
+          }
+        },
+        "required": [
+          "principal"
         ],
         "additionalProperties": false
       },
@@ -4307,6 +4457,27 @@
           "items",
           "total"
         ],
+        "additionalProperties": false
+      },
+      "RemoveResult": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "boolean"
+          },
+          "unassigned": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "released": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
         "additionalProperties": false
       },
       "SessionInfo": {
@@ -5003,6 +5174,13 @@
           },
           "settings": {
             "$ref": "#/components/schemas/SettingsView"
+          },
+          "members": {
+            "type": "array",
+            "description": "current members' principals: who can be assigned",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [

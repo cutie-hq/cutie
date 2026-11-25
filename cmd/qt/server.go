@@ -283,7 +283,9 @@ func serveCmd(dataDir *string) *cobra.Command {
 				return err
 			}
 			defer ctl.Close()
-			r, err := tenant.NewRegistry(*dataDir, tenant.Options{Observer: m, Logger: log, IdleTTL: idle, Sync: store.Sync(syncMode)})
+			// The membership sync reads the control DB when a workspace loads.
+			svc := &api.Service{Ctl: ctl}
+			r, err := tenant.NewRegistry(*dataDir, tenant.Options{Observer: m, Logger: log, IdleTTL: idle, Sync: store.Sync(syncMode), OnLoad: svc.ReconcileMembers})
 			if err != nil {
 				shutdown()
 				return err
@@ -296,7 +298,7 @@ func serveCmd(dataDir *string) *cobra.Command {
 				return err
 			}
 			log.Info("blob store", blobAttrs...)
-			svc := &api.Service{Ctl: ctl, Reg: r, Blobs: blobs}
+			svc.Reg, svc.Blobs = r, blobs
 			mcp.Version = version
 			srv := &api.Server{Svc: svc, Log: log, Metrics: m, MCP: mcp.Handler(svc, log), Version: version, OIDC: oidcCfg}
 			if oidcCfg != nil {

@@ -318,8 +318,8 @@ func TestIdentityBindAndRemove(t *testing.T) {
 			t.Fatal(err) // cached as valid before the removal
 		}
 	}
-	if err := c.DeleteIdentity(w.ID, id); err != nil {
-		t.Fatal(err)
+	if changed, err := c.RemoveMember(w.ID, "ann"); err != nil || !changed {
+		t.Fatal(changed, err)
 	}
 	for _, raw := range []string{sess, ownedSess} {
 		if _, err := c.AuthenticateSession(raw); code(err) != model.CodeUnauthorized {
@@ -329,13 +329,18 @@ func TestIdentityBindAndRemove(t *testing.T) {
 	if _, err := c.Authenticate(owned); code(err) != model.CodeUnauthorized {
 		t.Fatalf("owned token after removal: %v", err)
 	}
-	for _, raw := range []string{bobs, server} {
-		if _, err := c.Authenticate(raw); err != nil {
-			t.Fatalf("unrelated token revoked: %v", err)
-		}
+	// A token acting as ann is hers whoever minted it (T-129).
+	if _, err := c.Authenticate(server); code(err) != model.CodeUnauthorized {
+		t.Fatalf("ownerless token with her principal after removal: %v", err)
 	}
-	if err := c.DeleteIdentity(w.ID, id); code(err) != model.CodeNotFound {
-		t.Fatalf("double delete: %v", err)
+	if _, err := c.Authenticate(bobs); err != nil {
+		t.Fatalf("unrelated token revoked: %v", err)
+	}
+	if _, err := c.IdentityPrincipal(w.ID, id); code(err) != model.CodeNotFound {
+		t.Fatalf("identity after removal: %v", err)
+	}
+	if changed, err := c.RemoveMember(w.ID, "ann"); err != nil || changed {
+		t.Fatalf("second removal: changed=%v %v", changed, err)
 	}
 }
 
@@ -454,5 +459,37 @@ func TestSessions(t *testing.T) {
 	c.db.QueryRow(`SELECT count(*) FROM sessions`).Scan(&n)
 	if n != 1 {
 		t.Fatalf("expired sessions not pruned: %d rows", n)
+	}
+}
+
+// The membership sync and the last-admin guard read principals from
+// invites and unrevoked tokens.
+func TestCredentialedAndAdminPrincipals(t *testing.T) {
+	c := open(t)
+	w, _ := c.CreateWorkspace("acme")
+	other, _ := c.CreateWorkspace("other")
+	if _, err := c.CreateIdentity(w.ID, "ann@example.com", "ann", model.ScopeAdmin); err != nil {
+		t.Fatal(err)
+	}
+	c.CreateToken(w.ID, "root", model.ScopeAdmin)
+	c.CreateToken(w.ID, "ci-bot", model.ScopeWrite)
+	_, gone, _ := c.CreateToken(w.ID, "old", model.ScopeAdmin)
+	c.CreateToken(other.ID, "elsewhere", model.ScopeAdmin)
+	if err := c.RevokeToken(w.ID, gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.CredentialedPrincipals(w.ID)
+	if err != nil || strings.Join(got, " ") != "ann ci-bot root" {
+		t.Fatalf("credentialed = %v %v", got, err)
+	}
+	got, err = c.AdminPrincipals(w.ID, "")
+	if err != nil || strings.Join(got, " ") != "ann root" {
+		t.Fatalf("admins = %v %v", got, err)
+	}
+	// An admin token root minted for ops-bot goes when root is removed.
+	c.MintToken(w.ID, "ops-bot", model.ScopeAdmin, "root", "", "")
+	got, _ = c.AdminPrincipals(w.ID, "root")
+	if strings.Join(got, " ") != "ann" {
+		t.Fatalf("admins left after removing root = %v", got)
 	}
 }

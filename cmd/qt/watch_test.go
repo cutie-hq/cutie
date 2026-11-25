@@ -22,8 +22,9 @@ import (
 	"github.com/brendanstennett/quick-ticket/internal/tenant"
 )
 
-// watchEnv is a workspace with project T (seq 1) and ticket T-1 (seq 2),
-// and two principals: agent-1 (the token qt runs with) and fred.
+// watchEnv is a workspace with members root, agent-1, fred and boss (seqs
+// 1-4), project T (seq 5) and ticket T-1 (seq 6), and two principals:
+// agent-1 (the token qt runs with) and fred.
 func watchEnv(t *testing.T) (agent, fred *client.Client) {
 	t.Helper()
 	dir := t.TempDir()
@@ -45,6 +46,9 @@ func watchEnv(t *testing.T) (agent, fred *client.Client) {
 	svc := &api.Service{Ctl: ctl, Reg: reg}
 	a := model.Actor{Workspace: w.ID, Name: "root", Scope: model.ScopeAdmin}
 	if _, err := svc.Write(context.Background(), a, model.ScopeAdmin, "", func(tx *engine.Tx) (any, error) {
+		for _, p := range []string{"agent-1", "fred", "boss"} {
+			tx.AddMember(p)
+		}
 		return tx.CreateProject(&engine.ProjectInput{Prefix: "T", Name: "T"})
 	}); err != nil {
 		t.Fatal(err)
@@ -89,24 +93,24 @@ var clockRE = regexp.MustCompile(`(?m)^\d\d:\d\d:\d\d `)
 // outside one as a readable line and the cursor to resume from (its seq).
 func TestWatchOnceExcludesMe(t *testing.T) {
 	agent, fred := watchEnv(t)
-	comment(t, agent, "mine")                                  // seq 3
-	comment(t, fred, "please also\n\nhandle   the retry case") // seq 4
-	comment(t, fred, "+1")                                     // seq 5
-	out, errOut, err := runWatch("--since", "2", "--types", "comment.added", "--exclude-actor", "me", "--once", "--timeout", "5s")
-	if err != nil || out != "T-1 fred commented: please also handle the retry case\n" || errOut != "(next: --since 4)\n" {
+	comment(t, agent, "mine")                                  // seq 7
+	comment(t, fred, "please also\n\nhandle   the retry case") // seq 8
+	comment(t, fred, "+1")                                     // seq 9
+	out, errOut, err := runWatch("--since", "6", "--types", "comment.added", "--exclude-actor", "me", "--once", "--timeout", "5s")
+	if err != nil || out != "T-1 fred commented: please also handle the retry case\n" || errOut != "(next: --since 8)\n" {
 		t.Fatalf("got %q %q %v", out, errOut, err)
 	}
 	// Resuming from it delivers the next one.
-	out, errOut, err = runWatch("--since", "4", "--types", "comment.added", "--exclude-actor", "me", "--once", "--timeout", "5s")
-	if err != nil || out != "T-1 fred commented: +1\n" || errOut != "(next: --since 5)\n" {
+	out, errOut, err = runWatch("--since", "8", "--types", "comment.added", "--exclude-actor", "me", "--once", "--timeout", "5s")
+	if err != nil || out != "T-1 fred commented: +1\n" || errOut != "(next: --since 9)\n" {
 		t.Fatalf("resume: got %q %q %v", out, errOut, err)
 	}
 	// --json is the raw event.
 	asJSON = true
 	defer func() { asJSON = false }()
-	out, _, err = runWatch("--since", "4", "--once", "--timeout", "5s")
+	out, _, err = runWatch("--since", "8", "--once", "--timeout", "5s")
 	var e client.Event
-	if err != nil || json.Unmarshal([]byte(out), &e) != nil || e.Seq != 5 || e.Actor != "fred" {
+	if err != nil || json.Unmarshal([]byte(out), &e) != nil || e.Seq != 9 || e.Actor != "fred" {
 		t.Fatalf("json: %q %v", out, err)
 	}
 }
@@ -115,10 +119,10 @@ func TestWatchOnceExcludesMe(t *testing.T) {
 // the stream position, here the cursor at connect.
 func TestWatchTimeout(t *testing.T) {
 	agent, _ := watchEnv(t)
-	comment(t, agent, "mine") // seq 3
+	comment(t, agent, "mine") // seq 7
 	t0 := time.Now()
 	out, errOut, err := runWatch("--types", "comment.added", "--exclude-actor", "me", "--once", "--timeout", "300ms")
-	if err != nil || out != "" || errOut != "(next: --since 3)\n" || time.Since(t0) > 3*time.Second {
+	if err != nil || out != "" || errOut != "(next: --since 7)\n" || time.Since(t0) > 3*time.Second {
 		t.Fatalf("got %q %q %v after %s", out, errOut, err, time.Since(t0))
 	}
 }

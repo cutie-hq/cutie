@@ -309,7 +309,9 @@ func serveLocal(ctx context.Context, db string, create bool, idle time.Duration)
 	_, _ = lock.WriteAt(append(stamp, '\n'), 0)
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	reg, err := tenant.NewRegistry(filepath.Dir(db), tenant.Options{Logger: log, Path: func(id string) string {
+	// The membership backfill runs when the board loads.
+	svc := &api.Service{}
+	reg, err := tenant.NewRegistry(filepath.Dir(db), tenant.Options{Logger: log, OnLoad: svc.ReconcileMembers, Path: func(id string) string {
 		if id == localWorkspace {
 			return db
 		}
@@ -342,7 +344,7 @@ func serveLocal(ctx context.Context, db string, create bool, idle time.Duration)
 	if err != nil {
 		return err
 	}
-	svc := &api.Service{Reg: reg, Blobs: blobs}
+	svc.Reg, svc.Blobs = reg, blobs
 	mcp.Version = version
 	srv := &api.Server{Svc: svc, Log: log, MCP: mcp.Handler(svc, log), Version: version}
 	stop := make(chan struct{})

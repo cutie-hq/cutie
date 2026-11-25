@@ -54,8 +54,8 @@ func (s *State) Members(all bool) []Member {
 // event exists).
 func (s *State) HasMembers() bool { return len(s.members) > 0 }
 
-// memberNames lists current members' principals, sorted (nil when none).
-func (s *State) memberNames() []string {
+// MemberNames lists current members' principals, sorted (nil when none).
+func (s *State) MemberNames() []string {
 	var out []string
 	for _, m := range s.Members(false) {
 		out = append(out, m.Principal)
@@ -82,6 +82,9 @@ func (tx *Tx) setMember(p string, current bool) {
 	}
 	tx.dirtyM[p] = struct{}{}
 }
+
+// HasMembers reports whether anyone has ever been a member.
+func (tx *Tx) HasMembers() bool { return tx.s.HasMembers() }
 
 // Membership reports principal p's standing within this command.
 func (tx *Tx) Membership(p string) Membership { return tx.s.Membership(p) }

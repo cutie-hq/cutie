@@ -234,7 +234,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a person
-         * @description Also ends their sessions and revokes the tokens they own, at once (open WebSocket streams included).
+         * @description Removes them as a member: the same as `DELETE /v1/members/{principal}` for their principal.
          *
          *     Requires `admin` scope.
          */
@@ -292,6 +292,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a member
+         * @description Makes a principal a member with no credentials (a no-op if it already is one). It re-adds a former member: the deliberate way to bring the same person back before inviting them again. Inviting someone or minting a token for a service principal also adds them.
+         *
+         *     Requires `admin` scope.
+         */
+        post: operations["addMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/members/{principal}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a member
+         * @description Deletes their invite, ends their sessions and revokes every token acting as them or owned by them (with the tokens minted with those), then unassigns their open tickets and releases their leases. Done and cancelled tickets keep the assignee. Revoking tokens never removes anyone; this does. You can't remove yourself or the last admin. Running it again finishes an interrupted removal.
+         *
+         *     Requires `admin` scope.
+         */
+        delete: operations["removeMember"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/oauth/authorize": {
         parameters: {
             query?: never;
@@ -314,6 +358,28 @@ export interface paths {
          *     Requires `read` scope.
          */
         post: operations["decideOAuthRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the workspace's members
+         * @description Everyone who can be assigned: people and service principals, with the email of their invite when they have one. `all=true` adds former members (removed; still named on history).
+         *
+         *     Requires `read` scope.
+         */
+        get: operations["listPeople"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1385,6 +1451,10 @@ export interface components {
             /** @enum {string} */
             scope: "read" | "write" | "admin";
         };
+        MemberRequest: {
+            /** @description who joins: 1-64 of a-z 0-9 - _ . */
+            principal: string;
+        };
         OAuthDecision: {
             /** @description the authorization request's query string, as the approve page received it */
             request: string;
@@ -1410,6 +1480,16 @@ export interface components {
              * @enum {string}
              */
             access: "read" | "write" | "admin";
+        };
+        PeopleResponse: {
+            people: components["schemas"]["Person"][];
+        };
+        Person: {
+            principal: string;
+            /** @description from their invite, when they have one */
+            email?: string;
+            /** @description removed: still named on history, can't be newly assigned */
+            former?: boolean;
         };
         Plan: {
             root: string;
@@ -1451,6 +1531,11 @@ export interface components {
             next_cursor?: string;
             /** @enum {string} */
             match?: "any";
+        };
+        RemoveResult: {
+            removed?: boolean;
+            unassigned?: string[];
+            released?: string[];
         };
         SessionInfo: {
             id: string;
@@ -1637,6 +1722,8 @@ export interface components {
             statuses: components["schemas"]["Status"][];
             labels: components["schemas"]["LabelInfo"][];
             settings: components["schemas"]["SettingsView"];
+            /** @description current members' principals: who can be assigned */
+            members?: string[];
         };
         WriteResult: {
             id: string;
@@ -2065,6 +2152,53 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    addMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    removeMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
+                principal: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoveResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     getOAuthRequest: {
         parameters: {
             query?: {
@@ -2121,6 +2255,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OAuthRedirect"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listPeople: {
+        parameters: {
+            query?: {
+                /** @description include former members */
+                all?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeopleResponse"];
                 };
             };
             default: components["responses"]["Error"];

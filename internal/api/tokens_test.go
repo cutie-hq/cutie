@@ -113,8 +113,8 @@ func TestTokenOwnership(t *testing.T) {
 	}
 }
 
-// Removing a person revokes the tokens they own and leaves everyone
-// else's, and ownerless tokens with the same principal.
+// Removing a person revokes the tokens they own and every token acting as
+// them, ownerless ones included (T-129), and leaves everyone else's.
 func TestRemovingPersonRevokesTheirTokens(t *testing.T) {
 	e := newEnv(t)
 	ann, err := e.svc.Ctl.CreateIdentity(e.ws, "ann@example.com", "ann", model.ScopeWrite)
@@ -133,10 +133,12 @@ func TestRemovingPersonRevokesTheirTokens(t *testing.T) {
 	if r := e.do(e.admin, "DELETE", "/v1/identities/"+ann.ID, nil); r.code != 204 {
 		t.Fatalf("remove ann: %d %s", r.code, r.raw)
 	}
-	if r := e.do(annAgents, "GET", "/v1/me", nil); r.code != 401 {
-		t.Fatalf("ann's owned token after removal: %d", r.code)
+	for _, tok := range []string{annAgents, annSelf} {
+		if r := e.do(tok, "GET", "/v1/me", nil); r.code != 401 {
+			t.Fatalf("ann's token after removal: %d", r.code)
+		}
 	}
-	for _, tok := range []string{annSelf, bobs, e.agent} {
+	for _, tok := range []string{bobs, e.agent} {
 		if r := e.do(tok, "GET", "/v1/me", nil); r.code != 200 {
 			t.Fatalf("unrelated token after removal: %d", r.code)
 		}

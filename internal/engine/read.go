@@ -196,7 +196,7 @@ func (s *State) Board() *Board {
 		Statuses: s.statusList(),
 		Labels:   s.LabelNames(),
 		Settings: s.settingsView(),
-		Members:  s.memberNames(),
+		Members:  s.MemberNames(),
 		Tickets:  make([]BoardRow, 0, s.all.GetCardinality()),
 	}
 	for _, t := range s.tickets {

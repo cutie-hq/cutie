@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"regexp"
@@ -109,5 +110,27 @@ func TestAdminCommands(t *testing.T) {
 	qtIn(t, dir, nil, "", "admin", "token", "rm", "w", tok.Info.ID, "--data", data).ok(t, "token rm")
 	if r := qtIn(t, dir, nil, "", "admin", "token", "ls", "w", "--data", data).ok(t, "token ls"); !strings.Contains(r.out, `"revoked`) {
 		t.Fatalf("token ls after rm: %s", r.out)
+	}
+}
+
+// Admin commands refuse a system.db at another schema rather than open or
+// migrate it.
+func TestAdminRefusesOtherSchema(t *testing.T) {
+	dir := t.TempDir()
+	data := dir + "/data"
+	qtIn(t, dir, nil, "", "admin", "workspace", "add", "w", "--data", data).ok(t, "workspace add")
+	db, err := sql.Open("sqlite3", "file:"+data+"/system.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`PRAGMA user_version = 9999`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	for _, args := range [][]string{{"workspace", "ls"}, {"workspace", "add", "x"}} {
+		r := qtIn(t, dir, nil, "", append(append([]string{"admin"}, args...), "--data", data)...)
+		if r.code == 0 || !strings.Contains(r.err, "is at schema 9999") {
+			t.Fatalf("admin %v: code %d, stderr %s", args, r.code, r.err)
+		}
 	}
 }

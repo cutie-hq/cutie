@@ -12,7 +12,6 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +24,7 @@ import (
 
 	"github.com/brendanstennett/quick-ticket/internal/engine"
 	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/brendanstennett/quick-ticket/internal/sqlmigrate"
 )
 
 //go:embed migrations/*.sql
@@ -140,31 +140,23 @@ func OpenReadOnlyDB(path string) (*DB, error) {
 		return nil, err
 	}
 	w.SetMaxOpenConns(1)
-	var ver int
-	if err := w.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil {
+	if err := sqlmigrate.Check(w, migrationFS(), path); err != nil {
 		w.Close()
-		return nil, fmt.Errorf("open %s: %w", path, err)
-	}
-	if want, err := latestMigration(); err != nil || ver != want {
-		w.Close()
-		return nil, fmt.Errorf("%s is at schema %d, this binary expects %d; open it with the server first", path, ver, want)
+		return nil, err
 	}
 	return &DB{path: path, w: w, fallbackFloor: fallbackFloor}, nil
 }
 
-func latestMigration() (int, error) {
-	entries, err := fs.ReadDir(migrations, "migrations")
+// migrationFS is the embedded migrations, rooted at their directory.
+func migrationFS() fs.FS {
+	sub, err := fs.Sub(migrations, "migrations")
 	if err != nil {
-		return 0, err
+		panic(err)
 	}
-	latest := 0
-	for _, e := range entries {
-		if n, err := strconv.Atoi(strings.SplitN(e.Name(), "_", 2)[0]); err == nil {
-			latest = max(latest, n)
-		}
-	}
-	return latest, nil
+	return sub
 }
+
+func latestMigration() (int, error) { return sqlmigrate.Latest(migrationFS()) }
 
 // Close is idempotent: a reload may close a DB that already failed.
 func (db *DB) Close() error {
@@ -193,49 +185,11 @@ func (db *DB) close() error {
 }
 
 func (db *DB) migrate() error {
-	var ver int
-	if err := db.w.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil {
-		return err
-	}
-	// A newer binary wrote this database: running on a schema we don't know
-	// could corrupt it, so refuse rather than skip the migrations.
-	if latest, err := latestMigration(); err != nil {
-		return err
-	} else if ver > latest {
-		return fmt.Errorf("%s is at schema %d, newer than this qt (schema %d): upgrade qt", db.path, ver, latest)
-	}
-	entries, err := fs.ReadDir(migrations, "migrations")
+	from, err := sqlmigrate.Up(db.w, migrationFS(), db.path)
 	if err != nil {
 		return err
 	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
-	fresh := ver == 0
-	for _, e := range entries {
-		num, err := strconv.Atoi(strings.SplitN(e.Name(), "_", 2)[0])
-		if err != nil || num <= ver {
-			continue
-		}
-		body, err := migrations.ReadFile("migrations/" + e.Name())
-		if err != nil {
-			return err
-		}
-		tx, err := db.w.Begin()
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(string(body)); err != nil {
-			tx.Rollback()
-			return fmt.Errorf("migration %s: %w", e.Name(), err)
-		}
-		if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, num)); err != nil {
-			tx.Rollback()
-			return err
-		}
-		if err := tx.Commit(); err != nil {
-			return err
-		}
-	}
-	if fresh {
+	if from == 0 {
 		return db.seed()
 	}
 	return nil

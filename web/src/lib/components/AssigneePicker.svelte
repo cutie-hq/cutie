@@ -26,6 +26,7 @@
 			class="inline-flex h-8 w-48 items-center gap-1 rounded-md border border-transparent px-2 text-left hover:border-hairline focus:border-signal focus:outline-none"
 		>
 			<span class="truncate" class:text-muted-ink={!value}>{value ? board.nameOf(value) : 'Unassigned'}</span>
+			{#if value && board.nameOf(value) !== value}<span class="shrink-0 text-[11.5px] text-muted-ink">{value}</span>{/if}
 			<ChevronDown class="ml-auto size-3 shrink-0 text-muted-ink" />
 		</Popover.Trigger>
 		<Popover.Content class="w-60 p-0" align="start">
@@ -52,5 +53,7 @@
 		</Popover.Content>
 	</Popover.Root>
 {:else}
-	<span id="assignee" class="inline-flex h-8 items-center px-2" class:text-muted-ink={!value}>{value ? board.nameOf(value) : 'Unassigned'}</span>
+	<span id="assignee" class="inline-flex h-8 items-center gap-1 px-2" class:text-muted-ink={!value}
+		>{value ? board.nameOf(value) : 'Unassigned'}{#if value && board.nameOf(value) !== value}<span class="text-[11.5px] text-muted-ink">{value}</span>{/if}</span
+	>
 {/if}

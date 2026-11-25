@@ -111,7 +111,8 @@
 					{#each board.assignees as a (a)}
 						<Command.Item value="{a} {board.nameOf(a)}" onSelect={() => (board.assigneeFilter = a)}>
 							<Check class="size-3.5 {board.assigneeFilter === a ? '' : 'invisible'}" />
-							<span class:text-signal={board.isAgent(a)}>{board.nameOf(a)}</span>
+							<span class="truncate" class:text-signal={board.isAgent(a)}>{board.nameOf(a)}</span>
+							{#if board.nameOf(a) !== a}<span class="ml-auto truncate text-[11.5px] text-muted-ink">{a}</span>{/if}
 						</Command.Item>
 					{/each}
 				</Command.List>

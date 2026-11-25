@@ -101,7 +101,7 @@
 					{/each}
 					{#if chips.length > (t.parent ? 1 : 2)}<span class="tnum">+{chips.length - (t.parent ? 1 : 2)}</span>{/if}
 					{#if t.assignee}
-						<span class="ml-auto shrink-0 truncate pl-1">{board.nameOf(t.assignee)}</span>
+						<span class="ml-auto shrink-0 truncate pl-1" title={t.assignee}>{board.nameOf(t.assignee)}</span>
 					{/if}
 				</div>
 			{/if}

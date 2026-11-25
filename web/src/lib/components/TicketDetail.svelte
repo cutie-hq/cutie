@@ -487,7 +487,9 @@
 			{#if t.reporter}
 				<div class={field}>
 					<span class={key}>Reporter</span>
-					<span class="inline-flex h-8 items-center px-2" title={t.reporter}>{board.nameOf(t.reporter)}</span>
+					<span class="inline-flex h-8 items-center gap-1 px-2"
+						>{board.nameOf(t.reporter)}{#if board.nameOf(t.reporter) !== t.reporter}<span class="text-[11.5px] text-muted-ink">{t.reporter}</span>{/if}</span
+					>
 				</div>
 			{/if}
 

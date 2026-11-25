@@ -180,7 +180,7 @@ type peopleQuery struct {
 }
 
 type memberReq struct {
-	Principal string `json:"principal" jsonschema:"who joins: 1-64 of a-z 0-9 - _ ., not me or -"`
+	Principal string `json:"principal" jsonschema:"who joins: 1-64 of a-z 0-9 - _ ., not me, - or system"`
 }
 
 // People lists the workspace's members (with all, former ones too).

@@ -555,7 +555,7 @@ type identitiesResp struct {
 
 type identityReq struct {
 	Email     string `json:"email" jsonschema:"the address the provider vouches for"`
-	Principal string `json:"principal" jsonschema:"who they act as here: 1-64 of a-z 0-9 - _ ., not me or -"`
+	Principal string `json:"principal" jsonschema:"who they act as here: 1-64 of a-z 0-9 - _ ., not me, - or system"`
 	Scope     string `json:"scope" enum:"read,write,admin"`
 }
 

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/brendanstennett/quick-ticket/internal/api"
+	"github.com/brendanstennett/quick-ticket/internal/control"
 	"github.com/brendanstennett/quick-ticket/internal/engine"
 	"github.com/brendanstennett/quick-ticket/internal/model"
 	"github.com/brendanstennett/quick-ticket/internal/store"
@@ -438,5 +439,30 @@ func TestMembersLocalBackfill(t *testing.T) {
 	e := newLocalEnvAt(t, db)
 	if got := e.people(false); got != "brendan impl-1" {
 		t.Fatalf("backfilled members = %q", got)
+	}
+}
+
+// "system" is the server's own actor (lease expiry, the membership sync),
+// so no token, invite or member may take that name.
+func TestMembersSystemReserved(t *testing.T) {
+	if err := control.ValidPrincipal(engine.SystemActor.Name); err == nil {
+		t.Fatalf("ValidPrincipal accepts the system actor's name %q", engine.SystemActor.Name)
+	}
+	e := newEnv(t)
+	for _, c := range []struct {
+		path string
+		body map[string]string
+	}{
+		{"/v1/tokens", map[string]string{"principal": "system", "scope": "write"}},
+		{"/v1/identities", map[string]string{"email": "s@example.com", "principal": "system", "scope": "write"}},
+		{"/v1/members", map[string]string{"principal": "system"}},
+	} {
+		r := e.do(e.admin, "POST", c.path, c.body)
+		if r.code != 400 || !strings.Contains(r.raw, `"code":"invalid"`) || !strings.Contains(r.raw, `"hint":"pick another name"`) {
+			t.Fatalf("POST %s as system: %d %s", c.path, r.code, r.raw)
+		}
+	}
+	if got := e.people(false); strings.Contains(got, "system") {
+		t.Fatalf("system became a member: %q", got)
 	}
 }

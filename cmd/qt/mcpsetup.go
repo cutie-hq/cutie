@@ -48,7 +48,7 @@ Entries with other names are never touched.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if asFlag != "" {
 				if err := control.ValidPrincipal(asFlag); err != nil {
-					return fmt.Errorf("--as %q: use 1-64 of a-z 0-9 - _ ., not me or -", asFlag)
+					return fmt.Errorf("--as %q: use 1-64 of a-z 0-9 - _ ., not me, - or system", asFlag)
 				}
 			}
 			env := map[string]string{}

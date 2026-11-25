@@ -1793,7 +1793,12 @@ member (it has a token), and is assignable.
   so `qt ls --assignee me` / `--reporter me` read from the server.
   So `me` and `-` are refused as principal names (tokens, invites,
   member add, `--as`): nobody could be assigned a principal spelled
-  that way.
+  that way. `system` is refused the same way (T-132): it is the
+  server's own actor (`engine.SystemActor`: lease expiry, the load-time
+  membership sync), and history must tell the server from a person or
+  bot. The check is `control.ValidPrincipal`, `invalid` with a hint.
+  Existing data isn't rewritten: a `system` token, invite or member
+  made before this keeps working.
 - **Assignees must be current members** (decided: an easy typo
   otherwise).
   - Checked in the writer under the `Tenant` lock against the engine's

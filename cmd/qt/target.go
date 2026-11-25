@@ -109,7 +109,7 @@ func localTarget(db, via string) (*target, error) {
 		as = fallbackActor()
 	}
 	if err := control.ValidPrincipal(as); err != nil {
-		return nil, fmt.Errorf("actor %q (--as, QT_AS or $USER): use 1-64 of a-z 0-9 - _ ., not me or -", as)
+		return nil, fmt.Errorf("actor %q (--as, QT_AS or $USER): use 1-64 of a-z 0-9 - _ ., not me, - or system", as)
 	}
 	db, err := canonDB(db)
 	if err != nil {

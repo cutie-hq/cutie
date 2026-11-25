@@ -329,13 +329,13 @@ func projectsText(w io.Writer, r *struct {
 func peopleText(w io.Writer, r *struct {
 	People []api.Person `json:"people"`
 }) {
-	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', tabwriter.DiscardEmptyColumns)
 	for _, p := range r.People {
-		fmt.Fprintf(tw, "%s\t%s", p.Principal, p.Email)
+		line := p.Principal + "\t" + p.Email
 		if p.Former {
-			fmt.Fprint(tw, "\t(former)")
+			line += "\t(former)"
 		}
-		fmt.Fprintln(tw)
+		fmt.Fprintln(tw, strings.TrimRight(line, "\t"))
 	}
 	tw.Flush()
 	if len(r.People) == 0 {

@@ -24,6 +24,26 @@ type Identity struct {
 // ErrNotInvited: the provider vouched for someone no invite matches.
 var ErrNotInvited = errors.New("not invited")
 
+// CheckInvite reports whether email can be invited: it has an email's
+// shape and isn't invited already (an email is in one workspace). The
+// invite handler runs it before the member event, so a refused invite adds
+// nobody.
+func (c *Control) CheckInvite(email string) error {
+	email, err := normEmail(email)
+	if err != nil {
+		return err
+	}
+	var one int
+	err = c.db.QueryRow(`SELECT 1 FROM identities WHERE email = ?`, email).Scan(&one)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err == nil:
+		return model.Invalid("%s is already invited", email)
+	}
+	return err
+}
+
 // normEmail checks and lowercases an email. Only the shape is checked: the
 // provider vouches for the address at sign-in.
 func normEmail(s string) (string, error) {
@@ -91,43 +111,95 @@ func (c *Control) Identities(workspaceID string) ([]Identity, error) {
 	return out, rows.Err()
 }
 
-// DeleteIdentity removes a person: their invite, their sessions, and the
-// tokens they own and those minted with them (revoked, so the list keeps
-// them). Tokens without an owner are left alone even when they share the
-// principal.
-func (c *Control) DeleteIdentity(workspaceID, id string) error {
+// IdentityPrincipal is the principal invite id acts as.
+func (c *Control) IdentityPrincipal(workspaceID, id string) (string, error) {
+	var principal string
+	err := c.db.QueryRow(`SELECT principal FROM identities WHERE id = ? AND workspace_id = ?`, id, workspaceID).Scan(&principal)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", model.NotFound("no identity %q", id)
+	}
+	return principal, err
+}
+
+// RemoveMember takes away every credential that acts as principal in the
+// workspace, in one transaction: their invite, their sessions, every token
+// with that principal (owned or not) and every token they own, plus the
+// tokens minted with any of those. Revoked tokens stay listed. It is the
+// control-DB half of removing a member, run before the member.removed
+// event, so an interruption leaves a member without credentials (T-129).
+// Revoking a token someone owns also revokes service tokens they minted
+// for another principal; that principal stays a member. changed reports
+// whether anything was deleted or revoked.
+func (c *Control) RemoveMember(workspaceID, principal string) (changed bool, err error) {
 	tx, err := c.db.Begin()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback()
-	var principal string
-	err = tx.QueryRow(`SELECT principal FROM identities WHERE id = ? AND workspace_id = ?`, id, workspaceID).Scan(&principal)
-	if errors.Is(err, sql.ErrNoRows) {
-		return model.NotFound("no identity %q", id)
-	}
-	if err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`DELETE FROM sessions WHERE identity_id = ?`, id); err != nil {
-		return err
-	}
 	now := time.Now().UnixNano()
-	if _, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE workspace_id = ? AND owner = ? AND revoked_at IS NULL`,
-		now, workspaceID, principal); err != nil {
-		return err
+	var n int64
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`DELETE FROM sessions WHERE workspace_id = ? AND (principal = ? OR identity_id IN (SELECT id FROM identities WHERE workspace_id = ? AND principal = ?))`,
+			[]any{workspaceID, principal, workspaceID, principal}},
+		{`UPDATE tokens SET revoked_at = ? WHERE workspace_id = ? AND (principal = ? OR owner = ?) AND revoked_at IS NULL`,
+			[]any{now, workspaceID, principal, principal}},
+		{`DELETE FROM identities WHERE workspace_id = ? AND principal = ?`, []any{workspaceID, principal}},
+	} {
+		res, err := tx.Exec(q.sql, q.args...)
+		if err != nil {
+			return false, err
+		}
+		k, _ := res.RowsAffected()
+		n += k
 	}
 	if err := revokeMinted(tx, now); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`DELETE FROM identities WHERE id = ?`, id); err != nil {
-		return err
+		return false, err
 	}
 	if err := tx.Commit(); err != nil {
-		return err
+		return false, err
 	}
 	c.clearCache()
-	return nil
+	return n > 0, nil
+}
+
+// CredentialedPrincipals lists the principals that hold an invite or an
+// unrevoked token in the workspace, sorted. The load-time membership sync
+// adds any of them who isn't a current member.
+func (c *Control) CredentialedPrincipals(workspaceID string) ([]string, error) {
+	return c.principals(`SELECT principal FROM identities WHERE workspace_id = ?1
+		UNION SELECT principal FROM tokens WHERE workspace_id = ?1 AND revoked_at IS NULL ORDER BY 1`, workspaceID)
+}
+
+// AdminPrincipals lists the principals with an admin credential in the
+// workspace (an invite or an unrevoked token), sorted. With except, it is
+// the admins left after removing that member: their invite, tokens acting
+// as them and tokens they own don't count. (Tokens minted with those are
+// revoked too; that rare chain is not followed.)
+func (c *Control) AdminPrincipals(workspaceID, except string) ([]string, error) {
+	return c.principals(`SELECT principal FROM identities WHERE workspace_id = ?1 AND scope = ?2 AND principal <> ?3
+		UNION SELECT principal FROM tokens WHERE workspace_id = ?1 AND scope = ?2 AND revoked_at IS NULL
+		  AND principal <> ?3 AND (owner IS NULL OR owner <> ?3) ORDER BY 1`,
+		workspaceID, model.ScopeAdmin, except)
+}
+
+func (c *Control) principals(q string, args ...any) ([]string, error) {
+	rows, err := c.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 // ResolveIdentity maps a verified sign-in to its identity. A bound

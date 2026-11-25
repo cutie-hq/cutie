@@ -39,6 +39,7 @@ type Registry struct {
 	observer engine.Observer
 	log      *slog.Logger
 	idle     time.Duration
+	onLoad   func(ctx context.Context, h *Handle) error
 
 	mu      sync.Mutex
 	entries map[string]*entry
@@ -55,6 +56,11 @@ type Options struct {
 	// <data>/tenants/<id>.db; "" means no such workspace. A local daemon uses
 	// it to serve one local board (.qt/db) and nothing else.
 	Path func(id string) string
+	// OnLoad runs once each time a workspace is opened (first use, or a
+	// reload after a poisoned commit), before the handle is handed out.
+	// The membership sync uses it (T-129). An error is logged; the
+	// workspace still opens.
+	OnLoad func(ctx context.Context, h *Handle) error
 }
 
 func NewRegistry(dataDir string, o Options) (*Registry, error) {
@@ -64,7 +70,7 @@ func NewRegistry(dataDir string, o Options) (*Registry, error) {
 			return nil, err
 		}
 	}
-	r := &Registry{dir: dir, path: o.Path, sync: o.Sync, observer: o.Observer, log: o.Logger, idle: o.IdleTTL,
+	r := &Registry{dir: dir, path: o.Path, sync: o.Sync, observer: o.Observer, log: o.Logger, idle: o.IdleTTL, onLoad: o.OnLoad,
 		entries: map[string]*entry{}, stop: make(chan struct{}), done: make(chan struct{})}
 	if r.log == nil {
 		r.log = slog.Default()
@@ -168,7 +174,16 @@ func (r *Registry) open(id string, hub *watch.Hub) (*Handle, error) {
 	}
 	t := engine.Open(id, engine.NewState(snap), db, engine.Options{Publisher: hub, Observer: r.observer, Idem: idem})
 	r.log.Info("workspace opened", "workspace", id, "tickets", len(snap.Tickets), "seq", snap.LastSeq, "took", time.Since(start))
-	return &Handle{ID: id, Tenant: t, DB: db, Hub: hub}, nil
+	h := &Handle{ID: id, Tenant: t, DB: db, Hub: hub}
+	if r.onLoad != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		err := r.onLoad(ctx, h)
+		cancel()
+		if err != nil {
+			r.log.Error("workspace load hook failed", "workspace", id, "err", err)
+		}
+	}
+	return h, nil
 }
 
 func (r *Registry) evictLoop() {

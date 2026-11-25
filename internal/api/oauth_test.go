@@ -347,7 +347,7 @@ func TestOAuthWithOIDC(t *testing.T) {
 		t.Fatalf("token: %s", tr.raw)
 	}
 	// No token stands behind an OIDC session; removing the person revokes it.
-	if err := ctl.DeleteIdentity(e.ws, id.ID); err != nil {
+	if _, err := ctl.RemoveMember(e.ws, id.Principal); err != nil {
 		t.Fatal(err)
 	}
 	if m := e.do(tok, "POST", "/mcp", "{}"); m.code != 401 {

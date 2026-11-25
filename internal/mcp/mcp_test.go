@@ -661,6 +661,7 @@ func TestMCPSmoke(t *testing.T) {
 	want("ticket_history", call("ticket_history", map[string]any{"id": "T-1"}), `lease`)
 	want("workspace_stats", call("workspace_stats", map[string]any{}), `"ready"`)
 	want("describe_workspace", call("describe_workspace", map[string]any{}), `"ready_status":"todo"`)
+	want("describe_workspace members", call("describe_workspace", map[string]any{}), `"members":["agent-7"`)
 	want("list_labels", call("list_labels", map[string]any{}), `"area:smoke"`)
 	want("get_skills", call("get_skills", map[string]any{"names": []string{"quick-ticket"}}), `"quick-ticket"`)
 	want("wait_for_changes", call("wait_for_changes", map[string]any{"since": start.Cursor, "wait_seconds": 1}), `"ticket.created"`)

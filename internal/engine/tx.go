@@ -25,6 +25,7 @@ type Tx struct {
 	dirtyT   map[uint32]struct{}
 	dirtyL   map[uint32]struct{}
 	dirtyP   map[uint16]struct{} // projects created, changed or deleted
+	dirtyM   map[string]struct{} // members added or removed
 	labels   []uint32            // newly interned label ids
 	statuses bool
 	settings bool
@@ -177,6 +178,9 @@ func (tx *Tx) mergeInto(b *Batch) {
 	}
 	for id := range tx.dirtyP {
 		b.dirtyP[id] = struct{}{}
+	}
+	for p := range tx.dirtyM {
+		b.dirtyM[p] = struct{}{}
 	}
 	b.newLabels = append(b.newLabels, tx.labels...)
 	b.Statuses = b.Statuses || tx.statuses

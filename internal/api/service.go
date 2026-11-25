@@ -35,7 +35,8 @@ func (s *Service) handle(ctx context.Context, a model.Actor, need model.Scope) (
 	return s.Reg.Get(ctx, a.Workspace)
 }
 
-// Write runs fn as a durable command with optional idempotency key. A
+// Write runs fn as a durable command with optional idempotency key, as a
+// member's write (see gate: a first write joins the workspace). A
 // delete that orphaned stored objects (an attachment's, a ticket's
 // attachments') has them deleted here, once it has committed.
 func (s *Service) Write(ctx context.Context, a model.Actor, need model.Scope, idem string, fn func(tx *engine.Tx) (any, error)) (engine.Result, error) {
@@ -43,7 +44,7 @@ func (s *Service) Write(ctx context.Context, a model.Actor, need model.Scope, id
 	if err != nil {
 		return engine.Result{}, err
 	}
-	res, err := h.Tenant.Do(ctx, a, idem, fn)
+	res, err := h.Tenant.Do(ctx, a, idem, s.gate(a, fn))
 	if d, ok := res.Value.(*engine.DeleteResult); ok && err == nil && len(d.Objects) > 0 {
 		s.deleteObjects(ctx, a.Workspace, d.Objects)
 	}
@@ -366,11 +367,12 @@ type Vocabulary struct {
 	Statuses []model.Status       `json:"statuses"`
 	Labels   []engine.LabelInfo   `json:"labels"`
 	Settings engine.SettingsView  `json:"settings"`
+	Members  []string             `json:"members,omitempty" jsonschema:"current members' principals: who can be assigned"`
 }
 
 func (s *Service) Vocabulary(ctx context.Context, a model.Actor) (*Vocabulary, error) {
 	v, err := s.Read(ctx, a, func(st *engine.State) (any, error) {
-		return &Vocabulary{Projects: st.Projects(), Statuses: st.Statuses(), Labels: st.Labels(), Settings: st.Settings()}, nil
+		return &Vocabulary{Projects: st.Projects(), Statuses: st.Statuses(), Labels: st.Labels(), Settings: st.Settings(), Members: st.MemberNames()}, nil
 	})
 	if err != nil {
 		return nil, err

@@ -19,7 +19,9 @@ import (
 	"github.com/brendanstennett/quick-ticket/internal/tenant"
 )
 
-// newServer is a workspace with project T (seq 1) and a write token.
+// newServer is a workspace with project T and member agent-1 (seq 3: root
+// joins on its first write, then project.created and member.added) and a
+// write token for agent-1.
 func newServer(t *testing.T) (*httptest.Server, *client.Client) {
 	t.Helper()
 	dir := t.TempDir()
@@ -36,6 +38,7 @@ func newServer(t *testing.T) (*httptest.Server, *client.Client) {
 	svc := &api.Service{Ctl: ctl, Reg: reg}
 	a := model.Actor{Workspace: w.ID, Name: "root", Scope: model.ScopeAdmin}
 	if _, err := svc.Write(context.Background(), a, model.ScopeAdmin, "", func(tx *engine.Tx) (any, error) {
+		tx.AddMember("agent-1")
 		return tx.CreateProject(&engine.ProjectInput{Prefix: "T", Name: "T"})
 	}); err != nil {
 		t.Fatal(err)
@@ -59,7 +62,7 @@ func TestFollowReconnects(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		cur, known, err := c.Follow(ctx, url.Values{"since": {"1"}}, func(e client.Event) error {
+		cur, known, err := c.Follow(ctx, url.Values{"since": {"3"}}, func(e client.Event) error {
 			got <- e.Seq
 			return nil
 		})
@@ -79,17 +82,17 @@ func TestFollowReconnects(t *testing.T) {
 	if _, err := c.Create(ctx, map[string]any{"title": "a"}); err != nil {
 		t.Fatal(err)
 	}
-	next(2)
+	next(4)
 	srv.CloseClientConnections()
 	// A fresh client: c's pooled connection may be one that was just closed.
 	if _, err := client.New(c.BaseURL, c.Token).Create(ctx, map[string]any{"title": "b"}); err != nil {
 		t.Fatal(err)
 	}
-	next(3)
+	next(5)
 	cancel()
 	r := <-done
-	if r.err != nil || !r.known || r.cursor != 3 {
-		t.Fatalf("Follow returned %+v, want cursor 3", r)
+	if r.err != nil || !r.known || r.cursor != 5 {
+		t.Fatalf("Follow returned %+v, want cursor 5", r)
 	}
 	select {
 	case s := <-got:

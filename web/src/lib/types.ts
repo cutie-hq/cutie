@@ -48,6 +48,8 @@ export interface Change {
 	statuses?: Status[];
 	/** project.*: the workspace's projects after the change. */
 	projects?: Project[];
+	/** member.*: the workspace's current members' principals after the change. */
+	members?: string[];
 	/** settings.updated: the workspace's ready status changed. */
 	readyStatusId?: number;
 	labels?: Label[];
@@ -68,6 +70,8 @@ export interface Snapshot {
 	projects: Project[];
 	statuses: Status[];
 	labels: Label[];
+	/** Current members' principals, sorted: who can be assigned. */
+	members: string[];
 	tickets: Ticket[];
 	/** The workspace's ready status (by id, which survives a rename): where claim_next takes work from. */
 	readyStatusId: number;

@@ -129,7 +129,7 @@ func newRoot() *cobra.Command {
 		transitionCmd("done", "Complete a ticket; prints what it unblocked"),
 		releaseCmd(), heartbeatCmd(), planCmd(), historyCmd(), batchCmd(), watchCmd(), rmCmd())
 	add(grpParts, commentCmd(), attachmentCmd())
-	add(grpWorkspace, projectCmd(), labelCmd(), statusCmd(), workspaceCmd())
+	add(grpWorkspace, projectCmd(), labelCmd(), statusCmd(), memberCmd(), workspaceCmd())
 	add(grpSetup, initCmd(), authCmd(), configCmd(), skillCmd(), syncCmd(), mcpCmd())
 	add(grpServer, serverCmds()...)
 	root.SetHelpCommandGroupID(grpSetup)
@@ -210,6 +210,34 @@ func projectCmd() *cobra.Command {
 		&cobra.Command{Use: "add <PREFIX> <name>", Short: "Create a project (admin): its prefix starts every ticket id, e.g. AUTH-12",
 			Args: cobra.ExactArgs(2), RunE: func(_ *cobra.Command, a []string) error {
 				return call(server(), "POST", "/v1/projects", map[string]string{"prefix": a[0], "name": a[1]}, as(projectCreatedText))
+			}})
+}
+
+func memberCmd() *cobra.Command {
+	var all bool
+	ls := &cobra.Command{Use: "ls", Short: "List members: who can be assigned (--all adds former members)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			path := "/v1/people"
+			if all {
+				path += "?all=true"
+			}
+			return call(server(), "GET", path, nil, as(peopleText))
+		}}
+	ls.Flags().BoolVar(&all, "all", false, "include former members")
+	return group(&cobra.Command{Use: "member", Short: "List, add and remove workspace members", SuggestFor: []string{"people", "members"}},
+		ls,
+		&cobra.Command{Use: "add <principal>", Short: "Add a member (admin), or re-add a former one; no credentials are made",
+			Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+				return call(server(), "POST", "/v1/members", map[string]string{"principal": a[0]}, func(json.RawMessage) error {
+					fmt.Printf("%s is a member\n", a[0])
+					return nil
+				})
+			}},
+		&cobra.Command{Use: "rm <principal>", Short: "Remove a member (admin): revokes their credentials, unassigns their open tickets, releases their leases",
+			Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+				return call(server(), "DELETE", "/v1/members/"+url.PathEscape(a[0]), nil, as(func(w io.Writer, r *engine.RemoveResult) {
+					memberRemovedText(w, a[0], r)
+				}))
 			}})
 }
 

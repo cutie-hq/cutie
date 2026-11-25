@@ -193,6 +193,15 @@ func (c *Control) CreateToken(workspaceID, principal string, scope model.Scope) 
 // MaxTokenName bounds a token's label.
 const MaxTokenName = 64
 
+// CheckTokenName reports whether name fits a token's label. The mint
+// handler runs it before a service principal's member event.
+func CheckTokenName(name string) error {
+	if len(strings.TrimSpace(name)) > MaxTokenName {
+		return model.Invalid("token name must be at most %d bytes", MaxTokenName)
+	}
+	return nil
+}
+
 // MintToken mints a token owned by owner (a principal; "" for none) with
 // an optional label. with is the raw credential the request came with (a
 // token or a session id; "" for none). When a token stands behind it,
@@ -203,10 +212,10 @@ func (c *Control) MintToken(workspaceID, principal string, scope model.Scope, ow
 	if err := ValidName(principal); err != nil {
 		return "", nil, err
 	}
-	name = strings.TrimSpace(name)
-	if len(name) > MaxTokenName {
-		return "", nil, model.Invalid("token name must be at most %d bytes", MaxTokenName)
+	if err := CheckTokenName(name); err != nil {
+		return "", nil, err
 	}
+	name = strings.TrimSpace(name)
 	if scope < model.ScopeRead || scope > model.ScopeAdmin {
 		return "", nil, model.Invalid("invalid scope")
 	}

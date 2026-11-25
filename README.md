@@ -370,6 +370,25 @@ see everyone's, revoke any, and can mint a service token that acts as
 another principal (`ci-bot`). Admins also get **People** (who may sign in)
 and **Sessions** (end another browser's session; it is signed out at once).
 
+**Members.** A workspace's members are the principals that can be
+assigned: everyone invited, every service principal an admin mints a token
+for, and anyone whose token writes. Membership lives in the workspace's
+event log (`member.added` / `member.removed`) and ends only on removal:
+revoking tokens, even someone's last, removes nobody.
+
+```sh
+qt member ls [--all]       # GET /v1/people: members (--all: former ones too)
+qt member add ci-bot       # admin, POST /v1/members: a member with no credentials (or re-add a former one)
+qt member rm ci-bot        # admin, DELETE /v1/members/ci-bot
+```
+
+Removing a member revokes their invite, sessions and every token acting as
+them or minted by them, then unassigns their open tickets and releases
+their leases. You can't remove yourself or the last admin. A removed
+principal's name isn't reused by a new invite; `qt member add` brings the
+same person back first. On a local board, whoever writes first joins, and
+`qt member add` names a teammate who hasn't acted yet.
+
 ### Sign in with an identity provider (OIDC)
 
 Give `qt serve` an OpenID Connect provider and people sign in with it
@@ -394,7 +413,8 @@ bin/qt serve --oidc-issuer https://gitlab.example.com --oidc-client-id <applicat
   links their provider account; later sign-ins match that account even if
   their email changes. Anyone not invited gets a "not invited" page and no
   account. An email can be in one workspace. Removing a person signs them
-  out everywhere and revokes the tokens they minted.
+  out everywhere and revokes every token that acts as them or that they
+  minted (see Members below).
 - **The first admin** signs in with an admin token (`qt admin`), invites
   themselves, and signs in again through the provider.
 - The provider is contacted on the first sign-in, not at startup, so qt

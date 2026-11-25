@@ -41,6 +41,9 @@ type Snapshot struct {
 	// never reused.
 	Attachments      map[uint32][]model.Attachment `json:",omitempty"`
 	NextAttachmentID uint64
+	// Members are everyone who has joined the workspace, sorted by
+	// principal; Current is false for former members.
+	Members []Member `json:",omitempty"`
 }
 
 // MarshalJSON is the form `qt admin verify` and the store tests compare a
@@ -119,6 +122,10 @@ type State struct {
 	attach     map[uint32][]model.Attachment
 	nextAttach uint64
 
+	// members maps a principal to whether it is a current (true) or
+	// former (false) member; absent = never a member.
+	members map[string]bool
+
 	all        *roaring.Bitmap
 	byStatus   map[uint16]*roaring.Bitmap
 	byCat      [4]*roaring.Bitmap
@@ -175,6 +182,10 @@ func NewState(snap *Snapshot) *State {
 		labelsByKey: map[string][]uint32{},
 
 		projectByPrefix: map[string]uint16{},
+		members:         make(map[string]bool, len(snap.Members)),
+	}
+	for _, m := range snap.Members {
+		s.members[m.Principal] = m.Current
 	}
 	for i := range snap.Projects {
 		p := snap.Projects[i]

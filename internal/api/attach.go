@@ -111,13 +111,13 @@ func (s *Service) Upload(ctx context.Context, a model.Actor, id, name, ctype str
 		return engine.Result{}, err
 	}
 	in := engine.AttachInput{Name: name, ContentType: ctype, Size: info.Size, SHA256: info.SHA256, Object: info.Object}
-	res, err := h.Tenant.Do(ctx, a, idem, func(tx *engine.Tx) (any, error) {
+	res, err := h.Tenant.Do(ctx, a, idem, s.gate(a, func(tx *engine.Tx) (any, error) {
 		n, err := tx.Resolve(id)
 		if err != nil {
 			return nil, err
 		}
 		return tx.Attach(n, in)
-	})
+	}))
 	// The object is certainly unreferenced when the key replayed an earlier
 	// upload (a repeated signed URL) or the command refused it (a
 	// *model.Error, rolled back: the per-ticket cap, a deleted ticket). A

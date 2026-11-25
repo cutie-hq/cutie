@@ -198,6 +198,11 @@ const (
 	EvProjectCreated    = "project.created"
 	EvProjectUpdated    = "project.updated"
 	EvProjectDeleted    = "project.deleted"
+	// EvMemberAdded / EvMemberRemoved record workspace membership. The
+	// payload is the principal only: email, name and scope stay in the
+	// control DB (T-129).
+	EvMemberAdded   = "member.added"
+	EvMemberRemoved = "member.removed"
 )
 
 // EventTypes lists every event type (documented as the Event.type enum).
@@ -206,6 +211,7 @@ var EventTypes = []string{
 	EvLeaseAcquired, EvLeaseRenewed, EvLeaseReleased, EvLeaseExpired,
 	EvCommentAdded, EvCommentDeleted, EvAttachmentAdded, EvAttachmentRemoved, EvStatusesSet, EvLabelsCreated, EvSettingsUpdated,
 	EvProjectCreated, EvProjectUpdated, EvProjectDeleted,
+	EvMemberAdded, EvMemberRemoved,
 }
 
 // Scope is a token's permission level within its workspace.

@@ -1189,6 +1189,17 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// A service principal joins before its first credential exists (an
+	// admin minting for a former member re-adds them, deliberately). The
+	// name is checked first, so a refused mint adds nobody.
+	if principal != a.Name {
+		if err := control.CheckTokenName(in.Name); err != nil {
+			return err
+		}
+		if err := s.Svc.join(r.Context(), a, principal, true); err != nil {
+			return err
+		}
+	}
 	raw, info, err := ctl.MintToken(a.Workspace, principal, sc, a.Name, in.Name, credential(r))
 	if err != nil {
 		return err
@@ -1247,6 +1258,14 @@ func (s *Server) createIdentity(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if err := ctl.CheckInvite(in.Email); err != nil {
+		return err
+	}
+	// Event first: the invitee is a member before their invite exists. A
+	// former member's principal is refused (re-add them explicitly first).
+	if err := s.Svc.join(r.Context(), actor(r), in.Principal, false); err != nil {
+		return err
+	}
 	id, err := ctl.CreateIdentity(actor(r).Workspace, in.Email, in.Principal, sc)
 	if err != nil {
 		return err
@@ -1263,7 +1282,11 @@ func (s *Server) deleteIdentity(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := ctl.DeleteIdentity(actor(r).Workspace, r.PathValue("id")); err != nil {
+	principal, err := ctl.IdentityPrincipal(actor(r).Workspace, r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	if _, err := s.Svc.RemoveMember(r.Context(), actor(r), principal); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

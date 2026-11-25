@@ -56,7 +56,8 @@ func newBareEnv(t testing.TB) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg, err := tenant.NewRegistry(dir, tenant.Options{})
+	svc := &api.Service{Ctl: ctl}
+	reg, err := tenant.NewRegistry(dir, tenant.Options{OnLoad: svc.ReconcileMembers})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +73,8 @@ func newBareEnv(t testing.TB) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.svc = &api.Service{Ctl: ctl, Reg: reg, Blobs: blobs}
+	svc.Reg, svc.Blobs = reg, blobs
+	e.svc = svc
 	s := &api.Server{Svc: e.svc}
 	e.srv = httptest.NewServer(s.Handler())
 	t.Cleanup(func() { e.srv.Close(); reg.Close(); ctl.Close() })
@@ -306,7 +308,7 @@ func TestSSEWatch(t *testing.T) {
 	e := newEnv(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "GET", e.srv.URL+"/v1/watch?since=1", nil) // past project.created
+	req, _ := http.NewRequestWithContext(ctx, "GET", e.srv.URL+"/v1/watch?since="+itoa(e.cursor()), nil) // past the setup
 	req.Header.Set("Authorization", "Bearer "+e.agent)
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -380,23 +382,34 @@ func TestChangesExcludeActors(t *testing.T) {
 
 func itoa(i int) string { b, _ := json.Marshal(i); return string(b) }
 
+// cursor is the workspace's current event seq.
+func (e *env) cursor() int {
+	e.t.Helper()
+	r := e.do(e.read, "GET", "/v1/stats", nil)
+	if r.code != 200 {
+		e.t.Fatalf("stats: %d %s", r.code, r.raw)
+	}
+	return int(r.body["cursor"].(float64))
+}
+
 // A cursor that is not part of the server's history (restored from a
 // backup) is rejected with 410 cursor_reset instead of silently skipping
 // or misapplying events.
 func TestChangesCursorReset(t *testing.T) {
 	e := newEnv(t)
+	base := e.cursor() // the setup: members joining, project.created
 	for i := 0; i < 3; i++ {
 		if r := e.do(e.agent, "POST", "/v1/tickets", map[string]any{"title": "t" + itoa(i)}); r.code != 201 {
 			t.Fatal(r.raw)
 		}
 	}
-	r := e.do(e.read, "GET", "/v1/changes?since=1", nil)
+	r := e.do(e.read, "GET", "/v1/changes?since="+itoa(base), nil)
 	ts, _ := r.body["cursor_ts"].(string)
-	// Seq 1 is the test's project.created.
-	if r.code != 200 || r.body["cursor"].(float64) != 4 || ts == "" {
-		t.Fatalf("want cursor 4 with cursor_ts: %s", r.raw)
+	last := base + 3
+	if r.code != 200 || int(r.body["cursor"].(float64)) != last || ts == "" {
+		t.Fatalf("want cursor %d with cursor_ts: %s", last, r.raw)
 	}
-	q := url.Values{"since": {"4"}, "since_ts": {ts}}
+	q := url.Values{"since": {itoa(last)}, "since_ts": {ts}}
 	if r := e.do(e.read, "GET", "/v1/changes?"+q.Encode(), nil); r.code != 200 {
 		t.Fatalf("valid cursor rejected: %s", r.raw)
 	}
@@ -406,8 +419,8 @@ func TestChangesCursorReset(t *testing.T) {
 	}
 
 	for name, q := range map[string]url.Values{
-		"ahead":           {"since": {"9"}},
-		"different event": {"since": {"4"}, "since_ts": {"2001-01-01T00:00:00Z"}},
+		"ahead":           {"since": {itoa(last + 5)}},
+		"different event": {"since": {itoa(last)}, "since_ts": {"2001-01-01T00:00:00Z"}},
 	} {
 		for _, path := range []string{"/v1/changes?", "/v1/watch?"} {
 			r := e.do(e.read, "GET", path+q.Encode(), nil)

@@ -32,14 +32,16 @@ type Batch struct {
 	// bumps its project's NextNum); DeletedProjects are removed.
 	Projects        []model.Project
 	DeletedProjects []uint16
-	NewLabels       []Label
-	Statuses        bool
-	StatusList      []model.Status
-	SettingsDirty   bool
-	Settings        Settings
-	Idem            []IdemRecord
-	LastSeq         uint64
-	NextCommentID   uint64
+	// Members are upserts of principals whose membership changed.
+	Members       []Member
+	NewLabels     []Label
+	Statuses      bool
+	StatusList    []model.Status
+	SettingsDirty bool
+	Settings      Settings
+	Idem          []IdemRecord
+	LastSeq       uint64
+	NextCommentID uint64
 	// NextAttachmentID is meaningful only when Attachments is non-empty:
 	// the store writes it then and only then.
 	NextAttachmentID uint64
@@ -47,6 +49,7 @@ type Batch struct {
 	dirtyT    map[uint32]struct{}
 	dirtyL    map[uint32]struct{}
 	dirtyP    map[uint16]struct{}
+	dirtyM    map[string]struct{}
 	newLabels []uint32
 }
 
@@ -96,10 +99,13 @@ var ErrClosed = model.Errf(model.CodeUnavailable, "workspace is reloading; retry
 const DefaultIdemCap = 50_000
 
 const (
-	maxDrain    = 256
-	idemTTL     = 24 * time.Hour
-	systemActor = "system"
+	maxDrain = 256
+	idemTTL  = 24 * time.Hour
 )
+
+// SystemActor is the server acting on its own: lease expiry and the
+// load-time membership sync. Its events carry actor "system".
+var SystemActor = model.Actor{Name: "system", Scope: model.ScopeAdmin}
 
 // Result is a command outcome. Replay is set when an idempotency key
 // matched a previous response; Value is then nil.
@@ -328,7 +334,7 @@ type pending struct {
 func (t *Tenant) process(cmds []*command) {
 	start := time.Now()
 	now := t.now()
-	b := &Batch{dirtyT: map[uint32]struct{}{}, dirtyL: map[uint32]struct{}{}, dirtyP: map[uint16]struct{}{}}
+	b := &Batch{dirtyT: map[uint32]struct{}{}, dirtyL: map[uint32]struct{}{}, dirtyP: map[uint16]struct{}{}, dirtyM: map[string]struct{}{}}
 	outs := make([]pending, 0, len(cmds))
 
 	// Keys evicted from memory are looked up on disk before taking the
@@ -365,7 +371,7 @@ func (t *Tenant) process(cmds []*command) {
 	t.mu.Lock()
 	st := t.st
 	{
-		tx := newTx(st, model.Actor{Name: systemActor, Scope: model.ScopeAdmin}, now)
+		tx := newTx(st, SystemActor, now)
 		if tx.ExpireLeases() > 0 {
 			tx.mergeInto(b)
 		}
@@ -495,6 +501,9 @@ func (t *Tenant) finalize(b *Batch) {
 		} else {
 			b.DeletedProjects = append(b.DeletedProjects, id)
 		}
+	}
+	for p := range b.dirtyM {
+		b.Members = append(b.Members, Member{Principal: p, Current: st.members[p]})
 	}
 	for _, id := range b.newLabels {
 		if int(id) < len(st.labelNames) {

@@ -283,7 +283,11 @@ func (r *Replica) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /v1/vocabulary", func(w http.ResponseWriter, _ *http.Request) {
 		v, err := r.read(func(s *engine.State) (any, error) {
-			return map[string]any{"projects": s.Projects(), "statuses": s.Statuses(), "labels": s.Labels(), "settings": s.Settings()}, nil
+			v := map[string]any{"projects": s.Projects(), "statuses": s.Statuses(), "labels": s.Labels(), "settings": s.Settings()}
+			if ms := s.MemberNames(); len(ms) > 0 {
+				v["members"] = ms // like the server's, omitted when empty
+			}
+			return v, nil
 		})
 		write(w, v, err)
 	})

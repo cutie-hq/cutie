@@ -400,8 +400,31 @@ func (s *Server) routes() []route {
 		{
 			Method: "DELETE", Path: "/v1/identities/{id}", Handler: s.deleteIdentity, Scope: model.ScopeAdmin,
 			Tag: "access", ID: "deleteIdentity", Summary: "Remove a person",
-			Desc:   "Also ends their sessions and revokes the tokens they own, at once (open WebSocket streams included).",
+			Desc:   "Removes them as a member: the same as `DELETE /v1/members/{principal}` for their principal.",
 			Status: http.StatusNoContent,
+		},
+		{
+			Method: "GET", Path: "/v1/people", Handler: s.listPeople,
+			Tag: "access", ID: "listPeople", Summary: "List the workspace's members",
+			Desc: "Everyone who can be assigned: people and service principals, with the email of their invite when they have one. " +
+				"`all=true` adds former members (removed; still named on history).",
+			Query: peopleQuery{}, Resp: peopleResp{},
+		},
+		{
+			Method: "POST", Path: "/v1/members", Handler: s.addMember, Scope: model.ScopeAdmin,
+			Tag: "access", ID: "addMember", Summary: "Add a member",
+			Desc: "Makes a principal a member with no credentials (a no-op if it already is one). " +
+				"It re-adds a former member: the deliberate way to bring the same person back before inviting them again. " +
+				"Inviting someone or minting a token for a service principal also adds them.",
+			Body: memberReq{}, Status: http.StatusNoContent,
+		},
+		{
+			Method: "DELETE", Path: "/v1/members/{principal}", Handler: s.removeMember, Scope: model.ScopeAdmin,
+			Tag: "access", ID: "removeMember", Summary: "Remove a member",
+			Desc: "Deletes their invite, ends their sessions and revokes every token acting as them or owned by them (with the tokens minted with those), " +
+				"then unassigns their open tickets and releases their leases. Done and cancelled tickets keep the assignee. " +
+				"Revoking tokens never removes anyone; this does. You can't remove yourself or the last admin. Running it again finishes an interrupted removal.",
+			Resp: engine.RemoveResult{},
 		},
 		{
 			Method: "GET", Path: "/v1/sessions", Handler: s.listSessions, Scope: model.ScopeAdmin,

@@ -1399,6 +1399,7 @@ export interface components {
         Identity: {
             id: string;
             email: string;
+            name?: string;
             principal: string;
             /** @enum {string} */
             scope: "read" | "write" | "admin";
@@ -1486,6 +1487,8 @@ export interface components {
         };
         Person: {
             principal: string;
+            /** @description display name from their sign-in, when known */
+            name?: string;
             /** @description from their invite, when they have one */
             email?: string;
             /** @description removed: still named on history, can't be newly assigned */

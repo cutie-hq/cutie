@@ -1752,9 +1752,9 @@ control DB, so for them the log is the only place membership can live.
     non-members are left alone.
 - **Reading.**
   - `GET /v1/people` (read scope) lists members as
-    `{principal, email?, former?}`; `?all=true` adds former members. The
-    email comes from the invite. A display name from the ID token waits
-    for T-124 (it needs `identities.name`).
+    `{principal, name?, email?, former?}`; `?all=true` adds former members.
+    The email comes from the invite, the display name from sign-in
+    (`identities.name`, T-130).
   - `describe_workspace` / `/v1/vocabulary` carry `members` (current
     principals); there is no separate MCP tool.
   - `qt member ls [--all]`.
@@ -2066,6 +2066,16 @@ table, change a constraint or backfill, and had no version guard.
   what is missing), the missing `tokens` columns added, and version 1
   stamped, in one transaction. Nothing new goes through that column step.
 - Later control schema changes are `0002_*.sql` onward.
+- `0002_identity_name.sql` (T-130) adds `identities.name`: a person's
+  display name from the ID token's standard `name` claim. Each OIDC
+  sign-in trims it and caps it at 128 bytes (cut on a rune boundary), and
+  writes it only when present and different from the stored one, so a
+  rename at the provider shows up while an unchanged sign-in writes
+  nothing; a sign-in without the claim keeps the stored name. It is shown
+  on `GET /v1/identities` and `GET /v1/people` when known, and is PII:
+  it stays in the control DB and never enters the event log. Token-only
+  principals (`root`, `ci-bot`) have no identity row and no name; admins
+  can't edit one by hand.
 - `qt admin` commands check `system.db`'s version before opening and refuse
   any mismatch, as they do for workspace DBs; `admin workspace add` still
   creates a missing `system.db`. Only `qt serve` migrates.

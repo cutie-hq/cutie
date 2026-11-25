@@ -42,6 +42,8 @@ type testIssuer struct {
 	// The user the next authorization signs in as.
 	sub, email string
 	verified   bool
+	// name is the ID token's name claim; empty sends none.
+	name string
 	// badNonce makes the ID token carry the wrong nonce.
 	badNonce bool
 	// down makes every endpoint answer 503.
@@ -84,6 +86,12 @@ func (is *testIssuer) as(sub, email string, verified bool) {
 	is.sub, is.email, is.verified = sub, email, verified
 }
 
+func (is *testIssuer) named(name string) {
+	is.mu.Lock()
+	defer is.mu.Unlock()
+	is.name = name
+}
+
 func (is *testIssuer) authorize(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if q.Get("client_id") != testClientID || q.Get("response_type") != "code" || q.Get("code_challenge_method") != "S256" ||
@@ -113,7 +121,7 @@ func (is *testIssuer) token(w http.ResponseWriter, r *http.Request) {
 	is.mu.Lock()
 	g, ok := is.codes[r.PostForm.Get("code")]
 	delete(is.codes, r.PostForm.Get("code"))
-	sub, email, verified, badNonce := is.sub, is.email, is.verified, is.badNonce
+	sub, email, verified, badNonce, name := is.sub, is.email, is.verified, is.badNonce, is.name
 	is.mu.Unlock()
 	sum := sha256.Sum256([]byte(r.PostForm.Get("code_verifier")))
 	if !ok || base64.RawURLEncoding.EncodeToString(sum[:]) != g.challenge || r.PostForm.Get("redirect_uri") != g.redirect {
@@ -124,11 +132,15 @@ func (is *testIssuer) token(w http.ResponseWriter, r *http.Request) {
 	if badNonce {
 		nonce = "not-the-nonce"
 	}
-	claims, _ := json.Marshal(map[string]any{
+	c := map[string]any{
 		"iss": is.srv.URL, "sub": sub, "aud": testClientID, "nonce": nonce,
 		"iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix(),
 		"email": email, "email_verified": verified,
-	})
+	}
+	if name != "" {
+		c["name"] = name
+	}
+	claims, _ := json.Marshal(c)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
 		"access_token": "at", "token_type": "Bearer", "expires_in": 3600,
@@ -225,6 +237,33 @@ func TestOIDCSignIn(t *testing.T) {
 		t.Fatalf("re-sign-in: %q", to)
 	}
 
+	// The name claim is stored, refreshed on a rename, and kept when a
+	// sign-in carries none; people and identities show it only when known.
+	// (ann was invited through the control DB, so she joins here.)
+	if r := e.do(e.admin, "POST", "/v1/members", map[string]any{"principal": "ann"}); r.code >= 300 {
+		t.Fatalf("add member: %d %s", r.code, r.raw)
+	}
+	for _, step := range []struct{ claim, want string }{
+		{"Ann Example", "Ann Example"},
+		{"Ann B. Example", "Ann B. Example"},
+		{"", "Ann B. Example"},
+	} {
+		is.named(step.claim)
+		if to, _ := browserSignIn(t, srv, ""); to != "/board" {
+			t.Fatalf("sign-in with name %q: %q", step.claim, to)
+		}
+		if got := personName(t, e, "ann"); got != step.want {
+			t.Fatalf("people name after %q: %v", step.claim, got)
+		}
+		r := e.do(e.admin, "GET", "/v1/identities", nil)
+		if r.code != 200 || !strings.Contains(r.raw, `"name":"`+step.want+`"`) {
+			t.Fatalf("identities after %q: %d %s", step.claim, r.code, r.raw)
+		}
+	}
+	if got := personName(t, e, "root"); got != nil {
+		t.Fatalf("token-only principal has a name: %v", got)
+	}
+
 	// Removing the person signs every browser of theirs out.
 	if r := e.do(e.admin, "DELETE", "/v1/identities/"+ann.ID, nil); r.code != 204 {
 		t.Fatalf("remove: %d %s", r.code, r.raw)
@@ -232,6 +271,24 @@ func TestOIDCSignIn(t *testing.T) {
 	if r := e.cookieDo(sess, "GET", "/v1/me", nil); r.code != 401 {
 		t.Fatalf("after removal: %d", r.code)
 	}
+}
+
+// personName is principal's name in GET /v1/people?all=true: nil when the
+// person is listed without one.
+func personName(t *testing.T, e *env, principal string) any {
+	t.Helper()
+	r := e.do(e.admin, "GET", "/v1/people?all=true", nil)
+	if r.code != 200 {
+		t.Fatalf("people: %d %s", r.code, r.raw)
+	}
+	people, _ := r.body["people"].([]any)
+	for _, p := range people {
+		if p := p.(map[string]any); p["principal"] == principal {
+			return p["name"]
+		}
+	}
+	t.Fatalf("%s not in people: %s", principal, r.raw)
+	return nil
 }
 
 func TestOIDCNotInvited(t *testing.T) {

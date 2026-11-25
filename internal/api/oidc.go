@@ -209,12 +209,13 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	var claims struct {
 		Email    string   `json:"email"`
 		Verified flexBool `json:"email_verified"`
+		Name     string   `json:"name"`
 	}
 	if err := idt.Claims(&claims); err != nil {
 		s.oidcFail(w, r, "failed", "id_token claims", err)
 		return
 	}
-	id, err := ctl.ResolveIdentity(idt.Issuer, idt.Subject, claims.Email, bool(claims.Verified))
+	id, err := ctl.ResolveIdentity(idt.Issuer, idt.Subject, claims.Email, claims.Name, bool(claims.Verified))
 	if errors.Is(err, control.ErrNotInvited) {
 		s.oidcFail(w, r, "not_invited", "not invited: "+claims.Email, nil)
 		return

@@ -3,6 +3,7 @@ package control
 import (
 	"database/sql"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -280,22 +281,22 @@ func TestIdentityBindAndRemove(t *testing.T) {
 	}
 
 	const iss = "https://idp.example"
-	if _, err := c.ResolveIdentity(iss, "sub-1", "ann@example.com", false); err != ErrNotInvited {
+	if _, err := c.ResolveIdentity(iss, "sub-1", "ann@example.com", "", false); err != ErrNotInvited {
 		t.Fatalf("unverified email: %v", err)
 	}
-	if _, err := c.ResolveIdentity(iss, "sub-1", "nobody@example.com", true); err != ErrNotInvited {
+	if _, err := c.ResolveIdentity(iss, "sub-1", "nobody@example.com", "", true); err != ErrNotInvited {
 		t.Fatalf("uninvited: %v", err)
 	}
-	id, err := c.ResolveIdentity(iss, "sub-1", "ANN@example.com", true)
+	id, err := c.ResolveIdentity(iss, "sub-1", "ANN@example.com", "", true)
 	if err != nil || id != ann.ID {
 		t.Fatalf("bind: %q %v", id, err)
 	}
 	// Bound: the subject alone matches (the email changed at the provider) ...
-	if id, err := c.ResolveIdentity(iss, "sub-1", "ann@new.example", true); err != nil || id != ann.ID {
+	if id, err := c.ResolveIdentity(iss, "sub-1", "ann@new.example", "", true); err != nil || id != ann.ID {
 		t.Fatalf("rebind by subject: %q %v", id, err)
 	}
 	// ... and another subject with the invited email is refused.
-	if _, err := c.ResolveIdentity(iss, "sub-2", "ann@example.com", true); err != ErrNotInvited {
+	if _, err := c.ResolveIdentity(iss, "sub-2", "ann@example.com", "", true); err != ErrNotInvited {
 		t.Fatalf("second subject: %v", err)
 	}
 	if ids, _ := c.Identities(w.ID); len(ids) != 1 || ids[0].BoundAt == nil {
@@ -366,7 +367,7 @@ func TestBindUnderConcurrentWrites(t *testing.T) {
 			go func() {
 				defer wg.Done()
 				<-start
-				_, err := c.ResolveIdentity("https://idp.example", "sub-"+email, email, true)
+				_, err := c.ResolveIdentity("https://idp.example", "sub-"+email, email, "", true)
 				errs <- err
 			}()
 			go func() {
@@ -491,5 +492,112 @@ func TestCredentialedAndAdminPrincipals(t *testing.T) {
 	got, _ = c.AdminPrincipals(w.ID, "root")
 	if strings.Join(got, " ") != "ann" {
 		t.Fatalf("admins left after removing root = %v", got)
+	}
+}
+
+// A system.db at T-124's baseline (version 1) is refused by the admin
+// check until the server opens it, which migrates it to identities.name.
+func TestVersion1GainsIdentityName(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "system.db")
+	db, err := sql.Open("sqlite3", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := fs.ReadFile(migrationFS(), "0001_init.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		string(body),
+		`INSERT INTO workspaces(id, name, created_at) VALUES ('ws_v1', 'v1', 1)`,
+		`INSERT INTO identities(id, workspace_id, email, principal, scope, created_at) VALUES ('idn_v1', 'ws_v1', 'ann@example.com', 'ann', 2, 1)`,
+		`PRAGMA user_version = 1`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	if err := CheckSchema(path); err == nil {
+		t.Fatal("CheckSchema accepted a version-1 system.db")
+	}
+	c, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if v, _ := sqlmigrate.Version(c.db); v != 2 || v != latest(t) {
+		t.Fatalf("user_version %d, want 2 (latest %d)", v, latest(t))
+	}
+	ids, err := c.Identities("ws_v1")
+	if err != nil || len(ids) != 1 || ids[0].Principal != "ann" || ids[0].Name != "" {
+		t.Fatalf("identities: %+v %v", ids, err)
+	}
+	if err := CheckSchema(path); err != nil {
+		t.Fatalf("CheckSchema after open: %v", err)
+	}
+}
+
+// The name claim is stored at the first sign-in, trimmed and capped,
+// refreshed when it changes, kept when absent, and an unchanged sign-in
+// writes nothing.
+func TestResolveIdentityName(t *testing.T) {
+	c := open(t)
+	w, _ := c.CreateWorkspace("acme")
+	ann, err := c.CreateIdentity(w.ID, "ann@example.com", "ann", model.ScopeWrite)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Count every write to identities, from any pooled connection.
+	for _, q := range []string{
+		`CREATE TABLE identity_writes (n INTEGER)`,
+		`CREATE TRIGGER count_identity_writes AFTER UPDATE ON identities BEGIN INSERT INTO identity_writes VALUES (1); END`,
+	} {
+		if _, err := c.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writes := func() (n int) {
+		t.Helper()
+		if err := c.db.QueryRow(`SELECT count(*) FROM identity_writes`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	name := func() string {
+		t.Helper()
+		ids, err := c.Identities(w.ID)
+		if err != nil || len(ids) != 1 {
+			t.Fatalf("identities: %+v %v", ids, err)
+		}
+		return ids[0].Name
+	}
+	const iss = "https://idp.example"
+	signIn := func(claim string) {
+		t.Helper()
+		if id, err := c.ResolveIdentity(iss, "sub-ann", "ann@example.com", claim, true); err != nil || id != ann.ID {
+			t.Fatalf("sign-in with name %q: %q %v", claim, id, err)
+		}
+	}
+
+	signIn("  Ann Example\n") // the first sign-in binds and stores it, trimmed
+	if got := name(); got != "Ann Example" {
+		t.Fatalf("after bind: %q", got)
+	}
+	n := writes()
+	signIn("Ann Example") // unchanged: no write
+	signIn(" Ann Example ")
+	signIn("") // absent: kept, no write
+	if got := name(); got != "Ann Example" || writes() != n {
+		t.Fatalf("unchanged sign-ins: name %q, writes %d -> %d", got, n, writes())
+	}
+	signIn("Ann B. Example") // a rename at the provider
+	if got := name(); got != "Ann B. Example" || writes() != n+1 {
+		t.Fatalf("rename: name %q, writes %d -> %d", got, n, writes())
+	}
+	// Capped at 128 bytes, cut on a rune boundary.
+	signIn(strings.Repeat("a", 127) + "é" + strings.Repeat("b", 50))
+	if got := name(); got != strings.Repeat("a", 127) {
+		t.Fatalf("capped: %q (%d bytes)", got, len(got))
 	}
 }

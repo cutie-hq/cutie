@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/brendanstennett/quick-ticket/internal/model"
 )
@@ -12,8 +13,11 @@ import (
 // Identity is a person invited to sign in through OIDC: an email, and the
 // principal and scope they act with in one workspace.
 type Identity struct {
-	ID        string    `json:"id"`
-	Email     string    `json:"email"`
+	ID    string `json:"id"`
+	Email string `json:"email"`
+	// Name is their display name from the ID token's name claim, refreshed
+	// at each sign-in; absent until a sign-in carries one.
+	Name      string    `json:"name,omitempty"`
 	Principal string    `json:"principal"`
 	Scope     string    `json:"scope" enum:"read,write,admin"`
 	CreatedAt time.Time `json:"created_at"`
@@ -86,7 +90,7 @@ func (c *Control) CreateIdentity(workspaceID, email, principal string, scope mod
 
 // Identities lists the workspace's invites, bound or pending.
 func (c *Control) Identities(workspaceID string) ([]Identity, error) {
-	rows, err := c.db.Query(`SELECT id, email, principal, scope, created_at, bound_at FROM identities WHERE workspace_id = ? ORDER BY created_at`, workspaceID)
+	rows, err := c.db.Query(`SELECT id, email, COALESCE(name, ''), principal, scope, created_at, bound_at FROM identities WHERE workspace_id = ? ORDER BY created_at`, workspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +101,7 @@ func (c *Control) Identities(workspaceID string) ([]Identity, error) {
 		var sc model.Scope
 		var at int64
 		var bound sql.NullInt64
-		if err := rows.Scan(&id.ID, &id.Email, &id.Principal, &sc, &at, &bound); err != nil {
+		if err := rows.Scan(&id.ID, &id.Email, &id.Name, &id.Principal, &sc, &at, &bound); err != nil {
 			return nil, err
 		}
 		id.Scope = sc.String()
@@ -206,19 +210,29 @@ func (c *Control) principals(q string, args ...any) ([]string, error) {
 // identity matches on (issuer, subject) alone, so an email change at the
 // provider keeps working. Otherwise the first sign-in with an invited,
 // verified email binds it; an email whose invite is bound to another
-// subject is not invited.
-func (c *Control) ResolveIdentity(issuer, subject, email string, verified bool) (identityID string, err error) {
+// subject is not invited. name is the ID token's name claim: stored when
+// present and different from the stored one, so a rename at the provider
+// shows up and an unchanged sign-in writes nothing.
+func (c *Control) ResolveIdentity(issuer, subject, email, name string, verified bool) (identityID string, err error) {
 	if issuer == "" || subject == "" {
 		return "", ErrNotInvited
 	}
+	name = normName(name)
 	tx, err := c.db.Begin()
 	if err != nil {
 		return "", err
 	}
 	defer tx.Rollback()
-	err = tx.QueryRow(`SELECT id FROM identities WHERE issuer = ? AND subject = ?`, issuer, subject).Scan(&identityID)
+	var stored string
+	err = tx.QueryRow(`SELECT id, COALESCE(name, '') FROM identities WHERE issuer = ? AND subject = ?`, issuer, subject).Scan(&identityID, &stored)
 	if err == nil {
-		return identityID, nil
+		if name == "" || name == stored {
+			return identityID, nil
+		}
+		if _, err := tx.Exec(`UPDATE identities SET name = ? WHERE id = ?`, name, identityID); err != nil {
+			return "", err
+		}
+		return identityID, tx.Commit()
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return "", err
@@ -234,9 +248,27 @@ func (c *Control) ResolveIdentity(issuer, subject, email string, verified bool) 
 	if err != nil {
 		return "", err
 	}
-	if _, err := tx.Exec(`UPDATE identities SET issuer = ?, subject = ?, bound_at = ? WHERE id = ?`,
-		issuer, subject, time.Now().UnixNano(), identityID); err != nil {
+	if _, err := tx.Exec(`UPDATE identities SET issuer = ?, subject = ?, bound_at = ?, name = COALESCE(NULLIF(?, ''), name) WHERE id = ?`,
+		issuer, subject, time.Now().UnixNano(), name, identityID); err != nil {
 		return "", err
 	}
 	return identityID, tx.Commit()
+}
+
+// maxNameLen caps a stored display name, in bytes, so a provider can't
+// store an unbounded string.
+const maxNameLen = 128
+
+// normName trims a name claim and caps it at maxNameLen bytes, cutting on a
+// rune boundary.
+func normName(s string) string {
+	s = strings.TrimSpace(strings.ToValidUTF8(s, ""))
+	if len(s) <= maxNameLen {
+		return s
+	}
+	cut := maxNameLen
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return strings.TrimSpace(s[:cut])
 }

@@ -73,6 +73,9 @@ func ticketText(w io.Writer, t *engine.View) {
 	if t.Assignee != "" {
 		fmt.Fprintf(w, "assignee: %s\n", t.Assignee)
 	}
+	if t.Reporter != "" {
+		fmt.Fprintf(w, "reporter: %s\n", t.Reporter)
+	}
 	if l := t.Lease; l != nil {
 		fmt.Fprintf(w, "lease: %s (%s) until %s\n", l.Holder, l.Status, l.ExpiresAt.Local().Format(clock))
 	}

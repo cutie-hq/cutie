@@ -3,6 +3,7 @@ package api
 import (
 	"cmp"
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -44,12 +45,27 @@ func (s *Service) formerErr(p string) *model.Error {
 	return err.WithHint("an admin re-adds them: `qt member add " + p + "` (POST /v1/members)")
 }
 
+// assigneeHint finishes an unknown_assignee error's hint with how a
+// teammate who hasn't acted yet becomes a member here.
+func (s *Service) assigneeHint(err error) {
+	var me *model.Error
+	if !errors.As(err, &me) || me.Code != model.CodeUnknownAssignee {
+		return
+	}
+	name, _ := me.Extra["assignee"].(string)
+	add := "an admin adds them: `qt member add " + name + "` (POST /v1/members)"
+	if s.Ctl == nil {
+		add = "`qt member add " + name + "` declares a teammate who hasn't acted yet"
+	}
+	me.Hint += "; " + add
+}
+
 // join makes p a current member as admin a, before any credential for p is
 // written. A former member is re-added only with readd; otherwise the
 // principal is refused, so a new person never inherits an old one's
 // history.
 func (s *Service) join(ctx context.Context, a model.Actor, p string, readd bool) error {
-	if err := control.ValidName(p); err != nil {
+	if err := control.ValidPrincipal(p); err != nil {
 		return err
 	}
 	_, err := s.Write(ctx, a, model.ScopeAdmin, "", func(tx *engine.Tx) (any, error) {
@@ -164,7 +180,7 @@ type peopleQuery struct {
 }
 
 type memberReq struct {
-	Principal string `json:"principal" jsonschema:"who joins: 1-64 of a-z 0-9 - _ ."`
+	Principal string `json:"principal" jsonschema:"who joins: 1-64 of a-z 0-9 - _ ., not me or -"`
 }
 
 // People lists the workspace's members (with all, former ones too).

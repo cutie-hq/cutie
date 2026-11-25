@@ -12,7 +12,7 @@
 </script>
 
 <div class="flex items-center gap-2 text-[12px] leading-none">
-	<span class="truncate font-medium text-signal" class:!text-expiring={late}>{lease.holder}</span>
+	<span class="truncate font-medium text-signal" class:!text-expiring={late} title={lease.holder}>{board.nameOf(lease.holder)}</span>
 	<span class="tnum ml-auto text-muted-ink" title="Lease expires {new Date(exp).toLocaleTimeString()}">{clock}</span>
 </div>
 <div class="mt-1.5 h-[3px] overflow-hidden rounded-full bg-muted">

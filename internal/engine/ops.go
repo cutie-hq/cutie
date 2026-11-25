@@ -29,6 +29,9 @@ const (
 	DefaultLeaseTTL   = 5 * time.Minute
 	MinLeaseTTL       = 5 * time.Second
 	MaxLeaseTTL       = time.Hour
+	// MaxPrincipal is the longest principal (control.ValidName); a longer
+	// assignee can't name a member.
+	MaxPrincipal = 64
 )
 
 // --- inputs ---------------------------------------------------------------
@@ -39,7 +42,7 @@ type CreateInput struct {
 	Title     string          `json:"title"`
 	Body      string          `json:"body,omitempty"`
 	Status    string          `json:"status,omitempty"`
-	Assignee  string          `json:"assignee,omitempty"`
+	Assignee  string          `json:"assignee,omitempty" jsonschema:"me, - (unassigned) or a member's principal"`
 	Priority  *int            `json:"priority,omitempty" enum:"0,1,2,3" jsonschema:"0 is most urgent (default 2)"`
 	Labels    []string        `json:"labels,omitempty"`
 	Parent    string          `json:"parent,omitempty"`
@@ -53,7 +56,7 @@ type UpdateInput struct {
 	Title        *string         `json:"title,omitempty"`
 	Body         *string         `json:"body,omitempty"`
 	Status       *string         `json:"status,omitempty"`
-	Assignee     *string         `json:"assignee,omitempty"`
+	Assignee     *string         `json:"assignee,omitempty" jsonschema:"me, a member's principal, or - or empty to unassign"`
 	Priority     *int            `json:"priority,omitempty" enum:"0,1,2,3"`
 	Labels       *[]string       `json:"labels,omitempty"`
 	AddLabels    []string        `json:"add_labels,omitempty"`
@@ -345,8 +348,11 @@ func (tx *Tx) create(r refs, in *CreateInput) (*model.Ticket, error) {
 	n := s.nextN()
 	t := &model.Ticket{
 		N: n, Project: proj.ID, Num: proj.NextNum, Title: in.Title, Body: in.Body,
-		Assignee: strings.TrimSpace(in.Assignee), Version: 1,
+		Reporter: tx.actor.Name, Version: 1,
 		CreatedAt: tx.now, UpdatedAt: tx.now,
+	}
+	if t.Assignee, err = tx.assignee(in.Assignee, ""); err != nil {
+		return nil, err
 	}
 	if in.Status != "" {
 		st, err := s.lookupStatus(in.Status)
@@ -463,7 +469,9 @@ func (tx *Tx) update(r refs, n uint32, in *UpdateInput) (*WriteResult, error) {
 		t.StatusID = st.ID
 	}
 	if in.Assignee != nil {
-		t.Assignee = strings.TrimSpace(*in.Assignee)
+		if t.Assignee, err = tx.assignee(*in.Assignee, old.Assignee); err != nil {
+			return nil, err
+		}
 	}
 	if t.Priority, err = validPriority(in.Priority, t.Priority); err != nil {
 		return nil, err

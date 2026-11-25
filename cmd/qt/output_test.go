@@ -122,10 +122,10 @@ func TestCLIOutput(t *testing.T) {
 	if r := run("get", dep, "-f", "id,title"); !regexp.MustCompile(`^` + dep + `  title \d+\n$`).MatchString(r.out) {
 		t.Errorf("get -f id,title: %q", r.out)
 	}
-	if r := run("edit", dep, "--status", "in_progress", "--assignee", "bob"); r.out != dep+" updated: status, assignee (v2)\n" {
+	if r := run("edit", dep, "--status", "in_progress", "--assignee", "me"); r.out != dep+" updated: status, assignee (v2)\n" {
 		t.Errorf("edit: %q", r.out)
 	}
-	if r := run("edit", dep, "--assignee", "bob"); r.out != dep+" unchanged (v2)\n" {
+	if r := run("edit", dep, "--assignee", "me"); r.out != dep+" unchanged (v2)\n" {
 		t.Errorf("no-op edit: %q", r.out)
 	}
 	held := newTicket()

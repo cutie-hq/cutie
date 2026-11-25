@@ -133,6 +133,7 @@ type State struct {
 	byPrio     [model.MaxPriority + 1]*roaring.Bitmap
 	byLabel    map[uint32]*roaring.Bitmap
 	byAssignee map[string]*roaring.Bitmap // "" = unassigned
+	byReporter map[string]*roaring.Bitmap
 	leased     *roaring.Bitmap
 	depsOpen   *roaring.Bitmap // tickets with ≥1 unsatisfied dependency
 	kidsOpen   *roaring.Bitmap // tickets with ≥1 unsatisfied child (containers)
@@ -266,6 +267,7 @@ func (s *State) rebuildIndexes() {
 	}
 	s.byLabel = map[uint32]*roaring.Bitmap{}
 	s.byAssignee = map[string]*roaring.Bitmap{}
+	s.byReporter = map[string]*roaring.Bitmap{}
 	s.byProject = map[uint16]*roaring.Bitmap{}
 	s.nums = make([][]uint32, len(s.projects))
 	s.leased = roaring.New()
@@ -345,6 +347,7 @@ func (s *State) indexScalar(t *model.Ticket) {
 		bm(s.byLabel, l).Add(n)
 	}
 	bm(s.byAssignee, t.Assignee).Add(n)
+	bm(s.byReporter, t.Reporter).Add(n)
 }
 
 func (s *State) unindexScalar(t *model.Ticket) {
@@ -365,6 +368,9 @@ func (s *State) unindexScalar(t *model.Ticket) {
 		}
 	}
 	if b := s.byAssignee[t.Assignee]; b != nil {
+		b.Remove(n)
+	}
+	if b := s.byReporter[t.Reporter]; b != nil {
 		b.Remove(n)
 	}
 }

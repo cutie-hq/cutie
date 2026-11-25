@@ -316,7 +316,7 @@ func lsCmd() *cobra.Command {
 	v := url.Values{}
 	var statuses, labels, categories []string
 	var ready, blocked, all bool
-	var project, assignee, parent, text, order, fields, cursor string
+	var project, assignee, reporter, parent, text, order, fields, cursor string
 	var limit int
 	cmd := &cobra.Command{Use: "ls", Short: "List tickets", RunE: func(cmd *cobra.Command, _ []string) error {
 		for _, s := range statuses {
@@ -344,6 +344,7 @@ func lsCmd() *cobra.Command {
 		}
 		set("project", project)
 		set("assignee", assignee)
+		set("reporter", reporter)
 		set("parent", parent)
 		set("q", text)
 		set("order", order)
@@ -351,8 +352,8 @@ func lsCmd() *cobra.Command {
 		set("cursor", cursor)
 		v.Set("limit", strconv.Itoa(limit))
 		c := reader()
-		if text != "" {
-			c = server() // full-text search is server-side
+		if text != "" || assignee == "me" || reporter == "me" {
+			c = server() // full-text search and me are server-side: a replica doesn't know who you are
 		}
 		var raw json.RawMessage
 		if err := c.Do(ctx(), "GET", "/v1/tickets?"+v.Encode(), nil, &raw); err != nil {
@@ -403,7 +404,8 @@ func lsCmd() *cobra.Command {
 	f.StringSliceVar(&categories, "category", nil, "todo, active, done, cancelled")
 	f.BoolVar(&ready, "ready", false, "only claimable tickets")
 	f.BoolVar(&blocked, "blocked", false, "only tickets with open dependencies")
-	f.StringVar(&assignee, "assignee", "", "name or - for unassigned")
+	f.StringVar(&assignee, "assignee", "", "name, me, or - for unassigned")
+	f.StringVar(&reporter, "reporter", "", "who created the ticket: name or me")
 	f.StringVar(&parent, "parent", "", "children of this ticket")
 	f.StringVarP(&text, "query", "q", "", "full-text search over title, body and comments: words stemmed, word* for prefix, no other operators")
 	f.StringVar(&order, "order", "", "relevance (default with -q), n (default otherwise), -n or priority")
@@ -460,7 +462,7 @@ func newCmd() *cobra.Command {
 	f.StringVarP(&body, "body", "b", "", "body (markdown)")
 	f.StringVar(&bodyFile, "body-file", "", "read body from file (- for stdin)")
 	f.StringVar(&status, "status", "", "initial status")
-	f.StringVar(&assignee, "assignee", "", "owner")
+	f.StringVar(&assignee, "assignee", "", "owner: me or a member's principal")
 	f.StringVar(&parent, "parent", "", "parent ticket")
 	f.StringSliceVarP(&labels, "label", "l", nil, "labels")
 	f.StringSliceVarP(&deps, "dep", "d", nil, "depends on")
@@ -513,7 +515,7 @@ func editCmd() *cobra.Command {
 	f.StringVarP(&body, "body", "b", "", "replace body")
 	f.StringVar(&bodyFile, "body-file", "", "replace body from file (- for stdin)")
 	f.StringVar(&status, "status", "", "")
-	f.StringVar(&assignee, "assignee", "", "empty to unassign")
+	f.StringVar(&assignee, "assignee", "", "me or a member's principal; empty to unassign")
 	f.StringVar(&parent, "parent", "", "empty to clear")
 	f.IntVarP(&priority, "priority", "p", 2, "")
 	f.StringSliceVar(&addL, "add-label", nil, "")

@@ -45,6 +45,7 @@ func (s *Service) Write(ctx context.Context, a model.Actor, need model.Scope, id
 		return engine.Result{}, err
 	}
 	res, err := h.Tenant.Do(ctx, a, idem, s.gate(a, fn))
+	s.assigneeHint(err)
 	if d, ok := res.Value.(*engine.DeleteResult); ok && err == nil && len(d.Objects) > 0 {
 		s.deleteObjects(ctx, a.Workspace, d.Objects)
 	}
@@ -125,6 +126,12 @@ func (s *Service) Query(ctx context.Context, a model.Actor, q *QueryParams) (*en
 	h, err := s.handle(ctx, a, model.ScopeRead)
 	if err != nil {
 		return nil, err
+	}
+	if q.Assignee == "me" {
+		q.Assignee = a.Name
+	}
+	if q.Reporter == "me" {
+		q.Reporter = a.Name
 	}
 	anyWord := false
 	if strings.TrimSpace(q.Text) != "" {

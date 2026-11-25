@@ -21,6 +21,13 @@
 	let busy = $state(false);
 	let removing = $state<Identity | null>(null);
 	let confirmOpen = $state(false);
+	/** A member with no invite (a service principal like ci-bot, or root) being removed. */
+	let removingMember = $state<string | null>(null);
+	let memberConfirmOpen = $state(false);
+	/** Current members who have no invite: they act through tokens only. */
+	const services = $derived(
+		rows === null ? [] : board.people.filter((p) => !p.former && !rows!.some((r) => r.principal === p.principal)).map((p) => p.principal)
+	);
 
 	/** A principal from the email's local part: a-z 0-9 - _ . only. */
 	const fromEmail = (e: string) =>
@@ -59,6 +66,18 @@
 			board.fail(err);
 		} finally {
 			busy = false;
+		}
+	}
+
+	async function removeMember(): Promise<boolean> {
+		if (!removingMember) return true;
+		try {
+			await board.backend.removeMember(removingMember);
+			onchange?.();
+			return true;
+		} catch (e) {
+			board.fail(e);
+			return false;
 		}
 	}
 
@@ -104,7 +123,9 @@
 					{#each rows as p (p.id)}
 						<tr class="border-b border-hairline/70 last:border-0">
 							<td class="px-5 py-1.5">{p.email}</td>
-							<td class="px-2 py-1.5">{p.principal}</td>
+							<td class="px-2 py-1.5">
+								{p.principal}{#if p.name}<span class="ml-2 text-muted-ink">{p.name}</span>{/if}
+							</td>
 							<td class="px-2 py-1.5">{p.scope}</td>
 							<td class="px-2 py-1.5 text-muted-ink">
 								{#if p.bound_at}{@const when = ago(p.bound_at)}<span title={p.bound_at}>Joined {when === 'now' ? 'just now' : `${when} ago`}</span
@@ -123,6 +144,26 @@
 					{/each}
 				</tbody>
 			</table>
+		</div>
+	{/if}
+	{#if services.length}
+		<div class="border-t border-hairline">
+			<h3 class="px-5 pt-3 text-[12px] font-medium text-muted-ink">Members without an invite (they act through tokens)</h3>
+			<ul class="pb-1.5">
+				{#each services as m (m)}
+					<li class="flex items-center gap-2 px-5 py-1">
+						<span>{board.nameOf(m)}</span>
+						{#if board.nameOf(m) !== m}<span class="text-muted-ink">{m}</span>{/if}
+						<button
+							class="ml-auto rounded p-1 text-muted-ink hover:bg-accent hover:text-destructive disabled:opacity-30 disabled:hover:bg-transparent"
+							disabled={m === board.me}
+							title={m === board.me ? 'You can’t remove yourself' : 'Remove'}
+							aria-label="Remove {m}"
+							onclick={() => ((removingMember = m), (memberConfirmOpen = true))}><Trash class="size-3.5" /></button
+						>
+					</li>
+				{/each}
+			</ul>
 		</div>
 	{/if}
 	<footer class="border-t border-hairline px-5 py-3">
@@ -153,4 +194,12 @@
 	description="They are signed out everywhere, and the tokens they minted are revoked. Their tickets and comments stay."
 	confirmLabel="Remove"
 	onconfirm={remove}
+/>
+
+<ConfirmDialog
+	bind:open={memberConfirmOpen}
+	title="Remove {removingMember ?? 'this member'}?"
+	description="Their tokens are revoked, their open tickets are unassigned and their leases released. Their history stays."
+	confirmLabel="Remove"
+	onconfirm={removeMember}
 />

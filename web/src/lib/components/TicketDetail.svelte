@@ -10,6 +10,7 @@
 	import { fmtId, PRIORITIES, statusLabel, type Attachment, type Change, type Comment } from '$lib/types';
 	import TicketId from '$lib/components/TicketId.svelte';
 	import { ago } from '$lib/utils';
+	import AssigneePicker from './AssigneePicker.svelte';
 	import LabelPicker from './LabelPicker.svelte';
 	import TicketPicker from './TicketPicker.svelte';
 	import LeaseBar from './LeaseBar.svelte';
@@ -56,11 +57,11 @@
 	const plan = $derived(pr ? board.plan(n) : null);
 
 	/** What a plan row says about a ticket: who holds it, or why it can't start. */
-	function rowState(x: number): { text: string; cls: string; waits?: number; more?: number } {
+	function rowState(x: number): { text: string; cls: string; title?: string; waits?: number; more?: number } {
 		const r = board.tickets.get(x);
 		if (!r) return { text: '', cls: '' };
 		const st = board.statusById.get(r.status_id);
-		if (r.lease) return { text: r.lease.holder, cls: 'font-medium text-signal' };
+		if (r.lease) return { text: board.nameOf(r.lease.holder), cls: 'font-medium text-signal', title: r.lease.holder };
 		const p = board.progress(x);
 		if (p && board.isContainer(x)) return { text: `${p.done}/${p.total - p.cancelled} done`, cls: 'tnum text-muted-ink' };
 		if (board.isReady(r)) return { text: 'Ready', cls: 'font-medium text-ink' };
@@ -70,16 +71,6 @@
 		if (b.length) return { text: 'Waits on', waits: b[0], more: b.length - 1, cls: 'text-muted-ink' };
 		return { text: st ? statusLabel(st) : '', cls: 'text-muted-ink' };
 	}
-
-	// The assignee's local draft: re-seed when the ticket changes underneath,
-	// unless the field is being edited. It saves on blur.
-	let assignee = $state('');
-	let editing = $state<string | null>(null);
-	$effect(() => {
-		const cur = t;
-		if (!cur) return;
-		if (editing !== 'assignee') assignee = cur.assignee ?? '';
-	});
 
 	// Bodies are not in the snapshot; fetch on open.
 	$effect(() => {
@@ -313,11 +304,6 @@
 		return `${(b / 1024 / 1024).toFixed(1)} MiB`;
 	}
 
-	function commitAssignee() {
-		editing = null;
-		if (t && assignee.trim() !== (t.assignee ?? '')) board.patch(n, { assignee: assignee.trim() });
-	}
-
 	async function post() {
 		const id = n;
 		const text = draft;
@@ -495,21 +481,17 @@
 
 			<div class={field}>
 				<label for="assignee" class={key}>Assignee</label>
-				<input
-					id="assignee"
-					list="people"
-					readonly={!board.canWrite}
-					bind:value={assignee}
-					placeholder="Unassigned"
-					onfocus={() => (editing = 'assignee')}
-					onblur={commitAssignee}
-					onkeydown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLElement).blur()}
-					class="h-8 w-48 rounded-md border border-transparent bg-transparent px-2 hover:border-hairline focus:border-signal focus:outline-none"
-				/>
-				<datalist id="people">
-					{#each board.assignees as a (a)}<option value={a}></option>{/each}
-				</datalist>
+				<AssigneePicker value={t.assignee} onchange={(p) => board.patch(n, { assignee: p })} />
 			</div>
+
+			{#if t.reporter}
+				<div class={field}>
+					<span class={key}>Reporter</span>
+					<span class="inline-flex h-8 items-center gap-1 px-2"
+						>{board.nameOf(t.reporter)}{#if board.nameOf(t.reporter) !== t.reporter}<span class="text-[11.5px] text-muted-ink">{t.reporter}</span>{/if}</span
+					>
+				</div>
+			{/if}
 
 			<div class={field}>
 				<span class={key}>Labels</span>
@@ -652,7 +634,7 @@
 							<Layers class="size-3" /><TicketId n={r.parent} />
 						</span>
 					{/if}
-					<span class="shrink-0 text-[12px] {s.cls}">{s.text}{#if s.waits}&nbsp;<TicketId n={s.waits} />{#if s.more}&nbsp;+{s.more}{/if}{/if}</span>
+					<span class="shrink-0 text-[12px] {s.cls}" title={s.title}>{s.text}{#if s.waits}&nbsp;<TicketId n={s.waits} />{#if s.more}&nbsp;+{s.more}{/if}{/if}</span>
 				</button>
 			</li>
 		{/if}

@@ -18,6 +18,7 @@ type View struct {
 	Status    string          `json:"status,omitempty"`
 	Category  string          `json:"category,omitempty" enum:"todo,active,done,cancelled"`
 	Assignee  string          `json:"assignee,omitempty"`
+	Reporter  string          `json:"reporter,omitempty" jsonschema:"who created the ticket"`
 	Priority  *uint8          `json:"priority,omitempty" enum:"0,1,2,3" jsonschema:"0 is most urgent"`
 	Labels    []string        `json:"labels,omitempty"`
 	Ready     bool            `json:"ready,omitempty" jsonschema:"computed: open, in the ready status, nothing blocking"`
@@ -74,6 +75,7 @@ const (
 	FTimes
 	FComments // resolved by the API layer from the store
 	FAttachments
+	FReporter
 )
 
 var fieldNames = map[string]Fields{
@@ -82,7 +84,7 @@ var fieldNames = map[string]Fields{
 	"body": FBody, "parent": FParent, "depends_on": FDependsOn, "blocked_by": FBlockedBy,
 	"unblocks": FUnblocks, "children": FChildren, "links": FLinks, "meta": FMeta,
 	"lease": FLease, "created_at": FTimes, "updated_at": FTimes, "comments": FComments,
-	"attachments": FAttachments,
+	"attachments": FAttachments, "reporter": FReporter,
 }
 
 // DefaultFields is the summary returned unless the caller asks for more.
@@ -91,7 +93,7 @@ const DefaultFields = FTitle | FStatus | FAssignee | FPriority | FLabels | FRead
 // AllFields is everything except comments (which costs a store read).
 // Attachments are metadata held in memory, so all includes them.
 const AllFields = DefaultFields | FCategory | FBody | FParent | FDependsOn | FBlockedBy |
-	FUnblocks | FChildren | FLinks | FMeta | FLease | FTimes | FAttachments
+	FUnblocks | FChildren | FLinks | FMeta | FLease | FTimes | FAttachments | FReporter
 
 // ParseFields parses "title,body", "+body" (default plus), or "all".
 func ParseFields(s string) (Fields, error) {
@@ -140,6 +142,9 @@ func (s *State) view(t *model.Ticket, f Fields) View {
 	}
 	if f&FAssignee != 0 {
 		v.Assignee = t.Assignee
+	}
+	if f&FReporter != 0 {
+		v.Reporter = t.Reporter
 	}
 	if f&FPriority != 0 {
 		p := t.Priority

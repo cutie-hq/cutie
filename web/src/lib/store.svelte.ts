@@ -11,6 +11,7 @@ import {
 	type Change,
 	type Label,
 	type LinkState,
+	type Person,
 	type Project,
 	type Scope,
 	type Snapshot,
@@ -212,6 +213,9 @@ class BoardStore {
 	projects = $state.raw<Project[]>([]);
 	/** Current members' principals, sorted (member.* keeps it live): who can be assigned. */
 	members = $state.raw<string[]>([]);
+	/** GET /v1/people?all=true: members and former members, with display names where known. */
+	people = $state.raw<Person[]>([]);
+	private names = $derived(new Map(this.people.filter((p) => p.name).map((p) => [p.principal, p.name!])));
 	/** The project the board, list and graph show (null = every project). */
 	currentProject = $state<number | null>(storedProject());
 	statuses = $state.raw<Status[]>([]);
@@ -241,6 +245,8 @@ class BoardStore {
 	searchTooBroad = $state<string | null>(null);
 	labelFilter = $state.raw<number[]>([]);
 	assigneeFilter = $state<string | null>(null);
+	/** Only tickets this principal created (the "Reported by me" filter sets it to me). */
+	reporterFilter = $state<string | null>(null);
 	priorityFilter = $state<number | null>(null);
 	/** Only this epic and its descendants. */
 	epicFilter = $state<number | null>(null);
@@ -302,6 +308,7 @@ class BoardStore {
 		this.q.trim() !== '' ||
 			this.labelFilter.length > 0 ||
 			this.assigneeFilter !== null ||
+			this.reporterFilter !== null ||
 			this.priorityFilter !== null ||
 			this.epicFilter !== null ||
 			this.hideEpics
@@ -324,6 +331,7 @@ class BoardStore {
 		const hits = this.searchHits?.q === q ? this.searchHits.ids : null;
 		const labels = this.labelFilter;
 		const who = this.assigneeFilter;
+		const reporter = this.reporterFilter;
 		const prio = this.priorityFilter;
 		const epic = this.epicFilter;
 		const kids = epic !== null || this.hideEpics ? this.tree.kids : null;
@@ -336,6 +344,7 @@ class BoardStore {
 			if (idQ ? !idQ(t.n) : q && !t.title.toLowerCase().includes(q) && !hits?.has(t.n)) continue;
 			if (labels.length && !labels.every((l) => t.labels?.includes(l))) continue;
 			if (who !== null && (who === '' ? !!t.assignee : t.assignee !== who && t.lease?.holder !== who)) continue;
+			if (reporter !== null && t.reporter !== reporter) continue;
 			if (prio !== null && t.priority !== prio) continue;
 			if (hideEpics && kids!.has(t.n)) continue;
 			if (epic !== null && t.n !== epic && !this.ancestors(t.n).includes(epic)) continue;
@@ -395,6 +404,20 @@ class BoardStore {
 		return [...s].sort();
 	});
 
+	/** A principal as people read it: their display name when known, else the principal (e.g. root). */
+	nameOf(principal: string): string {
+		return this.names.get(principal) ?? principal;
+	}
+
+	/** Refresh the people directory: at load and whenever membership changes. A failure keeps the old list (names fall back to principals). */
+	async loadPeople() {
+		try {
+			this.people = await this.backend.people(true);
+		} catch (e) {
+			console.warn('people', e);
+		}
+	}
+
 	// ── lifecycle ──────────────────────────────────────────────────────────
 
 	async init(backend: Backend) {
@@ -417,6 +440,7 @@ class BoardStore {
 			}
 		}
 		this.ready = true;
+		this.loadPeople();
 		backend.subscribe(snap.seq, {
 			onChanges: (cs) => this.enqueue(cs),
 			onLink: (l) => (this.link = l),
@@ -532,7 +556,10 @@ class BoardStore {
 		if (c.deleted !== undefined) this.forget(c.deleted, c.actor !== this.me);
 		if (c.statuses) this.statuses = c.statuses;
 		if (c.projects) this.setProjects(c.projects);
-		if (c.members) this.members = c.members;
+		if (c.members) {
+			this.members = c.members;
+			this.loadPeople();
+		}
 		if (c.readyStatusId !== undefined) this.readyStatusId = c.readyStatusId;
 		if (c.labels) {
 			const have = new Set(this.labels.map((l) => l.id));
@@ -1101,6 +1128,7 @@ class BoardStore {
 		this.q = '';
 		this.labelFilter = [];
 		this.assigneeFilter = null;
+		this.reporterFilter = null;
 		this.priorityFilter = null;
 		this.epicFilter = null;
 		this.hideEpics = false;

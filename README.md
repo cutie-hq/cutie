@@ -389,6 +389,18 @@ principal's name isn't reused by a new invite; `qt member add` brings the
 same person back first. On a local board, whoever writes first joins, and
 `qt member add` names a teammate who hasn't acted yet.
 
+**Assigning.** An assignee must be a current member; anyone else is
+refused with `unknown_assignee` and a "did you mean" hint. `me` means you
+wherever a person is named, and `-` (or an empty value) unassigns. Each
+ticket also records its **reporter**, whoever created it (ask for it with
+`fields=+reporter`).
+
+```sh
+qt new "Fix login" --assignee me
+qt ls --assignee me
+qt ls --reporter me        # what you filed
+```
+
 ### Sign in with an identity provider (OIDC)
 
 Give `qt serve` an OpenID Connect provider and people sign in with it
@@ -412,8 +424,8 @@ bin/qt serve --oidc-issuer https://gitlab.example.com --oidc-client-id <applicat
   verified), the principal they act as, and a scope. Their first sign-in
   links their provider account; later sign-ins match that account even if
   their email changes. Each sign-in also picks up their display name from
-  the provider (the `name` claim), returned by `GET /v1/people` and
-  `GET /v1/identities`. Anyone not invited gets a "not invited" page and no
+  the provider (the `name` claim), shown in the web UI beside their
+  principal and returned by `GET /v1/people` and `GET /v1/identities`. Anyone not invited gets a "not invited" page and no
   account. An email can be in one workspace. Removing a person signs them
   out everywhere and revokes every token that acts as them or that they
   minted (see Members below).

@@ -368,7 +368,7 @@ func httpStatus(code string) int {
 	switch code {
 	case model.CodeInvalid, model.CodeAuthPending, model.CodeSlowDown, model.CodeExpiredToken, model.CodeAccessDenied:
 		return http.StatusBadRequest
-	case model.CodeUnknownLabel, model.CodeTooBroad:
+	case model.CodeUnknownLabel, model.CodeUnknownAssignee, model.CodeTooBroad:
 		return http.StatusUnprocessableEntity
 	case model.CodeNotFound:
 		return http.StatusNotFound

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"sort"
+	"strings"
 
 	"github.com/brendanstennett/quick-ticket/internal/model"
 )
@@ -146,4 +147,68 @@ func (tx *Tx) RemoveMember(p string) (*RemoveResult, error) {
 		res.Released = append(res.Released, s.id(n))
 	}
 	return res, nil
+}
+
+// assignee resolves an assignee a write sets: me is the caller, "-" and ""
+// unassign, and any other name must be a current member. cur is the
+// ticket's assignee now: keeping it is never refused, so a ticket that
+// predates the rule (or whose assignee has left) keeps its assignee
+// through unrelated writes. Replay never calls this.
+func (tx *Tx) assignee(raw, cur string) (string, error) {
+	name := strings.TrimSpace(raw)
+	switch name {
+	case "me":
+		name = tx.actor.Name
+	case "-":
+		name = ""
+	}
+	if name == "" || name == cur {
+		return name, nil
+	}
+	if len(name) > MaxPrincipal { // before the near-match search, which is quadratic in it
+		return "", model.Invalid("assignee longer than %d characters: no member has a name that long", MaxPrincipal)
+	}
+	switch tx.s.Membership(name) {
+	case CurrentMember:
+		return name, nil
+	case FormerMember:
+		return "", model.Errf(model.CodeUnknownAssignee, "%s is no longer a member of this workspace", name).
+			With("assignee", name).WithHint(tx.s.memberHint(name))
+	}
+	return "", model.Errf(model.CodeUnknownAssignee, "no member named %q in this workspace", name).
+		With("assignee", name).WithHint(tx.s.memberHint(name))
+}
+
+// memberHint suggests the current member closest to name, if any is close.
+func (s *State) memberHint(name string) string {
+	const list = "GET /v1/people lists members"
+	if m := s.suggestMember(name); m != "" {
+		return "did you mean " + m + "? " + list
+	}
+	return list
+}
+
+// suggestMember returns the current member closest to name: a prefix match
+// either way round, else the nearest by edit distance within a third of
+// its length (at least 2). "" when nothing is close.
+func (s *State) suggestMember(name string) string {
+	lname := strings.ToLower(name)
+	best, bestD := "", 1<<30
+	for p, cur := range s.members {
+		if !cur || p == name {
+			continue
+		}
+		lp := strings.ToLower(p)
+		d := osaDistance(lname, lp)
+		if lname != "" && (strings.HasPrefix(lp, lname) || strings.HasPrefix(lname, lp)) {
+			d = 0
+		}
+		if d < bestD || (d == bestD && p < best) {
+			best, bestD = p, d
+		}
+	}
+	if bestD <= max(2, len(name)/3) {
+		return best
+	}
+	return ""
 }

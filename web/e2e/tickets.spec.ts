@@ -24,7 +24,7 @@ async function pick(page: Page, id: string) {
 	await page.getByRole('option', { name: new RegExp(`^${id} `) }).click();
 }
 
-test('edit title, body, priority, status and labels in the panel', async ({ page, api }) => {
+test('edit title, body, priority, status, assignee and labels in the panel', async ({ page, api }) => {
 	const t = tag();
 	const id = await newTicket(api, { title: `Edit me ${t}` });
 	const p = await open(page, t, id);
@@ -68,6 +68,15 @@ test('edit title, body, priority, status and labels in the panel', async ({ page
 	await p.getByRole('combobox').filter({ hasText: 'Todo' }).click();
 	await page.getByRole('option', { name: 'In review' }).click();
 	await expect.poll(async () => (await got()).status).toBe('in_review');
+
+	// Assignee: members only, with an Assign to me shortcut. The reporter is shown.
+	await expect(p.getByText('Reporter')).toBeVisible();
+	await p.getByRole('button', { name: 'Assignee' }).click();
+	await page.getByRole('option', { name: 'Assign to me' }).click();
+	await expect.poll(async () => (await got()).assignee).toBe('e2e-admin');
+	await p.getByRole('button', { name: 'Assignee' }).click();
+	await page.getByRole('option', { name: 'Unassigned' }).click();
+	await expect.poll(async () => (await got()).assignee ?? '').toBe('');
 
 	await p.getByRole('button', { name: 'Label' }).click();
 	await page.getByPlaceholder('Find or create a label').fill('smoke:edit');

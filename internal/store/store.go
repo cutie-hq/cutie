@@ -226,9 +226,9 @@ func (db *DB) prepare() error {
 		return s
 	}
 	db.insEvent = p(`INSERT INTO events(seq, ts, actor, type, ticket, id, payload) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-	// project and num are fixed at creation, so an update never touches them.
-	db.upTicket = p(`INSERT INTO tickets(n, project, num, title, body, status_id, assignee, priority, labels, parent, depends_on, links, meta, version, created_seq, updated_seq, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	// project, num and reporter are fixed at creation, so an update never touches them.
+	db.upTicket = p(`INSERT INTO tickets(n, project, num, title, body, status_id, assignee, reporter, priority, labels, parent, depends_on, links, meta, version, created_seq, updated_seq, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(n) DO UPDATE SET title=excluded.title, body=excluded.body, status_id=excluded.status_id,
 		  assignee=excluded.assignee, priority=excluded.priority, labels=excluded.labels, parent=excluded.parent,
 		  depends_on=excluded.depends_on, links=excluded.links, meta=excluded.meta, version=excluded.version,
@@ -333,7 +333,7 @@ func (db *DB) Commit(ctx context.Context, b *engine.Batch) error {
 				lb, _ := json.Marshal(t.Links)
 				links = string(lb)
 			}
-			if _, err := s.Exec(t.N, t.Project, t.Num, t.Title, t.Body, t.StatusID, t.Assignee, t.Priority, jsonU32(t.Labels),
+			if _, err := s.Exec(t.N, t.Project, t.Num, t.Title, t.Body, t.StatusID, t.Assignee, t.Reporter, t.Priority, jsonU32(t.Labels),
 				t.Parent, jsonU32(t.DependsOn), links, nullable(t.Meta), t.Version, t.CreatedSeq, t.UpdatedSeq,
 				t.CreatedAt.UnixNano(), t.UpdatedAt.UnixNano()); err != nil {
 				return fmt.Errorf("ticket %d: %w", t.N, err)
@@ -602,7 +602,7 @@ func (db *DB) Load() (*engine.Snapshot, []engine.IdemRecord, error) {
 	}
 	rows.Close()
 
-	if rows, err = db.w.Query(`SELECT n, project, num, title, body, status_id, assignee, priority, labels, parent, depends_on, links, meta,
+	if rows, err = db.w.Query(`SELECT n, project, num, title, body, status_id, assignee, reporter, priority, labels, parent, depends_on, links, meta,
 		version, created_seq, updated_seq, created_at, updated_at FROM tickets ORDER BY n`); err != nil {
 		return nil, nil, err
 	}
@@ -611,7 +611,7 @@ func (db *DB) Load() (*engine.Snapshot, []engine.IdemRecord, error) {
 		var labels, deps, links string
 		var meta sql.NullString
 		var ca, ua int64
-		if err := rows.Scan(&t.N, &t.Project, &t.Num, &t.Title, &t.Body, &t.StatusID, &t.Assignee, &t.Priority, &labels, &t.Parent,
+		if err := rows.Scan(&t.N, &t.Project, &t.Num, &t.Title, &t.Body, &t.StatusID, &t.Assignee, &t.Reporter, &t.Priority, &labels, &t.Parent,
 			&deps, &links, &meta, &t.Version, &t.CreatedSeq, &t.UpdatedSeq, &ca, &ua); err != nil {
 			rows.Close()
 			return nil, nil, err

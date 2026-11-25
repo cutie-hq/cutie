@@ -65,7 +65,7 @@ func (c *Control) CreateIdentity(workspaceID, email, principal string, scope mod
 	if err != nil {
 		return nil, err
 	}
-	if err := ValidName(principal); err != nil {
+	if err := ValidPrincipal(principal); err != nil {
 		return nil, err
 	}
 	if scope < model.ScopeRead || scope > model.ScopeAdmin {

@@ -133,6 +133,16 @@ func ValidName(s string) error {
 	return nil
 }
 
+// ValidPrincipal checks a principal name: ValidName, and not "me" or "-",
+// which name the caller and nobody wherever a person is named (assignee,
+// reporter), so no one could be assigned a principal spelled that way.
+func ValidPrincipal(s string) error {
+	if s == "me" || s == "-" {
+		return model.Invalid("principal %q is reserved: it means the caller or nobody where a person is named", s)
+	}
+	return ValidName(s)
+}
+
 // CreateWorkspace registers a workspace. Its tenant database is created
 // lazily on first use.
 func (c *Control) CreateWorkspace(name string) (*Workspace, error) {
@@ -209,7 +219,7 @@ func CheckTokenName(name string) error {
 // revoked with that one, so a leaked token can't mint its way past its
 // own revocation. Who may mint what is the caller's check.
 func (c *Control) MintToken(workspaceID, principal string, scope model.Scope, owner, name, with string) (string, *TokenInfo, error) {
-	if err := ValidName(principal); err != nil {
+	if err := ValidPrincipal(principal); err != nil {
 		return "", nil, err
 	}
 	if err := CheckTokenName(name); err != nil {

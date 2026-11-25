@@ -98,6 +98,7 @@ Deliberately small. Extensibility comes from labels and `meta`, not schema.
 | `blocked_by_open` | The subset of `depends_on` not yet satisfied. |
 | `unblocks`        | Tickets that list this one in `depends_on`. |
 | `lease`           | Current active claim, if any (§5.4). |
+| `reporter`        | Who created it: the `ticket.created` event's actor; immutable (§12, People on tickets). |
 
 ### 2.2 Parent vs depends-on are separate on purpose
 
@@ -1758,9 +1759,75 @@ control DB, so for them the log is the only place membership can live.
   - `describe_workspace` / `/v1/vocabulary` carry `members` (current
     principals); there is no separate MCP tool.
   - `qt member ls [--all]`.
-- **Moved to T-128:** the assignee integrity check in `qt admin verify`
-  (it would fail on data this ticket still permits) and Settings → People's
+- **Moved to T-128** (done there, see People on tickets): the assignee
+  integrity check in `qt admin verify` and Settings → People's
   service-principal rows and Remove action.
+
+### People on tickets (T-128)
+
+Reporter, assignee and `me` all key off the **principal**
+(`model.Actor.Name`) in every auth mode: an admin or service token's
+principal (`root`, `ci-bot`), a person's own principal for the tokens they
+mint and their browser session, and `X-QT-As` / `--as` on a local board.
+Token-only servers need no OIDC: `root` reports what it creates, is a
+member (it has a token), and is assignable.
+
+- **Reporter.** Each ticket has `reporter`, the actor of its
+  `ticket.created`. No new event type and no payload field: replay reads
+  the event's actor, and workspace migration 0011 backfills the column
+  from the log, so `qt admin verify` checks it like any projection. It is
+  read-only (clients never send it; it is an unknown field), behind
+  `fields=` (`+reporter`, `all`), in the board snapshot, and filterable
+  (`reporter=name|me`, `qt ls --reporter`, MCP `query_tickets`, the web
+  "Reported by me" chip). It isn't checked against membership and stays
+  after the reporter leaves.
+  - **Why a field, against "keep the ticket small":** it is a derived,
+    immutable fact every ticket has, not a custom field. Agents and the
+    web UI need "what did I file" in one call, and the event log alone
+    can't answer that without a scan.
+- **`me`** resolves to the caller's principal wherever a person is named:
+  the assignee on create, update and batch (in the writer, from the
+  command's actor), the `assignee` and `reporter` query filters, and the
+  existing `claim_next` filter and watch `exclude_actors`. `-` and `""`
+  unassign. A local replica (`qt sync`) doesn't know who the caller is,
+  so `qt ls --assignee me` / `--reporter me` read from the server.
+  So `me` and `-` are refused as principal names (tokens, invites,
+  member add, `--as`): nobody could be assigned a principal spelled
+  that way.
+- **Assignees must be current members** (decided: an easy typo
+  otherwise).
+  - Checked in the writer under the `Tenant` lock against the engine's
+    member set, like the dependency cycle check, so it is atomic with the
+    write. It applies to create, update and batch on every surface; a
+    batch fails as a whole.
+  - The error is `unknown_assignee` (422, like `unknown_label`), with
+    `extra.assignee`. The message names the problem (`no member named
+    "brendon" in this workspace`, or `alice is no longer a member of this
+    workspace`). The hint suggests the closest current member (a prefix
+    either way, else edit distance within a third of the name, at least
+    2), points at `GET /v1/people`, and says how to add one: `qt member
+    add <name>` (POST /v1/members) on a server, where it also covers a
+    token minted by the admin CLI that hasn't written yet; `qt member add`
+    for a teammate who hasn't acted yet on a local board.
+  - **Only a change is checked.** Unassigning always passes, and so does
+    keeping the current assignee: a ticket assigned before this rule, or
+    whose assignee has since left, keeps it through writes that don't
+    change it. `claim_next {assignee}` is a filter, not an assignment.
+    Replay never checks.
+- **`qt admin verify` proves the rule.** Replaying, it fails (`INTEGRITY`)
+  on any `ticket.created` / `ticket.updated` that sets a non-empty
+  assignee who isn't a current member at that seq, once the workspace has
+  had any `member.*` event. Earlier events are grandfathered. Deploy T-129
+  and T-128 together: free-text assignees written between a membership
+  release and this one would fail verify.
+- **Web UI.** The assignee field is a members-only picker (display names
+  from `/v1/people`, "Assign to me", "Unassigned"; no free text). Ticket
+  detail shows the reporter. Display names replace principals on cards,
+  list rows and the people filter, falling back to the principal. The
+  people filter has "Assigned to me". Settings → People also lists members
+  without an invite (service principals) with a Remove action
+  (`DELETE /v1/members/{principal}`). The store keeps `board.people`
+  (`/v1/people?all=true`, refetched on `member.*`) and `board.nameOf`.
 
 ### CLI device login (T-115)
 

@@ -555,7 +555,7 @@ type identitiesResp struct {
 
 type identityReq struct {
 	Email     string `json:"email" jsonschema:"the address the provider vouches for"`
-	Principal string `json:"principal" jsonschema:"who they act as here: 1-64 of a-z 0-9 - _ ."`
+	Principal string `json:"principal" jsonschema:"who they act as here: 1-64 of a-z 0-9 - _ ., not me or -"`
 	Scope     string `json:"scope" enum:"read,write,admin"`
 }
 
@@ -595,7 +595,8 @@ type ticketQuery struct {
 	Status   []string `query:"status" jsonschema:"status names (repeat or comma list)"`
 	Category []string `query:"category" enum:"todo,active,done,cancelled"`
 	Label    []string `query:"label" jsonschema:"all must match; key:* matches any value"`
-	Assignee string   `query:"assignee" jsonschema:"principal, or - for unassigned"`
+	Assignee string   `query:"assignee" jsonschema:"principal, me, or - for unassigned"`
+	Reporter string   `query:"reporter" jsonschema:"who created the ticket: principal or me"`
 	Parent   string   `query:"parent" jsonschema:"only children of this ticket"`
 	Ready    bool     `query:"ready" jsonschema:"computed: open, in the ready status, nothing blocking"`
 	Blocked  bool     `query:"blocked" jsonschema:"has unfinished dependencies"`

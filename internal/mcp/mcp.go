@@ -348,7 +348,7 @@ func (s *srv) advance(ctx context.Context, in advanceIn) (any, error) {
 
 type getIn struct {
 	ID     string `json:"id" jsonschema:"ticket id"`
-	Fields string `json:"fields,omitempty" jsonschema:"comma list, \"+field\" to add to the summary, or \"all\"; fields: body parent depends_on blocked_by unblocks children links meta lease comments attachments"`
+	Fields string `json:"fields,omitempty" jsonschema:"comma list, \"+field\" to add to the summary, or \"all\"; fields: body parent depends_on blocked_by unblocks children links meta lease reporter comments attachments"`
 }
 
 func (s *srv) get(ctx context.Context, in getIn) (any, error) {
@@ -364,7 +364,8 @@ type queryIn struct {
 	Status   []string `json:"status,omitempty" jsonschema:"any of these statuses"`
 	Category []string `json:"category,omitempty" jsonschema:"any of todo, active, done, cancelled"`
 	Labels   []string `json:"labels,omitempty" jsonschema:"all must match; key:* matches any value"`
-	Assignee string   `json:"assignee,omitempty" jsonschema:"principal name or - for unassigned"`
+	Assignee string   `json:"assignee,omitempty" jsonschema:"principal name, me, or - for unassigned"`
+	Reporter string   `json:"reporter,omitempty" jsonschema:"who created the ticket: principal name or me"`
 	Parent   string   `json:"parent,omitempty" jsonschema:"direct children of this ticket"`
 	Ready    *bool    `json:"ready,omitempty" jsonschema:"claimable now"`
 	Blocked  *bool    `json:"blocked,omitempty" jsonschema:"has unfinished dependencies"`
@@ -382,7 +383,7 @@ func (s *srv) query(ctx context.Context, in queryIn) (any, error) {
 	}
 	q := &api.QueryParams{Text: in.Text, Query: engine.Query{
 		Project: s.proj(in.Project), Statuses: in.Status, Categories: in.Category, Labels: in.Labels, Assignee: in.Assignee,
-		Parent: in.Parent, Ready: in.Ready, Blocked: in.Blocked, Fields: f &^ engine.FComments,
+		Reporter: in.Reporter, Parent: in.Parent, Ready: in.Ready, Blocked: in.Blocked, Fields: f &^ engine.FComments,
 		Order: in.Order, Cursor: in.Cursor, Limit: in.Limit,
 	}}
 	return s.svc.Query(ctx, s.actor, q)
@@ -398,7 +399,7 @@ type createIn struct {
 	Title     string         `json:"title"`
 	Body      string         `json:"body,omitempty" jsonschema:"the full task spec (markdown)"`
 	Status    string         `json:"status,omitempty"`
-	Assignee  string         `json:"assignee,omitempty"`
+	Assignee  string         `json:"assignee,omitempty" jsonschema:"me or a member's principal"`
 	Priority  *int           `json:"priority,omitempty" jsonschema:"0 (most urgent) to 3; default 2"`
 	Labels    []string       `json:"labels,omitempty" jsonschema:"key:value labels, e.g. area:auth"`
 	Parent    string         `json:"parent,omitempty"`
@@ -438,7 +439,7 @@ type updateIn struct {
 	Title        *string        `json:"title,omitempty"`
 	Body         *string        `json:"body,omitempty" jsonschema:"replaces the whole body"`
 	Status       *string        `json:"status,omitempty"`
-	Assignee     *string        `json:"assignee,omitempty" jsonschema:"empty string unassigns"`
+	Assignee     *string        `json:"assignee,omitempty" jsonschema:"me or a member's principal; empty string unassigns"`
 	Priority     *int           `json:"priority,omitempty"`
 	Labels       []string       `json:"labels,omitempty" jsonschema:"replace all labels"`
 	AddLabels    []string       `json:"add_labels,omitempty"`

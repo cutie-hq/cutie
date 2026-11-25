@@ -97,6 +97,15 @@ func TestCreateTokenValidation(t *testing.T) {
 	if _, _, err := c.CreateToken(w.ID, "Bad Name", model.ScopeRead); code(err) != model.CodeInvalid {
 		t.Fatalf("bad principal: %v", err)
 	}
+	// "me" and "-" mean the caller and nobody wherever a person is named.
+	for _, p := range []string{"me", "-"} {
+		if _, _, err := c.CreateToken(w.ID, p, model.ScopeRead); code(err) != model.CodeInvalid {
+			t.Fatalf("reserved principal %q: %v", p, err)
+		}
+		if _, err := c.CreateIdentity(w.ID, "x@example.com", p, model.ScopeRead); code(err) != model.CodeInvalid {
+			t.Fatalf("reserved identity principal %q: %v", p, err)
+		}
+	}
 	if _, _, err := c.CreateToken("ws_missing", "a", model.ScopeRead); code(err) != model.CodeNotFound {
 		t.Fatalf("missing workspace: %v", err)
 	}

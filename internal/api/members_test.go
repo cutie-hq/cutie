@@ -225,20 +225,23 @@ func TestMembersRefusedJoinAddsNobody(t *testing.T) {
 }
 
 // A principal whose token came from the admin CLI and that never wrote
-// isn't in the log yet; removing it still unassigns its open tickets and
-// leaves it a former member.
+// isn't in the log yet: it can't be assigned (T-128), and the refusal says
+// how to add it. Removing it still leaves it a former member.
 func TestMembersRemoveUnsyncedPrincipal(t *testing.T) {
 	e := newEnv(t)
 	if _, _, err := e.svc.Ctl.CreateToken(e.ws, "deploy-bot", model.ScopeWrite); err != nil {
 		t.Fatal(err)
 	}
-	ticket := e.newTicket(e.agent, map[string]any{"title": "deploy", "assignee": "deploy-bot"})
-	r := e.do(e.admin, "DELETE", "/v1/members/deploy-bot", nil)
-	if r.code != 200 || !strings.Contains(r.raw, `"removed":true`) || !strings.Contains(r.raw, `"unassigned":["`+ticket+`"]`) {
+	r := e.do(e.agent, "POST", "/v1/tickets", map[string]any{"title": "deploy", "assignee": "deploy-bot"})
+	if r.code != 422 || !strings.Contains(r.raw, `"code":"unknown_assignee"`) || !strings.Contains(r.raw, "qt member add deploy-bot") {
+		t.Fatalf("assigning an unsynced principal: %d %s", r.code, r.raw)
+	}
+	r = e.do(e.admin, "DELETE", "/v1/members/deploy-bot", nil)
+	if r.code != 200 || !strings.Contains(r.raw, `"removed":true`) {
 		t.Fatalf("remove deploy-bot: %d %s", r.code, r.raw)
 	}
-	if e.assignee(ticket) != "" || !strings.Contains(e.people(true), "deploy-bot~") {
-		t.Fatalf("after removal: assignee %q, people %q", e.assignee(ticket), e.people(true))
+	if !strings.Contains(e.people(true), "deploy-bot~") {
+		t.Fatalf("after removal: people %q", e.people(true))
 	}
 }
 

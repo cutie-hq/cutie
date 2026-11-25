@@ -412,7 +412,8 @@ bin/qt serve --oidc-issuer https://gitlab.example.com --oidc-client-id <applicat
   verified), the principal they act as, and a scope. Their first sign-in
   links their provider account; later sign-ins match that account even if
   their email changes. Each sign-in also picks up their display name from
-  the provider (the `name` claim), shown in People. Anyone not invited gets a "not invited" page and no
+  the provider (the `name` claim), returned by `GET /v1/people` and
+  `GET /v1/identities`. Anyone not invited gets a "not invited" page and no
   account. An email can be in one workspace. Removing a person signs them
   out everywhere and revokes every token that acts as them or that they
   minted (see Members below).

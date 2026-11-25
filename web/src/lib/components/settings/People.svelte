@@ -123,7 +123,9 @@
 					{#each rows as p (p.id)}
 						<tr class="border-b border-hairline/70 last:border-0">
 							<td class="px-5 py-1.5">{p.email}</td>
-							<td class="px-2 py-1.5">{p.principal}</td>
+							<td class="px-2 py-1.5">
+								{p.principal}{#if p.name}<span class="ml-2 text-muted-ink">{p.name}</span>{/if}
+							</td>
 							<td class="px-2 py-1.5">{p.scope}</td>
 							<td class="px-2 py-1.5 text-muted-ink">
 								{#if p.bound_at}{@const when = ago(p.bound_at)}<span title={p.bound_at}>Joined {when === 'now' ? 'just now' : `${when} ago`}</span

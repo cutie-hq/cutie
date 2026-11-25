@@ -329,15 +329,21 @@ func projectsText(w io.Writer, r *struct {
 func peopleText(w io.Writer, r *struct {
 	People []api.Person `json:"people"`
 }) {
-	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', tabwriter.DiscardEmptyColumns)
+	// Every row has the same cells, so tabwriter aligns them as one block;
+	// trailing padding (rows without an email or flag) is trimmed after.
+	var b strings.Builder
+	tw := tabwriter.NewWriter(&b, 0, 4, 2, ' ', tabwriter.DiscardEmptyColumns)
 	for _, p := range r.People {
-		line := p.Principal + "\t" + p.Email
+		flag := ""
 		if p.Former {
-			line += "\t(former)"
+			flag = "(former)"
 		}
-		fmt.Fprintln(tw, strings.TrimRight(line, "\t"))
+		fmt.Fprintf(tw, "%s\t%s\t%s\n", p.Principal, p.Email, flag)
 	}
 	tw.Flush()
+	for line := range strings.Lines(b.String()) {
+		fmt.Fprintln(w, strings.TrimRight(line, " \n"))
+	}
 	if len(r.People) == 0 {
 		fmt.Fprintln(w, "no members")
 	}

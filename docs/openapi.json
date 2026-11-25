@@ -3966,6 +3966,9 @@
           "email": {
             "type": "string"
           },
+          "name": {
+            "type": "string"
+          },
           "principal": {
             "type": "string"
           },
@@ -4270,6 +4273,10 @@
         "properties": {
           "principal": {
             "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "display name from their sign-in, when known"
           },
           "email": {
             "type": "string",

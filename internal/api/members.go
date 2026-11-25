@@ -150,6 +150,7 @@ func (s *Service) ReconcileMembers(ctx context.Context, h *tenant.Handle) error 
 // Person is a workspace member as the people directory shows it.
 type Person struct {
 	Principal string `json:"principal"`
+	Name      string `json:"name,omitempty" jsonschema:"display name from their sign-in, when known"`
 	Email     string `json:"email,omitempty" jsonschema:"from their invite, when they have one"`
 	Former    bool   `json:"former,omitempty" jsonschema:"removed: still named on history, can't be newly assigned"`
 }
@@ -172,21 +173,22 @@ func (s *Service) People(ctx context.Context, a model.Actor, all bool) ([]Person
 	if err != nil {
 		return nil, err
 	}
-	var email map[string]string
+	var ident map[string]control.Identity
 	if s.Ctl != nil {
 		ids, err := s.Ctl.Identities(a.Workspace)
 		if err != nil {
 			return nil, err
 		}
-		email = make(map[string]string, len(ids))
+		ident = make(map[string]control.Identity, len(ids))
 		for _, id := range ids {
-			email[id.Principal] = id.Email
+			ident[id.Principal] = id
 		}
 	}
 	ms := v.([]engine.Member)
 	out := make([]Person, len(ms))
 	for i, m := range ms {
-		out[i] = Person{Principal: m.Principal, Email: email[m.Principal], Former: !m.Current}
+		id := ident[m.Principal]
+		out[i] = Person{Principal: m.Principal, Name: id.Name, Email: id.Email, Former: !m.Current}
 	}
 	return out, nil
 }

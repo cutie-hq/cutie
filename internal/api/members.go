@@ -39,7 +39,7 @@ func (s *Service) gate(a model.Actor, fn func(tx *engine.Tx) (any, error)) func(
 func (s *Service) formerErr(p string) *model.Error {
 	err := model.Forbidden("%s was removed from this workspace", p)
 	if s.Ctl == nil {
-		return err.WithHint("run `qt member add " + p + "` to re-add them")
+		return err.WithHint("another member re-adds them: `qt member add " + p + " --as <a current member>`")
 	}
 	return err.WithHint("an admin re-adds them: `qt member add " + p + "` (POST /v1/members)")
 }

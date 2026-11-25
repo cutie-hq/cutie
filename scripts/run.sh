@@ -16,11 +16,13 @@ PORT=${QT_RUN_PORT:-8080}
 URL="http://127.0.0.1:$PORT"
 
 mkdir -p "$DATA"
-if ! bin/qt admin --data "$DATA" workspace ls 2>/dev/null | grep -q '"name": "run"'; then
-	bin/qt admin --data "$DATA" workspace add run >/dev/null
-fi
 TOKEN_FILE="$DATA/.admin-token"
+# First run only: qt admin refuses a system.db an older qt wrote until
+# qt serve (below) has migrated it.
 if [ ! -s "$TOKEN_FILE" ]; then
+	if ! bin/qt admin --data "$DATA" workspace ls 2>/dev/null | grep -q '"name": "run"'; then
+		bin/qt admin --data "$DATA" workspace add run >/dev/null
+	fi
 	bin/qt admin --data "$DATA" token add run "${USER:-admin}" --scope admin |
 		sed -n 's/.*"token": "\(qt_[^"]*\)".*/\1/p' >"$TOKEN_FILE"
 	chmod 600 "$TOKEN_FILE"

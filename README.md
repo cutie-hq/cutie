@@ -389,6 +389,18 @@ principal's name isn't reused by a new invite; `qt member add` brings the
 same person back first. On a local board, whoever writes first joins, and
 `qt member add` names a teammate who hasn't acted yet.
 
+**Assigning.** An assignee must be a current member; anyone else is
+refused with `unknown_assignee` and a "did you mean" hint. `me` means you
+wherever a person is named, and `-` (or an empty value) unassigns. Each
+ticket also records its **reporter**, whoever created it (ask for it with
+`fields=+reporter`).
+
+```sh
+qt new "Fix login" --assignee me
+qt ls --assignee me
+qt ls --reporter me        # what you filed
+```
+
 ### Sign in with an identity provider (OIDC)
 
 Give `qt serve` an OpenID Connect provider and people sign in with it

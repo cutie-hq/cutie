@@ -146,8 +146,11 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 - **Strict input.** Unknown JSON fields are rejected on purpose.
 - Priority is `0–3`, 0 most urgent. A status change releases the lease.
   Containers (tickets with open children) are not claimable.
-- Schema changes go in `internal/store/migrations/NNNN_*.sql`; admin tools
-  refuse a DB at a different schema version than the binary.
+- Schema changes go in numbered migrations: workspace DBs in
+  `internal/store/migrations/NNNN_*.sql`, the control DB (`system.db`) in
+  `internal/control/migrations/NNNN_*.sql`, both run by `internal/sqlmigrate`.
+  Opening refuses a DB newer than the binary; admin tools refuse a DB at a
+  different schema version than the binary.
 
 ## Auth
 

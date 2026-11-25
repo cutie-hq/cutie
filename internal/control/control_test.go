@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/brendanstennett/quick-ticket/internal/sqlmigrate"
 )
 
 func open(t *testing.T) *Control {
@@ -133,7 +134,71 @@ func TestOldSchemaGainsTokenColumns(t *testing.T) {
 		if err != nil || len(ts) != 1 || ts[0].Owner != "" {
 			t.Fatalf("tokens: %+v %v", ts, err)
 		}
+		// Baselined as version 1, then migrated to the latest.
+		if v, _ := sqlmigrate.Version(c.db); v != latest(t) {
+			t.Fatalf("user_version %d, want %d", v, latest(t))
+		}
 		c.Close()
+	}
+	if err := CheckSchema(path); err != nil {
+		t.Fatalf("check after baseline: %v", err)
+	}
+}
+
+func latest(t *testing.T) int {
+	n, err := sqlmigrate.Latest(migrationFS())
+	if err != nil || n < 1 {
+		t.Fatalf("latest migration: %d %v", n, err)
+	}
+	return n
+}
+
+// A new system.db ends at the latest migration, and admin tools' check
+// accepts it.
+func TestFreshSchemaIsLatest(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "system.db")
+	c, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if v, _ := sqlmigrate.Version(c.db); v != latest(t) {
+		t.Fatalf("user_version %d, want %d", v, latest(t))
+	}
+	if err := CheckSchema(path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A system.db a newer qt wrote is refused by Open and by the admin check;
+// an older one passes Open (which migrates it) but not the admin check.
+func TestSchemaVersionGuard(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "system.db")
+	c, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setVersion := func(v int) {
+		if _, err := c.db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, v)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setVersion(latest(t) + 1)
+	c.Close()
+	if _, err := Open(path); err == nil || !strings.Contains(err.Error(), "upgrade qt") {
+		t.Fatalf("Open: want an upgrade error, got %v", err)
+	}
+	if err := CheckSchema(path); err == nil || !strings.Contains(err.Error(), "open it with the server first") {
+		t.Fatalf("CheckSchema newer: %v", err)
+	}
+	older := filepath.Join(t.TempDir(), "system.db")
+	if c, err = Open(older); err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	setVersion(latest(t) - 1)
+	if err := CheckSchema(older); err == nil {
+		t.Fatal("CheckSchema accepted an older schema")
 	}
 }
 

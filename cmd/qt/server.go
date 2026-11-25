@@ -135,7 +135,21 @@ func openControl(dataDir string) (*control.Control, error) {
 		}
 		return nil, err
 	}
+	// Admin commands never migrate: a system.db at another schema belongs
+	// to a server of another version.
+	if err := control.CheckSchema(path); err != nil {
+		return nil, err
+	}
 	return control.Open(path)
+}
+
+// bootstrapControl is openControl for admin workspace add, which may also
+// start a new install: a missing system.db is created at this schema.
+func bootstrapControl(dataDir string) (*control.Control, error) {
+	if _, err := os.Stat(filepath.Join(dataDir, "system.db")); errors.Is(err, os.ErrNotExist) {
+		return createControl(dataDir)
+	}
+	return openControl(dataDir)
 }
 
 func serveCmd(dataDir *string) *cobra.Command {
@@ -488,7 +502,7 @@ func adminWorkspaceCmd(dataDir *string) *cobra.Command {
 		&cobra.Command{
 			Use: "add <name>", Short: "Create a workspace", Args: cobra.ExactArgs(1),
 			RunE: func(_ *cobra.Command, args []string) error {
-				ctl, err := createControl(*dataDir)
+				ctl, err := bootstrapControl(*dataDir)
 				if err != nil {
 					return err
 				}

@@ -1623,7 +1623,7 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
   in once more.
 - **Tokens are owned by people.** `tokens` gains `owner` (the principal who
   minted it) and `name` (a label: "laptop", "claude-code"; T-115's device
-  tokens use it), added to an older `system.db` on open. A token minted
+  tokens use it). A token minted
   without `principal` **acts as its owner**, so attribution and
   qt-commander's `--exclude-actor me` (workers share the human's identity)
   are unchanged. Any scope mints for itself at most its own scope, and
@@ -1934,6 +1934,31 @@ approval runs under any browser session. Code: `internal/api/oauth.go`,
   it registers through DCR with a `localhost` loopback redirect, connects,
   and is disconnected by revoking its token, its parent sign-in token, or
   (on an OIDC server) the person.
+
+### Control DB migrations (T-124)
+
+`system.db` has numbered migrations like the workspace DBs, in
+`internal/control/migrations/NNNN_*.sql`, kept separate from the workspace
+set. Both run on one runner, `internal/sqlmigrate`: a transaction per file,
+the version in `PRAGMA user_version`, refusal of a database newer than the
+binary ("upgrade qt"), and a read-only equality check that admin tools use.
+Before this, `control.Open` ran a `CREATE TABLE IF NOT EXISTS` string on
+every open and added missing `tokens` columns, which could not rebuild a
+table, change a constraint or backfill, and had no version guard.
+
+- `0001_init.sql` is the schema as of T-124 (OAuth tables from T-117 and
+  the five later `tokens` columns inline). Its statements stay
+  `IF NOT EXISTS` because it doubles as the **baseline**: a `system.db` at
+  version 0 that already has `tokens` gets 0001 run over it (creating only
+  what is missing), the missing `tokens` columns added, and version 1
+  stamped, in one transaction. Nothing new goes through that column step.
+- Later control schema changes are `0002_*.sql` onward.
+- `qt admin` commands check `system.db`'s version before opening and refuse
+  any mismatch, as they do for workspace DBs; `admin workspace add` still
+  creates a missing `system.db`. Only `qt serve` migrates.
+- Deferred: merging the control DB into a workspace DB, and making
+  `identities.email` unique per workspace (a table rebuild, now possible as
+  a migration).
 
 ### Deploy hand-off (writer lock)
 

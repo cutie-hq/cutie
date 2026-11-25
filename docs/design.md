@@ -1637,8 +1637,9 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
   mint replacements that outlive its revocation. An OIDC session's mints
   have no parent; removing the person covers them. **Removing a person**
   deletes their identity and sessions and revokes the tokens they own and
-  those minted with them, in one transaction; ownerless tokens with the
-  same principal stay. The
+  those minted with them, in one transaction. **Since T-129** it is member
+  removal (§12, "Workspace membership"): every token acting as that
+  principal goes too, ownerless ones included (before, those stayed). The
   `/v1/tokens` routes stopped being admin-only on purpose
   (`TestOpenAPIScopes`); the handlers apply the rules above.
 - **Tests.** Go: an in-test provider (go-oidc's `oidctest` for discovery
@@ -1648,6 +1649,112 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
   state, a wrong nonce, a cancelled sign-in, unsafe `next`, a provider that
   is down then up, and revocation of every source. Playwright: a fake
   provider in global setup (`web/e2e/oidc-issuer.ts`).
+
+### Workspace membership (T-129)
+
+Who belongs to a workspace lives in its **event log**, so the engine can
+check people inside the single writer (T-128's assignee validation) and
+`qt admin verify` can prove it. The control DB keeps the credentials
+(invites, tokens, sessions) and follows the log. Local boards have no
+control DB, so for them the log is the only place membership can live.
+
+- **Events.** `member.added {principal}` and `member.removed {principal}`.
+  They are workspace-level (no ticket id, no ticket version bump) and carry
+  the principal only: email, name and scope stay in the control DB, so the
+  log holds no PII and scope remains auth, not state. The engine keeps
+  current and **former** members. Former members stay displayable and named
+  on history, but can't be newly assigned. The projection is the `members`
+  table (migration 0010), part of the snapshot that `qt admin verify`
+  compares with a replay. The board snapshot carries `members` (current
+  principals), and the web store follows `member.*` live. An older `qt sync`
+  binary stops on the new types (`unknown type`): upgrade clients with the
+  server.
+- **Membership ends only on explicit removal**, for people and service
+  principals alike. Revoking tokens, even a principal's last one, removes
+  nobody. A member without credentials is still a member: assignable and
+  listed.
+- **Two databases, one safe in-between state.** Every operation that
+  touches both is ordered so an interruption leaves only "a member without
+  credentials", which is harmless, and a retry finishes the job.
+  - **Joining writes the event first, then the credential:**
+    - an invite (`POST /v1/identities`);
+    - an admin minting a token for another principal (`POST /v1/tokens`
+      with `principal`);
+    - `POST /v1/members` / `qt member add`, which makes a member with no
+      credentials.
+
+    A failed event fails the call before any row is written. Self-mints
+    (agent tokens, device login, MCP OAuth) act as their owner, who is
+    already a member.
+  - **Leaving removes the credentials first, then writes the event:**
+    `DELETE /v1/members/{principal}` / `qt member rm` (and
+    `DELETE /v1/identities/{id}`).
+    1. One control transaction deletes the invite and sessions and revokes
+       every token whose principal **or owner** is that principal, plus the
+       tokens minted with those, then clears the auth cache.
+    2. Then `member.removed` in one commit with ordinary `ticket.updated`
+       events that unassign the principal's todo/active tickets, and
+       `lease.released` (reason `member_removed`) for their leases. Done
+       and cancelled tickets keep their assignee.
+
+    It's idempotent: run again, it finishes an interrupted removal. The
+    response says what it unassigned and released.
+  - **A side effect of `owner`:** removing an admin also revokes the
+    service tokens they minted (e.g. `ci-bot`, owned by that admin). The
+    service principal stays a member without credentials, keeping its
+    assignments; an admin re-mints to restore it. This matches T-114's
+    person removal, kept on purpose.
+- **Lockout guards.** You can't remove yourself (local boards too, where
+  it would lock your own `--as` name out). On a server, a removal that
+  would leave no admin credential is refused: no other principal may hold
+  an admin invite or an unrevoked admin token that neither acts as nor is
+  owned by the one being removed. The hint names
+  `qt admin token add <workspace> <name> admin`, the recovery path that
+  always works.
+- **Principals aren't reused.** Inviting under a **former** member's
+  principal is refused (`invalid`). To bring the same person back, an
+  admin re-adds them first (`qt member add`), then invites. The spec asked
+  to allow the same email again, but the log keeps no email and the
+  control DB has no tombstone yet (that waits for T-124's migrations). An
+  admin minting for a former principal is a deliberate re-add.
+  Otherwise a new "alice" would inherit the old one's history.
+- **Joining on first write.** `Service.gate` wraps every write
+  (`Service.Write` and the attachment upload; the only other writers are
+  the `system` actor's).
+  - **Never a member:** `member.added` before the write's events, in the
+    same commit. Authentication already proves a credential (or the local
+    socket vouches), so this is an in-memory lookup with no control-DB
+    query. It covers tokens made by `qt admin token add`, which writes
+    `system.db` directly and can't reach a running server's log.
+  - **Former member:** the write is refused (`forbidden`, with a re-add
+    hint), on servers and local boards alike. A write authenticated just
+    before a removal's revocation, but reaching the writer after
+    `member.removed`, must not silently re-add them.
+  - **Accepted gap:** a principal minted by the admin CLI that never wrote
+    isn't a member (so not assignable) until it writes, the workspace
+    reloads, or an admin adds it.
+- **Sync at load** (`tenant.Options.OnLoad` → `Service.ReconcileMembers`).
+  - **Servers:** every principal with an invite or an unrevoked token that
+    isn't a current member joins. This is the upgrade migration. The
+    control DB is read inside the writer, so a concurrent removal
+    (credentials first, then the event) can't interleave and be undone. It
+    never removes anyone. A former member with an active credential can
+    only exist after an explicit re-add (a removal revokes everything that
+    predates it), so re-adding them is right.
+  - **Local boards** from before membership (no `member.*` yet): every
+    principal that ever wrote joins, once. Tickets already assigned to
+    non-members are left alone.
+- **Reading.**
+  - `GET /v1/people` (read scope) lists members as
+    `{principal, email?, former?}`; `?all=true` adds former members. The
+    email comes from the invite. A display name from the ID token waits
+    for T-124 (it needs `identities.name`).
+  - `describe_workspace` / `/v1/vocabulary` carry `members` (current
+    principals); there is no separate MCP tool.
+  - `qt member ls [--all]`.
+- **Moved to T-128:** the assignee integrity check in `qt admin verify`
+  (it would fail on data this ticket still permits) and Settings → People's
+  service-principal rows and Remove action.
 
 ### CLI device login (T-115)
 

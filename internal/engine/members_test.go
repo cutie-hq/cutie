@@ -72,7 +72,7 @@ func TestMemberAddRemoveReadd(t *testing.T) {
 func TestRemoveMemberUnassignsAndReleases(t *testing.T) {
 	tn, p, _ := newTenant(t)
 	ann := model.Actor{Workspace: "w", Name: "ann", Scope: model.ScopeWrite}
-	must(do(t, tn, admin, func(tx *Tx) (bool, error) { return tx.AddMember("ann"), nil }))
+	must(do(t, tn, admin, func(tx *Tx) (bool, error) { tx.AddMember("bob"); return tx.AddMember("ann"), nil }))
 	p0, p1 := 0, 1
 	todo := create(t, tn, CreateInput{Title: "todo", Assignee: "ann", Priority: &p1})
 	active := create(t, tn, CreateInput{Title: "active", Assignee: "ann", Status: "in_progress"})

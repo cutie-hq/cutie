@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -609,6 +610,10 @@ func verify(path string) error {
 	}
 	if len(comments) != len(rp.Comments) || (len(comments) > 0 && string(cj) != string(rj)) {
 		return fmt.Errorf("MISMATCH: comments differ from event replay")
+	}
+	if rp.AssigneeViolations > 0 {
+		return fmt.Errorf("INTEGRITY: %d events assign a non-member after the workspace's first member.* event:\n  %s",
+			rp.AssigneeViolations, strings.Join(rp.FirstViolations, "\n  "))
 	}
 	atts := 0
 	for _, as := range snap.Attachments {

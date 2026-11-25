@@ -101,6 +101,7 @@ type Ticket struct {
 	Body       string          `json:"body,omitempty"`
 	StatusID   uint16          `json:"status_id"`
 	Assignee   string          `json:"assignee,omitempty"`
+	Reporter   string          `json:"reporter,omitempty"` // ticket.created's actor; immutable
 	Priority   uint8           `json:"priority"`
 	Labels     []uint32        `json:"labels,omitempty"`     // sorted label ids
 	Parent     uint32          `json:"parent,omitempty"`     // 0 = none
@@ -337,8 +338,10 @@ const (
 	CodeInUse        = "in_use"
 	CodeNoWork       = "no_work"
 	CodeUnknownLabel = "unknown_label"
-	CodeUnavailable  = "unavailable"
-	CodeInternal     = "internal"
+	// CodeUnknownAssignee: a write named an assignee who isn't a current member.
+	CodeUnknownAssignee = "unknown_assignee"
+	CodeUnavailable     = "unavailable"
+	CodeInternal        = "internal"
 	// CodeCursorReset: the caller's change-feed cursor is not part of this
 	// server's history (it was restored from a backup, or lost commits to
 	// a power cut under --sync normal). Discard local state, resync from 0.

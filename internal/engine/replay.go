@@ -16,6 +16,13 @@ import (
 type Replayer struct {
 	s        *State
 	Comments []model.Comment
+	// AssigneeViolations counts events that set an assignee who wasn't a
+	// current member at that seq, once the workspace has any member.*
+	// event (T-128); earlier events are grandfathered. Writes are refused
+	// that, so `qt admin verify` treats any as a failure. FirstViolations
+	// describes the first few.
+	AssigneeViolations int
+	FirstViolations    []string
 }
 
 func NewReplayer() *Replayer { return &Replayer{s: NewState(NewSnapshot())} }
@@ -81,6 +88,13 @@ func (r *Replayer) Apply(e model.Event) error {
 		}
 		n = v
 	}
+	if (e.Type == model.EvTicketCreated || e.Type == model.EvTicketUpdated) &&
+		p.Assignee != nil && *p.Assignee != "" && s.HasMembers() && !s.IsMember(*p.Assignee) {
+		r.AssigneeViolations++
+		if len(r.FirstViolations) < 5 {
+			r.FirstViolations = append(r.FirstViolations, fmt.Sprintf("seq %d: %s %s assigned %q, not a member", e.Seq, e.Type, e.ID, *p.Assignee))
+		}
+	}
 	switch e.Type {
 	case model.EvTicketCreated:
 		prefix, num, err := model.SplitID(e.ID)
@@ -94,7 +108,7 @@ func (r *Replayer) Apply(e model.Event) error {
 		if n == 0 {
 			n = s.nextTicket
 		}
-		t := &model.Ticket{N: n, Project: pid, Num: num, CreatedSeq: e.Seq, CreatedAt: e.TS}
+		t := &model.Ticket{N: n, Project: pid, Num: num, Reporter: e.Actor, CreatedSeq: e.Seq, CreatedAt: e.TS}
 		if err := r.patch(t, &p, e.TS); err != nil {
 			return fmt.Errorf("event %d: %w", e.Seq, err)
 		}

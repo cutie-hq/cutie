@@ -3,6 +3,7 @@ package api
 import (
 	"cmp"
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -42,6 +43,21 @@ func (s *Service) formerErr(p string) *model.Error {
 		return err.WithHint("another member re-adds them: `qt member add " + p + " --as <a current member>`")
 	}
 	return err.WithHint("an admin re-adds them: `qt member add " + p + "` (POST /v1/members)")
+}
+
+// assigneeHint finishes an unknown_assignee error's hint with how a
+// teammate who hasn't acted yet becomes a member here.
+func (s *Service) assigneeHint(err error) {
+	var me *model.Error
+	if !errors.As(err, &me) || me.Code != model.CodeUnknownAssignee {
+		return
+	}
+	name, _ := me.Extra["assignee"].(string)
+	add := "an admin adds them: `qt member add " + name + "` (POST /v1/members)"
+	if s.Ctl == nil {
+		add = "`qt member add " + name + "` declares a teammate who hasn't acted yet"
+	}
+	me.Hint += "; " + add
 }
 
 // join makes p a current member as admin a, before any credential for p is

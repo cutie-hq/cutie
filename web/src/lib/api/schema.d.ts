@@ -1155,6 +1155,7 @@ export interface components {
             title: string;
             body?: string;
             status?: string;
+            /** @description me, - (unassigned) or a member's principal */
             assignee?: string;
             /**
              * @description 0 is most urgent (default 2)
@@ -1200,6 +1201,7 @@ export interface components {
             title?: string;
             body?: string;
             status?: string;
+            /** @description me, a member's principal, or - or empty to unassign */
             assignee?: string;
             /** @enum {integer} */
             priority?: 0 | 1 | 2 | 3;
@@ -1233,6 +1235,8 @@ export interface components {
             /** @enum {integer} */
             priority: 0 | 1 | 2 | 3;
             assignee?: string;
+            /** @description who created the ticket */
+            reporter?: string;
             labels?: string[];
             parent?: number;
             depends_on?: number[];
@@ -1305,6 +1309,7 @@ export interface components {
             title: string;
             body?: string;
             status?: string;
+            /** @description me, - (unassigned) or a member's principal */
             assignee?: string;
             /**
              * @description 0 is most urgent (default 2)
@@ -1637,6 +1642,8 @@ export interface components {
             /** @enum {string} */
             category?: "todo" | "active" | "done" | "cancelled";
             assignee?: string;
+            /** @description who created the ticket */
+            reporter?: string;
             /**
              * @description 0 is most urgent
              * @enum {integer}
@@ -1706,6 +1713,7 @@ export interface components {
             title?: string;
             body?: string;
             status?: string;
+            /** @description me, a member's principal, or - or empty to unassign */
             assignee?: string;
             /** @enum {integer} */
             priority?: 0 | 1 | 2 | 3;
@@ -2762,8 +2770,10 @@ export interface operations {
                 category?: ("todo" | "active" | "done" | "cancelled")[];
                 /** @description all must match; key:* matches any value */
                 label?: string[];
-                /** @description principal, or - for unassigned */
+                /** @description principal, me, or - for unassigned */
                 assignee?: string;
+                /** @description who created the ticket: principal or me */
+                reporter?: string;
                 /** @description only children of this ticket */
                 parent?: string;
                 /** @description computed: open, in the ready status, nothing blocking */

@@ -626,6 +626,7 @@ func TestMCPSmoke(t *testing.T) {
 	}}), `"$a":"T-2"`, `"$b":"T-3"`)
 	want("get_ticket", call("get_ticket", map[string]any{"id": "T-1", "fields": "+body"}), `"body":"spec"`)
 	want("query_tickets", call("query_tickets", map[string]any{"labels": []string{"area:smoke"}}), `"id":"T-1"`)
+	want("query_tickets reporter=me", call("query_tickets", map[string]any{"reporter": "me", "labels": []string{"area:smoke"}, "fields": "+reporter"}), `"reporter":"`)
 
 	// Work it through two stages.
 	want("claim_next", call("claim_next", map[string]any{}), `"id":"T-1"`, `"holder":"agent-7"`)

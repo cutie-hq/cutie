@@ -1637,7 +1637,15 @@
           {
             "name": "assignee",
             "in": "query",
-            "description": "principal, or - for unassigned",
+            "description": "principal, me, or - for unassigned",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reporter",
+            "in": "query",
+            "description": "who created the ticket: principal or me",
             "schema": {
               "type": "string"
             }
@@ -3088,7 +3096,8 @@
             "type": "string"
           },
           "assignee": {
-            "type": "string"
+            "type": "string",
+            "description": "me, - (unassigned) or a member's principal"
           },
           "priority": {
             "type": "integer",
@@ -3250,7 +3259,8 @@
             "type": "string"
           },
           "assignee": {
-            "type": "string"
+            "type": "string",
+            "description": "me, a member's principal, or - or empty to unassign"
           },
           "priority": {
             "type": "integer",
@@ -3378,6 +3388,10 @@
           },
           "assignee": {
             "type": "string"
+          },
+          "reporter": {
+            "type": "string",
+            "description": "who created the ticket"
           },
           "labels": {
             "type": "array",
@@ -3651,7 +3665,8 @@
             "type": "string"
           },
           "assignee": {
-            "type": "string"
+            "type": "string",
+            "description": "me, - (unassigned) or a member's principal"
           },
           "priority": {
             "type": "integer",
@@ -4872,6 +4887,10 @@
           "assignee": {
             "type": "string"
           },
+          "reporter": {
+            "type": "string",
+            "description": "who created the ticket"
+          },
           "priority": {
             "type": "integer",
             "description": "0 is most urgent",
@@ -5096,7 +5115,8 @@
             "type": "string"
           },
           "assignee": {
-            "type": "string"
+            "type": "string",
+            "description": "me, a member's principal, or - or empty to unassign"
           },
           "priority": {
             "type": "integer",

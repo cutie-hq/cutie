@@ -19,6 +19,7 @@ type Query struct {
 	Categories []string
 	Labels     []string
 	Assignee   string // "-" = unassigned
+	Reporter   string
 	Parent     string
 	Ready      *bool
 	Blocked    *bool
@@ -106,6 +107,13 @@ func (s *State) compile(q *Query) (*roaring.Bitmap, error) {
 			a = ""
 		}
 		if x := s.byAssignee[a]; x != nil {
+			b.And(x)
+		} else {
+			return roaring.New(), nil
+		}
+	}
+	if q.Reporter != "" {
+		if x := s.byReporter[q.Reporter]; x != nil {
 			b.And(x)
 		} else {
 			return roaring.New(), nil

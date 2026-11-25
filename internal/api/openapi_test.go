@@ -142,7 +142,7 @@ func TestOpenAPIConformance(t *testing.T) {
 		`{"title":"Token store","body":"b","priority":1,"labels":["area:auth"],"meta":{"k":1}}`, 201)
 	call("POST /v1/tickets", e.agent, "/v1/tickets", `{"title":"Login","depends_on":["T-1"],"links":[{"type":"relates","id":"T-1"}]}`, 201)
 	call("GET /v1/vocabulary", e.agent, "/v1/vocabulary", "", 200)
-	call("GET /v1/tickets", e.agent, "/v1/tickets?label=area:*&fields=all&limit=1", "", 200)
+	call("GET /v1/tickets", e.agent, "/v1/tickets?label=area:*&reporter=me&fields=all&limit=1", "", 200)
 	call("GET /v1/tickets/{id}", e.agent, "/v1/tickets/T-2?fields=all", "", 200)
 	call("GET /v1/tickets/{id}", e.agent, "/v1/tickets/T-2", "", 200)
 	call("GET /v1/tickets/{id}", e.agent, "/v1/tickets/T-99", "", 404)

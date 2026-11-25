@@ -362,10 +362,11 @@ func ftsIntact(t *testing.T, db *DB) {
 
 // dropSearchWords takes a database back to before migration 0007 (schema
 // 6): no search_words, its vocabulary view or its triggers, no 0008
-// tickets_fts_v, no 0009 attachments and no 0010 members.
+// tickets_fts_v, no 0009 attachments, no 0010 members and no 0011 reporter.
 func dropSearchWords(t *testing.T, db *DB) {
 	t.Helper()
 	if _, err := db.w.Exec(`
+		ALTER TABLE tickets DROP COLUMN reporter;
 		DROP TABLE attachments;
 		DROP TABLE members;
 		DROP TABLE tickets_fts_v;

@@ -156,6 +156,7 @@ type BoardRow struct {
 	StatusID  uint16      `json:"status_id"`
 	Priority  uint8       `json:"priority" enum:"0,1,2,3"`
 	Assignee  string      `json:"assignee,omitempty"`
+	Reporter  string      `json:"reporter,omitempty" jsonschema:"who created the ticket"`
 	Labels    []string    `json:"labels,omitempty"`
 	Parent    uint32      `json:"parent,omitempty"`
 	DependsOn []uint32    `json:"depends_on,omitempty"`
@@ -204,7 +205,7 @@ func (s *State) Board() *Board {
 			continue
 		}
 		r := BoardRow{
-			N: t.N, ID: s.id(t.N), Title: t.Title, StatusID: t.StatusID, Priority: t.Priority, Assignee: t.Assignee,
+			N: t.N, ID: s.id(t.N), Title: t.Title, StatusID: t.StatusID, Priority: t.Priority, Assignee: t.Assignee, Reporter: t.Reporter,
 			Parent: t.Parent, DependsOn: t.DependsOn, Version: t.Version,
 			CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 		}

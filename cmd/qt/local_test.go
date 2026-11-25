@@ -629,3 +629,31 @@ func TestLocalAttach(t *testing.T) {
 		t.Fatalf("get after rm: %q", r.out)
 	}
 }
+
+// qt member on a local board: the first write adds its actor, add and rm
+// need no credentials, rm unassigns, and a removed actor is refused until
+// re-added (T-129).
+func TestLocalMembers(t *testing.T) {
+	repo, _ := initBoard(t)
+	qtIn(t, repo, nil, "", "new", "a", "--assignee", "impl-1", "--as", "impl-1").ok(t, "new")
+	qtIn(t, repo, nil, "", "member", "add", "maya", "--as", "brendan").ok(t, "member add")
+	r := qtIn(t, repo, nil, "", "member", "ls").ok(t, "member ls")
+	for _, p := range []string{"brendan", "impl-1", "maya"} {
+		if !strings.Contains(r.out, p) {
+			t.Fatalf("member ls lacks %s: %q", p, r.out)
+		}
+	}
+	r = qtIn(t, repo, nil, "", "member", "rm", "impl-1", "--as", "brendan").ok(t, "member rm")
+	if r.out != "removed impl-1; unassigned T-1\n" {
+		t.Fatalf("member rm: %q", r.out)
+	}
+	if r := qtIn(t, repo, nil, "", "new", "b", "--as", "impl-1"); r.code == 0 || !strings.Contains(r.err, "qt member add impl-1") {
+		t.Fatalf("removed actor's write: %+v", r)
+	}
+	if r := qtIn(t, repo, nil, "", "member", "ls", "--all").ok(t, "member ls --all"); !strings.Contains(r.out, "(former)") {
+		t.Fatalf("member ls --all: %q", r.out)
+	}
+	qtIn(t, repo, nil, "", "member", "add", "impl-1", "--as", "brendan").ok(t, "re-add")
+	qtIn(t, repo, nil, "", "new", "b", "--as", "impl-1").ok(t, "re-added actor's write")
+	qtIn(t, repo, nil, "", "admin", "verify").ok(t, "verify")
+}

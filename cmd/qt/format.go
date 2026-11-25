@@ -326,6 +326,38 @@ func projectsText(w io.Writer, r *struct {
 	tw.Flush()
 }
 
+func peopleText(w io.Writer, r *struct {
+	People []api.Person `json:"people"`
+}) {
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	for _, p := range r.People {
+		fmt.Fprintf(tw, "%s\t%s", p.Principal, p.Email)
+		if p.Former {
+			fmt.Fprint(tw, "\t(former)")
+		}
+		fmt.Fprintln(tw)
+	}
+	tw.Flush()
+	if len(r.People) == 0 {
+		fmt.Fprintln(w, "no members")
+	}
+}
+
+func memberRemovedText(w io.Writer, p string, r *engine.RemoveResult) {
+	if !r.Removed {
+		fmt.Fprintf(w, "%s is not a member\n", p)
+		return
+	}
+	fmt.Fprintf(w, "removed %s", p)
+	if len(r.Unassigned) > 0 {
+		fmt.Fprintf(w, "; unassigned %s", strings.Join(r.Unassigned, " "))
+	}
+	if len(r.Released) > 0 {
+		fmt.Fprintf(w, "; released %s", strings.Join(r.Released, " "))
+	}
+	fmt.Fprintln(w)
+}
+
 func projectCreatedText(w io.Writer, p *engine.ProjectView) {
 	fmt.Fprintf(w, "created project %s (%s)\n", p.Prefix, p.Name)
 }
@@ -391,6 +423,9 @@ func vocabText(w io.Writer, v *api.Vocabulary) {
 	fmt.Fprintf(w, "statuses: %s\n", strings.Join(ss, ", "))
 	fmt.Fprintf(w, "ready status: %s\n", v.Settings.ReadyStatus)
 	fmt.Fprintf(w, "strict labels: %s\n", strict)
+	if len(v.Members) > 0 {
+		fmt.Fprintf(w, "members: %s\n", strings.Join(v.Members, ", "))
+	}
 	if len(ls) > 0 {
 		fmt.Fprintf(w, "labels: %s\n", strings.Join(ls, ", "))
 	}

@@ -82,7 +82,7 @@ func (s *Service) RemoveMember(ctx context.Context, a model.Actor, p string) (*e
 		}
 		if len(admins) == 0 {
 			return nil, model.Forbidden("removing %s would leave no admin in this workspace", p).
-				WithHint("make someone else an admin first; `qt admin token add <workspace> <name> admin` on the server always restores access")
+				WithHint("make someone else an admin first; `qt admin token add <workspace> <name> --scope admin` on the server always restores access")
 		}
 		if changed, err = s.Ctl.RemoveMember(a.Workspace, p); err != nil {
 			return nil, err

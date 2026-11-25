@@ -1715,7 +1715,7 @@ control DB, so for them the log is the only place membership can live.
   would leave no admin credential is refused: no other principal may hold
   an admin invite or an unrevoked admin token that neither acts as nor is
   owned by the one being removed. The hint names
-  `qt admin token add <workspace> <name> admin`, the recovery path that
+  `qt admin token add <workspace> <name> --scope admin`, the recovery path that
   always works.
 - **Principals aren't reused.** Inviting under a **former** member's
   principal is refused (`invalid`). To bring the same person back, an

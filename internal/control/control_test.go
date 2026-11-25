@@ -97,8 +97,12 @@ func TestCreateTokenValidation(t *testing.T) {
 	if _, _, err := c.CreateToken(w.ID, "Bad Name", model.ScopeRead); code(err) != model.CodeInvalid {
 		t.Fatalf("bad principal: %v", err)
 	}
-	// "me" and "-" mean the caller and nobody wherever a person is named.
-	for _, p := range []string{"me", "-"} {
+	// "me" and "-" mean the caller and nobody wherever a person is named;
+	// "system" is the server's own actor.
+	for _, p := range []string{"me", "-", "system"} {
+		if err := ValidPrincipal(p); code(err) != model.CodeInvalid || err.(*model.Error).Hint == "" {
+			t.Fatalf("ValidPrincipal(%q) = %v, want invalid with a hint", p, err)
+		}
 		if _, _, err := c.CreateToken(w.ID, p, model.ScopeRead); code(err) != model.CodeInvalid {
 			t.Fatalf("reserved principal %q: %v", p, err)
 		}

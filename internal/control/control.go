@@ -133,12 +133,17 @@ func ValidName(s string) error {
 	return nil
 }
 
-// ValidPrincipal checks a principal name: ValidName, and not "me" or "-",
-// which name the caller and nobody wherever a person is named (assignee,
-// reporter), so no one could be assigned a principal spelled that way.
+// ValidPrincipal checks a principal name: ValidName, and not a reserved
+// one. "me" and "-" name the caller and nobody wherever a person is named
+// (assignee, reporter), so no one could be assigned a principal spelled
+// that way; "system" is the server's own actor (engine.SystemActor), so
+// history could not tell the server from someone named after it.
 func ValidPrincipal(s string) error {
-	if s == "me" || s == "-" {
-		return model.Invalid("principal %q is reserved: it means the caller or nobody where a person is named", s)
+	switch s {
+	case "me", "-":
+		return model.Invalid("principal %q is reserved: it means the caller or nobody where a person is named", s).WithHint("pick another name")
+	case "system":
+		return model.Invalid("principal %q is reserved: it is the server's own actor", s).WithHint("pick another name")
 	}
 	return ValidName(s)
 }

@@ -1791,6 +1791,9 @@ member (it has a token), and is assignable.
   existing `claim_next` filter and watch `exclude_actors`. `-` and `""`
   unassign. A local replica (`qt sync`) doesn't know who the caller is,
   so `qt ls --assignee me` / `--reporter me` read from the server.
+  So `me` and `-` are refused as principal names (tokens, invites,
+  member add, `--as`): nobody could be assigned a principal spelled
+  that way.
 - **Assignees must be current members** (decided: an easy typo
   otherwise).
   - Checked in the writer under the `Tenant` lock against the engine's

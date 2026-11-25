@@ -4022,7 +4022,7 @@
           },
           "principal": {
             "type": "string",
-            "description": "who they act as here: 1-64 of a-z 0-9 - _ ."
+            "description": "who they act as here: 1-64 of a-z 0-9 - _ ., not me or -"
           },
           "scope": {
             "type": "string",
@@ -4191,7 +4191,7 @@
         "properties": {
           "principal": {
             "type": "string",
-            "description": "who joins: 1-64 of a-z 0-9 - _ ."
+            "description": "who joins: 1-64 of a-z 0-9 - _ ., not me or -"
           }
         },
         "required": [

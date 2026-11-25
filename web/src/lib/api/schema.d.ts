@@ -1416,7 +1416,7 @@ export interface components {
         IdentityRequest: {
             /** @description the address the provider vouches for */
             email: string;
-            /** @description who they act as here: 1-64 of a-z 0-9 - _ . */
+            /** @description who they act as here: 1-64 of a-z 0-9 - _ ., not me or - */
             principal: string;
             /** @enum {string} */
             scope: "read" | "write" | "admin";
@@ -1458,7 +1458,7 @@ export interface components {
             scope: "read" | "write" | "admin";
         };
         MemberRequest: {
-            /** @description who joins: 1-64 of a-z 0-9 - _ . */
+            /** @description who joins: 1-64 of a-z 0-9 - _ ., not me or - */
             principal: string;
         };
         OAuthDecision: {

@@ -125,6 +125,11 @@ func main() {
 	r := rand.New(rand.NewPCG(*seed, 1))
 	projects, err := ensureProjects(ctx, admin)
 	fatal(err)
+	// The humans tickets get assigned to have no tokens: make them members
+	// first, since assigning a non-member is refused (T-128).
+	for _, h := range humans {
+		fatal(admin.Do(ctx, "POST", "/v1/members", map[string]string{"principal": h}, nil))
+	}
 
 	if *tickets > 0 {
 		start := time.Now()

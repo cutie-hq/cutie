@@ -15,6 +15,8 @@ import {
 	type TicketPatch,
 	type Identity,
 	type IdentityRequest,
+	type Person,
+	type RemoveResult,
 	type SessionInfo,
 	type TokenCreated,
 	type TokenInfo,
@@ -150,6 +152,10 @@ export class MockBackend implements Backend {
 	private timer: ReturnType<typeof setInterval> | null = null;
 	/** Current members' principals, sorted: the humans, the agents and ci-bot. */
 	private members: string[] = [...new Set([...HUMANS, ...this.agents.map((a) => a.name), 'ci-bot'])].sort();
+	/** Removed members: still named on history, never newly assigned. */
+	private former = new Set<string>();
+	/** Display names the identity provider would supply (T-130). */
+	private names: Record<string, string> = { brendan: 'Brendan S.', maya: 'Maya Okafor', jon: 'Jon Park' };
 
 	constructor(count = 5000) {
 		this.seed(count);
@@ -220,7 +226,7 @@ export class MockBackend implements Backend {
 		{ id: '0f9e8d7c6b5a', principal: 'ci-bot', scope: 'write', owner: 'brendan', name: 'gitlab ci', created_at: new Date(Date.now() - 864e5 * 9).toISOString() },
 		{ id: '9a8b7c6d5e4f', principal: 'brendan', scope: 'admin', created_at: new Date(Date.now() - 864e5 * 30).toISOString() }
 	];
-	private people: Identity[] = [
+	private invites: Identity[] = [
 		{ id: 'idn_brendan', email: 'brendan@example.com', principal: 'brendan', scope: 'admin', created_at: new Date(Date.now() - 864e5 * 30).toISOString(), bound_at: new Date(Date.now() - 864e5 * 29).toISOString() }
 	];
 	private browserSessions: SessionInfo[] = [
@@ -249,28 +255,56 @@ export class MockBackend implements Backend {
 
 	async identities(): Promise<Identity[]> {
 		await this.latency();
-		return this.people.map((p) => ({ ...p }));
+		return this.invites.map((p) => ({ ...p }));
 	}
 
 	async invite(req: IdentityRequest): Promise<Identity> {
 		await this.latency();
 		const email = req.email.trim().toLowerCase();
-		if (this.people.some((p) => p.email === email)) throw new ApiError('invalid', `${email} is already invited`);
+		if (this.invites.some((p) => p.email === email)) throw new ApiError('invalid', `${email} is already invited`);
 		const id: Identity = { id: 'idn_' + this.hex(8), email, principal: req.principal, scope: req.scope, created_at: new Date().toISOString() };
-		this.people.push(id);
+		this.invites.push(id);
 		this.setMember(req.principal, true);
 		return { ...id };
 	}
 
 	async removeIdentity(id: string) {
 		await this.latency();
-		const p = this.people.find((x) => x.id === id);
+		const p = this.invites.find((x) => x.id === id);
 		if (!p) throw new ApiError('not_found', `no identity "${id}"`);
-		this.people = this.people.filter((x) => x !== p);
+		this.invites = this.invites.filter((x) => x !== p);
 		for (const t of this.accessTokens) if (t.owner === p.principal && !t.revoked_at) t.revoked_at = new Date().toISOString();
 		for (const t of this.accessTokens) if (t.principal === p.principal && !t.revoked_at) t.revoked_at = new Date().toISOString();
 		this.browserSessions = this.browserSessions.filter((s) => s.principal !== p.principal);
 		this.setMember(p.principal, false);
+	}
+
+	async people(all: boolean): Promise<Person[]> {
+		await this.latency();
+		const email = (p: string) => this.invites.find((i) => i.principal === p)?.email;
+		const row = (p: string, former: boolean): Person => ({ principal: p, name: this.names[p], email: email(p), ...(former ? { former } : {}) });
+		const out = this.members.map((p) => row(p, false));
+		if (all) out.push(...[...this.former].map((p) => row(p, true)));
+		return out.sort((a, b) => a.principal.localeCompare(b.principal));
+	}
+
+	async removeMember(principal: string): Promise<RemoveResult> {
+		await this.latency();
+		if (principal === this.me) throw new ApiError('forbidden', "you can't remove yourself", 'another admin removes you');
+		if (!this.members.includes(principal)) return {};
+		this.invites = this.invites.filter((x) => x.principal !== principal);
+		for (const t of this.accessTokens) if ((t.owner === principal || t.principal === principal) && !t.revoked_at) t.revoked_at = new Date().toISOString();
+		this.browserSessions = this.browserSessions.filter((s) => s.principal !== principal);
+		this.setMember(principal, false);
+		return { removed: true };
+	}
+
+	/** An assignee a write sets: me is the actor; anyone else must be a current member (the server's unknown_assignee). */
+	private assignee(actor: string, who: string | undefined, cur?: string): string | undefined {
+		const name = who === 'me' ? actor : who?.trim();
+		if (!name || name === '-' || name === cur || this.members.includes(name)) return name && name !== '-' ? name : undefined;
+		if (this.former.has(name)) throw new ApiError('unknown_assignee', `${name} is no longer a member of this workspace`, 'GET /v1/people lists members');
+		throw new ApiError('unknown_assignee', `no member named "${name}" in this workspace`, 'GET /v1/people lists members');
 	}
 
 	/** Join or leave, as member.added / member.removed (removal also unassigns open tickets on the server). */
@@ -278,6 +312,8 @@ export class MockBackend implements Backend {
 		if (this.members.includes(principal) === current) return;
 		const rest = this.members.filter((m) => m !== principal);
 		this.members = current ? [...rest, principal].sort() : rest;
+		if (current) this.former.delete(principal);
+		else this.former.add(principal);
 		this.emit({ actor: this.me, type: current ? 'member.added' : 'member.removed', members: [...this.members], summary: (current ? 'added ' : 'removed ') + principal });
 	}
 
@@ -668,7 +704,8 @@ export class MockBackend implements Backend {
 			body: f.body || undefined,
 			status_id: f.status_id ?? 1,
 			priority: f.priority ?? 2,
-			assignee: f.assignee || undefined,
+			assignee: this.assignee(actor, f.assignee),
+			reporter: actor,
 			labels: f.labels?.length ? this.labelIds(f.labels, actor) : undefined,
 			depends_on: f.depends_on?.length ? [...f.depends_on].sort((a, b) => a - b) : undefined,
 			parent: f.parent || undefined,
@@ -699,9 +736,10 @@ export class MockBackend implements Backend {
 			bits.push(`P${cur.priority} → P${p.priority}`);
 			next.priority = p.priority;
 		}
-		if (p.assignee !== undefined && p.assignee !== (cur.assignee ?? '')) {
-			next.assignee = p.assignee || undefined;
-			bits.push(p.assignee ? `assigned ${p.assignee}` : 'unassigned');
+		const who = p.assignee === undefined ? undefined : (this.assignee(actor, p.assignee, cur.assignee) ?? '');
+		if (who !== undefined && who !== (cur.assignee ?? '')) {
+			next.assignee = who || undefined;
+			bits.push(who ? `assigned ${who}` : 'unassigned');
 		}
 		if (p.labels !== undefined) {
 			const ids = this.labelIds(p.labels, actor);
@@ -908,6 +946,7 @@ export class MockBackend implements Backend {
 				body: f.body,
 				status_id: status,
 				priority: f.priority!,
+				reporter: n % 5 === 0 ? 'ci-bot' : HUMANS[n % HUMANS.length],
 				labels: f.labels!.map((l) => this.labelId.get(l)!).sort((a, b) => a - b),
 				version: 1 + Math.floor(this.rnd() * 4),
 				created_at: iso(created),

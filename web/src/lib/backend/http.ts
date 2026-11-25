@@ -25,6 +25,9 @@ import type {
 	IdentitiesResponse,
 	Identity,
 	IdentityRequest,
+	PeopleResponse,
+	Person,
+	RemoveResult,
 	SessionInfo,
 	SessionsResponse,
 	TokenCreated,
@@ -151,6 +154,7 @@ export class HttpBackend implements Backend {
 				status_id: r.status_id,
 				priority: r.priority,
 				assignee: r.assignee || undefined,
+				reporter: r.reporter || undefined,
 				labels: this.labelList(r.labels),
 				parent: n(r.parent),
 				depends_on: deps?.length ? deps : undefined,
@@ -282,7 +286,8 @@ export class HttpBackend implements Backend {
 		switch (e.type) {
 			case 'ticket.created': {
 				const blank = { n: n!, project: this.projectOf(e.id ?? ''), title: '', status_id: 0, priority: 2 as Priority, version: 0, created_at: e.ts, updated_at: e.ts };
-				const t = this.patchTicket(blank, d, e.ts);
+				// The reporter is the creating event's actor; no payload carries it.
+				const t = { ...this.patchTicket(blank, d, e.ts), reporter: e.actor || undefined };
 				this.tickets.set(t.n, t);
 				return { ...base, ticket: t, summary: 'created', text: true };
 			}
@@ -631,6 +636,14 @@ export class HttpBackend implements Backend {
 
 	async removeIdentity(id: string) {
 		await this.req<void>('DELETE', `/v1/identities/${encodeURIComponent(id)}`);
+	}
+
+	async people(all: boolean): Promise<Person[]> {
+		return (await this.req<PeopleResponse>('GET', all ? '/v1/people?all=true' : '/v1/people')).people;
+	}
+
+	async removeMember(principal: string): Promise<RemoveResult> {
+		return this.req<RemoveResult>('DELETE', `/v1/members/${encodeURIComponent(principal)}`);
 	}
 
 	async sessions(): Promise<SessionInfo[]> {

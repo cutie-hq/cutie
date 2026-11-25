@@ -64,6 +64,11 @@ export type TokensResponse = S['TokensResponse'];
 export type Identity = S['Identity'];
 export type IdentityRequest = S['IdentityRequest'];
 export type IdentitiesResponse = S['IdentitiesResponse'];
+/** GET /v1/people: a workspace member (or, with all=true, a former one). */
+export type Person = S['Person'];
+export type PeopleResponse = S['PeopleResponse'];
+/** DELETE /v1/members/{principal}: what removing a member changed. */
+export type RemoveResult = S['RemoveResult'];
 export type SessionInfo = S['SessionInfo'];
 export type SessionsResponse = S['SessionsResponse'];
 /** GET /v1/vocabulary: statuses, labels and settings (incl. ready_status) read together. */

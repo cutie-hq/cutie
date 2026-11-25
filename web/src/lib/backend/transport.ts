@@ -5,7 +5,9 @@ import type {
 	Identity,
 	IdentityRequest,
 	LinkState,
+	Person,
 	Project,
+	RemoveResult,
 	SessionInfo,
 	Snapshot,
 	Status,
@@ -78,6 +80,10 @@ export interface Backend {
 	invite(req: IdentityRequest): Promise<Identity>;
 	/** Also ends their sessions and revokes the tokens they own. */
 	removeIdentity(id: string): Promise<void>;
+	/** The workspace's members, with display names where known; `all` adds former members. */
+	people(all: boolean): Promise<Person[]>;
+	/** Admin: ends a membership; unassigns their open tickets, releases their leases, revokes their tokens. */
+	removeMember(principal: string): Promise<RemoveResult>;
 	/** Admin: the workspace's browser sessions. */
 	sessions(): Promise<SessionInfo[]>;
 	revokeSession(id: string): Promise<void>;

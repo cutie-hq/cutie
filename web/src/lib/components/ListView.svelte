@@ -137,9 +137,9 @@
 									</span>
 									<span class="truncate">
 										{#if t.lease}
-											<span class="font-medium text-signal">{t.lease.holder}</span>
+											<span class="font-medium text-signal">{board.nameOf(t.lease.holder)}</span>
 										{:else}
-											<span class="text-muted-ink">{t.assignee ?? ''}</span>
+											<span class="text-muted-ink">{t.assignee ? board.nameOf(t.assignee) : ''}</span>
 										{/if}
 									</span>
 									<span class="flex gap-1 overflow-hidden text-[11.5px] text-muted-ink">

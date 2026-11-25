@@ -10,6 +10,7 @@
 	import { fmtId, PRIORITIES, statusLabel, type Attachment, type Change, type Comment } from '$lib/types';
 	import TicketId from '$lib/components/TicketId.svelte';
 	import { ago } from '$lib/utils';
+	import AssigneePicker from './AssigneePicker.svelte';
 	import LabelPicker from './LabelPicker.svelte';
 	import TicketPicker from './TicketPicker.svelte';
 	import LeaseBar from './LeaseBar.svelte';
@@ -70,16 +71,6 @@
 		if (b.length) return { text: 'Waits on', waits: b[0], more: b.length - 1, cls: 'text-muted-ink' };
 		return { text: st ? statusLabel(st) : '', cls: 'text-muted-ink' };
 	}
-
-	// The assignee's local draft: re-seed when the ticket changes underneath,
-	// unless the field is being edited. It saves on blur.
-	let assignee = $state('');
-	let editing = $state<string | null>(null);
-	$effect(() => {
-		const cur = t;
-		if (!cur) return;
-		if (editing !== 'assignee') assignee = cur.assignee ?? '';
-	});
 
 	// Bodies are not in the snapshot; fetch on open.
 	$effect(() => {
@@ -313,11 +304,6 @@
 		return `${(b / 1024 / 1024).toFixed(1)} MiB`;
 	}
 
-	function commitAssignee() {
-		editing = null;
-		if (t && assignee.trim() !== (t.assignee ?? '')) board.patch(n, { assignee: assignee.trim() });
-	}
-
 	async function post() {
 		const id = n;
 		const text = draft;
@@ -495,21 +481,15 @@
 
 			<div class={field}>
 				<label for="assignee" class={key}>Assignee</label>
-				<input
-					id="assignee"
-					list="people"
-					readonly={!board.canWrite}
-					bind:value={assignee}
-					placeholder="Unassigned"
-					onfocus={() => (editing = 'assignee')}
-					onblur={commitAssignee}
-					onkeydown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLElement).blur()}
-					class="h-8 w-48 rounded-md border border-transparent bg-transparent px-2 hover:border-hairline focus:border-signal focus:outline-none"
-				/>
-				<datalist id="people">
-					{#each board.assignees as a (a)}<option value={a}></option>{/each}
-				</datalist>
+				<AssigneePicker value={t.assignee} onchange={(p) => board.patch(n, { assignee: p })} />
 			</div>
+
+			{#if t.reporter}
+				<div class={field}>
+					<span class={key}>Reporter</span>
+					<span class="inline-flex h-8 items-center px-2" title={t.reporter}>{board.nameOf(t.reporter)}</span>
+				</div>
+			{/if}
 
 			<div class={field}>
 				<span class={key}>Labels</span>

@@ -83,7 +83,13 @@
 
 	<Popover.Root>
 		<Popover.Trigger class={chip} data-on={board.assigneeFilter !== null}>
-			{board.assigneeFilter === null ? 'People and agents' : board.assigneeFilter || 'Unassigned'}
+			{board.assigneeFilter === null
+				? 'People and agents'
+				: board.assigneeFilter === ''
+					? 'Unassigned'
+					: board.assigneeFilter === board.me
+						? 'Assigned to me'
+						: board.nameOf(board.assigneeFilter)}
 			<ChevronDown class="size-3" />
 		</Popover.Trigger>
 		<Popover.Content class="w-60 p-0" align="start">
@@ -97,16 +103,33 @@
 					<Command.Item value="__unassigned" onSelect={() => (board.assigneeFilter = '')}>
 						<Check class="size-3.5 {board.assigneeFilter === '' ? '' : 'invisible'}" /> Unassigned
 					</Command.Item>
+					{#if board.me}
+						<Command.Item value="__me" onSelect={() => (board.assigneeFilter = board.me)}>
+							<Check class="size-3.5 {board.assigneeFilter === board.me ? '' : 'invisible'}" /> Assigned to me
+						</Command.Item>
+					{/if}
 					{#each board.assignees as a (a)}
-						<Command.Item value={a} onSelect={() => (board.assigneeFilter = a)}>
+						<Command.Item value="{a} {board.nameOf(a)}" onSelect={() => (board.assigneeFilter = a)}>
 							<Check class="size-3.5 {board.assigneeFilter === a ? '' : 'invisible'}" />
-							<span class:text-signal={board.isAgent(a)}>{a}</span>
+							<span class:text-signal={board.isAgent(a)}>{board.nameOf(a)}</span>
 						</Command.Item>
 					{/each}
 				</Command.List>
 			</Command.Root>
 		</Popover.Content>
 	</Popover.Root>
+
+	{#if board.me}
+		<button
+			type="button"
+			class={chip}
+			data-on={board.reporterFilter !== null}
+			aria-pressed={board.reporterFilter !== null}
+			onclick={() => (board.reporterFilter = board.reporterFilter === null ? board.me : null)}
+		>
+			Reported by me
+		</button>
+	{/if}
 
 	<Popover.Root>
 		<Popover.Trigger class="{chip} max-w-64" data-on={board.epicFilter !== null || board.hideEpics}>

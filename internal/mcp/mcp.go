@@ -348,7 +348,7 @@ func (s *srv) advance(ctx context.Context, in advanceIn) (any, error) {
 
 type getIn struct {
 	ID     string `json:"id" jsonschema:"ticket id"`
-	Fields string `json:"fields,omitempty" jsonschema:"comma list, \"+field\" to add to the summary, or \"all\"; fields: body parent depends_on blocked_by unblocks children links meta lease comments attachments"`
+	Fields string `json:"fields,omitempty" jsonschema:"comma list, \"+field\" to add to the summary, or \"all\"; fields: body parent depends_on blocked_by unblocks children links meta lease reporter comments attachments"`
 }
 
 func (s *srv) get(ctx context.Context, in getIn) (any, error) {

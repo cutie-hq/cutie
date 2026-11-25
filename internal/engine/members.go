@@ -165,6 +165,9 @@ func (tx *Tx) assignee(raw, cur string) (string, error) {
 	if name == "" || name == cur {
 		return name, nil
 	}
+	if len(name) > MaxPrincipal { // before the near-match search, which is quadratic in it
+		return "", model.Invalid("assignee longer than %d characters: no member has a name that long", MaxPrincipal)
+	}
 	switch tx.s.Membership(name) {
 	case CurrentMember:
 		return name, nil

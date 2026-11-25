@@ -124,6 +124,11 @@ func TestAssigneeMustBeMember(t *testing.T) {
 	if err := assign(id, "zzzzzzzz"); strings.Contains(err.(*model.Error).Hint, "did you mean") {
 		t.Fatalf("far hint: %v", err.(*model.Error).Hint)
 	}
+	// Longer than any principal: refused before the near-match search
+	// (quadratic in the name) and without echoing it.
+	if err := assign(id, strings.Repeat("b", 1<<20)); code(err) != model.CodeInvalid || len(err.Error()) > 200 {
+		t.Fatalf("over-long assignee: %.200v", err)
+	}
 	// Create refuses too.
 	if _, err := do(t, tn, alice, func(tx *Tx) (*WriteResult, error) {
 		return tx.Create(&CreateInput{Title: "x", Assignee: "nobody"})

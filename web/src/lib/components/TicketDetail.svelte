@@ -57,11 +57,11 @@
 	const plan = $derived(pr ? board.plan(n) : null);
 
 	/** What a plan row says about a ticket: who holds it, or why it can't start. */
-	function rowState(x: number): { text: string; cls: string; waits?: number; more?: number } {
+	function rowState(x: number): { text: string; cls: string; title?: string; waits?: number; more?: number } {
 		const r = board.tickets.get(x);
 		if (!r) return { text: '', cls: '' };
 		const st = board.statusById.get(r.status_id);
-		if (r.lease) return { text: r.lease.holder, cls: 'font-medium text-signal' };
+		if (r.lease) return { text: board.nameOf(r.lease.holder), cls: 'font-medium text-signal', title: r.lease.holder };
 		const p = board.progress(x);
 		if (p && board.isContainer(x)) return { text: `${p.done}/${p.total - p.cancelled} done`, cls: 'tnum text-muted-ink' };
 		if (board.isReady(r)) return { text: 'Ready', cls: 'font-medium text-ink' };
@@ -634,7 +634,7 @@
 							<Layers class="size-3" /><TicketId n={r.parent} />
 						</span>
 					{/if}
-					<span class="shrink-0 text-[12px] {s.cls}">{s.text}{#if s.waits}&nbsp;<TicketId n={s.waits} />{#if s.more}&nbsp;+{s.more}{/if}{/if}</span>
+					<span class="shrink-0 text-[12px] {s.cls}" title={s.title}>{s.text}{#if s.waits}&nbsp;<TicketId n={s.waits} />{#if s.more}&nbsp;+{s.more}{/if}{/if}</span>
 				</button>
 			</li>
 		{/if}

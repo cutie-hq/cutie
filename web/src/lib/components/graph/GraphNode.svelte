@@ -79,7 +79,7 @@
 					{#if stub}
 						<span class="truncate">{project?.name ?? ''}</span>
 					{:else if t.lease}
-						<span class="truncate font-medium text-signal">{t.lease.holder}</span>
+						<span class="truncate font-medium text-signal" title={t.lease.holder}>{board.nameOf(t.lease.holder)}</span>
 					{:else if pr}
 						<span class="tnum text-ink">{pr.done}/{pr.total - pr.cancelled}</span>
 					{:else if ready}

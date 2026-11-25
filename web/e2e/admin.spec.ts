@@ -60,7 +60,7 @@ test('first run: a workspace with no projects creates one and lands on the board
 	await expect.poll(async () => (await page.request.get('/v1/projects')).text()).toContain('"FRS"');
 });
 
-test('mint a token and revoke it; invite a person; end another browser\'s session', async ({ page, signIn, playwright, baseURL }) => {
+test('mint a token and revoke it; invite a person; remove a member; end another browser\'s session', async ({ page, signIn, playwright, baseURL }) => {
 	await signIn(tokens.admin);
 	await page.goto('/settings');
 	const me = (tok: string) => page.request.get('/v1/me', { headers: { Authorization: `Bearer ${tok}` } });
@@ -87,6 +87,14 @@ test('mint a token and revoke it; invite a person; end another browser\'s sessio
 	await expect(people.getByLabel("Invitee's principal")).toHaveValue(name);
 	await people.getByRole('button', { name: 'Invite' }).click();
 	await expect(people.getByRole('row').filter({ hasText: email })).toContainText('Invited');
+
+	// A member without an invite (a service principal) is listed under People and removed there.
+	const svc = `svc-${name}`;
+	expect((await page.request.post('/v1/members', { data: { principal: svc }, headers: { Authorization: `Bearer ${tokens.admin}` } })).ok()).toBe(true);
+	await page.reload();
+	await people.getByRole('button', { name: `Remove ${svc}` }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
+	await expect(people.getByRole('button', { name: `Remove ${svc}` })).toHaveCount(0);
 
 	// Sessions: another browser signs in; ending its session signs it out.
 	const other = await playwright.request.newContext({ baseURL });

@@ -8,10 +8,18 @@ import { expect, newTicket, panel, search, tag, test, tokens } from './fixtures'
 
 test.beforeEach(async ({ signIn }) => signIn(tokens.admin));
 
-test('the list renders, and a label filter narrows it (menu or pinned chip)', async ({ page, api }) => {
+test('the list renders, and a label filter (menu or pinned chip) or Reported by me narrows it', async ({ page, api }) => {
 	const t = tag();
 	await newTicket(api, { title: `Has the label ${t}`, labels: ['smoke:list'] });
 	await newTicket(api, { title: `Has none ${t}` });
+	// One filed by another principal, through a service token minted for it.
+	const minted = await api.post('/v1/tokens', { data: { scope: 'write', principal: `bot-${t}`, name: t } });
+	expect(minted.ok(), await minted.text()).toBe(true);
+	const filed = await api.post('/v1/tickets', {
+		headers: { Authorization: `Bearer ${(await minted.json()).token}` },
+		data: { title: `Filed by a bot ${t}`, status: 'todo', priority: 3 }
+	});
+	expect(filed.ok(), await filed.text()).toBe(true);
 	const row = (title: string) => page.getByRole('button').filter({ hasText: title });
 
 	// Pin the label from its row in Settings → Labels (kept in this browser, so it survives the reload below).
@@ -22,6 +30,15 @@ test('the list renders, and a label filter narrows it (menu or pinned chip)', as
 	await search(page, t);
 	await expect(row(`Has the label ${t}`)).toBeVisible();
 	await expect(row(`Has none ${t}`)).toBeVisible();
+
+	// Reported by me: the bot's ticket drops out, and comes back.
+	const mine = page.getByRole('button', { name: 'Reported by me' });
+	await expect(row(`Filed by a bot ${t}`)).toBeVisible();
+	await mine.click();
+	await expect(row(`Filed by a bot ${t}`)).toHaveCount(0);
+	await expect(row(`Has none ${t}`)).toBeVisible();
+	await mine.click();
+	await expect(row(`Filed by a bot ${t}`)).toBeVisible();
 
 	await page.getByRole('button', { name: 'Labels' }).click();
 	await page.getByRole('option', { name: 'smoke:list' }).click();

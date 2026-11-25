@@ -29,6 +29,9 @@ const (
 	DefaultLeaseTTL   = 5 * time.Minute
 	MinLeaseTTL       = 5 * time.Second
 	MaxLeaseTTL       = time.Hour
+	// MaxPrincipal is the longest principal (control.ValidName); a longer
+	// assignee can't name a member.
+	MaxPrincipal = 64
 )
 
 // --- inputs ---------------------------------------------------------------

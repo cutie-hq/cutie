@@ -24,8 +24,25 @@ type Identity struct {
 // ErrNotInvited: the provider vouched for someone no invite matches.
 var ErrNotInvited = errors.New("not invited")
 
-// CheckEmail reports whether s has an email's shape, as an invite needs.
-func CheckEmail(s string) error { _, err := normEmail(s); return err }
+// CheckInvite reports whether email can be invited: it has an email's
+// shape and isn't invited already (an email is in one workspace). The
+// invite handler runs it before the member event, so a refused invite adds
+// nobody.
+func (c *Control) CheckInvite(email string) error {
+	email, err := normEmail(email)
+	if err != nil {
+		return err
+	}
+	var one int
+	err = c.db.QueryRow(`SELECT 1 FROM identities WHERE email = ?`, email).Scan(&one)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err == nil:
+		return model.Invalid("%s is already invited", email)
+	}
+	return err
+}
 
 // normEmail checks and lowercases an email. Only the shape is checked: the
 // provider vouches for the address at sign-in.

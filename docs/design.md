@@ -1683,7 +1683,9 @@ control DB, so for them the log is the only place membership can live.
     - `POST /v1/members` / `qt member add`, which makes a member with no
       credentials.
 
-    A failed event fails the call before any row is written. Self-mints
+    A failed event fails the call before any row is written. Refusals the
+    control write can predict (an email already invited, a token name too
+    long) are checked before the event, so they add nobody. Self-mints
     (agent tokens, device login, MCP OAuth) act as their owner, who is
     already a member.
   - **Leaving removes the credentials first, then writes the event:**
@@ -1698,7 +1700,11 @@ control DB, so for them the log is the only place membership can live.
        and cancelled tickets keep their assignee.
 
     It's idempotent: run again, it finishes an interrupted removal. The
-    response says what it unassigned and released.
+    response says what it unassigned and released. A principal that held
+    credentials but isn't in the log yet (a `qt admin token add` token
+    that never wrote) leaves the same way: `member.added` then
+    `member.removed` in that commit, so its open tickets are unassigned
+    and it is former.
   - **A side effect of `owner`:** removing an admin also revokes the
     service tokens they minted (e.g. `ci-bot`, owned by that admin). The
     service principal stays a member without credentials, keeping its

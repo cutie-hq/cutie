@@ -1190,8 +1190,12 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	// A service principal joins before its first credential exists (an
-	// admin minting for a former member re-adds them, deliberately).
+	// admin minting for a former member re-adds them, deliberately). The
+	// name is checked first, so a refused mint adds nobody.
 	if principal != a.Name {
+		if err := control.CheckTokenName(in.Name); err != nil {
+			return err
+		}
 		if err := s.Svc.join(r.Context(), a, principal, true); err != nil {
 			return err
 		}
@@ -1254,7 +1258,7 @@ func (s *Server) createIdentity(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := control.CheckEmail(in.Email); err != nil {
+	if err := ctl.CheckInvite(in.Email); err != nil {
 		return err
 	}
 	// Event first: the invitee is a member before their invite exists. A

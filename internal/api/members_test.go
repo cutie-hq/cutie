@@ -204,6 +204,44 @@ func TestMembersRemovalResumes(t *testing.T) {
 	}
 }
 
+// An invite or mint refused for its own input (an email already invited, a
+// token name too long) adds nobody: those checks run before the event.
+func TestMembersRefusedJoinAddsNobody(t *testing.T) {
+	e := newEnv(t)
+	if r := e.do(e.admin, "POST", "/v1/identities", map[string]string{"email": "ann@example.com", "principal": "ann", "scope": "write"}); r.code != 201 {
+		t.Fatalf("invite: %d %s", r.code, r.raw)
+	}
+	r := e.do(e.admin, "POST", "/v1/identities", map[string]string{"email": "Ann@example.com", "principal": "annie", "scope": "write"})
+	if r.code != 400 || !strings.Contains(r.raw, "already invited") {
+		t.Fatalf("inviting the email again: %d %s", r.code, r.raw)
+	}
+	r = e.do(e.admin, "POST", "/v1/tokens", map[string]string{"principal": "ci-bot", "scope": "write", "name": strings.Repeat("x", 65)})
+	if r.code != 400 || !strings.Contains(r.raw, "token name") {
+		t.Fatalf("minting with a long name: %d %s", r.code, r.raw)
+	}
+	if got := e.people(true); got != "agent-1 ann<ann@example.com> root viewer" {
+		t.Fatalf("members after refused joins = %q", got)
+	}
+}
+
+// A principal whose token came from the admin CLI and that never wrote
+// isn't in the log yet; removing it still unassigns its open tickets and
+// leaves it a former member.
+func TestMembersRemoveUnsyncedPrincipal(t *testing.T) {
+	e := newEnv(t)
+	if _, _, err := e.svc.Ctl.CreateToken(e.ws, "deploy-bot", model.ScopeWrite); err != nil {
+		t.Fatal(err)
+	}
+	ticket := e.newTicket(e.agent, map[string]any{"title": "deploy", "assignee": "deploy-bot"})
+	r := e.do(e.admin, "DELETE", "/v1/members/deploy-bot", nil)
+	if r.code != 200 || !strings.Contains(r.raw, `"removed":true`) || !strings.Contains(r.raw, `"unassigned":["`+ticket+`"]`) {
+		t.Fatalf("remove deploy-bot: %d %s", r.code, r.raw)
+	}
+	if e.assignee(ticket) != "" || !strings.Contains(e.people(true), "deploy-bot~") {
+		t.Fatalf("after removal: assignee %q, people %q", e.assignee(ticket), e.people(true))
+	}
+}
+
 // The load-time sync adds a credentialed non-member and nothing else: it
 // never removes anyone, and a former member without credentials stays
 // former.

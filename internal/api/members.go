@@ -89,8 +89,14 @@ func (s *Service) RemoveMember(ctx context.Context, a model.Actor, p string) (*e
 		}
 	}
 	res, err := s.Write(ctx, a, model.ScopeAdmin, "", func(tx *engine.Tx) (any, error) {
-		if !changed && tx.Membership(p) == engine.NeverMember {
-			return nil, model.NotFound("no member %q in this workspace", p).WithHint("GET /v1/people lists members")
+		if tx.Membership(p) == engine.NeverMember {
+			if !changed {
+				return nil, model.NotFound("no member %q in this workspace", p).WithHint("GET /v1/people lists members")
+			}
+			// p held credentials the log hadn't caught up with (a token from
+			// `qt admin token add` that never wrote): a member all the same,
+			// so it leaves like one, unassigned and former.
+			tx.AddMember(p)
 		}
 		return tx.RemoveMember(p)
 	})

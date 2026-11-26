@@ -204,6 +204,38 @@ func matchProject(ps []projectInfo, s string) (string, error) {
 	return "", fmt.Errorf("no project %q; give its ticket prefix (projects: %s)", s, projectList(ps))
 }
 
+// chooseProject settles the login's default project among the server's
+// projects ps. --project (flagSet, value flag; "" clears) wins. Otherwise a
+// terminal prompts with saved, the project kept from the same server's
+// previous login, as the default; without one, saved is kept. A saved project
+// the server no longer has is dropped with a warning, before any prompt,
+// rather than failing the login.
+func chooseProject(p *prompter, ps []projectInfo, flag string, flagSet, tty bool, saved string) (string, error) {
+	project := flag
+	if !flagSet {
+		if saved != "" {
+			if _, err := matchProject(ps, saved); err != nil {
+				fmt.Fprintf(p.out, "The saved default project %s is gone from this server; dropping it.\n", saved)
+				saved = ""
+			}
+		}
+		project = saved
+		if tty && len(ps) > 0 {
+			fmt.Fprintf(p.out, "Projects: %s\n", projectList(ps))
+			ex := ps[0].Prefix
+			hint := "blank for none"
+			if saved != "" {
+				hint = "--project '' clears it"
+			}
+			project = p.line(fmt.Sprintf("Default project: its ticket prefix, e.g. %s for %s-12 (%s)", ex, ex, hint), saved)
+		}
+	}
+	if project == "" {
+		return "", nil
+	}
+	return matchProject(ps, project)
+}
+
 // normalizeURL keeps only the origin of a server URL, so a web address pasted
 // from the browser (https://host/board) still names the API base.
 func normalizeURL(raw string) (string, error) {
@@ -231,7 +263,10 @@ With --token or --token-stdin, or when the server has no browser sign-in
 
 Saves the login in the user's qt config (~/.config/qt/config.json, mode 0600)
 after checking the token against the server and the project against its
-projects. Prompts for what the flags leave out when run in a terminal.`,
+projects. Prompts for what the flags leave out when run in a terminal.
+
+Signing in again to the same server URL keeps the saved default project
+unless --project is given; --project '' clears it.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			g, err := loadGlobal()
@@ -240,9 +275,9 @@ projects. Prompts for what the flags leave out when run in a terminal.`,
 			}
 			p := newPrompter(cmd)
 			tty := isTTY(cmd.InOrStdin()) && !tokenStdin
-			def := ""
-			if l := g.login(); l != nil {
-				def = l.URL
+			def, prev := "", g.login()
+			if prev != nil {
+				def = prev.URL
 			}
 			if srvURL == "" {
 				if !tty {
@@ -282,20 +317,20 @@ projects. Prompts for what the flags leave out when run in a terminal.`,
 			if err := c.Do(context.Background(), "GET", "/v1/me", nil, &who); err != nil {
 				return fmt.Errorf("checking the token at %s: %w", srvURL, err)
 			}
-			if project != "" || tty {
+			// Signing in again to the same server keeps the saved project
+			// unless --project says otherwise.
+			saved := ""
+			if prev != nil && prev.URL == srvURL {
+				saved = prev.Project
+			}
+			flagSet := cmd.Flags().Changed("project")
+			if project != "" || saved != "" || tty {
 				ps, err := listProjects(c)
 				if err != nil {
 					return err
 				}
-				if !cmd.Flags().Changed("project") && tty && len(ps) > 0 {
-					fmt.Fprintf(p.out, "Projects: %s\n", projectList(ps))
-					ex := ps[0].Prefix
-					project = p.line(fmt.Sprintf("Default project: its ticket prefix, e.g. %s for %s-12 (blank for none)", ex, ex), "")
-				}
-				if project != "" {
-					if project, err = matchProject(ps, project); err != nil {
-						return err
-					}
+				if project, err = chooseProject(p, ps, project, flagSet, tty, saved); err != nil {
+					return err
 				}
 			}
 			g.setLogin(&login{URL: srvURL, Token: token, Project: project})
@@ -315,7 +350,7 @@ projects. Prompts for what the flags leave out when run in a terminal.`,
 	f.StringVar(&srvURL, "url", "", "server URL, e.g. https://qt.example.com")
 	f.StringVar(&token, "token", "", "API token (prefer --token-stdin: flags show up in ps and shell history)")
 	f.BoolVar(&tokenStdin, "token-stdin", false, "read the token from stdin")
-	f.StringVar(&project, "project", "", "default project prefix for repos with no mapping")
+	f.StringVar(&project, "project", "", "default project prefix for repos with no mapping (kept on signing in again to the same URL; '' clears it)")
 	f.BoolVar(&device, "device", false, "sign in through the browser only: fail rather than ask for a token")
 	f.BoolVar(&noBrowser, "no-browser", false, "print the sign-in link without opening a browser")
 	cmd.MarkFlagsMutuallyExclusive("token", "token-stdin", "device")

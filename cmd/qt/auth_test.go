@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -105,6 +106,77 @@ func TestAuthLoginGetLogout(t *testing.T) {
 	}
 	if _, _, err := run(authCmd(), "", "status"); err != errNotLoggedIn {
 		t.Fatalf("after logout: %v", err)
+	}
+}
+
+// Signing in again to the same URL without --project keeps the saved
+// project; an empty --project clears it, and another URL starts without one.
+func TestAuthLoginKeepsProject(t *testing.T) {
+	otherURL, otherTok := hostedEnv(t)
+	srvURL, tok := hostedEnv(t) // its config dir is the one in use
+	login := func(tok string, args ...string) string {
+		t.Helper()
+		out, _, err := run(authCmd(), tok, append([]string{"login", "--token-stdin"}, args...)...)
+		if err != nil {
+			t.Fatalf("login %v: %v", args, err)
+		}
+		return out
+	}
+	project := func() string {
+		t.Helper()
+		g, err := loadGlobal()
+		if err != nil || g.login() == nil {
+			t.Fatalf("config: %v", err)
+		}
+		return g.login().Project
+	}
+	login(tok, "--url", srvURL, "--project", "ops")
+	if out := login(tok, "--url", srvURL+"/"); !strings.HasSuffix(out, "; default project OPS\n") || project() != "OPS" {
+		t.Fatalf("same URL dropped the project: %q %q", out, project())
+	}
+	if login(tok, "--url", srvURL, "--project", ""); project() != "" {
+		t.Fatalf("--project '' kept %q", project())
+	}
+	login(tok, "--url", srvURL, "--project", "T")
+	if login(otherTok, "--url", otherURL); project() != "" {
+		t.Fatalf("another URL carried over %q", project())
+	}
+	// A saved project the server no longer has doesn't fail the login.
+	login(tok, "--url", srvURL, "--project", "T")
+	g, _ := loadGlobal()
+	g.login().Project = "GONE"
+	if err := saveGlobal(g); err != nil {
+		t.Fatal(err)
+	}
+	_, errOut, err := run(authCmd(), tok, "login", "--token-stdin", "--url", srvURL)
+	if err != nil || !strings.Contains(errOut, "saved default project GONE is gone") || project() != "" {
+		t.Fatalf("stale project: %q %v %q", errOut, err, project())
+	}
+}
+
+// In a terminal the project prompt offers the saved project as its default.
+func TestChooseProject(t *testing.T) {
+	ps := []projectInfo{{Prefix: "T", Name: "Main"}, {Prefix: "OPS", Name: "OPS"}}
+	for _, c := range []struct {
+		name, in, flag, saved, want string
+		flagSet                     bool
+	}{
+		{name: "enter keeps saved", in: "\n", saved: "OPS", want: "OPS"},
+		{name: "typed wins", in: "t\n", saved: "OPS", want: "T"},
+		{name: "no saved, blank is none", in: "\n", want: ""},
+		{name: "flag clears without asking", in: "t\n", saved: "OPS", flagSet: true, want: ""},
+		{name: "gone saved isn't offered", in: "\n", saved: "GONE", want: ""},
+	} {
+		var errOut bytes.Buffer
+		p := &prompter{br: bufio.NewReader(strings.NewReader(c.in)), out: &errOut}
+		got, err := chooseProject(p, ps, c.flag, c.flagSet, true, c.saved)
+		if err != nil || got != c.want {
+			t.Errorf("%s: %q %v", c.name, got, err)
+		}
+		offered := strings.Contains(errOut.String(), "["+c.saved+"]")
+		if want := c.saved == "OPS" && !c.flagSet; c.saved != "" && offered != want {
+			t.Errorf("%s: prompt offered the saved project %v, want %v: %q", c.name, offered, want, errOut.String())
+		}
 	}
 }
 

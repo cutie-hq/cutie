@@ -101,6 +101,7 @@ the repo (same origin) shares it:
 qt auth login            # prompts for the URL, then signs in through the browser: approve the code it shows
 qt auth login --url https://qt.example.com --project AUTH --no-browser   # print the link instead of opening it
 qt auth login --url https://qt.example.com --token-stdin --project AUTH < token-file   # a token instead (CI, servers without OIDC)
+qt auth login --url https://qt.example.com --project ''   # signing in again keeps the default project; '' clears it
 qt auth status           # URL, principal, workspace, scope, project, token masked (qt_abcd…wxyz)
 qt config set project AUTH   # this repo's default project
 qt auth logout           # forgets the login (doesn't revoke the token)

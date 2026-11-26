@@ -3,7 +3,7 @@ export GOFLAGS := -tags=sqlite_fts5
 
 BIN := bin
 
-.PHONY: all build web web-build release docker test test-web test-short race bench eval-search lint vet clean dev run openapi openapi-check
+.PHONY: all build web web-build release docker test test-web test-clients test-short race bench eval-search lint vet clean dev run openapi openapi-check
 
 all: build
 
@@ -64,6 +64,17 @@ test:
 test-web:
 	[ -x web/node_modules/.bin/playwright ] || (cd web && npm ci)
 	cd web && npm run test:e2e
+
+# test-clients runs the real Claude Code and OpenCode against qt mcp setup
+# (TestRealClients in cmd/qt): on demand and in its CI job only, since it
+# spends API money. It needs ANTHROPIC_API_KEY + QT_E2E_CLAUDE_MODEL, and
+# QT_E2E_OPENCODE_MODEL + QT_E2E_OPENCODE_KEY_VAR + the provider key that
+# names (a client missing any is skipped), read from ENV_FILE when that file
+# exists; nothing is echoed.
+ENV_FILE ?= .env
+test-clients: build
+	@set -a; [ ! -f "$(ENV_FILE)" ] || . "$(abspath $(ENV_FILE))"; set +a; \
+	QT_TEST_CLIENTS=1 QT_BIN="$(abspath $(BIN)/qt)" go test -count=1 -v -run '^TestRealClients$$' ./cmd/qt
 
 test-short:
 	go test -short ./...

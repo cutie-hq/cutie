@@ -12,6 +12,12 @@
 # none), and merges to the default branch still run the full suite plus
 # release.
 #
+# The weekly pipeline schedule on the default branch runs test-clients only:
+# a scheduled pipeline also has $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH, so
+# every other job opts out of schedules first (or it would test, tag a
+# release and push an image). A deployment that includes this file needs the
+# same guard on its deploy job.
+#
 # On the default branch, a release job tags the commit (YYYY.MM.DD.N) and the
 # image is then built and pushed to this project's container registry as :<tag>,
 # :<short sha> and :latest. Deployment is deliberately
@@ -60,6 +66,8 @@ test:
     - make vet
     - make test
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
@@ -99,8 +107,66 @@ test-web:
     expire_in: 1 week
     paths: [web/playwright-report/, web/test-results/]
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+# The real Claude Code and OpenCode against qt mcp setup (make test-clients,
+# TestRealClients in cmd/qt, T-126): in a sandboxed HOME, setup registers
+# the server, each client runs one prompt on a cheap model with only the
+# quick-ticket tools allowed and capped turns, and the test checks the
+# board. It spends API money or plan usage, so it runs on merge requests
+# that touch the MCP setup paths and in the weekly schedule (Mondays 06:00
+# America/Toronto, on the default branch; its Run button starts one on
+# demand). MR runs pin the client versions; the schedule installs the
+# latest of each, so client drift shows up there first.
+# CI variables (deliberately NOT protected, so MR pipelines from feature
+# branches see them; masked): ANTHROPIC_API_KEY (an API key, or a
+# claude setup-token OAuth token) and QT_E2E_CLAUDE_MODEL;
+# QT_E2E_OPENCODE_MODEL, QT_E2E_OPENCODE_KEY_VAR (the name of the variable
+# its provider reads its key from) and the provider key it names, which
+# the job passes to OpenCode under that name. A client missing any of its
+# variables is skipped with a message. Model ids and provider names live
+# only in those variables, never in the repo. OpenCode 2 is neither on npm nor installable
+# by opencode.ai/install (OpenCode 1 only), so it comes from the GitHub
+# release; "latest" is the newest v2+ tag, since v1 maintenance releases
+# still appear.
+test-clients:
+  stage: test
+  image: golang:1.25-bookworm
+  variables:
+    CLAUDE_VERSION: "2.1.332"
+    OPENCODE_VERSION: "2.3.2"
+  cache:
+    key:
+      files: [go.sum]
+    paths: [.go/pkg/mod, .go-build]
+  before_script:
+    - curl -fsSL https://claude.ai/install.sh | bash -s "$CLAUDE_VERSION"
+    - |
+      if [ "$OPENCODE_VERSION" = latest ]; then
+        OPENCODE_VERSION=$(curl -fsSL "https://api.github.com/repos/anomalyco/opencode/releases?per_page=50" | grep -oE '"tag_name": *"v[2-9][0-9]*\.[0-9]+\.[0-9]+"' | head -n 1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
+      fi
+      arch=$(dpkg --print-architecture | sed 's/amd64/x64/')
+      mkdir -p "$HOME/.local/bin"
+      curl -fsSL "https://github.com/anomalyco/opencode/releases/download/v$OPENCODE_VERSION/opencode-linux-$arch.tar.gz" | tar -xz -C "$HOME/.local/bin" opencode
+    - export PATH="$HOME/.local/bin:$PATH"
+    - echo "claude $(claude --version); opencode $(opencode --version)"
+  script:
+    - make test-clients
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      variables:
+        CLAUDE_VERSION: latest
+        OPENCODE_VERSION: latest
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - cmd/qt/mcp*
+        - internal/mcpsetup/**/*
+        - internal/mcp/**/*
+        - cmd/qt/target.go
+        - cmd/qt/auth.go
 
 # Release: every merge to the default branch is tagged YYYY.MM.DD.N (UTC date;
 # N is the nth release that day) with no manual step. The tag is created by the
@@ -150,6 +216,8 @@ release:
     reports:
       dotenv: version.env
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 # Rootless BuildKit: no Docker daemon and no privileged container. The runner
@@ -175,4 +243,6 @@ build-image:
         --opt build-arg:VERSION="$VERSION" \
         --output type=image,\"name=$CI_REGISTRY_IMAGE:$TAG,$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA,$CI_REGISTRY_IMAGE:latest\",push=true
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

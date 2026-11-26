@@ -429,8 +429,21 @@ bin/qt serve --oidc-issuer https://gitlab.example.com --oidc-client-id <applicat
   account. An email can be in one workspace. Removing a person signs them
   out everywhere and revokes every token that acts as them or that they
   minted (see Members below).
-- **The first admin** signs in with an admin token (`qt admin`), invites
-  themselves, and signs in again through the provider.
+- **The first admin** is invited on the server, then signs in through the
+  provider; no token is ever pasted:
+
+  ```sh
+  bin/qt admin invite add acme you@example.com --scope admin   # principal: the email's local part (--principal to pick one)
+  bin/qt admin invite ls acme
+  bin/qt admin invite rm acme you@example.com                  # signs them out, revokes their tokens
+  ```
+
+  `qt admin` writes the server's `system.db` directly, so it works beside a
+  running server (in a container: `docker compose run --rm qt admin invite
+  add …`, or `kubectl exec … -- qt admin invite add …`). An invitee joins
+  the board's members on their first write; `invite rm` takes away their
+  sign-in and tokens, and `qt member rm <principal>` (as an admin) then
+  ends their membership.
 - The provider is contacted on the first sign-in, not at startup, so qt
   starts while it is down. Try it locally with `make run` and the redirect
   URI `http://127.0.0.1:8080/v1/auth/oidc/callback`.

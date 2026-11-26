@@ -254,3 +254,64 @@ func TestSearchRanked(t *testing.T) {
 		t.Fatalf("quokka wombat ranked %v any=%v (%v), want %d first", r.Ranked, r.Any, err, both)
 	}
 }
+
+// A ranked search that few tickets match in full appends its best partial
+// matches below them (T-131). Modelled on T-26, which "show who is building
+// what" missed: common words gave it every-word hits elsewhere, and T-26
+// says "working", not "building".
+func TestSearchAppendsPartials(t *testing.T) {
+	titles := []string{
+		"Board: make leases visible (who's working on what)",
+		"People on tickets: show who is building what, with display names",
+		"Show who is building what in the agent sidebar",
+		"Activity: what is building now, who started it, show it",
+	}
+	for i := range 12 {
+		titles = append(titles, fmt.Sprintf("show the label picker %d", i))
+		titles = append(titles, fmt.Sprintf("building the release %d", i))
+	}
+	db, _, ns := searchFixture(t, titles...)
+	t26, full := ns[0], ns[1:4]
+	ctx := context.Background()
+	for _, q := range []string{"show who is building what", "who building what"} {
+		r, err := db.SearchWith(ctx, q, SearchOpts{Rank: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lead := slices.Sorted(slices.Values(r.Ranked[:min(3, len(r.Ranked))]))
+		if !r.Any || r.Full == nil || !slices.Equal(r.Full.ToArray(), full) || !slices.Equal(lead, full) {
+			t.Fatalf("%q: ranked %v any=%v full=%v, want %v first", q, r.Ranked, r.Any, r.Full, full)
+		}
+		// 24 tickets have some of the words: the best 10 follow, T-26 first.
+		if len(r.Ranked) != 3+partialMax || r.Ranked[3] != t26 || r.Hits.GetCardinality() != uint64(len(r.Ranked)) {
+			t.Fatalf("%q: ranked %v, want %d partial matches led by T-26 (%d)", q, r.Ranked, partialMax, t26)
+		}
+		// Unranked, or every word only: the every-word hits alone.
+		for _, o := range []SearchOpts{{}, {Match: MatchAll, Rank: true}} {
+			r, err := db.SearchWith(ctx, q, o)
+			if err != nil || r.Any || r.Full != nil || !slices.Equal(r.Hits.ToArray(), full) {
+				t.Fatalf("%q %+v: %v any=%v full=%v (%v), want %v", q, o, r.Hits, r.Any, r.Full, err, full)
+			}
+		}
+	}
+}
+
+// From partialBelow every-word hits on, nothing is appended.
+func TestSearchPartialsOnlyBelowAPage(t *testing.T) {
+	var titles []string
+	for i := range partialBelow - 1 {
+		titles = append(titles, fmt.Sprintf("quokka wombat %d", i))
+	}
+	titles = append(titles, "quokka habitat")
+	db, tn, _ := searchFixture(t, titles...)
+	ctx := context.Background()
+	r, err := db.SearchWith(ctx, "quokka wombat", SearchOpts{Rank: true})
+	if err != nil || !r.Any || len(r.Ranked) != partialBelow {
+		t.Fatalf("%d every-word hits: ranked %d any=%v (%v), want the partial match appended", partialBelow-1, len(r.Ranked), r.Any, err)
+	}
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Create(&engine.CreateInput{Title: "quokka wombat again"}) })
+	r, err = db.SearchWith(ctx, "quokka wombat", SearchOpts{Rank: true})
+	if err != nil || r.Any || r.Full != nil || len(r.Ranked) != partialBelow {
+		t.Fatalf("%d every-word hits: ranked %d any=%v (%v), want them alone", partialBelow, len(r.Ranked), r.Any, err)
+	}
+}

@@ -475,6 +475,9 @@ func BenchmarkSearch(b *testing.B) {
 		// Not every word matches together: zero hits, or (T-71) the
 		// tickets matching any of them, best first.
 		{name: "agent-no-full-match", q: "narwhal searching connected qtevalabsent", mayMiss: true},
+		// A few tickets have both words; the best partial matches follow
+		// them (T-131).
+		{name: "agent-few-full-match", q: "narwhal searching"},
 	} {
 		b.Run(c.name, func(b *testing.B) {
 			v := url.Values{"q": {c.q}}

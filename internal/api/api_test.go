@@ -663,7 +663,7 @@ func TestSearchRelevance(t *testing.T) {
 		return r.body["id"].(string)
 	}
 	inBody := create(`{"title":"unrelated","body":"` + strings.Repeat("words about other things ", 20) + `quokka"}`)
-	inTitle := create(`{"title":"quokka habitat"}`)
+	inTitle := create(`{"title":"quokka habitat","labels":["zz:title"]}`)
 	other := create(`{"title":"wombat burrow"}`)
 	ids := func(r resp) []string {
 		var out []string
@@ -705,6 +705,21 @@ func TestSearchRelevance(t *testing.T) {
 	r = get("/v1/tickets?q=quokka+wombat&match=all&order=n", 200)
 	if r.body["total"].(float64) != 0 || r.body["match"] != nil {
 		t.Fatalf("match=all: %s", r.raw)
+	}
+	// A few every-word hits come first, then partial matches (T-131);
+	// every_word says where they end. An explicit order appends nothing.
+	r = get("/v1/tickets?q=quokka+habitat", 200)
+	if got := ids(r); !slices.Equal(got, []string{inTitle, inBody}) || r.body["match"] != "any" || r.body["every_word"] != 1.0 {
+		t.Fatalf("partial matches: %v %s", got, r.raw)
+	}
+	r = get("/v1/tickets?q=quokka+habitat&order=n", 200)
+	if got := ids(r); !slices.Equal(got, []string{inTitle}) || r.body["match"] != nil || r.body["every_word"] != nil {
+		t.Fatalf("order=n: %v %s", got, r.raw)
+	}
+	// A filter that keeps no partial match leaves no flag.
+	r = get("/v1/tickets?q=quokka+habitat&label=zz:title", 200)
+	if got := ids(r); !slices.Equal(got, []string{inTitle}) || r.body["match"] != nil || r.body["every_word"] != nil {
+		t.Fatalf("filtered to every-word hits: %v %s", got, r.raw)
 	}
 
 	if r := get("/v1/tickets?q=quokka&match=some", 400); r.errCode() != model.CodeInvalid {

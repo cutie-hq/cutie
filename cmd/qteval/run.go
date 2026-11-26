@@ -76,7 +76,8 @@ type result struct {
 	RankBM25  int     `json:"rank_bm25,omitempty"`
 	RankOR    int     `json:"rank_or,omitempty"`
 	AndHits   int     `json:"and_hits"`
-	Fallback  bool    `json:"fallback,omitempty"` // the server answered match: any
+	Fallback  bool    `json:"fallback,omitempty"` // the server answered match: any, no ticket having every word
+	Partial   bool    `json:"partial,omitempty"`  // match: any below every_word hits (T-131)
 	LatMs     float64 `json:"lat_ms,omitempty"`
 	RespBytes int     `json:"resp_bytes,omitempty"`
 	// ui-type: keystrokes until the target is among <= 20 hits (0 = never),
@@ -181,12 +182,14 @@ func replay(c *client.Client, wi *whatIf, keys map[string]string, s suite) ([]re
 				r.Err = errCode(err)
 			} else {
 				var first struct {
-					Match string `json:"match"`
+					Match     string `json:"match"`
+					EveryWord int    `json:"every_word"`
 				}
 				if err := json.Unmarshal(raw, &first); err != nil {
 					return nil, err
 				}
-				r.Fallback = first.Match == "any"
+				r.Fallback = first.Match == "any" && first.EveryWord == 0
+				r.Partial = first.Match == "any" && first.EveryWord > 0
 				ids, total, err := allHits(c, q, nil)
 				if err != nil {
 					return nil, err

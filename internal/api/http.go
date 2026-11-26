@@ -615,7 +615,7 @@ func ParseQuery(v url.Values) (*QueryParams, error) {
 	switch match {
 	case store.MatchAuto, store.MatchAll, store.MatchAny:
 	default:
-		return nil, model.Invalid("unknown match %q", match).WithHint("all or any; omit it for every word, then any word if none match all")
+		return nil, model.Invalid("unknown match %q", match).WithHint("all or any; omit it for every word, then partial matches")
 	}
 	return &QueryParams{Query: *q, Text: text, Match: match}, nil
 }

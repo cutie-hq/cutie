@@ -26,6 +26,7 @@ type Query struct {
 	Leased     *bool
 	Within     *roaring.Bitmap // pre-filter (e.g. full-text matches)
 	Ranked     []uint32        // Within, best first: what order "relevance" pages through
+	Full       *roaring.Bitmap // the part of Within that matched every word, when it leads Ranked above partial matches
 	Order      string          // "n" (default), "-n", "priority", "relevance"
 	Cursor     string
 	Limit      int
@@ -36,9 +37,12 @@ type QueryResult struct {
 	Items      []View `json:"items"`
 	Total      uint64 `json:"total"`
 	NextCursor string `json:"next_cursor,omitempty"`
-	// Match is "any" when no ticket matched every word of the text and these
-	// match some of them, best first; omitted otherwise.
+	// Match is "any" when some or all of the hits match only some words of
+	// the text; omitted otherwise.
 	Match string `json:"match,omitempty" enum:"any"`
+	// EveryWord, with match any, is how many hits match every word: they
+	// come first, and the rest match some. Omitted when none do.
+	EveryWord uint64 `json:"every_word,omitempty"`
 }
 
 // compile turns q's filter clauses into a fresh bitmap the caller may mutate.
@@ -168,6 +172,9 @@ func (s *State) Run(q *Query) (*QueryResult, error) {
 	// Zero is fields=id: ParseFields turns "" into DefaultFields.
 	fields := q.Fields
 	res := &QueryResult{Total: b.GetCardinality(), Items: []View{}}
+	if q.Full != nil {
+		res.EveryWord = b.AndCardinality(q.Full)
+	}
 	var page []uint32
 	var next string
 	switch q.Order {

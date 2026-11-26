@@ -318,7 +318,8 @@ type Page struct {
 	Items      []Ticket `json:"items"`
 	Total      uint64   `json:"total"`
 	NextCursor string   `json:"next_cursor,omitempty"`
-	Match      string   `json:"match,omitempty"` // "any": no ticket had every word
+	Match      string   `json:"match,omitempty"`      // "any": some or all hits lack a word
+	EveryWord  uint64   `json:"every_word,omitempty"` // with Match "any": the leading hits that have every word
 }
 
 func (c *Client) Query(ctx context.Context, v url.Values) (*Page, error) {

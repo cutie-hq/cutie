@@ -116,7 +116,7 @@ type QueryParams struct {
 	engine.Query
 	Text string
 	// Match is how Text's words must match: store.MatchAuto (every word,
-	// or any word when no ticket has them all), MatchAll or MatchAny.
+	// then partial matches; see store.SearchWith), MatchAll or MatchAny.
 	Match string
 }
 
@@ -154,7 +154,7 @@ func (s *Service) Query(ctx context.Context, a model.Actor, q *QueryParams) (*en
 		}
 		q.Within, anyWord = r.Hits, r.Any
 		if rank {
-			q.Order, q.Ranked = "relevance", r.Ranked
+			q.Order, q.Ranked, q.Full = "relevance", r.Ranked, r.Full
 		}
 	}
 	var res *engine.QueryResult
@@ -164,7 +164,11 @@ func (s *Service) Query(ctx context.Context, a model.Actor, q *QueryParams) (*en
 		return err
 	})
 	if res != nil && anyWord {
-		res.Match = store.MatchAny
+		if q.Full != nil && res.EveryWord == res.Total {
+			res.EveryWord = 0 // the filters kept no partial match
+		} else {
+			res.Match = store.MatchAny
+		}
 	}
 	return res, err
 }

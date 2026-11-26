@@ -284,6 +284,104 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/hooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List outbound webhooks
+         * @description Each hook's destination (`dest`, the URL's origin: the URL itself can carry a credential and is never listed), filter, state, cursor and `lag` (events in the log past the cursor). A failing hook has paused after a sustained outage or a `cursor_reset` (the log no longer has the event it delivered last: restored from a backup); `last_error` says which. An enabled hook that is retrying shows `last_error` and `retrying_since`.
+         *
+         *     Requires `admin` scope.
+         */
+        get: operations["listHooks"];
+        put?: never;
+        /**
+         * Register an outbound webhook
+         * @description The URL receives the board's events as they commit: POSTs of `{events, cursor}` (events as `/v1/changes` returns them), in order, one request in flight, matching events only. Delivery is at least once: dedupe on `seq`. Each request is signed: `X-QT-Signature: sha256=<hex HMAC-SHA256(secret, X-QT-Timestamp + "." + body)>`; reject stale timestamps. Starts at the log head unless `since` is given. Loopback, private and link-local addresses are refused unless the server allows them. The secret is returned here and on rotation only.
+         *
+         *     Requires `admin` scope.
+         */
+        post: operations["createHook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/hooks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a webhook
+         * @description Requires `admin` scope.
+         */
+        delete: operations["deleteHook"];
+        options?: never;
+        head?: never;
+        /**
+         * Change, disable or re-enable a webhook
+         * @description Changes the URL or filter (from the cursor onward), or `enabled`. Re-enabling a failing hook resumes from its cursor and delivers the backlog; after a `cursor_reset` that re-sends seqs the receiver has seen, so it must forget seqs above the cursor first (or reset the hook instead).
+         *
+         *     Requires `admin` scope.
+         */
+        patch: operations["updateHook"];
+        trace?: never;
+    };
+    "/v1/hooks/{id}/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Skip a webhook's backlog: move its cursor to the log head
+         * @description Clears a failing state. The events after `from`, through `cursor`, are never delivered.
+         *
+         *     Requires `admin` scope.
+         */
+        post: operations["resetHook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/hooks/{id}/secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rotate a webhook's signing secret
+         * @description Later deliveries are signed with the new secret, returned once. History records the rotation, never the secret.
+         *
+         *     Requires `admin` scope.
+         */
+        post: operations["rotateHookSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/identities": {
         parameters: {
             query?: never;
@@ -1531,7 +1629,7 @@ export interface components {
             ts: string;
             actor: string;
             /** @enum {string} */
-            type: "ticket.created" | "ticket.updated" | "ticket.deleted" | "lease.acquired" | "lease.renewed" | "lease.released" | "lease.expired" | "comment.added" | "comment.deleted" | "attachment.added" | "attachment.removed" | "statuses.set" | "labels.created" | "settings.updated" | "project.created" | "project.updated" | "project.deleted" | "member.added" | "member.removed";
+            type: "ticket.created" | "ticket.updated" | "ticket.deleted" | "lease.acquired" | "lease.renewed" | "lease.released" | "lease.expired" | "comment.added" | "comment.deleted" | "attachment.added" | "attachment.removed" | "statuses.set" | "labels.created" | "settings.updated" | "project.created" | "project.updated" | "project.deleted" | "member.added" | "member.removed" | "hook.created" | "hook.updated" | "hook.deleted";
             id?: string;
             /** @description event payload; ticket.updated carries only the changed fields plus version */
             data?: {
@@ -1541,6 +1639,68 @@ export interface components {
         History: {
             events: components["schemas"]["Event"][];
             next_cursor?: number;
+        };
+        HookCreateRequest: {
+            url: string;
+            filter?: components["schemas"]["HookFilter"];
+            since?: number;
+        };
+        HookCreated: {
+            id: string;
+            dest: string;
+            filter?: components["schemas"]["HookFilter"];
+            /** @enum {string} */
+            state: "enabled" | "disabled" | "failing";
+            cursor: number;
+            lag?: number;
+            last_error?: string;
+            /** Format: date-time */
+            failing_since?: string;
+            /** Format: date-time */
+            retrying_since?: string;
+            created_by: string;
+            /** Format: date-time */
+            created_at: string;
+            url: string;
+            secret: string;
+        };
+        HookFilter: {
+            types?: string[];
+            ids?: string[];
+            project?: string;
+            exclude_actors?: string[];
+        };
+        HookPatchRequest: {
+            url?: string;
+            filter?: components["schemas"]["HookFilter"];
+            enabled?: boolean;
+        };
+        HookReset: {
+            from: number;
+            cursor: number;
+        };
+        HookSecretRotated: {
+            secret: string;
+        };
+        HookView: {
+            id: string;
+            dest: string;
+            filter?: components["schemas"]["HookFilter"];
+            /** @enum {string} */
+            state: "enabled" | "disabled" | "failing";
+            cursor: number;
+            lag?: number;
+            last_error?: string;
+            /** Format: date-time */
+            failing_since?: string;
+            /** Format: date-time */
+            retrying_since?: string;
+            created_by: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        HooksResponse: {
+            hooks: components["schemas"]["HookView"][];
         };
         IdentitiesResponse: {
             identities: components["schemas"]["Identity"][];
@@ -2290,6 +2450,173 @@ export interface operations {
                 };
                 content: {
                     "application/octet-stream": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listHooks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HooksResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createHook: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Retrying with the same key (same method and path) replays the stored response instead of applying the write twice */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HookCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    /** @description true when this is the stored response to a repeated Idempotency-Key */
+                    "Idempotent-Replay"?: "true";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HookCreated"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteHook: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Retrying with the same key (same method and path) replays the stored response instead of applying the write twice */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateHook: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Retrying with the same key (same method and path) replays the stored response instead of applying the write twice */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["HookPatchRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description true when this is the stored response to a repeated Idempotency-Key */
+                    "Idempotent-Replay"?: "true";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HookView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    resetHook: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Retrying with the same key (same method and path) replays the stored response instead of applying the write twice */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description true when this is the stored response to a repeated Idempotency-Key */
+                    "Idempotent-Replay"?: "true";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HookReset"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    rotateHookSecret: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Retrying with the same key (same method and path) replays the stored response instead of applying the write twice */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description true when this is the stored response to a repeated Idempotency-Key */
+                    "Idempotent-Replay"?: "true";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HookSecretRotated"];
                 };
             };
             default: components["responses"]["Error"];

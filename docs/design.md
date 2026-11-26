@@ -66,6 +66,13 @@ made deliberately, the alternative we rejected, and the reason.
 - Fine-grained (per-ticket/per-field) permissions.
 - Being a human-first UI product. A UI may come later; the API is the product.
 - Cross-workspace dependencies.
+- **Server-side automation rules ("facts out, no rules in").** The server
+  emits facts (events) and accepts API calls. It never stores "when X
+  happens, do Y" rules. Outbound webhooks (T-101) pass this test because
+  they only publish the event stream over another transport; the automation
+  lives in the receiver. Inbound triggers (e.g. "a merge completes the
+  ticket") are the team's CI or scripts calling the API. This is the test
+  for every future integration (§12, "Outbound webhooks").
 
 ---
 
@@ -2352,6 +2359,130 @@ Now a merge completes the ticket.
   Token-less CI auth is T-133, whose OIDC GitLab component is this repo's
   post-merge path: a project-wide `QT_URL`/`QT_TOKEN` would also reach the
   test jobs, so the repo runs no stored-token `ticket-done` job.
+
+### Outbound webhooks (T-101)
+
+A hook is **a watcher with a durable cursor**. The event log is already a
+durable, ordered outbox: every commit has a `seq` and is never pruned, and
+`watch.Hub` serves filtered reads from any cursor (ring plus store
+backfill). A deliverer reads from its hook's cursor (`Since`, then `Wait`),
+POSTs the events its filter matches in one request, and advances the cursor
+past everything it read once the receiver answers 2xx. There is no outbox
+table, no producer and no job queue (T-104 was cancelled for this reason).
+
+**Facts out, no rules in.** This is the test for every integration: the
+server may emit facts and accept API calls; it never stores "when X
+happens, do Y" (see Non-goals). A hook's configuration is a filter plus
+delivery settings: never conditions, transforms or actions.
+
+**Storage: the workspace DB** (migration `0012_hooks.sql`). Hooks are
+workspace state and go with its backups. Three tables:
+
+- `hooks` is the projection of `hook.created` / `hook.updated` /
+  `hook.deleted`. Its fields are `dest` (the URL's origin), `url_sha256`,
+  `filter` (the watch filter, canonical), `enabled` and the creator.
+  History shows who pointed the board's data at which system. Rotating the
+  secret is a `hook.updated` with `secret_rotated: true` and nothing secret
+  in it.
+- `hook_secrets` holds the full URL and the signing secret. The URL is not
+  in events because webhook URLs often carry a credential (Slack, Discord),
+  and every reader sees the log (watch, history, replicas). `qt admin
+  verify` checks that each hook has a row whose URL matches `url_sha256`.
+- `hook_status` holds the cursor, the timestamp of its event, and the
+  failing state with the last error.
+
+Neither side table is a projection of events. Like `idempotency`, verify
+never compares them, and replay leaves them alone. Hook events have no
+ticket id (`Event.ID` is empty), so `ids` and `project` filters never match
+them.
+
+**The cursor goes through the Tenant as a non-event write.**
+`Tx.SetHookStatus` journals the change like any other. `Batch.HookStatus`
+upserts the row inside the same group commit, and a status-only batch
+commits like an idempotency-only one: no event, `last_seq` unchanged,
+nothing published.
+- Each deliverer writes at most about once a second, plus a flush when it
+  stops (eviction, shutdown, a config change). Cost on the commit path is
+  one small upsert per hook per second, or one tiny transaction when the
+  writer is idle.
+- Delivery is at least once. The in-memory cursor moves only after a 2xx,
+  so a crash re-sends at most the last ~1 s of batches; a clean shutdown
+  flushes, so it re-sends at most the in-flight batch. Receivers dedupe on
+  `seq`.
+
+**Restores.** The cursor lives beside the log, so a restore rewinds both
+together. The stored cursor stays consistent with the restored log, and the
+watch-style check (`since_ts` against the log) passes, even though the
+receiver has already seen the seqs the restored log will reuse. A receiver
+deduping on seq would drop the new events silently.
+- So each workspace with hooks has a sidecar file, `<db>.hooks`
+  (`tenants/<id>.db.hooks`, `.qt/db.hooks`). It records each hook's
+  high-water mark, `{seq, ts}` of the last persisted cursor, and is written
+  atomically after every cursor flush.
+- On every hub open, the deliverer runs `watch.CheckCursor` (the check watch
+  uses, moved out of `api`) against the mark. A mark ahead of the log, or a
+  differing timestamp at that seq, marks the hook **failing with
+  `cursor_reset`**. This catches restores and commits lost under
+  `--sync normal`.
+- Failing rather than sending a reset marker: a marker only helps receivers
+  that implement it, and one that ignores it drops the reused seqs, which
+  is the very loss this prevents. Failing is loud and needs a decision, like
+  watch's 410. The admin resets to the head (the skipped range is reported)
+  or re-enables, which re-baselines the mark and delivers from the restored
+  cursor.
+- Restore guidance: replace the `.db` with a `qt admin backup` copy and keep
+  the current `.hooks`. A restore of the whole data directory (a filesystem
+  or volume snapshot) also brings back the old `.hooks`, so the rewind goes
+  undetected. Deleting the sidecar skips the check once.
+- The sidecar doubles as the startup index. `qt serve` opens only the
+  workspaces that have one (`hooks.Pending`), so backlogs from before a
+  restart drain without scanning every workspace.
+
+**Deliverers** (`internal/hooks.Manager`): one goroutine per enabled hook
+of each open workspace, started from the registry's `OnLoad`.
+- Ordering is per hook (one request in flight, in cursor order); hooks are
+  independent of each other.
+- A deliverer holds `hub.Watching(+1)` from the moment it has events to send
+  until it is caught up and flushed. So a lagging or retrying hook keeps its
+  workspace loaded, and eviction never drops an unsaved cursor.
+- A caught-up deliverer waits without holding. If the workspace is evicted,
+  `Wait` returns `ErrClosed` and the deliverer exits; the next load restarts
+  it. Nothing commits while a workspace is unloaded, so a caught-up hook has
+  nothing to do then.
+- Admin writes run through `Manager.Reconfigure`. It stops the hook's
+  deliverer (so its last flush lands before the change, never after it),
+  applies the write, and starts the deliverer again.
+- Local boards run deliverers in their `qt serve --db` daemon. Hooks need no
+  control DB, and the daemon's idle exit waits while a hook holds the hub.
+
+**Wire:**
+- Body `{"events":[…],"cursor":N}`, with events serialised as watch
+  serialises them. Up to 100 events per request.
+- `X-QT-Timestamp` (unix seconds) and
+  `X-QT-Signature: sha256=hex(HMAC-SHA256(secret, ts + "." + body))`. The
+  timestamp is inside the MAC so receivers can trust it to reject replays.
+  `X-QT-Hook` names the hook.
+- Any 2xx is success. Redirects are not followed, the timeout is 10 s, and
+  at most 64 KiB of a response is read.
+- Failures retry with jittered exponential backoff from 1 s to 2 min, from
+  the same cursor. After 15 min of continuous failure (and at least 3
+  attempts) the hook is `failing` and pauses. `GET /v1/hooks` shows `lag`
+  (head minus cursor) and `last_error`, plus a running deliverer's live
+  retry error.
+
+**SSRF.** Hook routes are admin-only. Even so, URLs that resolve to
+loopback, private, link-local, CGNAT, unspecified or multicast addresses are
+refused at create time and again at dial time (`net.Dialer.Control` on the
+resolved address, so DNS rebinding can't get past it, and with no proxy).
+`qt serve --hooks-allow-private` / `QT_HOOKS_ALLOW_PRIVATE=1` lifts this for
+LAN receivers. Local boards allow private addresses: they run on the user's
+own machine.
+
+**Admin API** (admin scope): `GET/POST /v1/hooks`, `PATCH`/`DELETE
+/v1/hooks/{id}`, `POST /v1/hooks/{id}/reset`, `POST /v1/hooks/{id}/secret`.
+The secret is shown only on create and rotate. A create's idempotency
+record holds it for the replay window (24 h), in the same DB as
+`hook_secrets`. No CLI, MCP tool or web UI yet: the API comes first.
 
 ### Deploy hand-off (writer lock)
 

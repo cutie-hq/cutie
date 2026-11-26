@@ -481,6 +481,51 @@ func (s *Server) routes() []route {
 			Query: cliQuery{},
 		},
 
+		// --- outbound webhooks (T-101) --------------------------------------
+		{
+			Method: "GET", Path: "/v1/hooks", Handler: s.listHooks, Scope: model.ScopeAdmin,
+			Tag: "hooks", ID: "listHooks", Summary: "List outbound webhooks",
+			Desc: "Each hook's destination (`dest`, the URL's origin: the URL itself can carry a credential and is never listed), filter, state, " +
+				"cursor and `lag` (events in the log past the cursor). A failing hook has paused after a sustained outage or a `cursor_reset` " +
+				"(the log no longer has the event it delivered last: restored from a backup); `last_error` says which. " +
+				"An enabled hook that is retrying shows `last_error` and `retrying_since`.",
+			Resp: hooksResp{},
+		},
+		{
+			Method: "POST", Path: "/v1/hooks", Handler: s.createHook, Scope: model.ScopeAdmin, Idempotent: true,
+			Tag: "hooks", ID: "createHook", Summary: "Register an outbound webhook",
+			Desc: "The URL receives the board's events as they commit: POSTs of `{events, cursor}` (events as `/v1/changes` returns them), " +
+				"in order, one request in flight, matching events only. Delivery is at least once: dedupe on `seq`. " +
+				"Each request is signed: `X-QT-Signature: sha256=<hex HMAC-SHA256(secret, X-QT-Timestamp + \".\" + body)>`; reject stale timestamps. " +
+				"Starts at the log head unless `since` is given. Loopback, private and link-local addresses are refused unless the server allows them. " +
+				"The secret is returned here and on rotation only.",
+			Body: hookCreateReq{}, Resp: HookCreated{}, Status: http.StatusCreated,
+		},
+		{
+			Method: "PATCH", Path: "/v1/hooks/{id}", Handler: s.updateHook, Scope: model.ScopeAdmin, Idempotent: true,
+			Tag: "hooks", ID: "updateHook", Summary: "Change, disable or re-enable a webhook",
+			Desc: "Changes the URL or filter (from the cursor onward), or `enabled`. Re-enabling a failing hook resumes from its cursor and delivers the backlog; " +
+				"after a `cursor_reset` that re-sends seqs the receiver has seen, so it must forget seqs above the cursor first (or reset the hook instead).",
+			Body: hookPatchReq{}, Resp: HookView{},
+		},
+		{
+			Method: "POST", Path: "/v1/hooks/{id}/reset", Handler: s.resetHook, Scope: model.ScopeAdmin, Idempotent: true,
+			Tag: "hooks", ID: "resetHook", Summary: "Skip a webhook's backlog: move its cursor to the log head",
+			Desc: "Clears a failing state. The events after `from`, through `cursor`, are never delivered.",
+			Resp: HookReset{},
+		},
+		{
+			Method: "POST", Path: "/v1/hooks/{id}/secret", Handler: s.rotateHookSecret, Scope: model.ScopeAdmin, Idempotent: true,
+			Tag: "hooks", ID: "rotateHookSecret", Summary: "Rotate a webhook's signing secret",
+			Desc: "Later deliveries are signed with the new secret, returned once. History records the rotation, never the secret.",
+			Resp: HookSecretRotated{},
+		},
+		{
+			Method: "DELETE", Path: "/v1/hooks/{id}", Handler: s.deleteHook, Scope: model.ScopeAdmin, Idempotent: true,
+			Tag: "hooks", ID: "deleteHook", Summary: "Delete a webhook",
+			Status: http.StatusNoContent,
+		},
+
 		// --- tokens ---------------------------------------------------------
 		{
 			Method: "GET", Path: "/v1/tokens", Handler: s.listTokens,

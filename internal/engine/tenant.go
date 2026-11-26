@@ -33,7 +33,14 @@ type Batch struct {
 	Projects        []model.Project
 	DeletedProjects []uint16
 	// Members are upserts of principals whose membership changed.
-	Members       []Member
+	Members []Member
+	// Hooks are upserts of hooks created or changed; DeletedHooks are
+	// removed (with their secret and status rows). HookSecrets and
+	// HookStatus are side-table writes, nil = delete: no event, like Idem.
+	Hooks         []Hook
+	DeletedHooks  []string
+	HookSecrets   map[string]*HookSecret
+	HookStatus    map[string]*HookStatus
 	NewLabels     []Label
 	Statuses      bool
 	StatusList    []model.Status
@@ -50,6 +57,9 @@ type Batch struct {
 	dirtyL    map[uint32]struct{}
 	dirtyP    map[uint16]struct{}
 	dirtyM    map[string]struct{}
+	dirtyH    map[string]struct{}
+	dirtyHK   map[string]struct{}
+	dirtyHS   map[string]struct{}
 	newLabels []uint32
 }
 
@@ -411,7 +421,9 @@ func (t *Tenant) process(cmds []*command) {
 		outs = append(outs, pending{c, cmdOut{res: Result{Value: v}}})
 	}
 	t.trimIdem()
-	empty := len(b.Events) == 0 && len(b.Idem) == 0
+	// A hook status write (the deliverer's cursor) carries no event but
+	// still commits, folded into whatever else this batch holds.
+	empty := len(b.Events) == 0 && len(b.Idem) == 0 && len(b.dirtyHS) == 0 && len(b.dirtyHK) == 0
 	if !empty {
 		t.finalize(b)
 	}
@@ -504,6 +516,33 @@ func (t *Tenant) finalize(b *Batch) {
 	}
 	for p := range b.dirtyM {
 		b.Members = append(b.Members, Member{Principal: p, Current: st.members[p]})
+	}
+	for id := range b.dirtyH {
+		if h := st.hooks[id]; h != nil {
+			b.Hooks = append(b.Hooks, *h)
+		} else {
+			b.DeletedHooks = append(b.DeletedHooks, id)
+		}
+	}
+	if len(b.dirtyHK) > 0 {
+		b.HookSecrets = make(map[string]*HookSecret, len(b.dirtyHK))
+		for id := range b.dirtyHK {
+			if v, ok := st.hookSecret[id]; ok {
+				b.HookSecrets[id] = &v
+			} else {
+				b.HookSecrets[id] = nil
+			}
+		}
+	}
+	if len(b.dirtyHS) > 0 {
+		b.HookStatus = make(map[string]*HookStatus, len(b.dirtyHS))
+		for id := range b.dirtyHS {
+			if v, ok := st.hookStatus[id]; ok {
+				b.HookStatus[id] = &v
+			} else {
+				b.HookStatus[id] = nil
+			}
+		}
 	}
 	for _, id := range b.newLabels {
 		if int(id) < len(st.labelNames) {

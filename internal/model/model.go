@@ -206,6 +206,12 @@ const (
 	// control DB (T-129).
 	EvMemberAdded   = "member.added"
 	EvMemberRemoved = "member.removed"
+	// EvHookCreated / EvHookUpdated / EvHookDeleted record outbound webhook
+	// configuration (T-101). The payload names the hook and its
+	// destination's origin, never the full URL or the secret.
+	EvHookCreated = "hook.created"
+	EvHookUpdated = "hook.updated"
+	EvHookDeleted = "hook.deleted"
 )
 
 // EventTypes lists every event type (documented as the Event.type enum).
@@ -215,6 +221,7 @@ var EventTypes = []string{
 	EvCommentAdded, EvCommentDeleted, EvAttachmentAdded, EvAttachmentRemoved, EvStatusesSet, EvLabelsCreated, EvSettingsUpdated,
 	EvProjectCreated, EvProjectUpdated, EvProjectDeleted,
 	EvMemberAdded, EvMemberRemoved,
+	EvHookCreated, EvHookUpdated, EvHookDeleted,
 }
 
 // Scope is a token's permission level within its workspace.

@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"github.com/brendanstennett/quick-ticket/internal/blob"
 	"github.com/brendanstennett/quick-ticket/internal/control"
 	"github.com/brendanstennett/quick-ticket/internal/engine"
+	"github.com/brendanstennett/quick-ticket/internal/hooks"
 	"github.com/brendanstennett/quick-ticket/internal/model"
 	"github.com/brendanstennett/quick-ticket/internal/store"
 	"github.com/brendanstennett/quick-ticket/internal/tenant"
@@ -26,6 +26,8 @@ type Service struct {
 	Reg *tenant.Registry
 	// Blobs holds attachment bytes, keyed by workspace id (T-13).
 	Blobs blob.Store
+	// Hooks delivers outbound webhooks (T-101); nil delivers nothing.
+	Hooks *hooks.Manager
 }
 
 func (s *Service) handle(ctx context.Context, a model.Actor, need model.Scope) (*tenant.Handle, error) {
@@ -205,32 +207,9 @@ type Changes struct {
 }
 
 // CheckCursor rejects a cursor that is not part of this workspace's
-// history with CodeCursorReset: one ahead of the log, or (when at is
-// known) one whose event has a different timestamp. Both happen when the
-// server is restored from a backup or loses commits under --sync normal;
-// without the check the client would silently skip or misapply events.
+// history with CodeCursorReset (see watch.CheckCursor).
 func CheckCursor(ctx context.Context, h *watch.Hub, since uint64, at time.Time) error {
-	if since == 0 {
-		return nil
-	}
-	reset := func(why string) error {
-		return model.Errf(model.CodeCursorReset, "cursor %d %s", since, why).
-			WithHint("the server's history changed (restored from backup?); discard local state and resync from cursor 0")
-	}
-	if last := h.Last(); since > last {
-		return reset(fmt.Sprintf("is ahead of the server's log (last %d)", last))
-	}
-	if at.IsZero() {
-		return nil
-	}
-	e, ok, err := h.EventAt(ctx, since)
-	if err != nil {
-		return err
-	}
-	if !ok || !e.TS.Equal(at) {
-		return reset("refers to a different event than the one you saw")
-	}
-	return nil
+	return watch.CheckCursor(ctx, h, since, at)
 }
 
 const MaxWait = 60 * time.Second

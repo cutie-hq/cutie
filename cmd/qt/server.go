@@ -26,6 +26,7 @@ import (
 	"github.com/brendanstennett/quick-ticket/internal/blob"
 	"github.com/brendanstennett/quick-ticket/internal/control"
 	"github.com/brendanstennett/quick-ticket/internal/engine"
+	"github.com/brendanstennett/quick-ticket/internal/hooks"
 	"github.com/brendanstennett/quick-ticket/internal/mcp"
 	"github.com/brendanstennett/quick-ticket/internal/metrics"
 	"github.com/brendanstennett/quick-ticket/internal/model"
@@ -168,7 +169,7 @@ func serveCmd(dataDir *string) *cobra.Command {
 	var addr, internalAddr, level, syncMode, backupDir, localDB string
 	var idle, backupEvery, idleExit, handoffHold time.Duration
 	var backupKeep int
-	var enablePprof, noUI, create, s3PathStyle bool
+	var enablePprof, noUI, create, s3PathStyle, hooksAllowPrivate bool
 	var blobBucket string
 	var oidcIssuer, oidcClientID, oidcName string
 	var ciIssuers []string
@@ -298,11 +299,19 @@ func serveCmd(dataDir *string) *cobra.Command {
 			defer ctl.Close()
 			// The membership sync reads the control DB when a workspace loads.
 			svc := &api.Service{Ctl: ctl}
-			r, err := tenant.NewRegistry(*dataDir, tenant.Options{Observer: m, Logger: log, IdleTTL: idle, Sync: store.Sync(syncMode), OnLoad: svc.ReconcileMembers})
+			// Outbound webhooks start delivering when their workspace loads.
+			hk := hooks.New(hooks.Options{AllowPrivate: hooksAllowPrivate, Version: version, Logger: log})
+			onLoad := func(ctx context.Context, h *tenant.Handle) error {
+				err := svc.ReconcileMembers(ctx, h)
+				hk.Opened(ctx, h)
+				return err
+			}
+			r, err := tenant.NewRegistry(*dataDir, tenant.Options{Observer: m, Logger: log, IdleTTL: idle, Sync: store.Sync(syncMode), OnLoad: onLoad})
 			if err != nil {
 				shutdown()
 				return err
 			}
+			hk.Bind(r)
 			reg.Store(r)
 			blobs, err := openBlobs()
 			if err != nil {
@@ -311,7 +320,10 @@ func serveCmd(dataDir *string) *cobra.Command {
 				return err
 			}
 			log.Info("blob store", blobAttrs...)
-			svc.Reg, svc.Blobs = r, blobs
+			svc.Reg, svc.Blobs, svc.Hooks = r, blobs, hk
+			// Workspaces whose hooks may have a backlog from before the
+			// restart open now and deliver it.
+			hk.Start(hooks.Pending(filepath.Join(*dataDir, "tenants")))
 			mcp.Version = version
 			for _, iss := range ciIssuers {
 				if u, err := url.Parse(iss); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
@@ -339,6 +351,7 @@ func serveCmd(dataDir *string) *cobra.Command {
 				}
 			}
 			shutdown()
+			hk.Close() // flushes hook cursors while the workspaces are open
 			r.Close()
 			return nil
 		},
@@ -348,6 +361,8 @@ func serveCmd(dataDir *string) *cobra.Command {
 	cmd.Flags().BoolVar(&noUI, "no-ui", os.Getenv("QT_NO_UI") == "1", "do not serve the web admin at / (env QT_NO_UI=1)")
 	cmd.Flags().BoolVar(&enablePprof, "pprof", os.Getenv("QT_PPROF") == "1", "serve /debug/pprof on the internal listener (unauthenticated; env QT_PPROF=1)")
 	cmd.Flags().StringVar(&level, "log-level", envOr("QT_LOG_LEVEL", "info"), "debug, info, warn, error")
+	cmd.Flags().BoolVar(&hooksAllowPrivate, "hooks-allow-private", os.Getenv("QT_HOOKS_ALLOW_PRIVATE") == "1",
+		"let outbound webhooks reach loopback, private and link-local addresses, e.g. a self-hosted GitLab on the LAN (env QT_HOOKS_ALLOW_PRIVATE=1)")
 	cmd.Flags().DurationVar(&idle, "idle-evict", 30*time.Minute, "unload workspaces idle this long")
 	cmd.Flags().StringVar(&backupDir, "backup-dir", envOr("QT_BACKUP_DIR", ""), "write periodic consistent snapshots of active workspaces here (ship with rclone/aws s3 sync)")
 	cmd.Flags().DurationVar(&backupEvery, "backup-every", 15*time.Minute, "snapshot interval")
@@ -784,6 +799,9 @@ func verify(path string) error {
 	if len(comments) != len(rp.Comments) || (len(comments) > 0 && string(cj) != string(rj)) {
 		return fmt.Errorf("MISMATCH: comments differ from event replay")
 	}
+	if err := verifyHookSecrets(snap); err != nil {
+		return err
+	}
 	if rp.AssigneeViolations > 0 {
 		return fmt.Errorf("INTEGRITY: %d events assign a non-member after the workspace's first member.* event:\n  %s",
 			rp.AssigneeViolations, strings.Join(rp.FirstViolations, "\n  "))
@@ -799,6 +817,23 @@ func verify(path string) error {
 		}
 	}
 	fmt.Printf("ok: %d tickets, %d comments, %d attachments, %d members, seq %d — projections match event replay\n", len(snap.Tickets), len(comments), atts, members, snap.LastSeq)
+	return nil
+}
+
+// verifyHookSecrets checks every hook has its URL and secret in the side
+// table, and that the URL matches the fingerprint its events recorded. The
+// side tables are not projections of events, so this is all verify checks
+// of them (T-101).
+func verifyHookSecrets(snap *engine.Snapshot) error {
+	for _, h := range snap.Hooks {
+		sec, ok := snap.HookSecrets[h.ID]
+		if !ok || sec.Secret == "" {
+			return fmt.Errorf("INTEGRITY: hook %s has no URL or secret (hook_secrets row missing)", h.ID)
+		}
+		if _, sum := engine.HookDest(sec.URL); sum != h.URLSHA256 {
+			return fmt.Errorf("INTEGRITY: hook %s's URL does not match the url_sha256 its events recorded", h.ID)
+		}
+	}
 	return nil
 }
 

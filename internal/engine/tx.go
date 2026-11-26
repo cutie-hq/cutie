@@ -26,6 +26,9 @@ type Tx struct {
 	dirtyL   map[uint32]struct{}
 	dirtyP   map[uint16]struct{} // projects created, changed or deleted
 	dirtyM   map[string]struct{} // members added or removed
+	dirtyH   map[string]struct{} // hooks created, changed or deleted
+	dirtyHK  map[string]struct{} // hook secrets (and URLs) written
+	dirtyHS  map[string]struct{} // hook delivery status written
 	labels   []uint32            // newly interned label ids
 	statuses bool
 	settings bool
@@ -182,7 +185,22 @@ func (tx *Tx) mergeInto(b *Batch) {
 	for p := range tx.dirtyM {
 		b.dirtyM[p] = struct{}{}
 	}
+	mergeSet(&b.dirtyH, tx.dirtyH)
+	mergeSet(&b.dirtyHK, tx.dirtyHK)
+	mergeSet(&b.dirtyHS, tx.dirtyHS)
 	b.newLabels = append(b.newLabels, tx.labels...)
 	b.Statuses = b.Statuses || tx.statuses
 	b.SettingsDirty = b.SettingsDirty || tx.settings
+}
+
+func mergeSet(dst *map[string]struct{}, src map[string]struct{}) {
+	if len(src) == 0 {
+		return
+	}
+	if *dst == nil {
+		*dst = make(map[string]struct{}, len(src))
+	}
+	for k := range src {
+		(*dst)[k] = struct{}{}
+	}
 }

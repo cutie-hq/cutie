@@ -35,6 +35,7 @@ import (
 	"github.com/brendanstennett/quick-ticket/internal/api"
 	"github.com/brendanstennett/quick-ticket/internal/blob"
 	"github.com/brendanstennett/quick-ticket/internal/client"
+	"github.com/brendanstennett/quick-ticket/internal/hooks"
 	"github.com/brendanstennett/quick-ticket/internal/mcp"
 	"github.com/brendanstennett/quick-ticket/internal/tenant"
 )
@@ -311,7 +312,16 @@ func serveLocal(ctx context.Context, db string, create bool, idle time.Duration)
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	// The membership backfill runs when the board loads.
 	svc := &api.Service{}
-	reg, err := tenant.NewRegistry(filepath.Dir(db), tenant.Options{Logger: log, OnLoad: svc.ReconcileMembers, Path: func(id string) string {
+	// Outbound webhooks deliver from the daemon too. A local board is the
+	// user's own machine, so private addresses (a receiver on localhost)
+	// are allowed.
+	hk := hooks.New(hooks.Options{AllowPrivate: true, Version: version, Logger: log})
+	onLoad := func(ctx context.Context, h *tenant.Handle) error {
+		err := svc.ReconcileMembers(ctx, h)
+		hk.Opened(ctx, h)
+		return err
+	}
+	reg, err := tenant.NewRegistry(filepath.Dir(db), tenant.Options{Logger: log, OnLoad: onLoad, Path: func(id string) string {
 		if id == localWorkspace {
 			return db
 		}
@@ -321,6 +331,9 @@ func serveLocal(ctx context.Context, db string, create bool, idle time.Duration)
 		return err
 	}
 	defer reg.Close()
+	hk.Bind(reg)
+	svc.Hooks = hk
+	defer hk.Close() // before reg.Close: flushes hook cursors
 	// Open now: migrations run here, once per daemon start, under the lock.
 	if _, err := reg.Get(ctx, localWorkspace); err != nil {
 		return err
@@ -422,7 +435,7 @@ wait:
 				why = "board gone"
 				break wait
 			}
-			if act.idleFor() >= idle {
+			if act.idleFor() >= idle && !watched(reg) {
 				why = "idle"
 				break wait
 			}
@@ -509,6 +522,15 @@ func (a *activity) wrap(h http.Handler) http.Handler {
 		}()
 		h.ServeHTTP(w, r)
 	})
+}
+
+// watched reports whether anything holds a workspace open: a webhook
+// with a backlog or retrying holds its hub (T-101), so the daemon stays up
+// to deliver it.
+func watched(reg *tenant.Registry) bool {
+	n := int64(0)
+	reg.ForEach(func(h *tenant.Handle) { n += h.Hub.Watchers() })
+	return n > 0
 }
 
 func (a *activity) idleFor() time.Duration {

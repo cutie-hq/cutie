@@ -314,6 +314,35 @@ func TestOpenAPIConformance(t *testing.T) {
 	call("GET /v1/people", e.read, "/v1/people?all=true", "", 200)
 	call("DELETE /v1/members/{principal}", e.admin, "/v1/members/ci-bot", "", 200)
 	call("DELETE /v1/members/{principal}", e.admin, "/v1/members/nobody", "", 404)
+	// Outbound webhooks (T-101). The test server delivers nothing (no
+	// hooks.Manager); internal/hooks covers delivery.
+	call("GET /v1/hooks", e.admin, "/v1/hooks", "", 200)
+	r = call("POST /v1/hooks", e.admin, "/v1/hooks", `{"url":"https://example.com/hook","filter":{"types":["ticket"],"project":"T"}}`, 201)
+	hookID := r.body["id"].(string)
+	if r.body["secret"] == "" || r.body["url"] != "https://example.com/hook" || r.body["dest"] != "https://example.com" {
+		t.Fatalf("created hook: %s", r.raw)
+	}
+	call("POST /v1/hooks", e.admin, "/v1/hooks", `{"url":"ftp://example.com"}`, 400)
+	if ch := e.do(e.read, "GET", "/v1/changes?since=0&limit=1000", nil); !strings.Contains(ch.raw, `"hook.created"`) ||
+		strings.Contains(ch.raw, r.body["secret"].(string)) || strings.Contains(ch.raw, "example.com/hook") {
+		t.Fatalf("the change feed must carry hook.created without its URL or secret: %s", ch.raw)
+	}
+	r = call("GET /v1/hooks", e.admin, "/v1/hooks", "", 200)
+	if strings.Contains(r.raw, "secret") || strings.Contains(r.raw, "/hook\"") {
+		t.Fatalf("hook list shows the URL or secret: %s", r.raw)
+	}
+	call("PATCH /v1/hooks/{id}", e.admin, "/v1/hooks/"+hookID, `{"enabled":false}`, 200)
+	call("PATCH /v1/hooks/{id}", e.admin, "/v1/hooks/nope", `{"enabled":false}`, 404)
+	call("POST /v1/hooks/{id}/reset", e.admin, "/v1/hooks/"+hookID+"/reset", "", 200)
+	noBody(e.admin, "POST", "/v1/hooks/"+hookID+"/reset", "x")
+	r = call("POST /v1/hooks/{id}/secret", e.admin, "/v1/hooks/"+hookID+"/secret", "", 200)
+	if r.body["secret"] == "" {
+		t.Fatalf("rotate: %s", r.raw)
+	}
+	noBody(e.admin, "DELETE", "/v1/hooks/"+hookID, "x")
+	call("DELETE /v1/hooks/{id}", e.admin, "/v1/hooks/"+hookID, "", 204)
+	call("DELETE /v1/hooks/{id}", e.admin, "/v1/hooks/"+hookID, "", 404)
+
 	sess := e.signIn(t, e.read)
 	r = call("GET /v1/sessions", e.admin, "/v1/sessions", "", 200, "Cookie", api.SessionCookie+"="+sess)
 	if ss := r.body["sessions"].([]any); len(ss) == 0 || ss[0].(map[string]any)["current"] != true {
@@ -535,9 +564,9 @@ func TestOpenAPIScopes(t *testing.T) {
 	// own tokens, and the handlers keep everyone else's to admins
 	// (TestTokenOwnership).
 	admin := []string{
-		"DELETE /v1/ci/policies/{id}", "DELETE /v1/identities/{id}", "DELETE /v1/members/{principal}", "DELETE /v1/projects/{prefix}", "DELETE /v1/sessions/{id}", "DELETE /v1/tickets/{id}",
-		"GET /v1/ci/policies", "GET /v1/identities", "GET /v1/sessions", "PATCH /v1/projects/{prefix}", "PATCH /v1/settings",
-		"POST /v1/ci/policies", "POST /v1/identities", "POST /v1/labels", "POST /v1/members", "POST /v1/projects", "PUT /v1/statuses",
+		"DELETE /v1/ci/policies/{id}", "DELETE /v1/hooks/{id}", "DELETE /v1/identities/{id}", "DELETE /v1/members/{principal}", "DELETE /v1/projects/{prefix}", "DELETE /v1/sessions/{id}", "DELETE /v1/tickets/{id}",
+		"GET /v1/ci/policies", "GET /v1/hooks", "GET /v1/identities", "GET /v1/sessions", "PATCH /v1/hooks/{id}", "PATCH /v1/projects/{prefix}", "PATCH /v1/settings",
+		"POST /v1/ci/policies", "POST /v1/hooks", "POST /v1/hooks/{id}/reset", "POST /v1/hooks/{id}/secret", "POST /v1/identities", "POST /v1/labels", "POST /v1/members", "POST /v1/projects", "PUT /v1/statuses",
 	}
 	// The only routes that take no authentication: sign-in bootstrap and
 	// signed URLs (the URL is the authorisation). Widen on purpose.

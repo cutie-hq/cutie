@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +20,8 @@ import (
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
+
+	"github.com/brendanstennett/quick-ticket/internal/hooks"
 )
 
 // localEnv isolates qt from the user's config and environment, and makes
@@ -655,5 +659,41 @@ func TestLocalMembers(t *testing.T) {
 	}
 	qtIn(t, repo, nil, "", "member", "add", "impl-1", "--as", "brendan").ok(t, "re-add")
 	qtIn(t, repo, nil, "", "new", "b", "--as", "impl-1").ok(t, "re-added actor's write")
+	qtIn(t, repo, nil, "", "admin", "verify").ok(t, "verify")
+}
+
+// A local daemon delivers outbound webhooks, to localhost too (T-101).
+func TestLocalHookDelivers(t *testing.T) {
+	repo, db := initBoard(t)
+	got := make(chan string, 16)
+	rcv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var d hooks.Delivery
+		if err := json.NewDecoder(r.Body).Decode(&d); err != nil {
+			t.Errorf("delivery: %v", err)
+		}
+		for _, e := range d.Events {
+			got <- e.Type + " " + e.ID
+		}
+	}))
+	defer rcv.Close()
+	qtIn(t, repo, nil, "", "new", "first").ok(t, "new") // starts the daemon
+	res, err := probe(sockPath(db)).Post("http://qt/v1/hooks", "application/json",
+		strings.NewReader(`{"url":"`+rcv.URL+`","filter":{"types":["ticket.created"]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 201 {
+		t.Fatalf("create hook: %d", res.StatusCode)
+	}
+	qtIn(t, repo, nil, "", "new", "second").ok(t, "new")
+	select {
+	case e := <-got:
+		if e != "ticket.created T-2" {
+			t.Fatalf("delivered %q", e)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no delivery from the local daemon")
+	}
 	qtIn(t, repo, nil, "", "admin", "verify").ok(t, "verify")
 }

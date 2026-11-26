@@ -295,15 +295,17 @@ func (s *Server) resetHook(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	head := h.Hub.Last()
-	var ts time.Time
-	if e, ok, err := h.Hub.EventAt(ctx, head); err != nil {
-		return err
-	} else if ok {
-		ts = e.TS
-	}
 	var res engine.Result
 	err = s.reconfigure(h, id, true, func() error {
+		// Read the head with the deliverer stopped: it can't have
+		// delivered past it, so the cursor never moves backwards.
+		head := h.Hub.Last()
+		var ts time.Time
+		if e, ok, err := h.Hub.EventAt(ctx, head); err != nil {
+			return err
+		} else if ok {
+			ts = e.TS
+		}
 		var err error
 		res, err = s.Svc.Write(ctx, a, model.ScopeAdmin, idem(r), func(tx *engine.Tx) (any, error) {
 			var from uint64

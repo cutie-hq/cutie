@@ -165,19 +165,15 @@ func (m *Manager) sidecar(ws string) string { return m.reg.Path(ws) + SidecarSuf
 
 // Start opens each workspace in ids (those with a sidecar: see Pending)
 // so hooks with a backlog deliver it; they idle-evict as usual afterwards.
+// Opening runs the registry's OnLoad, which starts the deliverers.
 func (m *Manager) Start(ids []string) {
 	for _, ws := range ids {
 		go func() {
 			ctx, cancel := context.WithTimeout(m.base, time.Minute)
 			defer cancel()
-			h, err := m.reg.Get(ctx, ws)
-			if err != nil {
-				if m.base.Err() == nil {
-					m.o.Logger.Warn("hooks: workspace did not open", "workspace", ws, "err", err)
-				}
-				return
+			if _, err := m.reg.Get(ctx, ws); err != nil && m.base.Err() == nil {
+				m.o.Logger.Warn("hooks: workspace did not open", "workspace", ws, "err", err)
 			}
-			m.Opened(ctx, h)
 		}()
 	}
 }

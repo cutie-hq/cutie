@@ -2017,6 +2017,44 @@ here, and signs in first only when that is the login.
   service set port <free port>`), run `opencode serve --service` there,
   then `opencode mcp list` (repeat it if the first call races the boot).
   `--standalone` avoids the service but lists no MCP servers.
+- **End-to-end tests (T-126).**
+  - *`TestMCPSetupMatrix`* (`make test`, fake clients) runs setup over
+    board combinations and edge cases. Combinations: a hosted login, a
+    login plus a `qt init` board, a repo mapped to a project (also from a
+    linked worktree), `QT_URL`/`QT_TOKEN`, and `--scope local` with no
+    board. Edge cases: a dead server, setup run twice, no client on PATH,
+    an unknown client. Each row then starts the entry's command from the
+    client's directory, as the client would, calls `create_ticket`, and
+    checks which board and project the ticket landed in.
+    `TestMCPSetupDeviceLogin` covers a pasted `/board` URL (T-125).
+  - *`TestRealClients`* (`make test-clients`, the CI job `test-clients`)
+    drives the real clients in a sandboxed `HOME`/`XDG_*`/
+    `CLAUDE_CONFIG_DIR` with an allowlisted environment, on a hosted board
+    (repo mapped to OPS) and a local one. Setup runs twice: the second run
+    must find the entry the real client wrote, which checks the config
+    shapes qt reads. Then one fixed prompt creates a ticket with a nonce
+    title, and the test asserts on the board, never the model's text,
+    retrying the model step once.
+  - Claude Code runs `-p` with `--tools ""`, only
+    `mcp__quick-ticket__create_ticket` allowed, `--max-turns 4`, a
+    `--max-budget-usd` cap and thinking off. An `sk-ant-oat` value in
+    `ANTHROPIC_API_KEY` (a `claude setup-token` token) is passed as
+    `CLAUDE_CODE_OAUTH_TOKEN`.
+  - OpenCode runs `run --standalone`, so never the user's service, with
+    `OPENCODE_CONFIG_CONTENT` denying every permission but `quick-ticket_*`
+    and capping the agent at 4 steps. The sandbox gets its own service port
+    for setup's `opencode mcp add`.
+  - Models come from `QT_E2E_CLAUDE_MODEL` and `QT_E2E_OPENCODE_MODEL`.
+    OpenCode's key comes through `QT_E2E_OPENCODE_KEY_VAR`, the name of the
+    variable its provider reads, plus the provider key it names. The test
+    passes that one variable under its own name, so the repo names no
+    provider. The CI variables are unprotected so MR pipelines see them,
+    and a client missing any of its variables is skipped.
+  - MR runs pin the client versions. The weekly schedule (Mondays, main;
+    every other job opts out of schedules) installs the latest. OpenCode 2
+    comes from its GitHub release (not on npm, and `opencode.ai/install`
+    installs only v1), "latest" being the newest v2+ tag.
+  - One run of all four cases cost about $0.0025 per Claude case (2 turns).
 
 ### MCP OAuth for URL-only clients (T-117)
 

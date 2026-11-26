@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"io"
+	"net/http"
 	"regexp"
 	"strings"
 	"testing"
@@ -147,8 +148,18 @@ func TestAdminInvite(t *testing.T) {
 	if r := admin("invite", "ls", "w").ok(t, "invite ls"); !strings.Contains(r.out, `"principal": "alice"`) || !strings.Contains(r.out, `"scope": "admin"`) || !strings.Contains(r.out, bob.ID) {
 		t.Fatalf("invite ls: %s", r.out)
 	}
-	// The server sees them: the CLI and /v1/identities are one table.
-	apiCall(t, srv, root.Token, "GET", "/v1/identities", "", 200)
+	// The running server lists them: the CLI and /v1/identities are one table.
+	req, _ := http.NewRequest("GET", "http://"+srv.addr+"/v1/identities", nil)
+	req.Header.Set("Authorization", "Bearer "+root.Token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.Contains(string(listed), `"alice@example.com"`) || !strings.Contains(string(listed), bob.ID) {
+		t.Fatalf("GET /v1/identities = %d %s", resp.StatusCode, listed)
+	}
 
 	// rm by email and by id; it revokes tokens acting as the person.
 	admin("token", "add", "w", "robert").ok(t, "token add robert")

@@ -368,3 +368,63 @@ func ticketArg(args []string) (string, error) {
 	fmt.Fprintf(os.Stderr, "(%s from branch %s)\n", id, branch)
 	return id, nil
 }
+
+// --- ticket ids from a merge commit (--merged) ----------------------------
+
+var (
+	// gitlabMerge and githubMerge match the default merge commit subjects:
+	// "Merge branch 't-12-x' into 'main'", "Merge pull request #3 from o/t-12-x".
+	gitlabMerge = regexp.MustCompile(`^Merge branch '([^']+)' into `)
+	githubMerge = regexp.MustCompile(`^Merge pull request #[0-9]+ from [^/ ]+/(\S+)`)
+	// subjectParens is a parenthesised group of ticket ids in a squash
+	// subject, "(T-12)" or "(T-1, T-2)"; bare words like UTF-8 don't count.
+	subjectParens = regexp.MustCompile(`\(([A-Z][A-Z0-9]*-[0-9]+(?:[ ,]+[A-Z][A-Z0-9]*-[0-9]+)*)\)`)
+	subjectID     = regexp.MustCompile(`[A-Z][A-Z0-9]*-[0-9]+`)
+)
+
+// mergedIDs is the tickets a merge commit subject names, and how they were
+// found: the merged branch of a GitLab or GitHub merge commit, else the
+// parenthesised ids of a squash or fast-forward subject.
+func mergedIDs(subject string) (ids []string, how string) {
+	for _, re := range []*regexp.Regexp{gitlabMerge, githubMerge} {
+		if m := re.FindStringSubmatch(subject); m != nil {
+			branch := m[1]
+			if i := strings.LastIndex(branch, "/"); i >= 0 {
+				branch = branch[i+1:]
+			}
+			if b := branchID.FindStringSubmatch(branch); b != nil {
+				return []string{strings.ToUpper(b[1]) + "-" + b[2]}, "merged branch " + m[1]
+			}
+			return nil, ""
+		}
+	}
+	seen := map[string]bool{}
+	for _, g := range subjectParens.FindAllStringSubmatch(subject, -1) {
+		for _, id := range subjectID.FindAllString(g[1], -1) {
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	if ids == nil {
+		return nil, ""
+	}
+	return ids, "commit subject"
+}
+
+// mergedTickets reads the subject of the commit at rev and the tickets it
+// names (mergedIDs). sha is the commit's short hash.
+func mergedTickets(rev string) (ids []string, how, sha, subject string, err error) {
+	out, err := exec.Command("git", "log", "-1", "--format=%h%x00%s", rev, "--").Output()
+	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) && len(ee.Stderr) > 0 {
+			return nil, "", "", "", fmt.Errorf("--merged=%s: %s", rev, strings.TrimSpace(string(ee.Stderr)))
+		}
+		return nil, "", "", "", fmt.Errorf("--merged=%s: %w", rev, err)
+	}
+	sha, subject, _ = strings.Cut(strings.TrimRight(string(out), "\n"), "\x00")
+	ids, how = mergedIDs(subject)
+	return ids, how, sha, subject, nil
+}

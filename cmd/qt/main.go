@@ -529,12 +529,30 @@ func editCmd() *cobra.Command {
 
 func transitionCmd(use, short string) *cobra.Command {
 	path := map[string]string{"advance": "advance", "done": "complete"}[use]
-	var to string
+	var to, merged string
 	var hold bool
-	cmd := &cobra.Command{Use: use + " [id]", Short: short, Args: cobra.MaximumNArgs(1), RunE: func(_ *cobra.Command, a []string) error {
-		id, err := ticketArg(a)
-		if err != nil {
-			return err
+	cmd := &cobra.Command{Use: use + " [id]", Short: short, Args: cobra.MaximumNArgs(1), RunE: func(c *cobra.Command, a []string) error {
+		var ids []string
+		if c.Flags().Changed("merged") {
+			if len(a) > 0 {
+				return fmt.Errorf("--merged takes the ticket from the commit, so it takes no id (got %q); to name a commit, use --merged=<rev>", a[0])
+			}
+			found, how, sha, subject, err := mergedTickets(merged)
+			if err != nil {
+				return err
+			}
+			if len(found) == 0 {
+				fmt.Fprintf(os.Stderr, "qt: no ticket in %s %q; nothing to do\n", sha, subject)
+				return nil
+			}
+			fmt.Fprintf(os.Stderr, "(%s from %s of %s)\n", strings.Join(found, ", "), how, sha)
+			ids = found
+		} else {
+			id, err := ticketArg(a)
+			if err != nil {
+				return err
+			}
+			ids = []string{id}
 		}
 		var in any
 		if to != "" || hold {
@@ -547,8 +565,27 @@ func transitionCmd(use, short string) *cobra.Command {
 			}
 			in = m
 		}
-		return call(server(), "POST", "/v1/tickets/"+id+"/"+path, in, as(transitionText))
+		if len(ids) == 1 && !c.Flags().Changed("merged") {
+			return call(server(), "POST", "/v1/tickets/"+ids[0]+"/"+path, in, as(transitionText))
+		}
+		// --merged: a ticket the board doesn't have is a note, not a failure,
+		// so a merge never fails the pipeline over a stray id; anything else
+		// fails the run once every id has been tried.
+		srv := server()
+		var errs []error
+		for _, id := range ids {
+			err := call(srv, "POST", "/v1/tickets/"+id+"/"+path, in, as(transitionText))
+			switch {
+			case client.Code(err) == model.CodeNotFound:
+				fmt.Fprintf(os.Stderr, "qt: %s isn't on this board; skipped\n", id)
+			case err != nil:
+				errs = append(errs, fmt.Errorf("%s: %w", id, err))
+			}
+		}
+		return errors.Join(errs...)
 	}}
+	cmd.Flags().StringVar(&merged, "merged", "", "take the ticket from the merge commit at `rev` (default HEAD), for a post-merge CI job; no ticket there is a note, exit 0")
+	cmd.Flags().Lookup("merged").NoOptDefVal = "HEAD"
 	if use == "advance" {
 		cmd.Flags().StringVar(&to, "to", "", "target status (default: the next one)")
 		cmd.Flags().BoolVar(&hold, "hold", false, "keep your lease in the new status (you must hold it)")

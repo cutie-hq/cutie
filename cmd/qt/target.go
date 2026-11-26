@@ -12,6 +12,7 @@ import (
 
 	"github.com/brendanstennett/quick-ticket/internal/client"
 	"github.com/brendanstennett/quick-ticket/internal/control"
+	"github.com/brendanstennett/quick-ticket/internal/model"
 )
 
 // target is the board a command talks to, resolved once per run.
@@ -393,7 +394,9 @@ func mergedIDs(subject string) (ids []string, how string) {
 				branch = branch[i+1:]
 			}
 			if b := branchID.FindStringSubmatch(branch); b != nil {
-				return []string{strings.ToUpper(b[1]) + "-" + b[2]}, "merged branch " + m[1]
+				if id := strings.ToUpper(b[1]) + "-" + b[2]; validID(id) {
+					return []string{id}, "merged branch " + m[1]
+				}
 			}
 			return nil, ""
 		}
@@ -401,7 +404,7 @@ func mergedIDs(subject string) (ids []string, how string) {
 	seen := map[string]bool{}
 	for _, g := range subjectParens.FindAllStringSubmatch(subject, -1) {
 		for _, id := range subjectID.FindAllString(g[1], -1) {
-			if !seen[id] {
+			if validID(id) && !seen[id] {
 				seen[id] = true
 				ids = append(ids, id)
 			}
@@ -411,6 +414,15 @@ func mergedIDs(subject string) (ids []string, how string) {
 		return nil, ""
 	}
 	return ids, "commit subject"
+}
+
+// validID reports whether id is a well-formed ticket id (a prefix of at
+// most model.MaxPrefix, a number from 1). The server refuses others as
+// invalid, not not_found, which would fail the pipeline over a branch like
+// documentation-1, so they aren't ticket ids here.
+func validID(id string) bool {
+	_, _, err := model.SplitID(id)
+	return err == nil
 }
 
 // mergedTickets reads the subject of the commit at rev and the tickets it

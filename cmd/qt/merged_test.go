@@ -21,9 +21,11 @@ func TestMergedIDs(t *testing.T) {
 		{"Merge pull request #7 from octo/feature/t-12-foo", []string{"T-12"}},
 		{"Merge branch 'main' into 't-12-foo'", nil},            // a sync merge names no ticket
 		{"Merge branch 'release-notes' into 'main'", nil},       // not a ticket branch, no fallback
+		{"Merge branch 'documentation-1' into 'main'", nil},     // prefix too long to be one
 		{"fix(cli): strip the path (T-122)", []string{"T-122"}}, // squash
 		{"feat: links (T-1, T-2) and more (T-1)", []string{"T-1", "T-2"}},
-		{"fix UTF-8 decoding", nil}, // bare words are not ids
+		{"fix: reset (T-0) (REFACTORING-2, T-3)", []string{"T-3"}}, // malformed ids are dropped
+		{"fix UTF-8 decoding", nil},                                // bare words are not ids
 		{"fix (see T-4 later)", nil},
 		{"chore: bump deps (#12)", nil},
 		{"", nil},
@@ -126,5 +128,12 @@ func TestDoneMerged(t *testing.T) {
 	}
 	if s := status(untouched); s == "done" {
 		t.Errorf("%s completed by a usage error", untouched)
+	}
+	// advance --merged without --to would move the ticket again on a retry.
+	if r := run("advance", "--merged=HEAD~1"); r.code == 0 || !strings.Contains(r.err, "needs --to") {
+		t.Errorf("advance --merged without --to: exit %d, err %q", r.code, r.err)
+	}
+	if s := status(other); s != "done" {
+		t.Errorf("%s moved to %s by advance --merged without --to", other, s)
 	}
 }

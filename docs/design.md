@@ -2226,11 +2226,14 @@ Now a merge completes the ticket.
   `/` segment), else the ids inside parentheses in a squash or fast-forward
   subject (`… (T-12)`, `(T-1, T-2)`). Never the body: squash bodies mention
   other tickets ("filed T-140"). Parentheses only, so `fix UTF-8 decoding`
-  names no ticket. Several ids: each is moved.
+  names no ticket, and a malformed id (a prefix over 10 characters, number 0,
+  as in branch `documentation-1`) isn't one either. Several ids: each is moved.
 - **A merge never fails the pipeline over a ticket.** No ticket in the commit,
   or an id the board doesn't have (`not_found`), is a note on stderr and exit
   0; other errors (auth, a conflict) fail once every id has been tried. A rerun
-  is the engine's existing no-op (moving to the current status).
+  is the engine's existing no-op (moving to the current status), which is why
+  `advance --merged` requires `--to`: "the next status" would move a retried
+  ticket twice.
 - **Explicit only.** `--merged` is never a fallback for a missing id: `qt done`
   on `main` after a pull must not complete whatever merged last. With an id
   argument it is a usage error, which also catches `--merged HEAD~1` (a

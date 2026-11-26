@@ -537,6 +537,9 @@ func transitionCmd(use, short string) *cobra.Command {
 			if len(a) > 0 {
 				return fmt.Errorf("--merged takes the ticket from the commit, so it takes no id (got %q); to name a commit, use --merged=<rev>", a[0])
 			}
+			if use == "advance" && to == "" {
+				return errors.New("advance --merged needs --to <status>: a retried job would advance the ticket again")
+			}
 			found, how, sha, subject, err := mergedTickets(merged)
 			if err != nil {
 				return err

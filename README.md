@@ -277,7 +277,8 @@ lives in your CI config: the server has no inbound webhooks.
 
 No ticket in the commit, or an id the board doesn't have, is a note and exit
 0: a merge never fails the pipeline over it. A rerun is a no-op. `qt advance
---merged --to <status>` moves the ticket to a named status instead. It is
+--merged --to <status>` moves the ticket to a named status instead (`--to` is
+required, so a retried job doesn't advance it twice). It is
 always explicit, never a fallback: `qt done` with no id on `main` doesn't
 guess. Name an earlier commit as `--merged=HEAD~1` (with `=`; a separate word
 is read as a ticket id and refused).

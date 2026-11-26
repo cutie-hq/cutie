@@ -525,14 +525,37 @@ func TestOpenAPIScopes(t *testing.T) {
 		"GET /v1/identities", "GET /v1/sessions", "PATCH /v1/projects/{prefix}", "PATCH /v1/settings",
 		"POST /v1/identities", "POST /v1/labels", "POST /v1/members", "POST /v1/projects", "PUT /v1/statuses",
 	}
-	var gotAdmin []string
+	// The only routes that take no authentication: sign-in bootstrap and
+	// signed URLs (the URL is the authorisation). Widen on purpose.
+	public := []string{
+		"DELETE /v1/session", "GET /v1/auth/methods", "GET /v1/signed/{token}",
+		"POST /v1/auth/device", "POST /v1/auth/device/token", "POST /v1/session", "PUT /v1/signed/{token}",
+	}
+	// Every other mutating route needs write or admin, so a POST, PATCH,
+	// PUT or DELETE that forgot Scope fails here. These run at read on purpose:
+	//   - /v1/tokens: every scope manages its own tokens (T-114, TestTokenOwnership);
+	//   - device approve/deny and oauth authorize: browser sessions only,
+	//     enforced in the handler.
+	readWrites := []string{
+		"DELETE /v1/tokens/{id}", "POST /v1/auth/device/{code}/approve", "POST /v1/auth/device/{code}/deny",
+		"POST /v1/oauth/authorize", "POST /v1/tokens",
+	}
+	var gotAdmin, gotPublic, gotReadWrites []string
 	below := map[string][]string{"write": {e.read}, "admin": {e.read, e.agent}}
 	n := 0
 	for p, ops := range spec["paths"].(map[string]any) {
 		for m, o := range ops.(map[string]any) {
+			op := strings.ToUpper(m) + " " + p
+			if sec, ok := o.(map[string]any)["security"].([]any); ok && len(sec) == 0 {
+				gotPublic = append(gotPublic, op)
+				continue
+			}
 			need, _ := o.(map[string]any)["x-required-scope"].(string)
 			if need == "admin" {
-				gotAdmin = append(gotAdmin, strings.ToUpper(m)+" "+p)
+				gotAdmin = append(gotAdmin, op)
+			}
+			if need == "read" && op[:4] != "GET " {
+				gotReadWrites = append(gotReadWrites, op)
 			}
 			for _, tok := range below[need] {
 				path := strings.ReplaceAll(strings.ReplaceAll(p, "{id}", "T-1"), "{prefix}", "T")
@@ -545,6 +568,12 @@ func TestOpenAPIScopes(t *testing.T) {
 	}
 	if sort.Strings(gotAdmin); !slices.Equal(gotAdmin, admin) {
 		t.Errorf("admin-scoped operations = %v, want %v", gotAdmin, admin)
+	}
+	if sort.Strings(gotPublic); !slices.Equal(gotPublic, public) {
+		t.Errorf("public (unauthenticated) operations = %v, want %v", gotPublic, public)
+	}
+	if sort.Strings(gotReadWrites); !slices.Equal(gotReadWrites, readWrites) {
+		t.Errorf("mutating operations at read scope = %v, want %v (give a new one Scope: model.ScopeWrite)", gotReadWrites, readWrites)
 	}
 	if n < 20 {
 		t.Fatalf("only %d scope checks ran", n)

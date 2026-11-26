@@ -44,6 +44,7 @@ var metricOrder = []struct{ key, label string }{
 	{"ui.typing_blank_queries", "Search box, typing: queries that show an empty board at some point"},
 	{"ui.typing_blank_states", "Search box, typing: box states with an empty board"},
 	{"agent.first_fallback", "First search: fell back to any word (match: any)"},
+	{"agent.first_partial", "First search: partial matches below every-word hits (every_word)"},
 	{"whatif.today.first_top5", "First search: target in the top 5, in the server's order"},
 	{"whatif.bm25.first_top5", "What-if, AND + BM25: first search top 5"},
 	{"whatif.fallback.first_top1", "What-if, AND + BM25, OR when AND finds nothing: first search top 1"},
@@ -59,7 +60,7 @@ func valueOnly(key string) bool { return strings.HasSuffix(key, "_p50") }
 
 func summarize(st loadStats, suites []suite, rs []result) *summary {
 	s := &summary{Load: st, Writers: map[string]*writerSum{}, Latency: map[string]float64{}}
-	var lat, latAll, latAny []float64
+	var lat, latAll, latAny, latPart []float64
 	for _, su := range suites {
 		w := &writerSum{Metrics: map[string][2]int{}}
 		s.Writers[su.writer] = w
@@ -76,9 +77,12 @@ func summarize(st loadStats, suites []suite, rs []result) *summary {
 			case "agent":
 				agent[r.Case] = append(agent[r.Case], r)
 				lat = append(lat, r.LatMs)
-				if r.Fallback {
+				switch {
+				case r.Fallback:
 					latAny = append(latAny, r.LatMs)
-				} else {
+				case r.Partial:
+					latPart = append(latPart, r.LatMs)
+				default:
 					latAll = append(latAll, r.LatMs)
 				}
 			case "ui":
@@ -117,6 +121,7 @@ func summarize(st loadStats, suites []suite, rs []result) *summary {
 		count("agent.first_zero", func(c string) bool { return first(c).Err == "" && first(c).Total == 0 }, all)
 		count("agent.first_too_broad", func(c string) bool { return first(c).Err == "too_broad" }, all)
 		count("agent.first_fallback", func(c string) bool { return first(c).Fallback }, all)
+		count("agent.first_partial", func(c string) bool { return first(c).Partial }, all)
 		var hits, bytes, keys []int
 		for _, c := range all {
 			if first(c).Err == "" {
@@ -178,7 +183,7 @@ func summarize(st loadStats, suites []suite, rs []result) *summary {
 	for _, l := range []struct {
 		prefix string
 		xs     []float64
-	}{{"", lat}, {"all_", latAll}, {"any_", latAny}} {
+	}{{"", lat}, {"all_", latAll}, {"any_", latAny}, {"part_", latPart}} {
 		sort.Float64s(l.xs)
 		if len(l.xs) == 0 {
 			continue
@@ -290,6 +295,9 @@ func report(w io.Writer, now, base *summary, suites []suite) {
 	if _, ok := now.Latency["any_p50"]; ok {
 		fmt.Fprintf(w, "\nBy path: every word matched p50 %.2f / p99 %.2f ms; fell back to any word p50 %.2f / p99 %.2f ms\n",
 			now.Latency["all_p50"], now.Latency["all_p99"], now.Latency["any_p50"], now.Latency["any_p99"])
+	}
+	if _, ok := now.Latency["part_p50"]; ok {
+		fmt.Fprintf(w, "Every word, then partial matches: p50 %.2f / p99 %.2f ms\n", now.Latency["part_p50"], now.Latency["part_p99"])
 	}
 
 	if base == nil {

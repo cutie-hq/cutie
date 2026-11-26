@@ -702,9 +702,21 @@ const SearchCap = 10000
 
 // Match modes for SearchOpts.
 const (
-	MatchAuto = ""    // every word; if no ticket has them all, any word
+	MatchAuto = ""    // every word, then partial matches (see SearchWith)
 	MatchAll  = "all" // every word only
 	MatchAny  = "any" // any word
+)
+
+// Partial matches under every-word ones (T-131): a ranked MatchAuto search
+// that fewer than partialBelow tickets match in full appends its best
+// partialMax partial matches below them. Common words ("who", "what") give
+// a search a few every-word hits that can leave out the ticket that misses
+// one word. Measured on the T-70 eval: appending every partial match finds
+// 13 more haiku first searches, the best 10 find 9, for a fifth of the
+// added page.
+const (
+	partialBelow = 50 // the default page an agent reads
+	partialMax   = 10
 )
 
 // SearchOpts shapes a search.
@@ -719,7 +731,10 @@ type SearchOpts struct {
 type SearchResult struct {
 	Hits   *roaring.Bitmap
 	Ranked []uint32 // Hits, best first (non-nil when Rank)
-	Any    bool     // matched any word rather than every word
+	Any    bool     // some or all hits match only some of the words
+	// Full holds the hits that have every word when partial matches were
+	// appended below them; they lead Ranked. Nil otherwise.
+	Full *roaring.Bitmap
 }
 
 // Search returns every ticket matching every word of q (MatchAll, unranked).
@@ -742,7 +757,11 @@ func (db *DB) Search(ctx context.Context, q string) (*roaring.Bitmap, error) {
 // words that no ticket matches in full falls back to tickets matching any of
 // them (T-71): agents search from memory, a word or two of four is usually
 // off, and zero hits costs them a turn. The fallback leaves out words in more
-// than a tenth of the tickets (fallbackCommon), so ranking stays cheap.
+// than a tenth of the tickets (fallbackCommon), so ranking stays cheap. A
+// ranked one that fewer than partialBelow tickets match in full gets the best
+// partialMax partial matches of that same OR appended (T-131), with Full
+// marking the every-word hits. Unranked, nothing is appended: an order other
+// than relevance would mix the two.
 func (db *DB) SearchWith(ctx context.Context, q string, o SearchOpts) (*SearchResult, error) {
 	raw := ftsTerms(q)
 	if len(raw) == 0 {
@@ -761,9 +780,15 @@ func (db *DB) SearchWith(ctx context.Context, q string, o SearchOpts) (*SearchRe
 		// 0006), so FTS5 ANDs the terms across the whole ticket itself. The
 		// AND is explicit: FTS5 rejects an implicit one beside an expanded
 		// prefix's parenthesised OR.
-		r, err := db.match(ctx, strings.Join(terms, " AND "), o.Rank, false)
-		if err != nil || !r.Hits.IsEmpty() || o.Match == MatchAll || len(terms) < 2 {
+		r, err := db.match(ctx, strings.Join(terms, " AND "), o.Rank, false, SearchCap+1)
+		if err != nil || o.Match == MatchAll || len(terms) < 2 {
 			return r, err
+		}
+		if full := r.Hits.GetCardinality(); full > 0 {
+			if !o.Rank || full >= partialBelow {
+				return r, nil
+			}
+			return db.appendPartial(ctx, r, raw, terms)
 		}
 	}
 	if len(terms) > 1 {
@@ -771,21 +796,53 @@ func (db *DB) SearchWith(ctx context.Context, q string, o SearchOpts) (*SearchRe
 			return nil, err
 		}
 	}
-	r, err := db.match(ctx, strings.Join(terms, " OR "), o.Rank, o.Rank)
+	r, err := db.match(ctx, strings.Join(terms, " OR "), o.Rank, o.Rank, SearchCap+1)
 	if r != nil {
 		r.Any = true
 	}
 	return r, err
 }
 
-// match runs one MATCH. Ranked, it orders by BM25; keepBest keeps the best
+// appendPartial appends to full, a ranked search's every-word hits, the best
+// partialMax tickets of its any-word fallback that full doesn't hold.
+func (db *DB) appendPartial(ctx context.Context, full *SearchResult, raw, terms []string) (*SearchResult, error) {
+	terms, err := db.dropCommon(ctx, raw, terms)
+	if err != nil {
+		return nil, err
+	}
+	// The OR's best rows may include the every-word hits; read enough to
+	// get partialMax past them.
+	n := len(full.Ranked)
+	or, err := db.match(ctx, strings.Join(terms, " OR "), true, true, n+partialMax)
+	if err != nil {
+		return nil, err
+	}
+	r := &SearchResult{Hits: full.Hits.Clone(), Ranked: full.Ranked, Full: full.Hits}
+	for _, h := range or.Ranked {
+		if len(r.Ranked) == n+partialMax {
+			break
+		}
+		if !r.Hits.Contains(h) {
+			r.Hits.Add(h)
+			r.Ranked = append(r.Ranked, h)
+		}
+	}
+	if len(r.Ranked) == n {
+		return full, nil // no ticket has only some of the words
+	}
+	r.Any = true
+	return r, nil
+}
+
+// match runs one MATCH, reading at most limit rows (SearchCap+1 tells a
+// too_broad search). Ranked, it orders by BM25; keepBest keeps the best
 // SearchCap of a larger result instead of refusing it as too_broad.
-func (db *DB) match(ctx context.Context, expr string, rank, keepBest bool) (*SearchResult, error) {
+func (db *DB) match(ctx context.Context, expr string, rank, keepBest bool, limit int) (*SearchResult, error) {
 	sql := `SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH ?`
 	if rank {
 		sql += ` ORDER BY bm25(tickets_fts, 5.0, 1.0, 1.0)`
 	}
-	rows, err := db.r.QueryContext(ctx, sql+` LIMIT ?`, expr, SearchCap+1)
+	rows, err := db.r.QueryContext(ctx, sql+` LIMIT ?`, expr, limit)
 	if err != nil {
 		return nil, model.Invalid("search: %v", err)
 	}

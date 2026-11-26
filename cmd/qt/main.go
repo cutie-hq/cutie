@@ -368,12 +368,13 @@ func lsCmd() *cobra.Command {
 				Total      uint64        `json:"total"`
 				NextCursor string        `json:"next_cursor"`
 				Match      string        `json:"match"`
+				EveryWord  uint64        `json:"every_word"`
 			}
 			if err := json.Unmarshal(raw, &page); err != nil {
 				return err
 			}
 			ticketsText(os.Stdout, page.Items)
-			pageHints(len(page.Items), page.Total, page.NextCursor, page.Match)
+			pageHints(len(page.Items), page.Total, page.NextCursor, page.Match, page.EveryWord)
 			return nil
 		}
 		var page client.Page
@@ -393,7 +394,7 @@ func lsCmd() *cobra.Command {
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", t.ID, t.Status, p, flag, t.Assignee, t.Title, strings.Join(t.Labels, ","))
 		}
 		tw.Flush()
-		pageHints(len(page.Items), page.Total, page.NextCursor, page.Match)
+		pageHints(len(page.Items), page.Total, page.NextCursor, page.Match, page.EveryWord)
 		return nil
 	}}
 	f := cmd.Flags()
@@ -653,10 +654,13 @@ func rmCmd() *cobra.Command {
 	return cmd
 }
 
-// pageHints tells stderr that qt ls fell back to any-word matches or has
-// more pages.
-func pageHints(n int, total uint64, next, match string) {
-	if match == "any" {
+// pageHints tells stderr that qt ls returned partial matches or has more
+// pages.
+func pageHints(n int, total uint64, next, match string, everyWord uint64) {
+	switch {
+	case match == "any" && everyWord > 0:
+		fmt.Fprintf(os.Stderr, "(the first %d have every word; the rest have some of them, best first)\n", everyWord)
+	case match == "any":
 		fmt.Fprintln(os.Stderr, "(no ticket has every word; these have some of them, best first)")
 	}
 	if next != "" {

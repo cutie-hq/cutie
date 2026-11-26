@@ -38,7 +38,7 @@ the board and the repo, and an upgrade merge keeps them.
 | Stage skills (status name → skill) | `*review*` → `/qt-review-loop` · `*qa*` → `/qt-qa` |
 | QA runs for | label `qa:required`, "with QA" on the command, or the label for UI-visible changes (e.g. `area:web`) |
 | Active column | the first active status with no stage skill (e.g. `in_progress`); `none` keeps tickets in the ready status while worked |
-| Awaiting merge | `none`: close-out completes the ticket. A status name (an active one, e.g. `merging`) parks it there instead, for the team's post-merge CI job (`qt done --merged`) to complete |
+| Complete on merge | off: close-out completes the ticket. On: close-out leaves it in its review status, unleased, for the team's post-merge CI job (`qt done --merged`) to complete |
 | Implement | Opus, medium |
 | QA | Opus, high |
 | Review | Opus, xhigh: the review worker runs every pass and every fix in its own session |
@@ -68,18 +68,16 @@ From `describe_workspace`:
 
 - **Ready status** (e.g. `todo`): the implementation queue.
 - **Active column** (team rule; default: the first active status with no stage
-  skill other than Awaiting merge, e.g. `in_progress`): where implementation happens. You move each ticket
+  skill, e.g. `in_progress`): where implementation happens. You move each ticket
   there before its impl worker starts (*Per ticket*, step 3), so the board shows
   it in progress. With `none` (or no such status), the ticket stays in ready and
   your lease shows the work.
 - **Stages**: active statuses that match a stage skill (e.g. `in_review`,
   `in_qa`). Any other active status is skipped by hand-offs.
-- **Awaiting merge** (team rule): an active status where a closed-out ticket
-  waits for its merge request to merge; the team's post-merge CI job
-  (`qt done --merged`) completes it, so dependents unblock only once the code
-  is on the default branch. Not a stage: no worker claims from it.
-- **End**: the first done status. At close-out you `advance` to Awaiting
-  merge when it's set, else you `complete`.
+- **End**: the first done status. At close-out you `complete`, unless
+  *Complete on merge* is on: then you release the ticket in its review status,
+  and the team's post-merge CI job (`qt done --merged`) completes it, so
+  dependents unblock only once the code is on the default branch.
 
 A ticket's route is impl → each review-type stage → QA (if routed) → close-out.
 QA goes after review so it probes the code that ships, review's fixes included.
@@ -181,8 +179,8 @@ Below, *the repo's instruction file* means the one your agents read
    fetched (an existing branch keeps its own HEAD; bring it up to date first).
    Record **`START`**, the literal SHA.
    - **A dependency not merged yet** (past a `satisfies_deps` stage, or done at
-     close-out before the human merges on a board without Awaiting merge; with
-     it, a dependency is done only once merged): its code isn't on the default branch. Base this ticket on
+     close-out before the human merges with *Complete on merge* off; with it on,
+     a dependency is done only once merged): its code isn't on the default branch. Base this ticket on
      the dependency's branch instead and stack its merge request on that branch,
      saying so in the merge request and at the plan gate. Never build a
      dependent without the code it depends on.
@@ -319,7 +317,9 @@ and exits on the first of these with one line, then details, then
 plus the backend's **list** (live workers and their worktrees). Heartbeat what you
 still hold, then arm `watch.sh`. An unleased ticket there with a worktree of yours is one whose lease
 lapsed: claim it again from the column it's in. A live worker carries on; with
-none, re-dispatch that stage. In a status that review and QA share, the outcome
+none, re-dispatch that stage. With *Complete on merge* on, an unleased ticket
+in a review status with no worktree of yours and a close-out comment is waiting
+for its merge, not lapsed: leave it. In a status that review and QA share, the outcome
 comments say which stage the ticket reached.
 
 ## Outside comments
@@ -376,13 +376,14 @@ Per ticket, after the last stage reports:
    worker, never resolve by taking one side wholesale), re-run the fast checks,
    `git push -u origin <branch>`, and open the merge request the repo's way (one
    already open for the branch, as after pairing, updates with the push).
-4. `add_comment` once, then `advance(T-n, to: "<Awaiting merge>")` when that rule
-   is set, else `complete(T-n)`. The comment holds only what no worker
+4. `add_comment` once, then `complete(T-n)`; with *Complete on merge* on,
+   `release(T-n)` instead, leaving it in its review status for the post-merge
+   job. The comment holds only what no worker
    knows: the merge request, what your terminal gate ran (with counts), and
    anything left open. The workers' own comments already carry their commits,
    findings, 🔧 and 📋; don't restate them.
 5. **stop** any remaining workers, then **teardown**. **The branch survives.**
-6. **Report**: per ticket, the merge request (awaiting merge, when parked), the counts, what wasn't run, what
+6. **Report**: per ticket, the merge request (awaiting merge, when released), the counts, what wasn't run, what
    you answered under `fully auto`. For a change people will see, offer to start
    a pairing session on it before merge (*Pairing*).
 

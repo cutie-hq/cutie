@@ -311,9 +311,9 @@ jobs:
           QT_TOKEN: ${{ secrets.QT_TOKEN }}
 ```
 
-The `qt-commander` skill pairs with this: give its *Awaiting merge* team rule
-a board status (an active one, e.g. `merging`) and close-out parks each ticket
-there instead of completing it, for this job to complete on merge.
+The `qt-commander` skill pairs with this: turn on its *Complete on merge* team
+rule and close-out leaves each ticket in its review status, unleased, instead
+of completing it, for this job to complete on merge.
 
 ### Agent skills
 

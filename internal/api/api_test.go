@@ -663,7 +663,7 @@ func TestSearchRelevance(t *testing.T) {
 		return r.body["id"].(string)
 	}
 	inBody := create(`{"title":"unrelated","body":"` + strings.Repeat("words about other things ", 20) + `quokka"}`)
-	inTitle := create(`{"title":"quokka habitat"}`)
+	inTitle := create(`{"title":"quokka habitat","labels":["zz:title"]}`)
 	other := create(`{"title":"wombat burrow"}`)
 	ids := func(r resp) []string {
 		var out []string
@@ -715,6 +715,11 @@ func TestSearchRelevance(t *testing.T) {
 	r = get("/v1/tickets?q=quokka+habitat&order=n", 200)
 	if got := ids(r); !slices.Equal(got, []string{inTitle}) || r.body["match"] != nil || r.body["every_word"] != nil {
 		t.Fatalf("order=n: %v %s", got, r.raw)
+	}
+	// A filter that keeps no partial match leaves no flag.
+	r = get("/v1/tickets?q=quokka+habitat&label=zz:title", 200)
+	if got := ids(r); !slices.Equal(got, []string{inTitle}) || r.body["match"] != nil || r.body["every_word"] != nil {
+		t.Fatalf("filtered to every-word hits: %v %s", got, r.raw)
 	}
 
 	if r := get("/v1/tickets?q=quokka&match=some", 400); r.errCode() != model.CodeInvalid {

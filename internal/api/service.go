@@ -164,7 +164,11 @@ func (s *Service) Query(ctx context.Context, a model.Actor, q *QueryParams) (*en
 		return err
 	})
 	if res != nil && anyWord {
-		res.Match = store.MatchAny
+		if q.Full != nil && res.EveryWord == res.Total {
+			res.EveryWord = 0 // the filters kept no partial match
+		} else {
+			res.Match = store.MatchAny
+		}
 	}
 	return res, err
 }

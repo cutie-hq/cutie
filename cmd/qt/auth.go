@@ -207,12 +207,18 @@ func matchProject(ps []projectInfo, s string) (string, error) {
 // chooseProject settles the login's default project among the server's
 // projects ps. --project (flagSet, value flag; "" clears) wins. Otherwise a
 // terminal prompts with saved, the project kept from the same server's
-// previous login, as the default; without one, saved is kept. A kept project
-// the server no longer has is dropped with a warning rather than failing the
-// login.
+// previous login, as the default; without one, saved is kept. A saved project
+// the server no longer has is dropped with a warning, before any prompt,
+// rather than failing the login.
 func chooseProject(p *prompter, ps []projectInfo, flag string, flagSet, tty bool, saved string) (string, error) {
 	project := flag
 	if !flagSet {
+		if saved != "" {
+			if _, err := matchProject(ps, saved); err != nil {
+				fmt.Fprintf(p.out, "The saved default project %s is gone from this server; dropping it.\n", saved)
+				saved = ""
+			}
+		}
 		project = saved
 		if tty && len(ps) > 0 {
 			fmt.Fprintf(p.out, "Projects: %s\n", projectList(ps))
@@ -227,12 +233,7 @@ func chooseProject(p *prompter, ps []projectInfo, flag string, flagSet, tty bool
 	if project == "" {
 		return "", nil
 	}
-	m, err := matchProject(ps, project)
-	if err != nil && !flagSet && project == saved {
-		fmt.Fprintf(p.out, "The saved default project %s is gone from this server; signing in without one.\n", saved)
-		return "", nil
-	}
-	return m, err
+	return matchProject(ps, project)
 }
 
 // normalizeURL keeps only the origin of a server URL, so a web address pasted

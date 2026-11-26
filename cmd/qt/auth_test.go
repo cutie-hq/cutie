@@ -165,6 +165,7 @@ func TestChooseProject(t *testing.T) {
 		{name: "typed wins", in: "t\n", saved: "OPS", want: "T"},
 		{name: "no saved, blank is none", in: "\n", want: ""},
 		{name: "flag clears without asking", in: "t\n", saved: "OPS", flagSet: true, want: ""},
+		{name: "gone saved isn't offered", in: "\n", saved: "GONE", want: ""},
 	} {
 		var errOut bytes.Buffer
 		p := &prompter{br: bufio.NewReader(strings.NewReader(c.in)), out: &errOut}
@@ -172,8 +173,9 @@ func TestChooseProject(t *testing.T) {
 		if err != nil || got != c.want {
 			t.Errorf("%s: %q %v", c.name, got, err)
 		}
-		if c.saved != "" && !c.flagSet && !strings.Contains(errOut.String(), "[OPS]") {
-			t.Errorf("%s: prompt didn't offer the saved project: %q", c.name, errOut.String())
+		offered := strings.Contains(errOut.String(), "["+c.saved+"]")
+		if want := c.saved == "OPS" && !c.flagSet; c.saved != "" && offered != want {
+			t.Errorf("%s: prompt offered the saved project %v, want %v: %q", c.name, offered, want, errOut.String())
 		}
 	}
 }

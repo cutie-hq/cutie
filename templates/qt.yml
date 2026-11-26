@@ -1,0 +1,45 @@
+# GitLab CI/CD component (T-133): a job that installs qt from your
+# quick-ticket server and runs a qt command with the job's OIDC identity,
+# no stored token. By default it completes the ticket a merge to the
+# default branch carries (qt done --merged).
+#
+#   include:
+#     - component: $CI_SERVER_FQDN/<group>/<project>/qt@<ref>
+#       inputs:
+#         url: https://qt.example.com
+#
+# An admin first trusts the project's default branch:
+#   qt ci policy add --issuer $CI_SERVER_URL --audience https://qt.example.com \
+#     --subject 'project_path:<group>/<project>:ref_type:branch:ref:main' --principal gitlab-ci
+# (a self-hosted GitLab's issuer must also be allowed: qt serve --ci-issuer).
+spec:
+  inputs:
+    url:
+      description: The quick-ticket server URL, no trailing slash. It is also the audience of the job's ID token, so the policy's --audience must equal it.
+    command:
+      description: The qt command to run.
+      default: qt done --merged
+    stage:
+      description: The stage the job runs in.
+      default: .post
+    image:
+      description: Any glibc image with a shell, curl and git (qt done --merged reads the merge commit).
+      default: buildpack-deps:bookworm-scm
+---
+qt:
+  stage: $[[ inputs.stage ]]
+  image: $[[ inputs.image ]]
+  variables:
+    QT_URL: $[[ inputs.url ]]
+  id_tokens:
+    QT_ID_TOKEN:
+      aud: $[[ inputs.url ]]
+  script:
+    - arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+    - curl -sSL --fail-with-body --retry 3 -o /usr/local/bin/qt "${QT_URL%/}/v1/cli?os=linux&arch=$arch"
+    - chmod +x /usr/local/bin/qt
+    - $[[ inputs.command ]]
+  rules:
+    # A merge lands as a push to the default branch; scheduled pipelines
+    # on it don't merge anything.
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

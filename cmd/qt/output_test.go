@@ -128,6 +128,15 @@ func TestCLIOutput(t *testing.T) {
 	if r := run("edit", dep, "--assignee", "me"); r.out != dep+" unchanged (v2)\n" {
 		t.Errorf("no-op edit: %q", r.out)
 	}
+	// Links: a ticket or a URL, added and removed by TYPE=TARGET.
+	mr := "https://git.example.com/g/r/-/merge_requests/9"
+	linked := newTicket("--link", "relates="+dep)
+	if r := run("edit", linked, "--add-link", "mr="+mr, "--rm-link", "relates="+dep); r.out != linked+" updated: links (v2)\n" {
+		t.Errorf("edit links: %q", r.out)
+	}
+	if r := run("get", linked); !strings.Contains(r.out, "\nlinks: mr "+mr+"\n") {
+		t.Errorf("get links: %q", r.out)
+	}
 	held := newTicket()
 	run("claim", held)
 	if r := run("advance", held, "--to", "in_review", "--hold"); !regexp.MustCompile(`^` + held + ` → in_review \(v2\)\nheld by \S+ in in_review until \d\d:\d\d:\d\d\n$`).MatchString(r.out) {

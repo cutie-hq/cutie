@@ -98,6 +98,8 @@ hard-code a status name another team might not have.
   ticket with open children is a container that can't be claimed itself.
 - `parent` is decomposition (epic → task); `depends_on` is ordering. Don't use
   one for the other. `links` (e.g. `relates`) carry no scheduling meaning.
+  A link can point at a URL instead of a ticket: `{type: "mr", url}` is a
+  ticket's merge request. `add_links` adds one without rewriting the list.
 
 ## Labels (customise here)
 

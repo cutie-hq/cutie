@@ -3312,6 +3312,21 @@
           },
           "links": {
             "type": "array",
+            "description": "replaces all links",
+            "items": {
+              "$ref": "#/components/schemas/Link"
+            }
+          },
+          "add_links": {
+            "type": "array",
+            "description": "links to add; one already there is a no-op",
+            "items": {
+              "$ref": "#/components/schemas/Link"
+            }
+          },
+          "remove_links": {
+            "type": "array",
+            "description": "links to remove, matched by type and id or url",
             "items": {
               "$ref": "#/components/schemas/Link"
             }
@@ -4149,15 +4164,20 @@
         "type": "object",
         "properties": {
           "type": {
-            "type": "string"
+            "type": "string",
+            "description": "e.g. relates, duplicates; mr for a merge/pull request"
           },
           "id": {
-            "type": "string"
+            "type": "string",
+            "description": "a ticket id; or set url instead"
+          },
+          "url": {
+            "type": "string",
+            "description": "an http(s) URL; or set id instead"
           }
         },
         "required": [
-          "type",
-          "id"
+          "type"
         ],
         "additionalProperties": false
       },
@@ -5172,6 +5192,21 @@
           },
           "links": {
             "type": "array",
+            "description": "replaces all links",
+            "items": {
+              "$ref": "#/components/schemas/Link"
+            }
+          },
+          "add_links": {
+            "type": "array",
+            "description": "links to add; one already there is a no-op",
+            "items": {
+              "$ref": "#/components/schemas/Link"
+            }
+          },
+          "remove_links": {
+            "type": "array",
+            "description": "links to remove, matched by type and id or url",
             "items": {
               "$ref": "#/components/schemas/Link"
             }

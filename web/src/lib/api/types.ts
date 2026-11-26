@@ -34,6 +34,8 @@ export type WsFrame = S['WsFrame'];
 
 // Attachments (metadata; the bytes download from their own URL)
 export type Attachment = S['Attachment'];
+/** A ticket link: another ticket (id) or an external URL (url, e.g. type mr). */
+export type Link = S['Link'];
 export type AttachResult = S['AttachResult'];
 
 // Workspace and auth

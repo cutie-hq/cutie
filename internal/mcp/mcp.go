@@ -390,8 +390,17 @@ func (s *srv) query(ctx context.Context, in queryIn) (any, error) {
 }
 
 type linkIn struct {
-	Type string `json:"type" jsonschema:"e.g. relates, duplicates"`
-	ID   string `json:"id"`
+	Type string `json:"type" jsonschema:"e.g. relates, duplicates; mr for a merge/pull request"`
+	ID   string `json:"id,omitempty" jsonschema:"a ticket id; or set url instead"`
+	URL  string `json:"url,omitempty" jsonschema:"an http(s) URL; or set id instead"`
+}
+
+func linkViews(in []linkIn) []engine.LinkView {
+	var out []engine.LinkView
+	for _, l := range in {
+		out = append(out, engine.LinkView{Type: l.Type, Target: l.ID, URL: l.URL})
+	}
+	return out
 }
 
 type createIn struct {
@@ -411,9 +420,7 @@ type createIn struct {
 func (c *createIn) toEngine() (*engine.CreateInput, error) {
 	ci := &engine.CreateInput{Project: c.Project, Title: c.Title, Body: c.Body, Status: c.Status, Assignee: c.Assignee,
 		Priority: c.Priority, Labels: c.Labels, Parent: c.Parent, DependsOn: c.DependsOn}
-	for _, l := range c.Links {
-		ci.Links = append(ci.Links, engine.LinkView{Type: l.Type, Target: l.ID})
-	}
+	ci.Links = linkViews(c.Links)
 	if c.Meta != nil {
 		b, err := json.Marshal(c.Meta)
 		if err != nil {
@@ -448,13 +455,21 @@ type updateIn struct {
 	DependsOn    []string       `json:"depends_on,omitempty" jsonschema:"replace all dependencies"`
 	AddDeps      []string       `json:"add_depends_on,omitempty"`
 	RemoveDeps   []string       `json:"remove_depends_on,omitempty"`
+	Links        []linkIn       `json:"links,omitempty" jsonschema:"replace all links"`
+	AddLinks     []linkIn       `json:"add_links,omitempty" jsonschema:"e.g. [{type: mr, url: https://...}]; one already there is a no-op"`
+	RemoveLinks  []linkIn       `json:"remove_links,omitempty"`
 	Meta         map[string]any `json:"meta,omitempty" jsonschema:"replaces meta"`
 }
 
 func (s *srv) update(ctx context.Context, in updateIn) (any, error) {
 	ui := &engine.UpdateInput{IfVersion: in.IfVersion, Title: in.Title, Body: in.Body, Status: in.Status,
 		Assignee: in.Assignee, Priority: in.Priority, AddLabels: in.AddLabels, RemoveLabels: in.RemoveLabels,
-		Parent: in.Parent, AddDeps: in.AddDeps, RemoveDeps: in.RemoveDeps}
+		Parent: in.Parent, AddDeps: in.AddDeps, RemoveDeps: in.RemoveDeps,
+		AddLinks: linkViews(in.AddLinks), RemoveLinks: linkViews(in.RemoveLinks)}
+	if in.Links != nil {
+		ls := linkViews(in.Links)
+		ui.Links = &ls
+	}
 	if in.Labels != nil {
 		ui.Labels = &in.Labels
 	}

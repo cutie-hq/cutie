@@ -299,6 +299,10 @@ func (r *Replayer) patch(t *model.Ticket, p *evPayload, ts time.Time) error {
 	if p.Links != nil {
 		t.Links = nil
 		for _, l := range *p.Links {
+			if l.URL != "" {
+				t.Links = append(t.Links, model.Link{Type: l.Type, URL: l.URL})
+				continue
+			}
 			v, err := s.Resolve(l.Target)
 			if err != nil {
 				return err

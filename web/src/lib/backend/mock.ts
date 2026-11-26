@@ -3,6 +3,7 @@ import {
 	fmtId,
 	internId,
 	type Attachment,
+	type Link,
 	type Change,
 	type Comment,
 	type Label,
@@ -355,10 +356,11 @@ export class MockBackend implements Backend {
 		return this.comment(this.me, n, body);
 	}
 
-	async attachments(n: number): Promise<Attachment[]> {
+	async extras(n: number): Promise<{ attachments: Attachment[]; links: Link[] }> {
 		await sleep(20);
 		this.must(n);
-		return (this.attachments_.get(n) ?? []).map(({ url: _, ...a }) => a);
+		// The simulator has no links.
+		return { attachments: (this.attachments_.get(n) ?? []).map(({ url: _, ...a }) => a), links: [] };
 	}
 
 	async attach(n: number, file: File): Promise<void> {

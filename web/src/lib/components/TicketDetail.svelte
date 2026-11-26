@@ -7,7 +7,7 @@
 	import { drafts, editForm, commentForm, type Draft, type DraftField } from '$lib/drafts.svelte';
 	import { unkept, when } from '$lib/stash';
 	import { bodyTooBig, BODY_LIMIT_HINT } from '$lib/limits';
-	import { fmtId, PRIORITIES, statusLabel, type Attachment, type Change, type Comment } from '$lib/types';
+	import { fmtId, parseId, PRIORITIES, statusLabel, type Attachment, type Change, type Comment, type Link } from '$lib/types';
 	import TicketId from '$lib/components/TicketId.svelte';
 	import { ago } from '$lib/utils';
 	import AssigneePicker from './AssigneePicker.svelte';
@@ -275,6 +275,7 @@
 	let comments = $state.raw<Comment[]>([]);
 	let history = $state.raw<Change[]>([]);
 	let attachments = $state.raw<Attachment[]>([]);
+	let links = $state.raw<Link[]>([]);
 	// The comment being written: per ticket, kept across a reload until posted or discarded.
 	const draft = $derived(drafts.comment(n));
 	let posting = $state(false);
@@ -284,7 +285,11 @@
 		const id = n;
 		board.backend.comments(id).then((c) => id === n && (comments = c));
 		board.backend.history(id).then((h) => id === n && (history = h));
-		board.backend.attachments(id).then((a) => id === n && (attachments = a));
+		board.backend.extras(id).then((x) => {
+			if (id !== n) return;
+			attachments = x.attachments;
+			links = x.links;
+		});
 	});
 
 	let fileInput = $state<HTMLInputElement | null>(null);
@@ -608,6 +613,25 @@
 							>
 						{/each}
 						{#if dependents.length > 12}<span class="text-[12.5px] text-muted-ink">and {dependents.length - 12} more</span>{/if}
+					</div>
+				</div>
+			{/if}
+
+			{#if links.length}
+				<div class={field}>
+					<span class={key}>Links</span>
+					<div class="flex min-w-0 flex-col gap-1 pt-1">
+						{#each links as l (l.type + (l.url ?? l.id))}
+							{@const ln = parseId(l.id)}
+							<div class="flex min-w-0 items-center gap-1.5 text-[12.5px]">
+								<span class="shrink-0 text-muted-ink">{l.type}</span>
+								{#if l.url}
+									<a href={l.url} target="_blank" rel="noopener noreferrer" title={l.url} class="min-w-0 truncate hover:underline">{l.url}</a>
+								{:else if ln}
+									<button class="tnum text-muted-ink hover:text-ink hover:underline" onclick={() => board.openTicket(ln)}><TicketId n={ln} /></button>
+								{/if}
+							</div>
+						{/each}
 					</div>
 				</div>
 			{/if}

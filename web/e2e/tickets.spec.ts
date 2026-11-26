@@ -115,10 +115,13 @@ test('add a comment, then delete it', async ({ page, api }) => {
 	await expect.poll(comments).not.toContain(`Smoke note ${t}`);
 });
 
-test('attach a file, download it, then remove it', async ({ page, api }) => {
+test('a URL link shows; attach a file, download it, then remove it', async ({ page, api }) => {
 	const t = tag();
-	const id = await newTicket(api, { title: `Attach to me ${t}` });
+	const mr = `https://git.example.com/g/r/-/merge_requests/${t}`;
+	const id = await newTicket(api, { title: `Attach to me ${t}`, links: [{ type: 'mr', url: mr }] });
 	const p = await open(page, t, id);
+	// A URL link (here a merge request) shows beside attachments and opens in a new tab.
+	await expect(p.getByRole('link', { name: mr })).toHaveAttribute('target', '_blank');
 	const attachments = async () => ((await ticketJson(api, id)).attachments ?? []).map((a: { name: string }) => a.name);
 
 	await p.getByLabel('Attach files').setInputFiles({ name: `notes-${t}.txt`, mimeType: 'text/plain', buffer: Buffer.from(`hello ${t}`) });

@@ -64,10 +64,12 @@ func (s Status) Satisfies() bool {
 	return s.Category == Done || s.Category == Cancelled || s.SatisfiesDeps
 }
 
-// Link is a non-scheduling reference to another ticket.
+// Link is a non-scheduling reference to another ticket (Target) or to an
+// external URL (URL, e.g. a merge request): exactly one of the two is set.
 type Link struct {
 	Type   string `json:"type"`
-	Target uint32 `json:"target"`
+	Target uint32 `json:"target,omitempty"`
+	URL    string `json:"url,omitempty"`
 }
 
 // Priority bounds. 0 is most urgent.

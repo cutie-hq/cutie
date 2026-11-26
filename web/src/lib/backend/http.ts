@@ -5,6 +5,7 @@ import {
 	parseId,
 	prefixOf,
 	type Attachment,
+	type Link,
 	type Change,
 	type Comment,
 	type Label,
@@ -400,6 +401,7 @@ export class HttpBackend implements Backend {
 		if ('body' in d) bits.push('edited the description');
 		if ('labels' in d) bits.push('changed labels');
 		if ('depends_on' in d) bits.push('changed dependencies');
+		if ('links' in d) bits.push('changed links');
 		if ('parent' in d) bits.push('changed parent');
 		return bits.join(', ') || 'updated';
 	}
@@ -442,9 +444,9 @@ export class HttpBackend implements Backend {
 		return r.comments ?? [];
 	}
 
-	async attachments(n: number): Promise<Attachment[]> {
-		const r = await this.req<TicketView>('GET', `/v1/tickets/${fmtId(n)}?fields=attachments`);
-		return r.attachments ?? [];
+	async extras(n: number): Promise<{ attachments: Attachment[]; links: Link[] }> {
+		const r = await this.req<Pick<TicketView, 'attachments' | 'links'>>('GET', `/v1/tickets/${fmtId(n)}?fields=attachments,links`);
+		return { attachments: r.attachments ?? [], links: r.links ?? [] };
 	}
 
 	attachmentURL(n: number, id: number): string {

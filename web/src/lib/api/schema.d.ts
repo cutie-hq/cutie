@@ -1212,7 +1212,12 @@ export interface components {
             depends_on?: string[];
             add_depends_on?: string[];
             remove_depends_on?: string[];
+            /** @description replaces all links */
             links?: components["schemas"]["Link"][];
+            /** @description links to add; one already there is a no-op */
+            add_links?: components["schemas"]["Link"][];
+            /** @description links to remove, matched by type and id or url */
+            remove_links?: components["schemas"]["Link"][];
             /** @description replaces meta; null clears */
             meta?: unknown;
         };
@@ -1448,8 +1453,12 @@ export interface components {
             expires_at: string;
         };
         Link: {
+            /** @description e.g. relates, duplicates; mr for a merge/pull request */
             type: string;
-            id: string;
+            /** @description a ticket id; or set url instead */
+            id?: string;
+            /** @description an http(s) URL; or set id instead */
+            url?: string;
         };
         Me: {
             principal: string;
@@ -1725,7 +1734,12 @@ export interface components {
             depends_on?: string[];
             add_depends_on?: string[];
             remove_depends_on?: string[];
+            /** @description replaces all links */
             links?: components["schemas"]["Link"][];
+            /** @description links to add; one already there is a no-op */
+            add_links?: components["schemas"]["Link"][];
+            /** @description links to remove, matched by type and id or url */
+            remove_links?: components["schemas"]["Link"][];
             /** @description replaces meta; null clears */
             meta?: unknown;
         };

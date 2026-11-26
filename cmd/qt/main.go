@@ -432,7 +432,7 @@ func readBody(body, file string) (string, error) {
 
 func newCmd() *cobra.Command {
 	var project, body, bodyFile, status, assignee, parent string
-	var labels, deps []string
+	var labels, deps, links []string
 	var priority int
 	cmd := &cobra.Command{Use: "new <title>", Short: "Create a ticket", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, a []string) error {
 		b, err := readBody(body, bodyFile)
@@ -455,6 +455,13 @@ func newCmd() *cobra.Command {
 		put("parent", parent, parent != "")
 		put("labels", labels, len(labels) > 0)
 		put("depends_on", deps, len(deps) > 0)
+		if len(links) > 0 {
+			ls, err := parseLinks(links)
+			if err != nil {
+				return err
+			}
+			in["links"] = ls
+		}
 		put("priority", priority, cmd.Flags().Changed("priority"))
 		return call(server(), "POST", "/v1/tickets", in, as(createdText))
 	}}
@@ -467,13 +474,32 @@ func newCmd() *cobra.Command {
 	f.StringVar(&parent, "parent", "", "parent ticket")
 	f.StringSliceVarP(&labels, "label", "l", nil, "labels")
 	f.StringSliceVarP(&deps, "dep", "d", nil, "depends on")
+	f.StringArrayVar(&links, "link", nil, "TYPE=TICKET or TYPE=URL, e.g. relates=T-12 or mr=https://… (repeatable)")
 	f.IntVarP(&priority, "priority", "p", 2, "0 (urgent) – 3")
 	return cmd
 }
 
+// parseLinks reads TYPE=TARGET link flags: a TARGET with "://" is a URL,
+// anything else a ticket id.
+func parseLinks(in []string) ([]map[string]string, error) {
+	out := make([]map[string]string, 0, len(in))
+	for _, v := range in {
+		typ, target, ok := strings.Cut(v, "=")
+		if !ok || typ == "" || target == "" {
+			return nil, fmt.Errorf("link %q: want TYPE=TICKET or TYPE=URL, e.g. relates=T-12 or mr=https://…", v)
+		}
+		key := "id"
+		if strings.Contains(target, "://") {
+			key = "url"
+		}
+		out = append(out, map[string]string{"type": typ, key: target})
+	}
+	return out, nil
+}
+
 func editCmd() *cobra.Command {
 	var title, body, bodyFile, status, assignee, parent string
-	var addL, rmL, addD, rmD []string
+	var addL, rmL, addD, rmD, addLk, rmLk []string
 	var priority int
 	var ifVersion uint64
 	cmd := &cobra.Command{Use: "edit <id>", Short: "Patch a ticket", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, a []string) error {
@@ -509,6 +535,15 @@ func editCmd() *cobra.Command {
 				in[k] = v
 			}
 		}
+		for k, v := range map[string][]string{"add_links": addLk, "remove_links": rmLk} {
+			if len(v) > 0 {
+				ls, err := parseLinks(v)
+				if err != nil {
+					return err
+				}
+				in[k] = ls
+			}
+		}
 		return call(server(), "PATCH", "/v1/tickets/"+a[0], in, as(editText))
 	}}
 	f := cmd.Flags()
@@ -523,6 +558,8 @@ func editCmd() *cobra.Command {
 	f.StringSliceVar(&rmL, "rm-label", nil, "")
 	f.StringSliceVar(&addD, "add-dep", nil, "")
 	f.StringSliceVar(&rmD, "rm-dep", nil, "")
+	f.StringArrayVar(&addLk, "add-link", nil, "TYPE=TICKET or TYPE=URL, e.g. mr=https://… (repeatable)")
+	f.StringArrayVar(&rmLk, "rm-link", nil, "TYPE=TICKET or TYPE=URL (repeatable)")
 	f.Uint64Var(&ifVersion, "if-version", 0, "fail unless the ticket is at this version")
 	return cmd
 }

@@ -86,7 +86,7 @@ Deliberately small. Extensibility comes from labels and `meta`, not schema.
 | `labels`     | string[]                      | See §4. |
 | `parent`     | ticket ref, optional          | **Hierarchy** — at most one. Forms a tree. |
 | `depends_on` | ticket ref[]                  | **Ordering** — forms a DAG. See §5. |
-| `links`      | `{type, id}[]`                | Non-scheduling references: `relates`, `duplicates`. No semantics. |
+| `links`      | `{type, id\|url}[]`           | Non-scheduling references to a ticket (`relates`, `duplicates`) or an http(s) URL (`mr`: the ticket's merge request). No semantics. |
 | `meta`       | JSON object                   | Opaque escape hatch. Not indexed. |
 | `version`    | u64                           | Monotonic; used for compare-and-set (§6.2). |
 
@@ -1198,7 +1198,7 @@ draft above. Where they conflict, this section wins.
   then acks and publishes. A failed commit poisons the tenant; the registry
   reloads it from disk on the next request.
 - **Storage:** `mattn/go-sqlite3`, one file per workspace, WAL. Labels,
-  deps and links are stored as JSON id arrays on the ticket row rather than
+  deps and links are stored as JSON arrays on the ticket row rather than
   join tables (memory is the index; fewer statements per commit).
   Automatic checkpoints are disabled; a background connection runs PASSIVE
   checkpoints so the writer never pays for one inside a commit.
@@ -1509,6 +1509,40 @@ carry.
     restoring a backup taken before the removal brings the attachment back
     without them. Its download is a clear 404 ("attachment N's file is
     missing from the blob store"); remove it and attach the file again.
+
+### URL links (T-103)
+
+A ticket's merge request used to live only in the commander's close-out
+comment, so finding it cost a turn of comment reading. A link may now point
+at a URL instead of a ticket, so the MR is one `fields=links` away.
+
+- **Shape.** A link is `{type, id}` or `{type, url}`, exactly one of the two;
+  both or neither is `invalid` with a hint. Any type may carry a URL; `mr`
+  is the convention for a merge/pull request. Only absolute `http`/`https`
+  URLs with a host, at most 2048 bytes. At most 256 links per ticket.
+  Duplicates (same type and target) collapse to the first, ticket links
+  included.
+- **No MR state.** Nothing about the MR (open, merged, pipeline) is stored:
+  the provider owns that, and "merged" shows up as the ticket's status
+  (T-102: `qt done --merged` from the team's CI). Links still carry no
+  scheduling meaning.
+- **`add_links` / `remove_links`** on update (REST, batch, MCP
+  `update_ticket`; CLI `qt edit --add-link/--rm-link TYPE=TARGET`, `qt new
+  --link`), like `add_labels`. `links` still replaces the list; then adds
+  apply, then removes, matched by type and id or url. Recording an MR is
+  one call with no read-modify-write and no `if_version`, and re-adding an
+  existing link is a no-op (no version bump). No server code adds links
+  itself: the commander records the MR when it opens it.
+- **Storage: no migration.** `model.Link` gained `url` beside `target`
+  (both `omitempty`) in the existing JSON `tickets.links` column, so old
+  rows and old events decode unchanged. `ticket.created`/`ticket.updated`
+  carry URL links as `{type, url}`; replay keeps the URL and resolves ids as
+  before. Deleting a ticket strips ticket links into it; URL links stay.
+- **Web UI.** Display only, since the UI has never edited links. Ticket
+  detail shows a Links field (URLs open in a new tab, ticket links open the
+  ticket). Attachments and links load in one
+  `GET /v1/tickets/{id}?fields=attachments,links` that re-runs on each
+  change to the open ticket. Links stay out of the board snapshot.
 
 ### CLI command tree (T-113)
 

@@ -7,6 +7,7 @@ package main
 // terminal: agents read it too.
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -96,7 +97,7 @@ func ticketText(w io.Writer, t *engine.View) {
 	if len(t.Links) > 0 {
 		ls := make([]string, len(t.Links))
 		for i, l := range t.Links {
-			ls[i] = l.Type + " " + l.Target
+			ls[i] = l.Type + " " + cmp.Or(l.URL, l.Target)
 		}
 		list("links", ls)
 	}

@@ -8,8 +8,9 @@ description: Pair with a human on a ticket against the live app - set up the tic
 `/qt-pair T-12` is an implement stage the human steers turn by turn. You make the
 changes; they look at the running app and decide. Two common entries:
 
-- **After close-out:** the branch is built, reviewed and has a merge request, and
-  the human wants to adjust it hands-on before merge.
+- **After close-out:** the branch is built, reviewed and has a merge request
+  (the ticket's `mr` link), and the human wants to adjust it hands-on before
+  merge.
 - **Before the work starts:** the ticket names a problem (often UI) with no clear
   solution. You prototype options in the live app until the human picks one.
 

@@ -40,9 +40,12 @@ type View struct {
 	Attachments []model.Attachment `json:"attachments,omitempty"`
 }
 
+// LinkView is a link on the wire: a ticket (id) or an external URL (url),
+// exactly one of the two.
 type LinkView struct {
-	Type   string `json:"type"`
-	Target string `json:"id"`
+	Type   string `json:"type" jsonschema:"e.g. relates, duplicates; mr for a merge/pull request"`
+	Target string `json:"id,omitempty" jsonschema:"a ticket id; or set url instead"`
+	URL    string `json:"url,omitempty" jsonschema:"an http(s) URL; or set id instead"`
 }
 
 type LeaseView struct {
@@ -180,7 +183,7 @@ func (s *State) view(t *model.Ticket, f Fields) View {
 	if f&FLinks != 0 && len(t.Links) > 0 {
 		v.Links = make([]LinkView, len(t.Links))
 		for i, l := range t.Links {
-			v.Links[i] = LinkView{Type: l.Type, Target: s.id(l.Target)}
+			v.Links[i] = s.linkView(l)
 		}
 	}
 	if f&FMeta != 0 {
@@ -240,9 +243,16 @@ func (s *State) fieldMap(t *model.Ticket) map[string]any {
 func (s *State) linkViews(ls []model.Link) []LinkView {
 	out := make([]LinkView, len(ls))
 	for i, l := range ls {
-		out[i] = LinkView{Type: l.Type, Target: s.id(l.Target)}
+		out[i] = s.linkView(l)
 	}
 	return out
+}
+
+func (s *State) linkView(l model.Link) LinkView {
+	if l.URL != "" {
+		return LinkView{Type: l.Type, URL: l.URL}
+	}
+	return LinkView{Type: l.Type, Target: s.id(l.Target)}
 }
 
 // diffMap renders only the fields that changed between a and b, with b's

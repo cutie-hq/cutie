@@ -375,11 +375,13 @@ Per ticket, after the last stage reports:
 3. **Green**: `git fetch`, rebase onto the fresh base (conflicts: hand them to a
    worker, never resolve by taking one side wholesale), re-run the fast checks,
    `git push -u origin <branch>`, and open the merge request the repo's way (one
-   already open for the branch, as after pairing, updates with the push).
+   already open for the branch, as after pairing, updates with the push). Record
+   it on the ticket in the same step: `update_ticket(T-n, add_links: [{type: "mr",
+   url: "<its URL>"}])` (a no-op when the link is already there).
 4. `add_comment` once, then `complete(T-n)`; with *Complete on merge* on,
    `release(T-n)` instead, leaving it in the status of its last stage for the post-merge
    job. The comment holds only what no worker
-   knows: the merge request, what your terminal gate ran (with counts), and
+   knows: what your terminal gate ran (with counts), and
    anything left open. The workers' own comments already carry their commits,
    findings, 🔧 and 📋; don't restate them.
 5. **stop** any remaining workers, then **teardown**. **The branch survives.**

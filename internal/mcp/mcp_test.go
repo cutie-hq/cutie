@@ -118,6 +118,13 @@ func TestMCPAgentLoop(t *testing.T) {
 	if len(out) > 64 || !strings.Contains(out, `"changed":{"body":true}`) {
 		t.Fatalf("update_ticket echoed the body (%d bytes): %s", len(out), out)
 	}
+	mr := map[string]any{"type": "mr", "url": "https://git.example.com/r/-/merge_requests/7"}
+	if out, isErr = call("update_ticket", map[string]any{"id": "T-1", "add_links": []any{mr}}); isErr {
+		t.Fatalf("update_ticket add_links: %s", out)
+	}
+	if out, _ = call("get_ticket", map[string]any{"id": "T-1", "fields": "links"}); !strings.Contains(out, `"links":[{"type":"mr","url":"https://git.example.com/r/-/merge_requests/7"}]`) {
+		t.Fatalf("get_ticket links: %s", out)
+	}
 	out, isErr = call("update_ticket", map[string]any{"id": "T-1", "add_depends_on": []string{"T-2"}})
 	if !isErr || !strings.Contains(out, `"code":"cycle"`) {
 		t.Fatalf("cycle via MCP: %s", out)

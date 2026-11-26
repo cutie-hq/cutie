@@ -70,7 +70,7 @@ func TestRoundTripAndReplay(t *testing.T) {
 	if err := json.Unmarshal([]byte(`[
 		{"op":"create","ref":"$e","title":"Epic","labels":["area:auth"]},
 		{"op":"create","ref":"$a","parent":"$e","title":"Token store","body":"rotate keys nightly","meta":{"k":1}},
-		{"op":"create","ref":"$b","parent":"$e","title":"Session API","depends_on":["$a"],"links":[{"type":"relates","id":"$e"}]},
+		{"op":"create","ref":"$b","parent":"$e","title":"Session API","depends_on":["$a"],"links":[{"type":"relates","id":"$e"},{"type":"mr","url":"https://git.example.com/g/r/-/merge_requests/1"}]},
 		{"op":"comment","id":"$b","body":"careful with expiry"}
 	]`), &ops); err != nil {
 		t.Fatal(err)
@@ -92,6 +92,9 @@ func TestRoundTripAndReplay(t *testing.T) {
 	})
 	nilMeta := json.RawMessage("null")
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Update(2, &engine.UpdateInput{Meta: nilMeta}) })
+	do(t, tn, "", func(tx *engine.Tx) (any, error) {
+		return tx.Update(2, &engine.UpdateInput{AddLinks: []engine.LinkView{{Type: "mr", URL: "https://git.example.com/g/r/-/merge_requests/2"}}})
+	})
 	last := do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Claim(&engine.ClaimInput{}) })
 	held := num(last.Value.(*engine.ClaimResult).Ticket.ID)
 	// A renewed lease that is still held: renewed_at must round-trip and replay.

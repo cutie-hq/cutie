@@ -1,6 +1,7 @@
 import type {
 	Attachment,
 	Change,
+	Link,
 	Comment,
 	Identity,
 	IdentityRequest,
@@ -55,8 +56,11 @@ export interface Backend {
 	addComment(n: number, body: string): Promise<Comment>;
 	/** Permanent: your own comment, or any as admin. */
 	deleteComment(n: number, id: number): Promise<void>;
-	/** Metadata only; the bytes download from attachmentURL. */
-	attachments(n: number): Promise<Attachment[]>;
+	/**
+	 * What the detail view shows beside the body, in one read: attachment
+	 * metadata (the bytes download from attachmentURL) and links.
+	 */
+	extras(n: number): Promise<{ attachments: Attachment[]; links: Link[] }>;
 	/** Upload one file; rejects with ApiError('too_large') over the per-file limit. */
 	attach(n: number, file: File): Promise<void>;
 	removeAttachment(n: number, id: number): Promise<void>;

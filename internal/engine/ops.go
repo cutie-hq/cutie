@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -25,6 +26,8 @@ const (
 	MaxLabel          = 64
 	MaxLabels         = 32
 	MaxDeps           = 256
+	MaxLinks          = 256
+	MaxURL            = 2048
 	MaxBatchOps       = 500
 	DefaultLeaseTTL   = 5 * time.Minute
 	MinLeaseTTL       = 5 * time.Second
@@ -65,7 +68,9 @@ type UpdateInput struct {
 	DependsOn    *[]string       `json:"depends_on,omitempty"`
 	AddDeps      []string        `json:"add_depends_on,omitempty"`
 	RemoveDeps   []string        `json:"remove_depends_on,omitempty"`
-	Links        *[]LinkView     `json:"links,omitempty"`
+	Links        *[]LinkView     `json:"links,omitempty" jsonschema:"replaces all links"`
+	AddLinks     []LinkView      `json:"add_links,omitempty" jsonschema:"links to add; one already there is a no-op"`
+	RemoveLinks  []LinkView      `json:"remove_links,omitempty" jsonschema:"links to remove, matched by type and id or url"`
 	Meta         json.RawMessage `json:"meta,omitempty" jsonschema:"replaces meta; null clears"` // "null" clears
 }
 
@@ -261,20 +266,58 @@ func validPriority(p *int, def uint8) (uint8, error) {
 	return uint8(*p), nil
 }
 
+// linkList validates and resolves links: each is a ticket (id) or an http(s)
+// URL, never both. Duplicates collapse to the first.
 func (tx *Tx) linkList(r refs, in []LinkView) ([]model.Link, error) {
 	out := make([]model.Link, 0, len(in))
 	for _, l := range in {
-		typ := strings.ToLower(strings.TrimSpace(l.Type))
-		if typ == "" || len(typ) > 32 {
-			return nil, model.Invalid("link type is required (e.g. relates, duplicates)")
-		}
-		n, err := tx.resolve(r, l.Target)
+		ml, err := tx.link(r, l)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, model.Link{Type: typ, Target: n})
+		if !slices.Contains(out, ml) {
+			out = append(out, ml)
+		}
+	}
+	if len(out) > MaxLinks {
+		return nil, model.Invalid("at most %d links", MaxLinks)
 	}
 	return out, nil
+}
+
+func (tx *Tx) link(r refs, l LinkView) (model.Link, error) {
+	typ := strings.ToLower(strings.TrimSpace(l.Type))
+	if typ == "" || len(typ) > 32 {
+		return model.Link{}, model.Invalid("link type is required (e.g. relates, duplicates, mr)")
+	}
+	id, raw := strings.TrimSpace(l.Target), strings.TrimSpace(l.URL)
+	switch {
+	case id != "" && raw != "":
+		return model.Link{}, model.Invalid("a link has id or url, not both").WithHint(`{"type":"relates","id":"T-12"} or {"type":"mr","url":"https://..."}`)
+	case raw != "":
+		if err := validURL(raw); err != nil {
+			return model.Link{}, err
+		}
+		return model.Link{Type: typ, URL: raw}, nil
+	case id == "":
+		return model.Link{}, model.Invalid("a link needs id (a ticket) or url").WithHint(`{"type":"relates","id":"T-12"} or {"type":"mr","url":"https://..."}`)
+	}
+	n, err := tx.resolve(r, id)
+	if err != nil {
+		return model.Link{}, err
+	}
+	return model.Link{Type: typ, Target: n}, nil
+}
+
+func validURL(raw string) error {
+	if len(raw) > MaxURL {
+		return model.Invalid("link url longer than %d bytes", MaxURL)
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return model.Invalid("link url must be an absolute http(s) URL").WithHint("e.g. https://gitlab.example.com/group/repo/-/merge_requests/12")
+	}
+	return nil
 }
 
 // depList resolves and validates dependencies for ticket n (no self, no cycles).
@@ -527,10 +570,24 @@ func (tx *Tx) update(r refs, n uint32, in *UpdateInput) (*WriteResult, error) {
 		}
 		t.DependsOn = deps
 	}
-	if in.Links != nil {
-		if t.Links, err = tx.linkList(r, *in.Links); err != nil {
+	if in.Links != nil || len(in.AddLinks) > 0 || len(in.RemoveLinks) > 0 {
+		cur := tx.s.linkViews(t.Links)
+		if in.Links != nil {
+			cur = *in.Links
+		}
+		links, err := tx.linkList(r, append(slices.Clone(cur), in.AddLinks...))
+		if err != nil {
 			return nil, err
 		}
+		rm := make([]model.Link, 0, len(in.RemoveLinks))
+		for _, l := range in.RemoveLinks {
+			ml, err := tx.link(r, l)
+			if err != nil {
+				return nil, err
+			}
+			rm = append(rm, ml)
+		}
+		t.Links = slices.DeleteFunc(links, func(l model.Link) bool { return slices.Contains(rm, l) })
 	}
 	if len(in.Meta) > 0 {
 		if string(in.Meta) == "null" {
@@ -1078,13 +1135,14 @@ func (tx *Tx) Delete(n uint32, ifVersion *uint64) (*DeleteResult, error) {
 			continue
 		}
 		dep := slices.Contains(t.DependsOn, n)
-		link := slices.ContainsFunc(t.Links, func(l model.Link) bool { return l.Target == n })
+		into := func(l model.Link) bool { return l.URL == "" && l.Target == n } // URL links stay
+		link := slices.ContainsFunc(t.Links, into)
 		if !dep && !link {
 			continue
 		}
 		nt := t.Clone()
 		nt.DependsOn = slices.DeleteFunc(nt.DependsOn, func(d uint32) bool { return d == n })
-		nt.Links = slices.DeleteFunc(nt.Links, func(l model.Link) bool { return l.Target == n })
+		nt.Links = slices.DeleteFunc(nt.Links, into)
 		if _, err := tx.commitTicket(t, nt); err != nil {
 			return nil, err
 		}

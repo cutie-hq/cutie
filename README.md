@@ -135,6 +135,7 @@ qt advance AUTH-2 --to in_review   # hand off to a named stage (default: the nex
 qt advance AUTH-2 --to in_progress --hold   # move it and keep your lease (you must hold it)
 qt done --merged         # post-merge CI: the ticket(s) HEAD's merge commit names (see Complete tickets on merge)
 qt comment AUTH-2 "found it"   # short for qt comment add; qt comment rm AUTH-2 N deletes one (yours, or any as admin)
+qt edit AUTH-2 --add-link mr=https://git.example.com/g/r/-/merge_requests/7   # a link is a ticket (relates=AUTH-1) or a URL; mr = its merge request
 qt rm AUTH-9             # admin: permanently delete a ticket (prompts; prefer cancelling)
 qt plan AUTH-1 ; qt ls --ready ; qt watch
 qt claim --project OPS ; qt ls --project OPS ; qt watch --project OPS   # one project's tickets

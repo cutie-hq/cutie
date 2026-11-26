@@ -21,9 +21,10 @@ type route struct {
 	// Pinned by TestOpenAPIScopes: widen that test on purpose before
 	// adding a route here.
 	Public bool
-	// Scope is the minimum token scope. Zero means read, the
-	// least-privileged default, so a forgotten scope can only under-permit.
-	// A mutating route at read must be on TestOpenAPIScopes' exemption list.
+	// Scope is the minimum token scope. Zero means read: a forgotten scope
+	// still demands a token, so it can never make a route public, but it
+	// does admit read tokens, so a mutating route at read must be on
+	// TestOpenAPIScopes' exemption list.
 	Scope model.Scope
 	// ScopeHint is the hint on the forbidden error for a token below Scope.
 	ScopeHint string

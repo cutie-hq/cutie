@@ -275,12 +275,15 @@ func (tx *Tx) linkList(r refs, in []LinkView) ([]model.Link, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !slices.Contains(out, ml) {
-			out = append(out, ml)
+		if slices.Contains(out, ml) {
+			continue
 		}
-	}
-	if len(out) > MaxLinks {
-		return nil, model.Invalid("at most %d links", MaxLinks)
+		// Checked per link, so the dedupe scan stays bounded however many
+		// links one request sends.
+		if len(out) == MaxLinks {
+			return nil, model.Invalid("at most %d links", MaxLinks)
+		}
+		out = append(out, ml)
 	}
 	return out, nil
 }

@@ -128,7 +128,7 @@ func (c *Control) IdentityPrincipal(workspaceID, id string) (string, error) {
 // RemoveMember takes away every credential that acts as principal in the
 // workspace, in one transaction: their invite, their sessions, every token
 // with that principal (owned or not) and every token they own, plus the
-// tokens minted with any of those. Revoked tokens stay listed. It is the
+// tokens minted with any of those, and the CI policies acting as them. Revoked tokens stay listed. It is the
 // control-DB half of removing a member, run before the member.removed
 // event, so an interruption leaves a member without credentials (T-129).
 // Revoking a token someone owns also revokes service tokens they minted
@@ -151,6 +151,8 @@ func (c *Control) RemoveMember(workspaceID, principal string) (changed bool, err
 		{`UPDATE tokens SET revoked_at = ? WHERE workspace_id = ? AND (principal = ? OR owner = ?) AND revoked_at IS NULL`,
 			[]any{now, workspaceID, principal, principal}},
 		{`DELETE FROM identities WHERE workspace_id = ? AND principal = ?`, []any{workspaceID, principal}},
+		// A CI policy acting as them would mint them new tokens.
+		{`DELETE FROM ci_policies WHERE workspace_id = ? AND principal = ?`, []any{workspaceID, principal}},
 	} {
 		res, err := tx.Exec(q.sql, q.args...)
 		if err != nil {
@@ -169,12 +171,13 @@ func (c *Control) RemoveMember(workspaceID, principal string) (changed bool, err
 	return n > 0, nil
 }
 
-// CredentialedPrincipals lists the principals that hold an invite or an
-// unrevoked token in the workspace, sorted. The load-time membership sync
+// CredentialedPrincipals lists the principals that hold an invite, an
+// unrevoked token or a CI policy in the workspace, sorted. The load-time membership sync
 // adds any of them who isn't a current member.
 func (c *Control) CredentialedPrincipals(workspaceID string) ([]string, error) {
 	return c.principals(`SELECT principal FROM identities WHERE workspace_id = ?1
-		UNION SELECT principal FROM tokens WHERE workspace_id = ?1 AND revoked_at IS NULL ORDER BY 1`, workspaceID)
+		UNION SELECT principal FROM tokens WHERE workspace_id = ?1 AND revoked_at IS NULL
+		UNION SELECT principal FROM ci_policies WHERE workspace_id = ?1 ORDER BY 1`, workspaceID)
 }
 
 // AdminPrincipals lists the principals with an admin credential in the

@@ -129,7 +129,7 @@ func newRoot() *cobra.Command {
 		transitionCmd("done", "Complete a ticket; prints what it unblocked"),
 		releaseCmd(), heartbeatCmd(), planCmd(), historyCmd(), batchCmd(), watchCmd(), rmCmd())
 	add(grpParts, commentCmd(), attachmentCmd())
-	add(grpWorkspace, projectCmd(), labelCmd(), statusCmd(), memberCmd(), workspaceCmd())
+	add(grpWorkspace, projectCmd(), labelCmd(), statusCmd(), memberCmd(), workspaceCmd(), ciCmd())
 	add(grpSetup, initCmd(), authCmd(), configCmd(), skillCmd(), syncCmd(), mcpCmd())
 	add(grpServer, serverCmds()...)
 	root.SetHelpCommandGroupID(grpSetup)

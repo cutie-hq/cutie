@@ -539,8 +539,8 @@ func TestVersion1GainsIdentityName(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	if v, _ := sqlmigrate.Version(c.db); v != 2 || v != latest(t) {
-		t.Fatalf("user_version %d, want 2 (latest %d)", v, latest(t))
+	if v, _ := sqlmigrate.Version(c.db); v != latest(t) {
+		t.Fatalf("user_version %d, want latest %d", v, latest(t))
 	}
 	ids, err := c.Identities("ws_v1")
 	if err != nil || len(ids) != 1 || ids[0].Principal != "ann" || ids[0].Name != "" {

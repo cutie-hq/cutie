@@ -285,6 +285,20 @@ func TestOpenAPIConformance(t *testing.T) {
 	noBody(e.admin, "DELETE", "/v1/tokens/"+tokID, "x")
 	call("DELETE /v1/tokens/{id}", e.admin, "/v1/tokens/"+tokID, "", 204)
 
+	// CI trust (T-133). No issuer is reachable here: the exchange's success
+	// path is TestCITokenExchange's.
+	r = call("POST /v1/ci/policies", e.admin, "/v1/ci/policies",
+		`{"issuer":"https://gitlab.com","audience":"https://qt.test","subject":"project_path:acme/app:ref_type:branch:ref:main","scope":"write","principal":"gitlab-ci"}`, 201)
+	policyID := r.body["id"].(string)
+	call("POST /v1/ci/policies", e.admin, "/v1/ci/policies",
+		`{"issuer":"https://gitlab.com","audience":"https://qt.test","subject":"*","scope":"write","principal":"gitlab-ci"}`, 400)
+	call("GET /v1/ci/policies", e.admin, "/v1/ci/policies", "", 200)
+	call("POST /v1/auth/ci/token", "", "/v1/auth/ci/token", `{"jwt":"not-a-jwt"}`, 401)
+	noBody(e.admin, "DELETE", "/v1/ci/policies/"+policyID, "x")
+	call("DELETE /v1/ci/policies/{id}", e.admin, "/v1/ci/policies/"+policyID, "", 204)
+	call("DELETE /v1/ci/policies/{id}", e.admin, "/v1/ci/policies/"+policyID, "", 404)
+	call("GET /v1/cli", "", "/v1/cli?os=plan9", "", 404)
+
 	// People and sessions.
 	call("GET /v1/auth/methods", "", "/v1/auth/methods", "", 200)
 	call("GET /v1/identities", e.admin, "/v1/identities", "", 200)
@@ -521,15 +535,15 @@ func TestOpenAPIScopes(t *testing.T) {
 	// own tokens, and the handlers keep everyone else's to admins
 	// (TestTokenOwnership).
 	admin := []string{
-		"DELETE /v1/identities/{id}", "DELETE /v1/members/{principal}", "DELETE /v1/projects/{prefix}", "DELETE /v1/sessions/{id}", "DELETE /v1/tickets/{id}",
-		"GET /v1/identities", "GET /v1/sessions", "PATCH /v1/projects/{prefix}", "PATCH /v1/settings",
-		"POST /v1/identities", "POST /v1/labels", "POST /v1/members", "POST /v1/projects", "PUT /v1/statuses",
+		"DELETE /v1/ci/policies/{id}", "DELETE /v1/identities/{id}", "DELETE /v1/members/{principal}", "DELETE /v1/projects/{prefix}", "DELETE /v1/sessions/{id}", "DELETE /v1/tickets/{id}",
+		"GET /v1/ci/policies", "GET /v1/identities", "GET /v1/sessions", "PATCH /v1/projects/{prefix}", "PATCH /v1/settings",
+		"POST /v1/ci/policies", "POST /v1/identities", "POST /v1/labels", "POST /v1/members", "POST /v1/projects", "PUT /v1/statuses",
 	}
 	// The only routes that take no authentication: sign-in bootstrap and
 	// signed URLs (the URL is the authorisation). Widen on purpose.
 	public := []string{
-		"DELETE /v1/session", "GET /v1/auth/methods", "GET /v1/signed/{token}",
-		"POST /v1/auth/device", "POST /v1/auth/device/token", "POST /v1/session", "PUT /v1/signed/{token}",
+		"DELETE /v1/session", "GET /v1/auth/methods", "GET /v1/cli", "GET /v1/signed/{token}",
+		"POST /v1/auth/ci/token", "POST /v1/auth/device", "POST /v1/auth/device/token", "POST /v1/session", "PUT /v1/signed/{token}",
 	}
 	// Every other mutating route needs write or admin, so a POST, PATCH,
 	// PUT or DELETE that forgot Scope fails here. These run at read on purpose:

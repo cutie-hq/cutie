@@ -47,6 +47,11 @@ func (c *Control) SessionFromToken(rawToken string) (string, model.Actor, error)
 	if err != nil {
 		return "", model.Actor{}, err
 	}
+	if ci, err := c.isCIToken(hashToken(rawToken)); err != nil {
+		return "", model.Actor{}, err
+	} else if ci {
+		return "", model.Actor{}, errCIToken
+	}
 	raw, err := c.createSession(a, SessionToken, hashToken(rawToken), "")
 	return raw, a, err
 }
@@ -105,7 +110,7 @@ func (c *Control) AuthenticateSession(raw string) (model.Actor, error) {
 	if !strings.HasPrefix(raw, SessionPrefix) {
 		return model.Actor{}, unauth
 	}
-	return c.cachedAuth(hashToken(raw), unauth, func(h string) (model.Actor, error) {
+	return c.cachedAuth(hashToken(raw), unauth, func(h string) (model.Actor, time.Time, error) {
 		var a model.Actor
 		var hash, method string
 		var created, seen, exp int64
@@ -113,14 +118,14 @@ func (c *Control) AuthenticateSession(raw string) (model.Actor, error) {
 		err := c.db.QueryRow(liveSessions+` AND s.hash = ?`, now.UnixNano(), h).
 			Scan(&hash, &a.Workspace, &a.Name, &a.Scope, &method, &created, &seen, &exp)
 		if err != nil {
-			return a, err
+			return a, time.Time{}, err
 		}
 		if now.Sub(time.Unix(0, seen)) > lastSeenEvery {
 			if _, err := c.db.Exec(`UPDATE sessions SET last_seen_at = ? WHERE hash = ?`, now.UnixNano(), h); err != nil {
-				return a, err
+				return a, time.Time{}, err
 			}
 		}
-		return a, nil
+		return a, time.Unix(0, exp), nil
 	})
 }
 

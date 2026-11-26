@@ -445,6 +445,42 @@ func (s *Server) routes() []route {
 			Status: http.StatusNoContent,
 		},
 
+		// --- CI trust (T-133) ----------------------------------------------
+		{
+			Method: "GET", Path: "/v1/ci/policies", Handler: s.listCIPolicies, Scope: model.ScopeAdmin,
+			Tag: "access", ID: "listCIPolicies", Summary: "List the CI trust policies",
+			Resp: ciPoliciesResp{},
+		},
+		{
+			Method: "POST", Path: "/v1/ci/policies", Handler: s.createCIPolicy, Scope: model.ScopeAdmin,
+			Tag: "access", ID: "createCIPolicy", Summary: "Trust a CI provider's job tokens",
+			Desc: "A CI job whose OIDC token comes from `issuer` with `audience`, a `sub` matching `subject` and matching `claims` exchanges it " +
+				"(`POST /v1/auth/ci/token`) for a short-lived token acting as `principal`, which joins the workspace as a member. " +
+				"Scope is read or write, never admin. The issuer must be allowed by the server's operator: " +
+				"https://gitlab.com and https://token.actions.githubusercontent.com always are; `qt serve --ci-issuer` adds self-hosted ones.",
+			Body: ciPolicyReq{}, Resp: control.CIPolicy{}, Status: http.StatusCreated,
+		},
+		{
+			Method: "DELETE", Path: "/v1/ci/policies/{id}", Handler: s.deleteCIPolicy, Scope: model.ScopeAdmin,
+			Tag: "access", ID: "deleteCIPolicy", Summary: "Remove a CI trust policy",
+			Desc:   "Also revokes the live tokens exchanged under it. Removing the policy's principal as a member removes its policies too.",
+			Status: http.StatusNoContent,
+		},
+		{
+			Method: "POST", Path: "/v1/auth/ci/token", Handler: s.ciToken, Public: true,
+			Tag: "session", ID: "exchangeCIToken", Summary: "Exchange a CI job's OIDC token for a qt token",
+			Desc: "Verifies the JWT against its issuer's keys, expiry and audience, and matches it against the trust policies. " +
+				"The token lasts 15 minutes and can't be refreshed, mint tokens or sign in a browser. " +
+				"A mismatch is 401 with a hint naming what didn't match. `qt` does this itself in CI when QT_URL is set and QT_TOKEN isn't.",
+			Body: ciTokenReq{}, Resp: ciTokenResp{}, Status: http.StatusCreated,
+		},
+		{
+			Method: "GET", Path: "/v1/cli", Handler: s.cliBinary, Public: true, RawResp: true,
+			Tag: "session", ID: "downloadCLI", Summary: "Download the qt binary this server runs",
+			Desc:  "For CI setup (the GitHub Action, the GitLab component): a client that matches the server. Only the server's own platform is available.",
+			Query: cliQuery{},
+		},
+
 		// --- tokens ---------------------------------------------------------
 		{
 			Method: "GET", Path: "/v1/tokens", Handler: s.listTokens,

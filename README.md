@@ -519,6 +519,86 @@ Behind a reverse proxy, keep the browser's `Host` header (Caddy does by
 default; nginx: `proxy_set_header Host $host`) and allow WebSocket upgrades
 on `/v1/ws`.
 
+## CI without stored secrets
+
+A CI job can call qt (for example `qt done --merged` after a merge to the
+default branch) with no `QT_TOKEN` secret. GitLab (`id_tokens:`) and GitHub
+Actions (`permissions: id-token: write`) give every job a signed OIDC token
+naming its project and branch. An admin registers a **trust policy**, and qt
+exchanges a matching job's token for a qt token that lasts 15 minutes and
+acts as the policy's principal (a non-person member such as `gitlab-ci`,
+shown as the actor on the events it writes).
+
+```sh
+# GitLab: trust main of group/repo. The audience is your qt server's URL.
+qt ci policy add --issuer https://gitlab.com --audience https://qt.example.com \
+  --subject 'project_path:group/repo:ref_type:branch:ref:main' --principal gitlab-ci
+# GitHub Actions
+qt ci policy add --issuer https://token.actions.githubusercontent.com --audience https://qt.example.com \
+  --subject 'repo:owner/repo:ref:refs/heads/main' --principal github-ci
+qt ci policy ls
+qt ci policy rm cp_...          # also revokes the tokens exchanged under it
+```
+
+- `--subject` is a glob over the token's `sub` claim (`*` matches anything);
+  `--claim name=glob` adds more (e.g. GitLab's `ref_protected=true`). The
+  scope is `read` or `write` (the default), never admin.
+- **Issuers:** `https://gitlab.com` and GitHub Actions are always allowed. A
+  self-hosted GitLab must be allowed by whoever runs the server:
+  `qt serve --ci-issuer https://gitlab.example.com` (repeatable; env
+  `QT_CI_ISSUERS`, comma-separated). The server fetches only the keys of
+  issuers that are both allowed and named by a policy.
+- **In the job,** `qt` exchanges by itself when `QT_URL` is set and
+  `QT_TOKEN` isn't: it uses `QT_ID_TOKEN` (GitLab), or asks GitHub's runner
+  for a token with the server's URL as audience (`QT_AUDIENCE` overrides it).
+  If one token matches policies in several workspaces, set `QT_WORKSPACE`.
+  A refused exchange fails with what didn't match (issuer, audience, subject,
+  a claim, expiry). `QT_TOKEN`, when set, still wins.
+- CI tokens can't mint tokens or sign in a browser, and aren't listed by
+  `GET /v1/tokens`. Removing the principal (`qt member rm gitlab-ci`) removes its
+  policies and revokes its tokens.
+- The server serves its own `qt` binary at `GET /v1/cli`, so CI installs a
+  client matching the server's version. Only the server's platform is
+  available, usually linux/amd64.
+
+**GitLab:** this repo's CI/CD component, `templates/qt.yml`, installs qt and
+runs a command (`qt done --merged` by default) in `.post` on pushes to the
+default branch:
+
+```yaml
+include:
+  - component: $CI_SERVER_FQDN/<group>/quick-ticket/qt@<ref>
+    inputs:
+      url: https://qt.example.com       # also the job token's audience
+      # command: qt advance --merged --to merging
+```
+
+**GitHub Actions:** the `actions/setup-qt` action installs qt and sets
+`QT_URL`, and later steps run `qt`:
+
+```yaml
+on:
+  push:
+    branches: [main]
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  ticket-done:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - uses: <owner>/quick-ticket/actions/setup-qt@<ref>
+        with:
+          url: https://qt.example.com
+      - run: qt done --merged
+```
+
+Without a policy, the same jobs work with a masked `QT_TOKEN` CI variable: a
+service token an admin mints (`POST /v1/tokens` with a `principal`, or
+`qt admin token add` on the server).
+
 ## Load & correctness
 
 ```sh

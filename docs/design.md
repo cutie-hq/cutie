@@ -2205,6 +2205,60 @@ table, change a constraint or backfill, and had no version guard.
   `identities.email` unique per workspace (a table rebuild, now possible as
   a migration).
 
+### Merge completes the ticket (T-102)
+
+"Done" used to mean "merge request opened": the commander completed a ticket
+at close-out, so its dependents unblocked before its code was on the default
+branch, and the commander stacked them on unmerged branches as a workaround.
+Now a merge completes the ticket.
+
+- **Inbound triggers live in the team's CI, not the server.** The rejected plan
+  was inbound GitLab/GitHub webhooks with a mapping of merge request events to
+  statuses (`on_merged: <status>`): a "when X happens, do Y" rule stored in the
+  server, which the "facts out, no rules in" non-goal excludes (T-101). The
+  same outcome needs no server code: the team's post-merge CI job calls the
+  API, so the rule is a line of their CI config, and the server only ever sees
+  an ordinary `complete` or `advance`.
+- **`qt done --merged[=rev]` / `qt advance --merged`** (default `HEAD`) take the
+  ticket from the commit's subject only: the merged branch of a GitLab (`Merge
+  branch 't-12-x' into 'main'`) or GitHub (`Merge pull request #3 from
+  owner/t-12-x`) merge commit, matched as `qt` matches a branch name (the last
+  `/` segment), else the ids inside parentheses in a squash or fast-forward
+  subject (`… (T-12)`, `(T-1, T-2)`). Never the body: squash bodies mention
+  other tickets ("filed T-140"). Parentheses only, so `fix UTF-8 decoding`
+  names no ticket, and a malformed id (a prefix over 10 characters, number 0,
+  as in branch `documentation-1`) isn't one either. Several ids: each is moved.
+- **A merge never fails the pipeline over a ticket.** No ticket in the commit,
+  or an id the board doesn't have (`not_found`), is a note on stderr and exit
+  0; other errors (auth, a conflict) fail once every id has been tried. A rerun
+  is the engine's existing no-op (moving to the current status), which is why
+  `advance --merged` requires `--to`: "the next status" would move a retried
+  ticket twice.
+- **Explicit only.** `--merged` is never a fallback for a missing id: `qt done`
+  on `main` after a pull must not complete whatever merged last. With an id
+  argument it is a usage error, which also catches `--merged HEAD~1` (a
+  separate word parses as an id) and points at `--merged=<rev>`.
+- **Leases:** `complete` releases any lease, so a merge completes a ticket a
+  worker still holds. Accepted: the merge ends the work. Usually there is none:
+  the commander's close-out released its own.
+- **Complete on merge, no new status.** With the commander's *Complete on
+  merge* team rule on (off by default; on for this repo), close-out comments,
+  releases its lease and leaves the ticket in the status of its last stage
+  (review, or QA on a board with a QA status) instead of completing it, and
+  the post-merge job completes it. A dependent is then ready only once its
+  dependency has merged, so it always bases on the default branch. An
+  awaiting-merge status (`merging`) was the first plan and was dropped at
+  close-out: it needs a board change on every team that wants the behaviour.
+  The cost is accepted: the ticket sits unleased in its stage's queue until
+  merge, where that stage's worker could claim it; a commander restarting
+  reads an unleased ticket in a stage status with a close-out comment and no
+  worktree as waiting for its merge, not as a lapsed lease. With the rule off,
+  close-out completes as before.
+- **Auth** is the existing `QT_URL` + `QT_TOKEN` (a masked CI variable).
+  Token-less CI auth is T-133, whose OIDC GitLab component is this repo's
+  post-merge path: a project-wide `QT_URL`/`QT_TOKEN` would also reach the
+  test jobs, so the repo runs no stored-token `ticket-done` job.
+
 ### Deploy hand-off (writer lock)
 
 A deploy should be invisible to connected agents. This is not the multi-node

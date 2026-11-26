@@ -133,6 +133,7 @@ qt done AUTH-1           # → "AUTH-1 → done (v2)" then "unblocked: AUTH-2"
 qt claim AUTH-2          # ...work it, then:
 qt advance AUTH-2 --to in_review   # hand off to a named stage (default: the next one)
 qt advance AUTH-2 --to in_progress --hold   # move it and keep your lease (you must hold it)
+qt done --merged         # post-merge CI: the ticket(s) HEAD's merge commit names (see Complete tickets on merge)
 qt comment AUTH-2 "found it"   # short for qt comment add; qt comment rm AUTH-2 N deletes one (yours, or any as admin)
 qt rm AUTH-9             # admin: permanently delete a ticket (prompts; prefer cancelling)
 qt plan AUTH-1 ; qt ls --ready ; qt watch
@@ -257,6 +258,62 @@ connect again; so does revoking the token you signed in with. There are no
 refresh tokens. qt must be reachable over https from where the client runs
 (Anthropic's servers, for claude.ai). Command-launched clients are simpler
 with `qt mcp setup`.
+
+### Complete tickets on merge (CI)
+
+Run `qt done --merged` in a job on your default branch, after merges, and a
+ticket reaches done when its code lands rather than when its merge request
+opens, so dependents unblock only once the code they need is merged. The rule
+lives in your CI config: the server has no inbound webhooks.
+
+`--merged[=rev]` (default `HEAD`) reads the commit's subject line:
+
+1. A merge commit names the merged branch: GitLab `Merge branch 't-12-x' into
+   'main'`, GitHub `Merge pull request #3 from owner/t-12-x` → T-12 (the same
+   branch naming as everywhere else in `qt`).
+2. Otherwise (squash or fast-forward), the ticket ids in parentheses in the
+   subject: `fix(cli): strip the path (T-12)`, `(T-12, T-13)`. The body is
+   never read, since squash bodies mention other tickets.
+
+No ticket in the commit, or an id the board doesn't have, is a note and exit
+0: a merge never fails the pipeline over it. A rerun is a no-op. `qt advance
+--merged --to <status>` moves the ticket to a named status instead (`--to` is
+required, so a retried job doesn't advance it twice). It is
+always explicit, never a fallback: `qt done` with no id on `main` doesn't
+guess. Name an earlier commit as `--merged=HEAD~1` (with `=`; a separate word
+is read as a ticket id and refused).
+
+The job authenticates with `QT_URL` and `QT_TOKEN` (a `write` token, kept as
+a masked CI secret), and needs `qt` on its `PATH` (build it as in *Build &
+test*):
+
+```yaml
+# .gitlab-ci.yml
+ticket-done:
+  stage: .post
+  rules: [{ if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH }]
+  script: qt done --merged
+```
+
+```yaml
+# .github/workflows/ticket-done.yml
+on:
+  push:
+    branches: [main]
+jobs:
+  ticket-done:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: qt done --merged
+        env:
+          QT_URL: ${{ vars.QT_URL }}
+          QT_TOKEN: ${{ secrets.QT_TOKEN }}
+```
+
+The `qt-commander` skill pairs with this: turn on its *Complete on merge* team
+rule and close-out leaves each ticket in the status of its last stage,
+unleased, instead of completing it, for this job to complete on merge.
 
 ### Agent skills
 

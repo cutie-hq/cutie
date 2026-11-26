@@ -2204,6 +2204,66 @@ approval runs under any browser session. Code: `internal/api/oauth.go`,
   and is disconnected by revoking its token, its parent sign-in token, or
   (on an OIDC server) the person.
 
+### CI federation: job OIDC tokens for short-lived qt tokens (T-133)
+
+CI jobs authenticate with the OIDC token their CI provider gives each job
+(GitLab `id_tokens:`, GitHub Actions `id-token: write`), not with a stored
+`QT_TOKEN` that a person minted, rotates by hand and loses when they are
+removed. This is auth config, not a workflow rule: a policy says who gets
+which workspace scope, never what happens when. Code:
+`internal/control/ci.go`, `internal/api/ci.go`, `cmd/qt/ci.go`,
+`templates/qt.yml`, `actions/setup-qt/action.yml`.
+
+- **Trust policies** (`/v1/ci/policies`, admin; `qt ci policy`): issuer,
+  audience, a `subject` glob over `sub` (`*` matches any run of characters;
+  an all-`*` pattern is refused), optional `claims` globs over string claims,
+  scope read or write (never admin), and a `principal`. Stored in the control
+  DB (`ci_policies`, migration 0003).
+- **Who the job acts as:** the policy's principal, a non-person member that
+  joins when the policy is created (as minting a service token does) and is
+  the actor on its events, so `exclude_actors` can name it. Reserved names
+  are refused (`ValidPrincipal`). Acting as the admin who created the policy
+  was rejected: a pipeline isn't that person, and removing them would
+  silently break CI. Removing the principal deletes its policies and revokes
+  its tokens (credentials first, as for any member).
+- **Exchange** (`POST /v1/auth/ci/token {jwt, workspace?}`, public): read
+  `iss` unverified; refuse unless the operator allows it; load the policies
+  naming it; only then discover the issuer and verify signature and expiry
+  with go-oidc (audience is checked against each policy). The token matches
+  when audience, subject and claims all do; the highest scope wins, then the
+  oldest policy. A JWT names no workspace, so matches in several workspaces
+  need `workspace` (`QT_WORKSPACE`). A miss is 401 with a hint naming the
+  furthest check that failed, in the token's own terms (its issuer, audience,
+  subject, the claim's name), never a policy's contents.
+- **Tokens:** `kind='ci'`, a fixed 15 minutes (`expires_at`; the auth cache
+  never holds one past it), not refreshable, revoked with their policy
+  (`tokens.policy`). They can't mint tokens or open browser sessions, either
+  of which would turn a job's identity into a lasting credential. They are
+  left out of token listings (one per job, unowned, gone within minutes),
+  and expired rows are pruned on each exchange.
+- **SSRF:** the issuer allowlist belongs to the operator:
+  `https://gitlab.com` and `https://token.actions.githubusercontent.com` are
+  built in, and `qt serve --ci-issuer` (env `QT_CI_ISSUERS`) adds self-hosted
+  ones. A workspace admin can't make the server fetch arbitrary URLs, and an
+  unauthenticated caller can only cause fetches for issuers a policy already
+  names. One provider is discovered per issuer, lazily, and a failure isn't
+  cached. go-oidc's key set caches the JWKS and refetches on an unknown key
+  id, which covers rotation.
+- **CLI:** with `QT_URL` set and no `QT_TOKEN`, `qt` exchanges `QT_ID_TOKEN`
+  (GitLab), or fetches GitHub's token from `ACTIONS_ID_TOKEN_REQUEST_URL`
+  with audience `QT_AUDIENCE` or the server's origin. It exchanges once per
+  invocation; CI isn't the agent hot path, and caching a token on disk would
+  bring back a stored secret.
+- **Install:** nothing published a `qt` binary (releases ship a distroless
+  image with no shell), so the server serves its own at `GET /v1/cli`
+  (public; `os`/`arch` must be the server's). The CLI always matches the
+  server's version, and no release-asset hosting or hostnames are needed. Only
+  the server's own platform is available. The GitHub Action
+  (`actions/setup-qt`) and the GitLab component (`templates/qt.yml`, run
+  in `.post` on pushes to the default branch) live in this repo and download
+  from `$QT_URL`. This repo includes the component, inert until the
+  `QT_SERVER_URL` CI variable is set.
+
 ### Control DB migrations (T-124)
 
 `system.db` has numbered migrations like the workspace DBs, in

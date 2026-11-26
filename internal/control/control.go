@@ -56,6 +56,7 @@ type cached struct {
 	actor model.Actor
 	ok    bool
 	at    time.Time
+	exp   time.Time // the credential's own expiry; zero for none
 }
 
 const authCacheTTL = 30 * time.Second
@@ -241,6 +242,13 @@ func (c *Control) MintToken(workspaceID, principal string, scope model.Scope, ow
 	if err != nil {
 		return "", nil, err
 	}
+	if parent != "" {
+		if ci, err := c.isCIToken(parent); err != nil {
+			return "", nil, err
+		} else if ci {
+			return "", nil, errCIToken
+		}
+	}
 	return insertToken(c.db, workspaceID, principal, scope, owner, name, parent, "")
 }
 
@@ -329,7 +337,9 @@ func (c *Control) TokensOwnedBy(workspaceID, owner string) ([]TokenInfo, error) 
 }
 
 func (c *Control) tokens(where string, args ...any) ([]TokenInfo, error) {
-	rows, err := c.db.Query(`SELECT hash, principal, scope, created_at, revoked_at, coalesce(owner, ''), coalesce(name, ''), coalesce(kind, ''), coalesce(last_used_at, 0) FROM tokens `+where+` ORDER BY created_at`, args...)
+	// CI tokens are left out: one per job, unowned, and they lapse on their
+	// own within minutes (deleting their policy revokes them).
+	rows, err := c.db.Query(`SELECT hash, principal, scope, created_at, revoked_at, coalesce(owner, ''), coalesce(name, ''), coalesce(kind, ''), coalesce(last_used_at, 0) FROM tokens `+where+` AND coalesce(kind, '') <> 'ci' ORDER BY created_at`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -418,39 +428,51 @@ func (c *Control) Authenticate(raw string) (model.Actor, error) {
 	if !strings.HasPrefix(raw, TokenPrefix) {
 		return model.Actor{}, unauth
 	}
-	return c.cachedAuth(hashToken(raw), unauth, func(h string) (model.Actor, error) {
+	return c.cachedAuth(hashToken(raw), unauth, func(h string) (model.Actor, time.Time, error) {
 		var a model.Actor
 		var kind string
-		var used int64
-		err := c.db.QueryRow(`SELECT workspace_id, principal, scope, coalesce(kind, ''), coalesce(last_used_at, 0) FROM tokens WHERE hash = ? AND revoked_at IS NULL`, h).
-			Scan(&a.Workspace, &a.Name, &a.Scope, &kind, &used)
-		if err != nil || !idleLapses(kind) {
-			return a, err
+		var used, expires int64
+		err := c.db.QueryRow(`SELECT workspace_id, principal, scope, coalesce(kind, ''), coalesce(last_used_at, 0), coalesce(expires_at, 0) FROM tokens WHERE hash = ? AND revoked_at IS NULL`, h).
+			Scan(&a.Workspace, &a.Name, &a.Scope, &kind, &used, &expires)
+		if err != nil {
+			return a, time.Time{}, err
+		}
+		if expires != 0 {
+			// A CI token: dead at expires_at, and cached no longer than that.
+			exp := time.Unix(0, expires)
+			if !time.Now().Before(exp) {
+				return model.Actor{}, time.Time{}, sql.ErrNoRows
+			}
+			return a, exp, nil
+		}
+		if !idleLapses(kind) {
+			return a, time.Time{}, nil
 		}
 		// A device or OAuth token lapses after DeviceIdleTTL unused; each use (at
 		// most one write per lastSeenEvery) pushes that back.
 		now := time.Now()
 		idle := now.Sub(time.Unix(0, used))
 		if idle > DeviceIdleTTL {
-			return model.Actor{}, sql.ErrNoRows
+			return model.Actor{}, time.Time{}, sql.ErrNoRows
 		}
 		if idle > lastSeenEvery {
 			if _, err := c.db.Exec(`UPDATE tokens SET last_used_at = ? WHERE hash = ?`, now.UnixNano(), h); err != nil {
-				return a, err
+				return a, time.Time{}, err
 			}
 		}
-		return a, nil
+		return a, time.Time{}, nil
 	})
 }
 
 // cachedAuth answers from the auth cache, or runs lookup (which returns
-// sql.ErrNoRows for "no such credential") and caches the answer, either
-// way, for authCacheTTL. Token and session hashes share the cache: they
+// sql.ErrNoRows for "no such credential", and the credential's expiry or
+// zero) and caches the answer, either way, for authCacheTTL, never past
+// that expiry. Token and session hashes share the cache: they
 // are hashes of differently prefixed secrets, so they cannot collide.
-func (c *Control) cachedAuth(h string, unauth error, lookup func(h string) (model.Actor, error)) (model.Actor, error) {
+func (c *Control) cachedAuth(h string, unauth error, lookup func(h string) (model.Actor, time.Time, error)) (model.Actor, error) {
 	now := time.Now()
 	c.mu.Lock()
-	if e, ok := c.cache[h]; ok && now.Sub(e.at) < authCacheTTL {
+	if e, ok := c.cache[h]; ok && now.Sub(e.at) < authCacheTTL && (e.exp.IsZero() || now.Before(e.exp)) {
 		c.mu.Unlock()
 		if !e.ok {
 			return model.Actor{}, unauth
@@ -459,7 +481,7 @@ func (c *Control) cachedAuth(h string, unauth error, lookup func(h string) (mode
 	}
 	c.mu.Unlock()
 
-	a, err := lookup(h)
+	a, exp, err := lookup(h)
 	ok := err == nil
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return model.Actor{}, err
@@ -468,7 +490,7 @@ func (c *Control) cachedAuth(h string, unauth error, lookup func(h string) (mode
 	if len(c.cache) > 100_000 {
 		c.cache = map[string]cached{}
 	}
-	c.cache[h] = cached{actor: a, ok: ok, at: now}
+	c.cache[h] = cached{actor: a, ok: ok, at: now, exp: exp}
 	c.mu.Unlock()
 	if !ok {
 		return model.Actor{}, unauth

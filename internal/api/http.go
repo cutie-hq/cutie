@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/brendanstennett/quick-ticket/internal/control"
@@ -59,8 +60,13 @@ type Server struct {
 	Version string
 	// OIDC, when set, turns on sign-in through an OpenID Connect provider.
 	OIDC *OIDCConfig
+	// CIIssuers are self-hosted CI issuers (e.g. a GitLab instance) that
+	// trust policies may name, besides DefaultCIIssuers (T-133).
+	CIIssuers []string
 
-	oidc *oidcAuth
+	oidc   *oidcAuth
+	ci     *ciIssuers
+	ciOnce sync.Once
 }
 
 // Handler returns the public API handler.

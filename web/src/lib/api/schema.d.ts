@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/v1/auth/ci/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Exchange a CI job's OIDC token for a qt token
+         * @description Verifies the JWT against its issuer's keys, expiry and audience, and matches it against the trust policies. The token lasts 15 minutes and can't be refreshed, mint tokens or sign in a browser. A mismatch is 401 with a hint naming what didn't match. `qt` does this itself in CI when QT_URL is set and QT_TOKEN isn't.
+         */
+        post: operations["exchangeCIToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/device": {
         parameters: {
             query?: never;
@@ -174,6 +194,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ci/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the CI trust policies
+         * @description Requires `admin` scope.
+         */
+        get: operations["listCIPolicies"];
+        put?: never;
+        /**
+         * Trust a CI provider's job tokens
+         * @description A CI job whose OIDC token comes from `issuer` with `audience`, a `sub` matching `subject` and matching `claims` exchanges it (`POST /v1/auth/ci/token`) for a short-lived token acting as `principal`, which joins the workspace as a member. Scope is read or write, never admin. The issuer must be allowed by the server's operator: https://gitlab.com and https://token.actions.githubusercontent.com always are; `qt serve --ci-issuer` adds self-hosted ones.
+         *
+         *     Requires `admin` scope.
+         */
+        post: operations["createCIPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ci/policies/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a CI trust policy
+         * @description Also revokes the live tokens exchanged under it. Removing the policy's principal as a member removes its policies too.
+         *
+         *     Requires `admin` scope.
+         */
+        delete: operations["deleteCIPolicy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/claim": {
         parameters: {
             query?: never;
@@ -190,6 +258,26 @@ export interface paths {
          *     Requires `write` scope.
          */
         post: operations["claim"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/cli": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download the qt binary this server runs
+         * @description For CI setup (the GitHub Action, the GitLab component): a client that matches the server. Only the server's own platform is available.
+         */
+        get: operations["downloadCLI"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1252,12 +1340,63 @@ export interface components {
             updated_at: string;
             lease?: components["schemas"]["BoardLease"];
         };
+        CIPolicy: {
+            id: string;
+            issuer: string;
+            audience: string;
+            /** @description glob over the token's sub claim; * matches any run of characters */
+            subject: string;
+            claims?: {
+                [key: string]: string;
+            };
+            /** @enum {string} */
+            scope: "read" | "write";
+            /** @description who the CI job acts as */
+            principal: string;
+            created_by?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
         Changes: {
             events: components["schemas"]["Event"][];
             cursor: number;
             /** Format: date-time */
             cursor_ts?: string;
             more?: boolean;
+        };
+        CiPoliciesResponse: {
+            policies: components["schemas"]["CIPolicy"][];
+        };
+        CiPolicyRequest: {
+            /** @description the CI provider's OIDC issuer, e.g. https://gitlab.com or https://token.actions.githubusercontent.com; self-hosted ones must be allowed by the server's operator (qt serve --ci-issuer) */
+            issuer: string;
+            /** @description the aud the job's token must carry; use this server's URL */
+            audience: string;
+            /** @description glob over the token's sub claim (* matches any run of characters), e.g. project_path:group/repo:ref_type:branch:ref:main or repo:owner/repo:ref:refs/heads/main */
+            subject: string;
+            /** @description further string claims the token must match, each a glob */
+            claims?: {
+                [key: string]: string;
+            };
+            /** @enum {string} */
+            scope: "read" | "write";
+            /** @description who the CI job acts as (a non-person principal such as gitlab-ci): 1-64 of a-z 0-9 - _ ., not me, - or system */
+            principal: string;
+        };
+        CiTokenRequest: {
+            /** @description the CI job's OIDC token (GitLab id_tokens, GitHub Actions' ID token) */
+            jwt: string;
+            /** @description workspace name or id; needed only when the token matches policies in several workspaces */
+            workspace?: string;
+        };
+        CiTokenResponse: {
+            /** @description a qt token for this job; it can't be refreshed, mint tokens or sign in a browser */
+            token: string;
+            principal: string;
+            /** @enum {string} */
+            scope: "read" | "write";
+            /** Format: date-time */
+            expires_at: string;
         };
         ClaimIDsRequest: {
             /** @description the tickets to lease, all or none (at most 100) */
@@ -1793,6 +1932,31 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    exchangeCIToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CiTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CiTokenResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     startDeviceSignIn: {
         parameters: {
             query?: never;
@@ -2003,6 +2167,74 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listCIPolicies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CiPoliciesResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createCIPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CiPolicyRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CIPolicy"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteCIPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project) */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     claim: {
         parameters: {
             query?: never;
@@ -2028,6 +2260,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClaimResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    downloadCLI: {
+        parameters: {
+            query?: {
+                /** @description the platform the binary must run on (GOOS, e.g. linux); refused when it isn't the server's */
+                os?: string;
+                /** @description GOARCH, e.g. amd64; refused when it isn't the server's */
+                arch?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file's bytes, with its stored Content-Type */
+            200: {
+                headers: {
+                    /** @description attachment; filename=... */
+                    "Content-Disposition"?: string;
+                    /** @description the file's sha256 */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
                 };
             };
             default: components["responses"]["Error"];

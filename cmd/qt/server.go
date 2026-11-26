@@ -92,6 +92,17 @@ func envOr(k, def string) string {
 	return def
 }
 
+// splitList splits a comma-separated env value, dropping empty items.
+func splitList(v string) []string {
+	var out []string
+	for _, e := range strings.Split(v, ",") {
+		if e = strings.TrimSpace(e); e != "" {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
 // createControl opens the control database, creating the data directory
 // if needed (serve and admin workspace add bootstrap a new install).
 func createControl(dataDir string) (*control.Control, error) {
@@ -160,6 +171,7 @@ func serveCmd(dataDir *string) *cobra.Command {
 	var enablePprof, noUI, create, s3PathStyle bool
 	var blobBucket string
 	var oidcIssuer, oidcClientID, oidcName string
+	var ciIssuers []string
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the API server",
@@ -301,7 +313,12 @@ func serveCmd(dataDir *string) *cobra.Command {
 			log.Info("blob store", blobAttrs...)
 			svc.Reg, svc.Blobs = r, blobs
 			mcp.Version = version
-			srv := &api.Server{Svc: svc, Log: log, Metrics: m, MCP: mcp.Handler(svc, log), Version: version, OIDC: oidcCfg}
+			for _, iss := range ciIssuers {
+				if u, err := url.Parse(iss); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+					return fmt.Errorf("--ci-issuer %q is not an http(s) URL", iss)
+				}
+			}
+			srv := &api.Server{Svc: svc, Log: log, Metrics: m, MCP: mcp.Handler(svc, log), Version: version, OIDC: oidcCfg, CIIssuers: ciIssuers}
 			if oidcCfg != nil {
 				log.Info("oidc sign-in", "issuer", oidcCfg.Issuer, "client_id", oidcCfg.ClientID)
 			}
@@ -341,6 +358,8 @@ func serveCmd(dataDir *string) *cobra.Command {
 	cmd.Flags().BoolVar(&s3PathStyle, "s3-path-style", os.Getenv("QT_S3_PATH_STYLE") == "1", "address the blob bucket path-style (<endpoint>/<bucket>), as most S3-compatible servers need (env QT_S3_PATH_STYLE=1)")
 	cmd.Flags().StringVar(&oidcIssuer, "oidc-issuer", envOr("QT_OIDC_ISSUER", ""), "OpenID Connect issuer URL for web sign-in; needs --oidc-client-id and env QT_OIDC_CLIENT_SECRET (env QT_OIDC_ISSUER)")
 	cmd.Flags().StringVar(&oidcClientID, "oidc-client-id", envOr("QT_OIDC_CLIENT_ID", ""), "OpenID Connect client id (env QT_OIDC_CLIENT_ID)")
+	cmd.Flags().StringSliceVar(&ciIssuers, "ci-issuer", splitList(os.Getenv("QT_CI_ISSUERS")),
+		"a self-hosted CI provider's OIDC issuer that CI trust policies may name, e.g. https://gitlab.example.com; repeatable (env QT_CI_ISSUERS, comma-separated). https://gitlab.com and GitHub Actions are always allowed")
 	cmd.Flags().StringVar(&oidcName, "oidc-name", envOr("QT_OIDC_NAME", ""), "the provider's name on the sign-in button, e.g. GitLab (env QT_OIDC_NAME)")
 	cmd.Flags().StringVar(&syncMode, "sync", envOr("QT_SYNC", "full"), "durability: full (fsync per commit; survives power loss) or normal (survives process crash only)")
 	// The local daemon: qt starts it itself (see local.go).

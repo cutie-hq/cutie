@@ -47,7 +47,8 @@ var errNoBoard = errors.New("no quick-ticket board here: run qt init to create o
 
 // resolveTarget finds the board, first match wins:
 //  1. --global: the global login (QT_URL / QT_TOKEN override its fields);
-//  2. QT_URL / QT_TOKEN (a server) or QT_DB (a local board);
+//  2. QT_URL / QT_TOKEN (a server) or QT_DB (a local board); in a CI job,
+//     QT_URL with no QT_TOKEN exchanges the job's OIDC token (ciIdentity);
 //  3. a .qt/db found from the working directory (findLocalDB): a local file
 //     wins over the login;
 //  4. the repo's project mapping plus the global login;
@@ -138,6 +139,18 @@ func hostedTarget(g *globalConfig, via string) (*target, error) {
 	}
 	if envTok != "" {
 		t.token = envTok
+	} else if envURL != "" {
+		// A CI job with no stored secret: exchange its OIDC token.
+		jwt, from, err := ciIdentity(envURL)
+		if err != nil {
+			return nil, err
+		}
+		if jwt != "" {
+			if t.token, err = exchangeCIToken(envURL, jwt); err != nil {
+				return nil, err
+			}
+			t.via += " + CI identity (" + from + ")"
+		}
 	}
 	if t.url == "" || t.token == "" {
 		return nil, errNotLoggedIn

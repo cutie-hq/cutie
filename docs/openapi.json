@@ -33,7 +33,7 @@
     },
     {
       "name": "access",
-      "description": "People invited to sign in, and browser sessions (admin)"
+      "description": "People invited to sign in, browser sessions and CI trust policies (admin)"
     },
     {
       "name": "tokens",
@@ -49,6 +49,42 @@
     }
   ],
   "paths": {
+    "/v1/auth/ci/token": {
+      "post": {
+        "operationId": "exchangeCIToken",
+        "summary": "Exchange a CI job's OIDC token for a qt token",
+        "description": "Verifies the JWT against its issuer's keys, expiry and audience, and matches it against the trust policies. The token lasts 15 minutes and can't be refreshed, mint tokens or sign in a browser. A mismatch is 401 with a hint naming what didn't match. `qt` does this itself in CI when QT_URL is set and QT_TOKEN isn't.",
+        "tags": [
+          "session"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CiTokenRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CiTokenResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": []
+      }
+    },
     "/v1/auth/device": {
       "post": {
         "operationId": "startDeviceSignIn",
@@ -407,6 +443,96 @@
         "x-required-scope": "read"
       }
     },
+    "/v1/ci/policies": {
+      "get": {
+        "operationId": "listCIPolicies",
+        "summary": "List the CI trust policies",
+        "description": "Requires `admin` scope.",
+        "tags": [
+          "access"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CiPoliciesResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "admin"
+      },
+      "post": {
+        "operationId": "createCIPolicy",
+        "summary": "Trust a CI provider's job tokens",
+        "description": "A CI job whose OIDC token comes from `issuer` with `audience`, a `sub` matching `subject` and matching `claims` exchanges it (`POST /v1/auth/ci/token`) for a short-lived token acting as `principal`, which joins the workspace as a member. Scope is read or write, never admin. The issuer must be allowed by the server's operator: https://gitlab.com and https://token.actions.githubusercontent.com always are; `qt serve --ci-issuer` adds self-hosted ones.\n\nRequires `admin` scope.",
+        "tags": [
+          "access"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CiPolicyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CIPolicy"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "admin"
+      }
+    },
+    "/v1/ci/policies/{id}": {
+      "delete": {
+        "operationId": "deleteCIPolicy",
+        "summary": "Remove a CI trust policy",
+        "description": "Also revokes the live tokens exchanged under it. Removing the policy's principal as a member removes its policies too.\n\nRequires `admin` scope.",
+        "tags": [
+          "access"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "admin"
+      }
+    },
     "/v1/claim": {
       "post": {
         "operationId": "claim",
@@ -457,6 +583,65 @@
           }
         },
         "x-required-scope": "write"
+      }
+    },
+    "/v1/cli": {
+      "get": {
+        "operationId": "downloadCLI",
+        "summary": "Download the qt binary this server runs",
+        "description": "For CI setup (the GitHub Action, the GitLab component): a client that matches the server. Only the server's own platform is available.",
+        "tags": [
+          "session"
+        ],
+        "parameters": [
+          {
+            "name": "os",
+            "in": "query",
+            "description": "the platform the binary must run on (GOOS, e.g. linux); refused when it isn't the server's",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "arch",
+            "in": "query",
+            "description": "GOARCH, e.g. amd64; refused when it isn't the server's",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file's bytes, with its stored Content-Type",
+            "headers": {
+              "Content-Disposition": {
+                "description": "attachment; filename=...",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "the file's sha256",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": []
       }
     },
     "/v1/identities": {
@@ -3453,6 +3638,58 @@
         ],
         "additionalProperties": false
       },
+      "CIPolicy": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "audience": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string",
+            "description": "glob over the token's sub claim; * matches any run of characters"
+          },
+          "claims": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write"
+            ]
+          },
+          "principal": {
+            "type": "string",
+            "description": "who the CI job acts as"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "issuer",
+          "audience",
+          "subject",
+          "scope",
+          "principal",
+          "created_at"
+        ],
+        "additionalProperties": false
+      },
       "Changes": {
         "type": "object",
         "properties": {
@@ -3477,6 +3714,111 @@
         "required": [
           "events",
           "cursor"
+        ],
+        "additionalProperties": false
+      },
+      "CiPoliciesResponse": {
+        "type": "object",
+        "properties": {
+          "policies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CIPolicy"
+            }
+          }
+        },
+        "required": [
+          "policies"
+        ],
+        "additionalProperties": false
+      },
+      "CiPolicyRequest": {
+        "type": "object",
+        "properties": {
+          "issuer": {
+            "type": "string",
+            "description": "the CI provider's OIDC issuer, e.g. https://gitlab.com or https://token.actions.githubusercontent.com; self-hosted ones must be allowed by the server's operator (qt serve --ci-issuer)"
+          },
+          "audience": {
+            "type": "string",
+            "description": "the aud the job's token must carry; use this server's URL"
+          },
+          "subject": {
+            "type": "string",
+            "description": "glob over the token's sub claim (* matches any run of characters), e.g. project_path:group/repo:ref_type:branch:ref:main or repo:owner/repo:ref:refs/heads/main"
+          },
+          "claims": {
+            "type": "object",
+            "description": "further string claims the token must match, each a glob",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write"
+            ]
+          },
+          "principal": {
+            "type": "string",
+            "description": "who the CI job acts as (a non-person principal such as gitlab-ci): 1-64 of a-z 0-9 - _ ., not me, - or system"
+          }
+        },
+        "required": [
+          "issuer",
+          "audience",
+          "subject",
+          "scope",
+          "principal"
+        ],
+        "additionalProperties": false
+      },
+      "CiTokenRequest": {
+        "type": "object",
+        "properties": {
+          "jwt": {
+            "type": "string",
+            "description": "the CI job's OIDC token (GitLab id_tokens, GitHub Actions' ID token)"
+          },
+          "workspace": {
+            "type": "string",
+            "description": "workspace name or id; needed only when the token matches policies in several workspaces"
+          }
+        },
+        "required": [
+          "jwt"
+        ],
+        "additionalProperties": false
+      },
+      "CiTokenResponse": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "a qt token for this job; it can't be refreshed, mint tokens or sign in a browser"
+          },
+          "principal": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write"
+            ]
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "token",
+          "principal",
+          "scope",
+          "expires_at"
         ],
         "additionalProperties": false
       },

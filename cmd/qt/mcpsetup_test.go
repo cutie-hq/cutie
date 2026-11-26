@@ -2,13 +2,17 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/brendanstennett/quick-ticket/internal/client"
 	"github.com/brendanstennett/quick-ticket/internal/control"
 	"github.com/brendanstennett/quick-ticket/internal/mcpsetup/mcpsetuptest"
 )
@@ -204,7 +208,8 @@ func TestMCPSetupLoginFails(t *testing.T) {
 }
 
 // On a fresh machine setup takes one device approval, saves the login, and
-// then registers the server.
+// then registers the server; a URL pasted from the browser, with its path,
+// names the server (T-125), and the entry reaches it.
 func TestMCPSetupDeviceLogin(t *testing.T) {
 	srvURL, tok := hostedEnv(t, withOIDC)
 	_, repo, log := setupEnv(t)
@@ -222,7 +227,7 @@ func TestMCPSetupDeviceLogin(t *testing.T) {
 	cmd.SetIn(strings.NewReader(""))
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stderr)
-	cmd.SetArgs([]string{"mcp", "setup", "claude", "--url", srvURL})
+	cmd.SetArgs([]string{"mcp", "setup", "claude", "--url", srvURL + "/board"})
 	cmd.SilenceErrors, cmd.SilenceUsage = true, true
 	done := make(chan error, 1)
 	go func() { done <- cmd.Execute() }()
@@ -243,5 +248,294 @@ func TestMCPSetupDeviceLogin(t *testing.T) {
 	}
 	if calls := readLog(t, log); !sameCalls(calls, "claude ["+repo+"] mcp add-json --scope user quick-ticket\njson "+claudeWant()+"\n") {
 		t.Errorf("calls:\n%s", readLog(t, log))
+	}
+	e := &matrixEnv{t: t, repo: repo, srvURL: srvURL, tok: tok}
+	if id, _ := createVia(t, t.TempDir(), claudeEntry(t, log, "user"), "device", "T"); !e.onServer(id, "device") {
+		t.Errorf("%s isn't on the server", id)
+	}
+}
+
+// matrixEnv is one TestMCPSetupMatrix row's world: fake clients in a
+// sandbox, a repo with no board (repo) and a real server.
+type matrixEnv struct {
+	t                    *testing.T
+	home, repo, log, dir string // dir: where setup runs (default repo)
+	srvURL, tok          string
+}
+
+// signIn saves a working login to the row's server.
+func (e *matrixEnv) signIn() {
+	e.t.Helper()
+	if out, _, err := run(newRoot(), e.tok, "auth", "login", "--url", e.srvURL, "--token-stdin"); err != nil {
+		e.t.Fatalf("login: %v\n%s", err, out)
+	}
+}
+
+// initBoard runs qt init in the row's repo.
+func (e *matrixEnv) initBoard() {
+	e.t.Helper()
+	qtIn(e.t, e.repo, nil, "", "init", "--yes").ok(e.t, "init")
+	db := boardDB(e.repo)
+	e.t.Cleanup(func() { stopDaemon(db) })
+}
+
+// setup runs qt mcp setup in dir and fails the test if it fails.
+func (e *matrixEnv) setup(dir string, args ...string) string {
+	e.t.Helper()
+	e.t.Chdir(dir)
+	out, stderr, err := run(newRoot(), "", append([]string{"mcp", "setup"}, args...)...)
+	if err != nil {
+		e.t.Fatalf("setup %v in %s: %v\n%s%s", args, dir, err, out, stderr)
+	}
+	return out
+}
+
+// claudeEntry is the args of the last Claude Code entry setup added at
+// scope, whose command must be this qt.
+func claudeEntry(t *testing.T, log, scope string) []string {
+	t.Helper()
+	calls := readLog(t, log)
+	lines := strings.Split(calls, "\n")
+	for i := len(lines) - 1; i > 0; i-- {
+		if !strings.HasPrefix(lines[i], "json ") || !strings.HasSuffix(lines[i-1], " mcp add-json --scope "+scope+" quick-ticket") {
+			continue
+		}
+		var e struct {
+			Command string   `json:"command"`
+			Args    []string `json:"args"`
+		}
+		if err := json.Unmarshal([]byte(lines[i][5:]), &e); err != nil || e.Command != qtCommand() {
+			t.Fatalf("the %s entry runs %q, not this qt (%v): %s", scope, e.Command, err, lines[i])
+		}
+		return e.Args
+	}
+	t.Fatalf("no %s entry added:\n%s", scope, calls)
+	return nil
+}
+
+// createVia starts an entry's command (args) in dir, as its client would,
+// and creates a ticket through it: the new id and the initialize reply.
+// project "" leaves the project to the session's default.
+func createVia(t *testing.T, dir string, args []string, title, project string) (id, init string) {
+	t.Helper()
+	p, _ := startQT(t, dir, nil, args...)
+	init = p.open()
+	in := map[string]any{"title": title}
+	if project != "" {
+		in["project"] = project
+	}
+	p.send(rpcCall(2, "create_ticket", in))
+	_, text := p.recv()
+	var out struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal([]byte(text), &out); out.ID == "" {
+		t.Fatalf("create_ticket from %s: %s", dir, text)
+	}
+	return out.ID, init
+}
+
+// onServer reports whether the row's server has ticket id titled title.
+func (e *matrixEnv) onServer(id, title string) bool {
+	var tk struct {
+		Title string `json:"title"`
+	}
+	err := client.New(e.srvURL, e.tok).Do(context.Background(), "GET", "/v1/tickets/"+id, nil, &tk)
+	return err == nil && tk.Title == title
+}
+
+// onLocal reports whether the repo's local board has ticket id titled title.
+func (e *matrixEnv) onLocal(id, title string) bool {
+	r := qtIn(e.t, e.repo, nil, "", "get", id, "-f", "id,title")
+	return r.code == 0 && strings.Contains(r.out, title)
+}
+
+// launchCheck runs one registered entry and checks where its ticket lands.
+type launchCheck struct {
+	scope   string                    // the entry: user or local
+	dir     func(e *matrixEnv) string // where its client starts it
+	board   string                    // server or local
+	project string                    // the prefix the new ticket gets
+	send    string                    // project create_ticket names ("": the session default)
+}
+
+// The chain qt mcp setup exists for, per board combination: setup writes an
+// entry, the client starts its command from some directory, and a tool call
+// lands on the expected board and project. Plus setup's cheap edge cases.
+// The fake clients write no config (Part B of T-126 runs the real ones:
+// TestRealClients).
+func TestMCPSetupMatrix(t *testing.T) {
+	elsewhere := func(e *matrixEnv) string { return e.t.TempDir() }
+	inRepo := func(e *matrixEnv) string { return e.repo }
+	rows := []struct {
+		name        string
+		prep        func(e *matrixEnv)
+		args        []string
+		out, notOut []string
+		stderr, err string
+		noCalls     bool
+		launch      []launchCheck
+	}{{
+		// A working saved login skips sign-in, and the user entry reaches
+		// the server from any directory.
+		name:   "hosted login",
+		prep:   (*matrixEnv).signIn,
+		args:   []string{"claude"},
+		out:    []string{"Signed in to {srv} as root\n", "Claude Code (user, "},
+		notOut: []string{"Logged in"},
+		launch: []launchCheck{{scope: "user", dir: elsewhere, board: "server", project: "T", send: "T"}},
+	}, {
+		// The user entry, set up first from outside the repo, still serves
+		// other directories; in the repo, its local entry reaches the daemon.
+		name: "hosted login and a local board",
+		prep: func(e *matrixEnv) {
+			e.signIn()
+			e.initBoard()
+			e.setup(e.t.TempDir(), "claude")
+		},
+		args: []string{"claude"},
+		out:  []string{"Local board " + "{db}" + ": no sign-in needed\n", "Claude Code (local, "},
+		launch: []launchCheck{
+			{scope: "local", dir: inRepo, board: "local", project: "T"},
+			{scope: "user", dir: elsewhere, board: "server", project: "T", send: "T"},
+		},
+	}, {
+		// A repo mapped to a project sends it (X-QT-Project), and creates
+		// default to it.
+		name: "repo mapped to a project",
+		prep: func(e *matrixEnv) {
+			git(e.t, e.repo, "remote", "add", "origin", "git@git.example.com:team/app.git")
+			e.signIn()
+			qtIn(e.t, e.repo, nil, "", "config", "set", "project", "ops").ok(e.t, "set project")
+		},
+		args:   []string{"claude"},
+		launch: []launchCheck{{scope: "user", dir: inRepo, board: "server", project: "OPS"}},
+	}, {
+		name: "mapped repo from a linked worktree",
+		prep: func(e *matrixEnv) {
+			git(e.t, e.repo, "remote", "add", "origin", "git@git.example.com:team/app.git")
+			e.signIn()
+			qtIn(e.t, e.repo, nil, "", "config", "set", "project", "ops").ok(e.t, "set project")
+			wt := filepath.Join(filepath.Dir(e.repo), "wt")
+			git(e.t, e.repo, "worktree", "add", "-q", wt)
+			e.dir = wt
+		},
+		args:   []string{"claude"},
+		launch: []launchCheck{{scope: "user", dir: func(e *matrixEnv) string { return e.dir }, board: "server", project: "OPS"}},
+	}, {
+		// QT_URL and QT_TOKEN are a board: no sign-in, nothing saved, and
+		// the entry (started with them) reaches that server.
+		name: "hosted board from QT_URL and QT_TOKEN",
+		prep: func(e *matrixEnv) {
+			e.t.Setenv("QT_URL", e.srvURL)
+			e.t.Setenv("QT_TOKEN", e.tok)
+		},
+		args:   []string{"claude"},
+		notOut: []string{"Signed in", "Logged in"},
+		launch: []launchCheck{{scope: "user", dir: elsewhere, board: "server", project: "T", send: "T"}},
+	}, {
+		// A saved login whose server doesn't answer: set up anyway.
+		name: "unreachable server",
+		prep: func(e *matrixEnv) {
+			writeFile(e.t, filepath.Join(e.home, ".config", "qt", "config.json"), `{"url":"http://`+freeAddr(e.t)+`","token":"qt_unreachableunreachable"}`)
+		},
+		args:   []string{"claude"},
+		stderr: "; setting up anyway\n",
+		out:    []string{"Claude Code (user, "},
+	}, {
+		// Run again over the entry Claude Code now holds: nothing to do.
+		name: "claude twice",
+		prep: func(e *matrixEnv) {
+			e.signIn()
+			e.setup(e.repo, "claude")
+			entry := readLog(e.t, e.log)
+			entry = entry[strings.Index(entry, "\njson ")+6:]
+			writeFile(e.t, filepath.Join(e.home, ".claude", ".claude.json"), `{"mcpServers":{"quick-ticket":`+strings.TrimSpace(entry)+`}}`)
+			os.Remove(e.log)
+		},
+		args:    []string{"claude"},
+		out:     []string{"Claude Code (user, " + "{home}" + "/.claude/.claude.json): quick-ticket is already set up\n"},
+		noCalls: true,
+	}, {
+		name: "no client on PATH",
+		prep: func(e *matrixEnv) {
+			g, err := exec.LookPath("git")
+			if err != nil {
+				e.t.Fatal(err)
+			}
+			bin := e.t.TempDir()
+			if err := os.Symlink(g, filepath.Join(bin, "git")); err != nil {
+				e.t.Fatal(err)
+			}
+			e.t.Setenv("PATH", bin)
+		},
+		err:     "no supported MCP client on PATH (claude, opencode)",
+		noCalls: true,
+	}, {
+		name:    "unknown client",
+		args:    []string{"cursor"},
+		err:     `unknown client "cursor": want claude or opencode`,
+		noCalls: true,
+	}, {
+		// A repo's entry with no board in the repo serves the login's board.
+		name:   "local scope, no board, signed in",
+		prep:   (*matrixEnv).signIn,
+		args:   []string{"--scope", "local", "claude"},
+		out:    []string{"Signed in to {srv} as root\n", "Claude Code (local, "},
+		launch: []launchCheck{{scope: "local", dir: inRepo, board: "server", project: "T", send: "T"}},
+	}}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			srvURL, tok := hostedEnv(t)
+			home, repo, log := setupEnv(t)
+			t.Setenv("QT_URL", "")
+			t.Setenv("QT_TOKEN", "")
+			e := &matrixEnv{t: t, home: home, repo: repo, log: log, dir: repo, srvURL: srvURL, tok: tok}
+			if row.prep != nil {
+				row.prep(e)
+			}
+			expand := strings.NewReplacer("{srv}", srvURL, "{db}", boardDB(repo), "{home}", home).Replace
+			t.Chdir(e.dir)
+			out, stderr, err := run(newRoot(), "", append([]string{"mcp", "setup"}, row.args...)...)
+			switch {
+			case row.err != "":
+				if err == nil || err.Error() != row.err {
+					t.Fatalf("setup: %v, want error %q\n%s", err, row.err, out)
+				}
+			case err != nil:
+				t.Fatalf("setup: %v\n%s%s", err, out, stderr)
+			}
+			for _, s := range row.out {
+				if !strings.Contains(out, expand(s)) {
+					t.Errorf("output lacks %q:\n%s", expand(s), out)
+				}
+			}
+			for _, s := range row.notOut {
+				if strings.Contains(out, s) {
+					t.Errorf("output has %q:\n%s", s, out)
+				}
+			}
+			if !strings.Contains(stderr, row.stderr) {
+				t.Errorf("stderr lacks %q: %s", row.stderr, stderr)
+			}
+			if calls := readLog(t, log); row.noCalls != (calls == "") {
+				t.Errorf("client calls (want none: %v):\n%s", row.noCalls, calls)
+			}
+			for i, l := range row.launch {
+				dir := l.dir(e)
+				title := fmt.Sprintf("%s %d", row.name, i)
+				id, init := createVia(t, dir, claudeEntry(t, log, l.scope), title, l.send)
+				if !strings.HasPrefix(id, l.project+"-") {
+					t.Errorf("%s entry from %s created %s, want project %s", l.scope, dir, id, l.project)
+				}
+				if l.send == "" && l.project != "T" && !strings.Contains(init, "Default project (set by this client): "+l.project+".") {
+					t.Errorf("%s entry from %s: no default project %s in %s", l.scope, dir, l.project, init)
+				}
+				onServer, onLocal := e.onServer(id, title), l.board == "local" && e.onLocal(id, title)
+				if (l.board == "server") != onServer || (l.board == "local") != onLocal {
+					t.Errorf("%s entry from %s: %s on the server %v, on the local board %v; want the %s board", l.scope, dir, id, onServer, onLocal, l.board)
+				}
+			}
+		})
 	}
 }

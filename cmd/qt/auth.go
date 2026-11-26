@@ -204,13 +204,15 @@ func matchProject(ps []projectInfo, s string) (string, error) {
 	return "", fmt.Errorf("no project %q; give its ticket prefix (projects: %s)", s, projectList(ps))
 }
 
+// normalizeURL keeps only the origin of a server URL, so a web address pasted
+// from the browser (https://host/board) still names the API base.
 func normalizeURL(raw string) (string, error) {
-	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	raw = strings.TrimSpace(raw)
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return "", fmt.Errorf("server URL %q: want http(s)://host[:port]", raw)
 	}
-	return raw, nil
+	return u.Scheme + "://" + u.Host, nil
 }
 
 func authLoginCmd() *cobra.Command {

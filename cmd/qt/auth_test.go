@@ -302,3 +302,24 @@ func TestAuthLoginNoDeviceSignIn(t *testing.T) {
 		t.Fatalf("--device with --token-stdin: %v", err)
 	}
 }
+
+func TestNormalizeURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://qt.example.com":           "https://qt.example.com",
+		"https://qt.example.com/":          "https://qt.example.com",
+		"https://qt.example.com/board":     "https://qt.example.com",
+		"https://qt.example.com/board/":    "https://qt.example.com",
+		"https://qt.example.com/mcp?x=1#f": "https://qt.example.com",
+		"http://localhost:8080/board":      "http://localhost:8080",
+		"  https://qt.example.com/  ":      "https://qt.example.com",
+	} {
+		if got, err := normalizeURL(in); err != nil || got != want {
+			t.Errorf("normalizeURL(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"qt.example.com", "ftp://qt.example.com", "https://", ""} {
+		if got, err := normalizeURL(in); err == nil {
+			t.Errorf("normalizeURL(%q) = %q; want an error", in, got)
+		}
+	}
+}

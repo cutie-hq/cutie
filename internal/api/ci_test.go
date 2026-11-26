@@ -245,6 +245,15 @@ func TestCIWorkspaceChoice(t *testing.T) {
 	if r := e.ciExchange(is.jobToken(nil), "beta"); r.code != 201 || r.body["principal"] != "beta-ci" {
 		t.Fatalf("named workspace: %d %s", r.code, r.raw)
 	}
+	// A workspace that doesn't exist is refused like one with no policy:
+	// the public endpoint doesn't reveal which names exist.
+	if _, err := e.svc.Ctl.CreateWorkspace("gamma"); err != nil {
+		t.Fatal(err)
+	}
+	none, missing := e.ciExchange(is.jobToken(nil), "gamma"), e.ciExchange(is.jobToken(nil), "nope")
+	if none.code != 401 || strings.ReplaceAll(none.raw, "gamma", "X") != strings.ReplaceAll(missing.raw, "nope", "X") {
+		t.Fatalf("policy-less %d %s, missing %d %s", none.code, none.raw, missing.code, missing.raw)
+	}
 }
 
 func TestCLIDownload(t *testing.T) {

@@ -53,10 +53,13 @@ func newCIIssuers(extra []string) *ciIssuers {
 
 func (c *ciIssuers) allows(iss string) bool { return slices.Contains(c.allowed, iss) }
 
+// provider discovers outside the lock, so an unreachable issuer stalls
+// only its own exchanges, not every other issuer's.
 func (c *ciIssuers) provider(ctx context.Context, iss string) (*oidc.Provider, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if p := c.providers[iss]; p != nil {
+	p := c.providers[iss]
+	c.mu.Unlock()
+	if p != nil {
 		return p, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -64,6 +67,11 @@ func (c *ciIssuers) provider(ctx context.Context, iss string) (*oidc.Provider, e
 	p, err := oidc.NewProvider(ctx, iss)
 	if err != nil {
 		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if prev := c.providers[iss]; prev != nil {
+		return prev, nil
 	}
 	c.providers[iss] = p
 	return p, nil
@@ -215,11 +223,21 @@ func (s *Server) ciToken(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if in.Workspace != "" {
+		// A workspace that doesn't exist is refused like one with no
+		// policy, so this public endpoint doesn't reveal which names exist.
+		keep := ""
 		ws, err := ctl.Workspace(in.Workspace)
-		if err != nil {
+		var me *model.Error
+		switch {
+		case err == nil:
+			keep = ws.ID
+		case !errors.As(err, &me) || me.Code != model.CodeNotFound:
+			return err
+		}
+		ps = slices.DeleteFunc(ps, func(p control.CIPolicy) bool { return p.Workspace != keep })
+		if len(ps) == 0 {
 			return ciUnauth("no workspace %q trusts issuer %s", "check QT_WORKSPACE", in.Workspace, iss)
 		}
-		ps = slices.DeleteFunc(ps, func(p control.CIPolicy) bool { return p.Workspace != ws.ID })
 	}
 	if len(ps) == 0 {
 		return ciUnauth("no workspace trusts issuer %s", "a workspace admin registers a policy: qt ci policy add (POST /v1/ci/policies)", iss)
@@ -247,6 +265,11 @@ func (s *Server) ciToken(w http.ResponseWriter, r *http.Request) error {
 	raw, exp, err := ctl.MintCIToken(*p)
 	if err != nil {
 		return err
+	}
+	if s.Log != nil {
+		// The job's sub is recorded nowhere else: events name the principal.
+		s.Log.Info("ci token issued", "workspace", p.Workspace, "policy", p.ID, "principal", p.Principal,
+			"scope", p.Scope, "issuer", iss, "subject", tok.Subject)
 	}
 	writeJSON(w, 201, ciTokenResp{Token: raw, Principal: p.Principal, Scope: p.Scope, ExpiresAt: exp})
 	return nil

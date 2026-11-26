@@ -38,7 +38,7 @@ the board and the repo, and an upgrade merge keeps them.
 | Stage skills (status name → skill) | `*review*` → `/qt-review-loop` · `*qa*` → `/qt-qa` |
 | QA runs for | label `qa:required`, "with QA" on the command, or the label for UI-visible changes (e.g. `area:web`) |
 | Active column | the first active status with no stage skill (e.g. `in_progress`); `none` keeps tickets in the ready status while worked |
-| Complete on merge | off: close-out completes the ticket. On: close-out leaves it in its review status, unleased, for the team's post-merge CI job (`qt done --merged`) to complete |
+| Complete on merge | off: close-out completes the ticket. On: close-out leaves it in the status of its last stage, unleased, for the team's post-merge CI job (`qt done --merged`) to complete |
 | Implement | Opus, medium |
 | QA | Opus, high |
 | Review | Opus, xhigh: the review worker runs every pass and every fix in its own session |
@@ -75,7 +75,7 @@ From `describe_workspace`:
 - **Stages**: active statuses that match a stage skill (e.g. `in_review`,
   `in_qa`). Any other active status is skipped by hand-offs.
 - **End**: the first done status. At close-out you `complete`, unless
-  *Complete on merge* is on: then you release the ticket in its review status,
+  *Complete on merge* is on: then you release the ticket in the status of its last stage,
   and the team's post-merge CI job (`qt done --merged`) completes it, so
   dependents unblock only once the code is on the default branch.
 
@@ -318,7 +318,7 @@ plus the backend's **list** (live workers and their worktrees). Heartbeat what y
 still hold, then arm `watch.sh`. An unleased ticket there with a worktree of yours is one whose lease
 lapsed: claim it again from the column it's in. A live worker carries on; with
 none, re-dispatch that stage. With *Complete on merge* on, an unleased ticket
-in a review status with no worktree of yours and a close-out comment is waiting
+in a stage status with no worktree of yours and a close-out comment is waiting
 for its merge, not lapsed: leave it. In a status that review and QA share, the outcome
 comments say which stage the ticket reached.
 
@@ -377,7 +377,7 @@ Per ticket, after the last stage reports:
    `git push -u origin <branch>`, and open the merge request the repo's way (one
    already open for the branch, as after pairing, updates with the push).
 4. `add_comment` once, then `complete(T-n)`; with *Complete on merge* on,
-   `release(T-n)` instead, leaving it in its review status for the post-merge
+   `release(T-n)` instead, leaving it in the status of its last stage for the post-merge
    job. The comment holds only what no worker
    knows: the merge request, what your terminal gate ran (with counts), and
    anything left open. The workers' own comments already carry their commits,

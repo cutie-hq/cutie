@@ -2243,16 +2243,17 @@ Now a merge completes the ticket.
   the commander's close-out released its own.
 - **Complete on merge, no new status.** With the commander's *Complete on
   merge* team rule on (off by default; on for this repo), close-out comments,
-  releases its lease and leaves the ticket in its review status instead of
-  completing it, and the post-merge job completes it. A dependent is then ready
-  only once its dependency has merged, so it always bases on the default
-  branch. An awaiting-merge status (`merging`) was the first plan and was
-  dropped at close-out: it needs a board change on every team that wants the
-  behaviour. The cost is accepted: the ticket sits unleased in the review queue
-  until merge, where a review worker could claim it; a commander restarting
-  reads an unleased review ticket with a close-out comment and no worktree as
-  waiting for its merge, not as a lapsed lease. With the rule off, close-out
-  completes as before.
+  releases its lease and leaves the ticket in the status of its last stage
+  (review, or QA on a board with a QA status) instead of completing it, and
+  the post-merge job completes it. A dependent is then ready only once its
+  dependency has merged, so it always bases on the default branch. An
+  awaiting-merge status (`merging`) was the first plan and was dropped at
+  close-out: it needs a board change on every team that wants the behaviour.
+  The cost is accepted: the ticket sits unleased in its stage's queue until
+  merge, where that stage's worker could claim it; a commander restarting
+  reads an unleased ticket in a stage status with a close-out comment and no
+  worktree as waiting for its merge, not as a lapsed lease. With the rule off,
+  close-out completes as before.
 - **Auth** is the existing `QT_URL` + `QT_TOKEN` (a masked CI variable).
   Token-less CI auth is T-133, whose OIDC GitLab component is this repo's
   post-merge path: a project-wide `QT_URL`/`QT_TOKEN` would also reach the

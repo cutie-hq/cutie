@@ -312,8 +312,8 @@ jobs:
 ```
 
 The `qt-commander` skill pairs with this: turn on its *Complete on merge* team
-rule and close-out leaves each ticket in its review status, unleased, instead
-of completing it, for this job to complete on merge.
+rule and close-out leaves each ticket in the status of its last stage,
+unleased, instead of completing it, for this job to complete on merge.
 
 ### Agent skills
 

@@ -1527,7 +1527,7 @@ carry.
   - Setup: `init`, `auth login|logout|status`, `config`, `skill
     ls|show|install|diff`, `sync`, `mcp`.
   - Server: `serve`, `admin workspace ls|add`, `admin token ls|add|rm`,
-    `admin verify|backup|healthcheck`.
+    `admin invite ls|add|rm` (T-120), `admin verify|backup|healthcheck`.
 - `qt --help` shows these as five cobra groups: Ticket work, Ticket parts,
   Workspace, Setup and Server.
 - **Cut over at once, no aliases.** The old forms are gone: `attach`;
@@ -1603,10 +1603,22 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
   unique per workspace, and when the callback matches several identities,
   show a picker before creating the session; the session already carries
   its workspace, so nothing downstream changes. Group-claim mapping was left
-  out (config syntax, a provider-specific claim name, auto-made principals)
-  and the server-side `qt admin` has no invite command yet: the first admin
-  signs in with a token, invites themselves, then signs in through the
-  provider.
+  out (config syntax, a provider-specific claim name, auto-made principals).
+  **The first admin is invited on the server** (T-120): `qt admin invite
+  add <workspace> <email> [--principal P] [--scope S]` (principal: the
+  email's local part; scope: write), `invite ls`, `invite rm <email|id>`,
+  then signs in through the provider. They run the same control-DB
+  functions as `/v1/identities` (`CheckInvite`, `CreateIdentity`,
+  `Identities`, `RemoveMember`), but like `qt admin token add` they can't
+  reach a running server's log: an invitee joins on first write or the next
+  workspace load ("Joining on first write" below), and `invite rm` removes
+  the credentials (invite, sessions, tokens acting as or owned by them;
+  within the 30 s auth cache) without `member.removed`, leaving a member
+  without credentials until an admin runs `qt member rm`. `invite add`
+  reads the tenant DB read-only and refuses a former member's principal,
+  as the web does; `invite rm` has no last-admin guard, since the operator
+  on the server is the recovery path. Output is JSON like the other admin
+  nouns.
 - **Sessions** (control table `sessions`). The cookie holds `qs_<random>`;
   only its sha256 is stored, like tokens. A session records its method
   (`oidc` or `token`), its source (`identity_id` or `token_hash`),
@@ -1737,7 +1749,7 @@ control DB, so for them the log is the only place membership can live.
     hint), on servers and local boards alike. A write authenticated just
     before a removal's revocation, but reaching the writer after
     `member.removed`, must not silently re-add them.
-  - **Accepted gap:** a principal minted by the admin CLI that never wrote
+  - **Accepted gap:** a principal minted or invited by the admin CLI that never wrote
     isn't a member (so not assignable) until it writes, the workspace
     reloads, or an admin adds it.
 - **Sync at load** (`tenant.Options.OnLoad` → `Service.ReconcileMembers`).

@@ -950,6 +950,18 @@ func (db *DB) Actors(ctx context.Context) ([]string, error) {
 	return out, rows.Err()
 }
 
+// FormerMember reports whether p was removed from the workspace (the
+// members projection). `qt admin invite add` checks it read-only, since it
+// can't reach a running server's writer.
+func (db *DB) FormerMember(ctx context.Context, p string) (bool, error) {
+	var current bool
+	err := db.w.QueryRowContext(ctx, `SELECT current FROM members WHERE principal = ?`, p).Scan(&current)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil && !current, err
+}
+
 // AllComments returns every comment (used by rebuild verification).
 func (db *DB) AllComments(ctx context.Context) ([]model.Comment, error) {
 	rows, err := db.w.QueryContext(ctx, `SELECT id, n, author, body, seq, created_at FROM comments ORDER BY id`)

@@ -416,8 +416,8 @@ func printValue(v any) error {
 }
 
 func adminCmd(dataDir *string) *cobra.Command {
-	cmd := group(&cobra.Command{Use: "admin", SuggestFor: []string{"healthcheck"}, Short: "Administer workspaces and tokens, verify and back up (operates on the data directory directly)"},
-		adminWorkspaceCmd(dataDir), adminTokenCmd(dataDir), healthcheckCmd())
+	cmd := group(&cobra.Command{Use: "admin", SuggestFor: []string{"healthcheck"}, Short: "Administer workspaces, tokens and invites, verify and back up (operates on the data directory directly)"},
+		adminWorkspaceCmd(dataDir), adminTokenCmd(dataDir), adminInviteCmd(dataDir), healthcheckCmd())
 
 	var verifyDB string
 	verifyCmd := &cobra.Command{
@@ -581,6 +581,160 @@ func adminTokenCmd(dataDir *string) *cobra.Command {
 				return ctl.RevokeToken(w.ID, args[1])
 			},
 		})
+}
+
+// adminInviteCmd invites people to sign in through OIDC from the server,
+// so the first admin needs no token (T-120). It runs the control-DB half of
+// /v1/identities with the same functions; it can't reach a running server's
+// event log, so membership follows `admin token add` (design.md §12): an
+// invitee joins the log on their first write or the next workspace load.
+func adminInviteCmd(dataDir *string) *cobra.Command {
+	var principal, scope string
+	add := &cobra.Command{
+		Use: "add <workspace> <email>", Short: "Invite someone to sign in through the identity provider", Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctl, err := openControl(*dataDir)
+			if err != nil {
+				return err
+			}
+			defer ctl.Close()
+			w, err := ctl.Workspace(args[0])
+			if err != nil {
+				return err
+			}
+			sc, err := model.ParseScope(scope)
+			if err != nil {
+				return err
+			}
+			email := args[1]
+			p := principal
+			if p == "" {
+				local, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(email)), "@")
+				p = local
+			}
+			if err := control.ValidPrincipal(p); err != nil {
+				var me *model.Error
+				if principal == "" && errors.As(err, &me) {
+					me.Hint = "pass the principal they act as: --principal <name>"
+				}
+				return err
+			}
+			if err := ctl.CheckInvite(email); err != nil {
+				return err
+			}
+			if err := refuseFormer(cmd.Context(), filepath.Join(*dataDir, "tenants", w.ID+".db"), p); err != nil {
+				return err
+			}
+			id, err := ctl.CreateIdentity(w.ID, email, p, sc)
+			if err != nil {
+				return err
+			}
+			return printValue(id)
+		},
+	}
+	add.Flags().StringVar(&principal, "principal", "", "who they act as (default: the email's local part)")
+	add.Flags().StringVar(&scope, "scope", "write", "read, write or admin")
+	inv := group(&cobra.Command{Use: "invite", Short: "List, add and remove sign-in invites", SuggestFor: []string{"identity", "identities", "people"}},
+		&cobra.Command{
+			Use: "ls <workspace>", Short: "List invites, pending or bound", Args: cobra.ExactArgs(1),
+			RunE: func(_ *cobra.Command, args []string) error {
+				ctl, err := openControl(*dataDir)
+				if err != nil {
+					return err
+				}
+				defer ctl.Close()
+				w, err := ctl.Workspace(args[0])
+				if err != nil {
+					return err
+				}
+				ids, err := ctl.Identities(w.ID)
+				if err != nil {
+					return err
+				}
+				if ids == nil {
+					ids = []control.Identity{}
+				}
+				return printValue(ids)
+			},
+		},
+		add,
+		&cobra.Command{
+			Use: "rm <workspace> <email|id>", Short: "Remove an invite: signs them out and revokes their tokens", Args: cobra.ExactArgs(2),
+			RunE: func(_ *cobra.Command, args []string) error {
+				ctl, err := openControl(*dataDir)
+				if err != nil {
+					return err
+				}
+				defer ctl.Close()
+				w, err := ctl.Workspace(args[0])
+				if err != nil {
+					return err
+				}
+				ids, err := ctl.Identities(w.ID)
+				if err != nil {
+					return err
+				}
+				key := strings.ToLower(strings.TrimSpace(args[1]))
+				var found *control.Identity
+				for i := range ids {
+					if ids[i].ID == args[1] || ids[i].Email == key {
+						found = &ids[i]
+						break
+					}
+				}
+				if found == nil {
+					return model.NotFound("no invite %q in workspace %s", args[1], w.Name).WithHint("`qt admin invite ls " + args[0] + "` lists them")
+				}
+				// The same transaction Settings → People runs: the invite, their
+				// sessions and every token acting as or owned by them.
+				if _, err := ctl.RemoveMember(w.ID, found.Principal); err != nil {
+					return err
+				}
+				return printValue(map[string]any{
+					"removed": found,
+					"hint":    "signed out and tokens revoked (a running server notices within 30 s); if " + found.Principal + " joined the board, `qt member rm " + found.Principal + "` as an admin ends that membership and unassigns their open tickets",
+				})
+			},
+		})
+	// The control DB's errors carry hints the API would send; print them.
+	for _, c := range inv.Commands() {
+		run := c.RunE
+		if run == nil {
+			continue
+		}
+		c.RunE = func(cmd *cobra.Command, args []string) error {
+			err := run(cmd, args)
+			var me *model.Error
+			if errors.As(err, &me) && me.Hint != "" {
+				return fmt.Errorf("%w\nhint: %s", err, me.Hint)
+			}
+			return err
+		}
+	}
+	return inv
+}
+
+// refuseFormer refuses inviting under a former member's principal, as
+// POST /v1/identities does: a new person must not inherit an old one's
+// history. A workspace never opened has no tenant DB and no members.
+func refuseFormer(ctx context.Context, tenantDB, p string) error {
+	db, err := store.OpenReadOnlyDB(tenantDB)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("workspace database: %w", err)
+	}
+	defer db.Close()
+	former, err := db.FormerMember(ctx, p)
+	if err != nil {
+		return err
+	}
+	if former {
+		return model.Invalid("%s is a former member of this workspace", p).
+			WithHint("to bring the same person back, an admin runs `qt member add " + p + "` first; otherwise pick another principal (--principal)")
+	}
+	return nil
 }
 
 func verify(path string) error {

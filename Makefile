@@ -70,11 +70,12 @@ test-web:
 # spends API money. It needs ANTHROPIC_API_KEY + QT_E2E_CLAUDE_MODEL, and
 # QT_E2E_OPENCODE_MODEL + QT_E2E_OPENCODE_KEY_VAR + the provider key that
 # names (a client missing any is skipped), read from ENV_FILE when that file
-# exists; nothing is echoed.
+# exists; nothing is echoed. -timeout covers the retries: 4 cases, each up
+# to two 4-minute model runs.
 ENV_FILE ?= .env
 test-clients: build
 	@set -a; [ ! -f "$(ENV_FILE)" ] || . "$(abspath $(ENV_FILE))"; set +a; \
-	QT_TEST_CLIENTS=1 QT_BIN="$(abspath $(BIN)/qt)" go test -count=1 -v -run '^TestRealClients$$' ./cmd/qt
+	QT_TEST_CLIENTS=1 QT_BIN="$(abspath $(BIN)/qt)" go test -count=1 -timeout 40m -v -run '^TestRealClients$$' ./cmd/qt
 
 test-short:
 	go test -short ./...

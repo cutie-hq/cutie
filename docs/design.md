@@ -2269,7 +2269,58 @@ which workspace scope, never what happens when. Code:
   (`actions/setup-qt`) and the GitLab component (`templates/qt.yml`, run
   in `.post` on pushes to the default branch) live in this repo and download
   from `$QT_URL`. This repo includes the component, inert until the
-  `QT_SERVER_URL` CI variable is set.
+  `QT_SERVER_URL` CI variable is set. The component also runs on `web`
+  pipelines on the default branch (T-135), so "Run pipeline" retries
+  completion; `qt done --merged` on a done ticket changes nothing.
+
+### CI setup: `qt ci setup gitlab|github` (T-135)
+
+One command, run in the repo, wires post-merge completion. The policy is the
+step people missed, and a hand-written subject glob is where the risk was
+(`project_path:*` trusts every project on the issuer). Code:
+`internal/cisetup` (one file per provider plus the registry, as
+`internal/mcpsetup`), with the command in `cmd/qt/ci.go`. There are no server
+changes: it uses the policy routes.
+
+- **Derive, don't ask.** The remote is the one the repo identity uses
+  (origin, else the only remote). The default branch comes from
+  `refs/remotes/<remote>/HEAD`, else `git ls-remote --symref` (no prompts).
+  The issuer comes from the host, and the audience is the board's origin
+  (`serverOrigin`). A local board is an error.
+- **Exact subjects.** GitLab gets
+  `project_path:<path>:ref_type:branch:ref:<branch>` plus `ref_protected=true`;
+  GitHub gets `repo:<owner>/<repo>:ref:refs/heads/<branch>`. The user never
+  supplies a glob. An identical policy (issuer, audience, subject, claims,
+  scope, principal) is reused. One with the same issuer, audience and
+  subject that differs otherwise is refused, naming it.
+- **Order.** Plan every file first, and refuse before anything is written.
+  Then the policy: an issuer the server refuses stops here and prints the
+  operator step, and a non-admin gets the `qt ci policy add` command
+  printed. Then the files, then "left for you".
+- **Vendored copies, not a component reference.** A GitLab component must live
+  on the consuming project's instance, and no public home is published. So
+  qt writes byte-for-byte copies of `templates/qt.yml` (as
+  `.gitlab/ci/qt.yml`, with `include: local`) and `actions/setup-qt`
+  (as `.github/actions/setup-qt`). They are embedded by tiny `go:embed`
+  files beside the canonical sources (`templates/embed.go`,
+  `actions/setup-qt/embed.go`), so what qt writes is the file this repo
+  uses. A copy that differs is refused with a diff unless `--force`, which
+  is also how an upgrade lands.
+- **Never rewrite `.gitlab-ci.yml`.** Append a commented include block. If a
+  block-list `include:` already exists, insert one entry under it at its
+  indent, since a second `include:` key would be a duplicate key. A scalar,
+  flow or map `include:` is refused, with the snippet to add by hand. A file
+  that already names the copy, `templates/qt.yml` or a `…/qt@` component is
+  left alone. No hostname goes in any file: the URL is the `QT_SERVER_URL`
+  CI variable, and the job is gated on it.
+- **Print, never run** `glab`/`gh` (brendan's call): the variable isn't a
+  secret, and provider CLIs and their auth stay out of qt.
+- **Templates.** Every generated text with values in it (the include block,
+  the minimal `.gitlab-ci.yml`, the workflow, the printed commands) is a
+  `text/template` in `internal/cisetup/templates/*.tmpl`. They use `{% %}`
+  delimiters, which collide with neither `${{ }}`, `$[[ ]]` nor YAML's `<<`.
+  Values in printed commands are shell-quoted by a template func, and values
+  in YAML are JSON-quoted. Tests parse each rendered file as YAML.
 
 ### Control DB migrations (T-124)
 

@@ -8,6 +8,10 @@
 #       inputs:
 #         url: https://qt.example.com
 #
+# `qt ci setup gitlab` does it all from inside a repo: it vendors this
+# file as .gitlab/ci/qt.yml (include: local), registers the policy below
+# and prints the CI variable to set.
+#
 # An admin first trusts the project's default branch:
 #   qt ci policy add --issuer $CI_SERVER_URL --audience https://qt.example.com \
 #     --subject 'project_path:<group>/<project>:ref_type:branch:ref:main' --principal gitlab-ci
@@ -41,5 +45,7 @@ qt:
     - $[[ inputs.command ]]
   rules:
     # A merge lands as a push to the default branch; scheduled pipelines
-    # on it don't merge anything.
+    # on it don't merge anything. "Run pipeline" on the default branch
+    # (web) retries it: qt done --merged on a done ticket changes nothing.
     - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

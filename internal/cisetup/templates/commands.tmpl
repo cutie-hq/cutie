@@ -1,0 +1,24 @@
+{%- define "policy-add" -%}
+qt ci policy add --issuer {%sq .Issuer%} --audience {%sq .Audience%} --subject {%sq .Subject%}
+{%- range $k, $v := .Claims%} --claim {%sq (print $k "=" $v)%}{%end%} --scope {%sq .Scope%} --principal {%sq .Principal%}
+{%- end -%}
+
+{%- define "operator" -%}
+ask whoever runs the server to allow it: `qt serve --ci-issuer {%sq .Issuer%}` or env `QT_CI_ISSUERS={%sq .Issuer%}`
+{%- end -%}
+
+{%- define "glab-variable" -%}
+glab variable set QT_SERVER_URL {%sq .Audience%} --repo {%sq .Repo%}
+{%- end -%}
+
+{%- define "gitlab-variable-ui" -%}
+or in GitLab: Settings → CI/CD → Variables → Add variable QT_SERVER_URL = {%.Audience%} (not a secret: no need to mask or protect it)
+{%- end -%}
+
+{%- define "gh-variable" -%}
+gh variable set QT_SERVER_URL --body {%sq .Audience%} --repo {%sq .Repo%}
+{%- end -%}
+
+{%- define "commit" -%}
+git add{%range .%} {%sq .%}{%end%} && git commit -m 'ci: complete tickets on merge (qt ci setup)'
+{%- end -%}

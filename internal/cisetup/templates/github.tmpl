@@ -1,0 +1,27 @@
+{%- define "github-workflow" -%}
+# Written by qt ci setup: completes the ticket a merge to {%.Branch%}
+# carries (qt done --merged), with the job's OIDC identity and no stored
+# secret. Inert until the QT_SERVER_URL repository variable (the board's
+# URL, not a secret) is set. Run workflow on {%.Branch%} retries it: a
+# done ticket stays done.
+name: qt done
+on:
+  push:
+    branches: [{%yq .Branch%}]
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  qt-done:
+    if: vars.QT_SERVER_URL != '' && github.ref == {%ghs .Ref%}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: ./{%.Action%}
+        with:
+          url: ${{ vars.QT_SERVER_URL }}
+      - run: qt done --merged
+{% end -%}

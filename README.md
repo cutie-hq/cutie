@@ -587,6 +587,41 @@ exchanges a matching job's token for a qt token that lasts 15 minutes and
 acts as the policy's principal (a non-person member such as `gitlab-ci`,
 shown as the actor on the events it writes).
 
+**One command, run inside the repo, sets it up:**
+
+```sh
+qt ci setup gitlab              # or: qt ci setup github
+qt ci setup gitlab --dry-run    # show it all, change nothing
+```
+
+It derives the project path and host from the git remote (origin), the
+default branch from the remote's HEAD (`--branch` overrides), the issuer
+from the host, and the audience from the board `qt` uses here. Then it:
+
+1. registers a policy for exactly the default branch (admin): GitLab
+   `project_path:<path>:ref_type:branch:ref:<branch>` with
+   `ref_protected=true`, GitHub `repo:<owner>/<repo>:ref:refs/heads/<branch>`,
+   acting as `gitlab-ci` / `github-ci` (`--principal`, `--scope`). An
+   identical policy is reused and a conflicting one refused. Without admin
+   scope it prints the `qt ci policy add` command for an admin.
+2. writes the CI config, with no hostname in it: the URL comes from the
+   `QT_SERVER_URL` CI variable, and the job stays inert until it's set.
+   GitLab: a copy of qt's component as `.gitlab/ci/qt.yml`, included from
+   `.gitlab-ci.yml` (appended; the rest of the file is untouched). GitHub:
+   a copy of the setup-qt action in `.github/actions/setup-qt` and
+   `.github/workflows/qt-done.yml`. A copy that exists and differs is
+   refused with a diff, unless `--force`. Run again after upgrading qt to
+   pick up a newer copy.
+3. prints what's left: the `glab variable set` / `gh variable set` command
+   for `QT_SERVER_URL` (it never runs them), and committing the files.
+
+On a self-hosted GitLab the server's operator must allow the issuer first
+(below); until then `qt ci setup` stops before writing anything and says so.
+"Run pipeline" (GitLab) or "Run workflow" (GitHub) on the default branch
+retries completion: a ticket already done stays done.
+
+The manual steps it automates, for reference:
+
 ```sh
 # GitLab: trust main of group/repo. The audience is your qt server's URL.
 qt ci policy add --issuer https://gitlab.com --audience https://qt.example.com \
@@ -621,7 +656,7 @@ qt ci policy rm cp_...          # also revokes the tokens exchanged under it
 
 **GitLab:** this repo's CI/CD component, `templates/qt.yml`, installs qt and
 runs a command (`qt done --merged` by default) in `.post` on pushes to the
-default branch:
+default branch and on pipelines run from the UI there:
 
 ```yaml
 include:

@@ -1,0 +1,40 @@
+{%- /* The qt include in .gitlab-ci.yml. Delimiters are {% %} so that
+GitLab's $[[ ]] and GitHub's ${{ }} pass through untouched. */ -%}
+
+{%- define "gitlab-item" -%}
+{%.Indent%}- local: {%yq .Local%}
+{%.Indent%}  inputs:
+{%.Indent%}    url: $QT_SERVER_URL
+{%.Indent%}  rules:
+{%.Indent%}    - if: $QT_SERVER_URL
+{% end -%}
+
+{%- define "gitlab-comment" -%}
+# Post-merge ticket completion (qt ci setup): the qt job completes the
+# ticket a merge to the default branch carries (qt done --merged), with
+# the job's OIDC identity and no stored secret. Inert until the
+# QT_SERVER_URL CI variable (the board's URL, not a secret) is set.
+{% end -%}
+
+{%- define "gitlab-block" -%}
+{%template "gitlab-comment" .%}include:
+{%template "gitlab-item" .%}
+{%- end -%}
+
+{%- define "gitlab-minimal" -%}
+# Written by qt ci setup.
+{%template "gitlab-block" .%}
+{%- end -%}
+
+{%- /* An existing .gitlab-ci.yml with the include added: Before is the
+file up to the insertion point, After the rest. Sep separates an appended
+block from the file's last line. */ -%}
+{%- define "gitlab-splice" -%}
+{%.Before%}{%.Sep%}{%.Insert%}{%.After%}
+{%- end -%}
+
+{%- define "gitlab-refusal" -%}
+{%.Why%}; add this yourself and run again:
+
+{%.Snippet%}
+{%- end -%}

@@ -111,6 +111,9 @@ func (s *State) Snapshot() *Snapshot {
 	if len(s.members) > 0 {
 		snap.Members = s.Members(true)
 	}
+	if len(s.hooks) > 0 {
+		snap.Hooks = s.Hooks()
+	}
 	return snap
 }
 

@@ -317,6 +317,9 @@ func (db *DB) Commit(ctx context.Context, b *engine.Batch) error {
 			return fmt.Errorf("member %s: %w", m.Principal, err)
 		}
 	}
+	if err := commitHooks(tx, b); err != nil {
+		return err
+	}
 	if b.Statuses {
 		if _, err := tx.Exec(`DELETE FROM statuses`); err != nil {
 			return err
@@ -570,6 +573,10 @@ func (db *DB) Load() (*engine.Snapshot, []engine.IdemRecord, error) {
 		snap.Members = append(snap.Members, m)
 	}
 	rows.Close()
+
+	if err := loadHooks(db.w, snap); err != nil {
+		return nil, nil, err
+	}
 
 	if rows, err = db.w.Query(`SELECT id, name, category, position, satisfies_deps FROM statuses`); err != nil {
 		return nil, nil, err

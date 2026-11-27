@@ -228,6 +228,8 @@ func (r *Replayer) Apply(e model.Event) error {
 			return fmt.Errorf("event %d: %s needs a principal", e.Seq, e.Type)
 		}
 		s.members[p.Principal] = e.Type == model.EvMemberAdded
+	case model.EvHookCreated, model.EvHookUpdated, model.EvHookDeleted:
+		return s.applyHook(&e)
 	default:
 		return fmt.Errorf("event %d: unknown type %q", e.Seq, e.Type)
 	}

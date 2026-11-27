@@ -361,6 +361,13 @@ export class HttpBackend implements Backend {
 				this.members = e.type === 'member.added' ? [...rest, p].sort() : rest;
 				return { ...base, members: this.members, summary: (e.type === 'member.added' ? 'added ' : 'removed ') + p };
 			}
+			case 'hook.created':
+			case 'hook.updated':
+			case 'hook.deleted':
+				// Outbound webhook config (T-101): the UI has no hooks view yet,
+				// and no board state depends on it. Ticket history never holds
+				// these (they name no ticket).
+				return null;
 			default:
 				return null;
 		}

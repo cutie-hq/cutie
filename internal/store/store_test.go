@@ -99,6 +99,15 @@ func TestRoundTripAndReplay(t *testing.T) {
 	held := num(last.Value.(*engine.ClaimResult).Ticket.ID)
 	// A renewed lease that is still held: renewed_at must round-trip and replay.
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Heartbeat(held) })
+	// A hook: its config is a projection; its URL, secret and cursor are
+	// side tables that must survive the reload too (T-101).
+	hookAt := time.Date(2026, 3, 4, 5, 6, 7, 8, time.UTC)
+	do(t, tn, "", func(tx *engine.Tx) (any, error) {
+		return tx.CreateHook("h_1", "https://example.com/in", "sec", engine.HookFilter{Types: []string{"ticket"}}, 1, hookAt)
+	})
+	do(t, tn, "", func(tx *engine.Tx) (any, error) {
+		return nil, tx.SetHookStatus("h_1", engine.HookStatus{Cursor: 5, CursorTS: hookAt, FailingSince: hookAt, LastError: "HTTP 503"})
+	})
 
 	var before string
 	_ = tn.Read(func(s *engine.State) error { before = snapJSON(t, s); return nil })
@@ -114,6 +123,14 @@ func TestRoundTripAndReplay(t *testing.T) {
 	if before != after {
 		t.Fatalf("reload mismatch:\n%s\n%s", before, after)
 	}
+	_ = tn.Read(func(s *engine.State) error {
+		_, sec, st, ok := s.Hook("h_1")
+		want := engine.HookStatus{Cursor: 5, CursorTS: hookAt, FailingSince: hookAt, LastError: "HTTP 503"}
+		if !ok || sec != (engine.HookSecret{URL: "https://example.com/in", Secret: "sec"}) || st != want {
+			t.Errorf("hook side state after reload: %+v %+v", sec, st)
+		}
+		return nil
+	})
 
 	// Idempotency survives restart.
 	r := do(t, tn, "k", func(tx *engine.Tx) (any, error) { return tx.Complete(2, nil) })

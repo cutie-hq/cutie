@@ -44,6 +44,12 @@ type Snapshot struct {
 	// Members are everyone who has joined the workspace, sorted by
 	// principal; Current is false for former members.
 	Members []Member `json:",omitempty"`
+	// Hooks are the outbound webhooks' event-sourced configuration, by id.
+	// Their secrets and delivery status are side tables, not projections
+	// of events, so verify never compares them.
+	Hooks       []Hook                `json:",omitempty"`
+	HookSecrets map[string]HookSecret `json:"-"`
+	HookStatus  map[string]HookStatus `json:"-"`
 }
 
 // MarshalJSON is the form `qt admin verify` and the store tests compare a
@@ -126,6 +132,12 @@ type State struct {
 	// former (false) member; absent = never a member.
 	members map[string]bool
 
+	// hooks are the outbound webhooks (entries replaced, never mutated);
+	// hookSecret and hookStatus are their non-event side state.
+	hooks      map[string]*Hook
+	hookSecret map[string]HookSecret
+	hookStatus map[string]HookStatus
+
 	all        *roaring.Bitmap
 	byStatus   map[uint16]*roaring.Bitmap
 	byCat      [4]*roaring.Bitmap
@@ -184,6 +196,19 @@ func NewState(snap *Snapshot) *State {
 
 		projectByPrefix: map[string]uint16{},
 		members:         make(map[string]bool, len(snap.Members)),
+		hooks:           make(map[string]*Hook, len(snap.Hooks)),
+		hookSecret:      make(map[string]HookSecret, len(snap.HookSecrets)),
+		hookStatus:      make(map[string]HookStatus, len(snap.HookStatus)),
+	}
+	for i := range snap.Hooks {
+		h := snap.Hooks[i]
+		s.hooks[h.ID] = &h
+	}
+	for id, v := range snap.HookSecrets {
+		s.hookSecret[id] = v
+	}
+	for id, v := range snap.HookStatus {
+		s.hookStatus[id] = v
 	}
 	for _, m := range snap.Members {
 		s.members[m.Principal] = m.Current

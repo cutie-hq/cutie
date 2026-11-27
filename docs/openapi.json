@@ -644,6 +644,276 @@
         "security": []
       }
     },
+    "/v1/hooks": {
+      "get": {
+        "operationId": "listHooks",
+        "summary": "List outbound webhooks",
+        "description": "Each hook's destination (`dest`, the URL's origin: the URL itself can carry a credential and is never listed), filter, state, cursor and `lag` (events in the log past the cursor). A failing hook has paused after a sustained outage or a `cursor_reset` (the log no longer has the event it delivered last: restored from a backup); `last_error` says which. An enabled hook that is retrying shows `last_error` and `retrying_since`.\n\nRequires `admin` scope.",
+        "tags": [
+          "hooks"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HooksResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "admin"
+      },
+      "post": {
+        "operationId": "createHook",
+        "summary": "Register an outbound webhook",
+        "description": "The URL receives the board's events as they commit: POSTs of `{events, cursor}` (events as `/v1/changes` returns them), in order, one request in flight, matching events only. Delivery is at least once: dedupe on `seq`. Each request is signed: `X-QT-Signature: sha256=\u003chex HMAC-SHA256(secret, X-QT-Timestamp + \".\" + body)\u003e`; reject stale timestamps. Starts at the log head unless `since` is given. Loopback, private and link-local addresses are refused unless the server allows them. The secret is returned here and on rotation only.\n\nRequires `admin` scope.",
+        "tags": [
+          "hooks"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HookCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replay": {
+                "description": "true when this is the stored response to a repeated Idempotency-Key",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HookCreated"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "admin"
+      }
+    },
+    "/v1/hooks/{id}": {
+      "delete": {
+        "operationId": "deleteHook",
+        "summary": "Delete a webhook",
+        "description": "Requires `admin` scope.",
+        "tags": [
+          "hooks"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "admin"
+      },
+      "patch": {
+        "operationId": "updateHook",
+        "summary": "Change, disable or re-enable a webhook",
+        "description": "Changes the URL or filter (from the cursor onward), or `enabled`. Re-enabling a failing hook resumes from its cursor and delivers the backlog; after a `cursor_reset` that re-sends seqs the receiver has seen, so it must forget seqs above the cursor first (or reset the hook instead).\n\nRequires `admin` scope.",
+        "tags": [
+          "hooks"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HookPatchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replay": {
+                "description": "true when this is the stored response to a repeated Idempotency-Key",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HookView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "admin"
+      }
+    },
+    "/v1/hooks/{id}/reset": {
+      "post": {
+        "operationId": "resetHook",
+        "summary": "Skip a webhook's backlog: move its cursor to the log head",
+        "description": "Clears a failing state. The events after `from`, through `cursor`, are never delivered.\n\nRequires `admin` scope.",
+        "tags": [
+          "hooks"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replay": {
+                "description": "true when this is the stored response to a repeated Idempotency-Key",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HookReset"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "admin"
+      }
+    },
+    "/v1/hooks/{id}/secret": {
+      "post": {
+        "operationId": "rotateHookSecret",
+        "summary": "Rotate a webhook's signing secret",
+        "description": "Later deliveries are signed with the new secret, returned once. History records the rotation, never the secret.\n\nRequires `admin` scope.",
+        "tags": [
+          "hooks"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Ticket id, e.g. AUTH-12 (the prefix may be omitted when the workspace has one project)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replay": {
+                "description": "true when this is the stored response to a repeated Idempotency-Key",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HookSecretRotated"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "admin"
+      }
+    },
     "/v1/identities": {
       "get": {
         "operationId": "listIdentities",
@@ -4275,7 +4545,10 @@
               "project.updated",
               "project.deleted",
               "member.added",
-              "member.removed"
+              "member.removed",
+              "hook.created",
+              "hook.updated",
+              "hook.deleted"
             ]
           },
           "id": {
@@ -4311,6 +4584,234 @@
         },
         "required": [
           "events"
+        ],
+        "additionalProperties": false
+      },
+      "HookCreateRequest": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/HookFilter"
+          },
+          "since": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "HookCreated": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "dest": {
+            "type": "string"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/HookFilter"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "enabled",
+              "disabled",
+              "failing"
+            ]
+          },
+          "cursor": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lag": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "failing_since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "retrying_since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "url": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "dest",
+          "state",
+          "cursor",
+          "created_by",
+          "created_at",
+          "url",
+          "secret"
+        ],
+        "additionalProperties": false
+      },
+      "HookFilter": {
+        "type": "object",
+        "properties": {
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "project": {
+            "type": "string"
+          },
+          "exclude_actors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "HookPatchRequest": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/HookFilter"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "HookReset": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cursor": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "from",
+          "cursor"
+        ],
+        "additionalProperties": false
+      },
+      "HookSecretRotated": {
+        "type": "object",
+        "properties": {
+          "secret": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret"
+        ],
+        "additionalProperties": false
+      },
+      "HookView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "dest": {
+            "type": "string"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/HookFilter"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "enabled",
+              "disabled",
+              "failing"
+            ]
+          },
+          "cursor": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lag": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "failing_since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "retrying_since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "dest",
+          "state",
+          "cursor",
+          "created_by",
+          "created_at"
+        ],
+        "additionalProperties": false
+      },
+      "HooksResponse": {
+        "type": "object",
+        "properties": {
+          "hooks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HookView"
+            }
+          }
+        },
+        "required": [
+          "hooks"
         ],
         "additionalProperties": false
       },

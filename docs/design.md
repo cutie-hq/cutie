@@ -2269,7 +2269,73 @@ which workspace scope, never what happens when. Code:
   (`actions/setup-qt`) and the GitLab component (`templates/qt.yml`, run
   in `.post` on pushes to the default branch) live in this repo and download
   from `$QT_URL`. This repo includes the component, inert until the
-  `QT_SERVER_URL` CI variable is set.
+  `QT_SERVER_URL` CI variable is set. The component also runs on `web`
+  pipelines on the default branch (T-135), so "Run pipeline" retries
+  completion; `qt done --merged` on a done ticket changes nothing.
+
+### CI setup: `qt ci setup gitlab|github` (T-135)
+
+One command, run in the repo, wires post-merge completion. The policy is the
+step people missed, and a hand-written subject glob is where the risk was
+(`project_path:*` trusts every project on the issuer). Code:
+`internal/cisetup` (one file per provider plus the registry, as
+`internal/mcpsetup`), with the command in `cmd/qt/ci.go`. There are no server
+changes: it uses the policy routes.
+
+- **Derive, don't ask.** The remote is the one the repo identity uses
+  (origin, else the only remote). The default branch comes from
+  `refs/remotes/<remote>/HEAD`, else `git ls-remote --symref` (no prompts).
+  The issuer comes from the host, and the audience is the board's origin
+  (`serverOrigin`). A local board is an error.
+- **Exact subjects.** GitLab gets
+  `project_path:<path>:ref_type:branch:ref:<branch>` plus `ref_protected=true`;
+  GitHub gets `repo:<owner>/<repo>:ref:refs/heads/<branch>`. The user never
+  supplies a glob. An identical policy (issuer, audience, subject, claims,
+  scope, principal) is reused. One with the same issuer, audience and
+  subject that differs otherwise is refused, naming it.
+- **Order.** Plan every file first, and refuse before anything is written.
+  Then the policy: an issuer the server refuses stops here and prints the
+  operator step, and a non-admin gets the `qt ci policy add` command
+  printed. Then the files, then "left for you".
+- **Vendored copies, not a component reference.** A GitLab component must live
+  on the consuming project's instance, and no public home is published. So
+  qt writes byte-for-byte copies of `templates/qt.yml` (as
+  `.gitlab/ci/qt.yml`, with `include: local`) and `actions/setup-qt`
+  (as `.github/actions/setup-qt`). They are embedded by tiny `go:embed`
+  files beside the canonical sources (`templates/embed.go`,
+  `actions/setup-qt/embed.go`), so what qt writes is the file this repo
+  uses. A copy that differs is refused with a diff unless `--force`, which
+  is also how an upgrade lands.
+- **Never rewrite `.gitlab-ci.yml`.** Append a commented include block. If a
+  block-list `include:` already exists, insert one entry under it at its
+  indent, since a second `include:` key would be a duplicate key. A scalar,
+  flow or map `include:` is refused, with the snippet to add by hand. A file
+  that already names the copy, `templates/qt.yml` or a `…/qt@` component
+  (outside a comment) is left alone, and the copy is written only if the
+  file names it. A `.gitlab-ci.yml` that setup creates runs the job in
+  `test`, not the component's `.post`: GitLab never starts a pipeline whose
+  jobs are all in `.pre`/`.post`. No hostname goes in any file: the URL is
+  the `QT_SERVER_URL` CI variable, and the job is gated on it.
+- **Print, never run** `glab`/`gh` (brendan's call): the variable isn't a
+  secret, and provider CLIs and their auth stay out of qt.
+- **Templates, without `text/template`.** Every generated text with values
+  in it (the include block, the minimal `.gitlab-ci.yml`, the workflow, the
+  printed commands) is a section of `internal/cisetup/templates/*.tmpl`,
+  filled by a small `strings.Replacer` renderer. Placeholders are `{%key%}`,
+  or `{%key|sh%}` / `{%key|yaml%}` / `{%key|ghs%}` to shell-quote,
+  YAML-quote or GitHub-quote the value. The `{% %}` delimiters collide with
+  neither `${{ }}`, `$[[ ]]` nor YAML's `<<`. A placeholder with no value, a
+  value with no placeholder, or a malformed tag is an error, and tests render
+  every template and parse each rendered file as YAML. Why not
+  `text/template` (brendan's call during review): executing a template calls
+  methods by name through reflection, which turns off the linker's
+  dead-code elimination of methods for the whole binary. As the first
+  template in qt it added 7.9 MB to the stripped binary (20.4 → 28.3 MB,
+  +38%); with the renderer, T-135 adds 0.09 MB. cobra also imports `text/template`, but executes it only for a
+  custom usage, help or version template, so the linker drops it.
+  `TestNoTemplatePackages` (`cmd/qt`) fails if any other package in qt's
+  import graph imports `text/template` or `html/template`, or if qt sets a
+  cobra template.
 
 ### Control DB migrations (T-124)
 

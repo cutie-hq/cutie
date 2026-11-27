@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -16,6 +18,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/brendanstennett/quick-ticket/internal/cisetup"
 	"github.com/brendanstennett/quick-ticket/internal/client"
 	"github.com/brendanstennett/quick-ticket/internal/control"
 )
@@ -148,7 +151,234 @@ func ciCmd() *cobra.Command {
 					return nil
 				})
 			}})
-	return group(&cobra.Command{Use: "ci", Short: "CI without stored secrets: trust policies for CI jobs' OIDC tokens"}, policy)
+	return group(&cobra.Command{Use: "ci", Short: "CI without stored secrets: trust policies for CI jobs' OIDC tokens"}, policy, ciSetupCmd())
+}
+
+func ciSetupCmd() *cobra.Command {
+	var o cisetup.Options
+	var branch string
+	var dryRun bool
+	cmd := &cobra.Command{
+		Use:   "setup " + strings.Join(cisetup.Names(), "|"),
+		Short: "Wire post-merge ticket completion into this repo's CI: trust policy, CI config, and the variable to set",
+		Long: `Run inside the repo. Derives everything from the repo and the board qt
+resolves here:
+
+  - the remote (origin, else the only one): host and project path;
+  - the default branch, from the remote's HEAD (--branch overrides);
+  - the issuer: https://gitlab.com, https://<host> for a self-hosted
+    GitLab, or GitHub Actions';
+  - the audience: the board's URL.
+
+Then it:
+
+  1. registers a trust policy for exactly the default branch (admin):
+     GitLab project_path:<path>:ref_type:branch:ref:<branch> with
+     ref_protected=true, GitHub repo:<owner>/<repo>:ref:refs/heads/<branch>.
+     An identical policy is reused; a conflicting one is refused. Not an
+     admin: it prints the qt ci policy add command for one to run.
+  2. writes the CI config, naming no hostname (the URL comes from the
+     QT_SERVER_URL CI variable). GitLab: .gitlab/ci/qt.yml (a copy of
+     qt's component) and an include in .gitlab-ci.yml, appended without
+     touching the rest. GitHub: .github/actions/setup-qt (a copy of qt's
+     action) and .github/workflows/qt-done.yml. A copy that exists and
+     differs is refused with a diff, unless --force.
+  3. prints what's left for you: the command that sets QT_SERVER_URL
+     (never run for you), and committing the changed files.
+
+If the server doesn't allow the issuer (a self-hosted GitLab its operator
+hasn't allowed), it stops before writing any file and says what the
+operator must do. --dry-run shows all of it and changes nothing.`,
+		Example: `  qt ci setup gitlab
+  qt ci setup github --dry-run`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, a []string) error {
+			return ciSetup(cmd.OutOrStdout(), a[0], branch, o, dryRun)
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&branch, "branch", "", "the branch whose merges complete tickets (default: the remote's default branch)")
+	f.StringVar(&o.Principal, "principal", "", "who the CI job acts as (default gitlab-ci or github-ci)")
+	f.StringVar(&o.Scope, "scope", "write", "the job's scope: read or write")
+	f.BoolVar(&dryRun, "dry-run", false, "show the derived values, the policy and the file changes; change nothing")
+	f.BoolVar(&o.Force, "force", false, "replace qt's CI files when they exist and differ")
+	return cmd
+}
+
+// ciSetup is qt ci setup: plan, then the policy, then the files, then
+// what's left for the user.
+func ciSetup(out io.Writer, provider, branch string, o cisetup.Options, dryRun bool) error {
+	if tgt.local {
+		return errors.New("this repo's board is local (qt init), which CI can't reach: qt ci setup needs a hosted server (qt auth login, or QT_URL and QT_TOKEN; --global for your login)")
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	r, ok := repoAt(wd)
+	if !ok {
+		return errors.New("not in a git repo: run qt ci setup inside the repo whose CI should complete tickets")
+	}
+	remote, rawURL := r.primaryRemote()
+	if remote == "" {
+		return errors.New("the repo has no origin remote (and not exactly one other): qt ci setup derives the project from it")
+	}
+	host, path, _ := strings.Cut(normalizeRemote(rawURL), "/")
+	if host == "" || path == "" {
+		return fmt.Errorf("remote %s (%s) isn't a hosted repo URL", remote, rawURL)
+	}
+	if branch == "" {
+		if branch, err = remoteHEAD(r.top, remote); err != nil {
+			return err
+		}
+	}
+	repo := cisetup.Repo{Host: host, Path: path, Branch: branch, Audience: serverOrigin(tgt.url)}
+	s, err := cisetup.Plan(provider, repo, r.top, o)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "%s project %s on %s, branch %s\nBoard %s (the policy audience and QT_SERVER_URL)\n",
+		s.Label(), path, host, branch, repo.Audience)
+	if bad := s.Refused(); len(bad) > 0 {
+		for _, f := range bad {
+			fmt.Fprintf(out, "%s: refused: %s\n%s", f.Path, f.Note, f.Diff)
+		}
+		return errors.New("nothing changed: resolve the refused files first")
+	}
+
+	var left []string
+	var list struct {
+		Policies []control.CIPolicy `json:"policies"`
+	}
+	pol := s.Policy
+	desc := fmt.Sprintf("jobs from %s matching %s%s act as %s (%s)", pol.Issuer, pol.Subject, claimsText(pol.Claims), pol.Principal, pol.Scope)
+	switch err := server().Do(ctx(), "GET", "/v1/ci/policies", nil, &list); {
+	case client.Code(err) == "forbidden":
+		fmt.Fprintf(out, "Policy: skipped (registering one needs admin scope)\n")
+		left = append(left, "an admin registers the policy:\n     "+s.PolicyCommand())
+	case err != nil:
+		return err
+	default:
+		same, conflict := s.Match(list.Policies)
+		switch {
+		case conflict != nil:
+			return fmt.Errorf("policy %s already trusts %s for %s as %s (%s)%s: refusing to add a second one; remove it with qt ci policy rm %s and run again, or match it with --principal/--scope",
+				conflict.ID, conflict.Issuer, conflict.Subject, conflict.Principal, conflict.Scope, claimsText(conflict.Claims), conflict.ID)
+		case same != nil:
+			fmt.Fprintf(out, "Policy: already there (%s): %s\n", same.ID, desc)
+		case dryRun:
+			fmt.Fprintf(out, "Policy: would register: %s\n", desc)
+		default:
+			body := map[string]any{"issuer": pol.Issuer, "audience": pol.Audience, "subject": pol.Subject, "scope": pol.Scope, "principal": pol.Principal}
+			if len(pol.Claims) > 0 {
+				body["claims"] = pol.Claims
+			}
+			var cp control.CIPolicy
+			if err := server().Do(ctx(), "POST", "/v1/ci/policies", body, &cp); err != nil {
+				if client.Code(err) == "invalid" && strings.Contains(err.Error(), "isn't allowed on this server") {
+					fmt.Fprintf(out, "Policy: refused: this server doesn't allow the issuer %s\nNothing written. To continue, %s, then run qt ci setup %s again.\n", pol.Issuer, s.OperatorStep(), provider)
+					return errors.New("issuer not allowed on this server")
+				}
+				return err
+			}
+			fmt.Fprintf(out, "Policy: registered %s: %s\n", cp.ID, desc)
+		}
+	}
+
+	for _, f := range s.Files {
+		switch f.State {
+		case cisetup.Same:
+			note := "already there"
+			if f.Note != "" {
+				note += " (" + f.Note + ")"
+			}
+			fmt.Fprintf(out, "%s: %s\n", f.Path, note)
+			continue
+		case cisetup.Create:
+			if dryRun && f.From != "" {
+				fmt.Fprintf(out, "%s: would create (qt's %s)\n", f.Path, f.From)
+				continue
+			} else if dryRun {
+				fmt.Fprintf(out, "%s: would create:\n%s", f.Path, indentText(string(f.New)))
+				continue
+			}
+			fmt.Fprintf(out, "%s: created\n", f.Path)
+		case cisetup.Update:
+			if dryRun {
+				fmt.Fprintf(out, "%s: would change:\n%s", f.Path, f.Diff)
+				continue
+			}
+			verb := "updated"
+			if f.From != "" {
+				verb = "replaced with qt's " + f.From
+			}
+			fmt.Fprintf(out, "%s: %s\n", f.Path, verb)
+		}
+		if err := f.Write(); err != nil {
+			return err
+		}
+	}
+	if dryRun {
+		fmt.Fprintln(out, "(dry run: nothing changed)")
+	}
+
+	left = append(left, "set the CI variable QT_SERVER_URL (not a secret):\n     "+strings.Join(s.VariableLines(), "\n     "))
+	if c := s.CommitCommand(); c != "" {
+		left = append(left, "commit the CI files:\n     "+c)
+	}
+	fmt.Fprintln(out, "Left for you:")
+	for i, l := range left {
+		fmt.Fprintf(out, "  %d. %s\n", i+1, l)
+	}
+	return nil
+}
+
+// claimsText is " (k=v, ...)" for a policy's claims, or "".
+func claimsText(c map[string]string) string {
+	if len(c) == 0 {
+		return ""
+	}
+	var kv []string
+	for _, k := range slices.Sorted(maps.Keys(c)) {
+		kv = append(kv, k+"="+c[k])
+	}
+	return " (" + strings.Join(kv, ", ") + ")"
+}
+
+// indentText indents every line of s by four spaces.
+func indentText(s string) string {
+	var b strings.Builder
+	for line := range strings.Lines(s) {
+		b.WriteString("    " + line)
+	}
+	return b.String()
+}
+
+// remoteHEAD is remote's default branch: its HEAD as last fetched, else as
+// the remote reports it now (never prompting for credentials).
+func remoteHEAD(top, remote string) (string, error) {
+	if out, err := exec.Command("git", "-C", top, "symbolic-ref", "--short", "refs/remotes/"+remote+"/HEAD").Output(); err == nil {
+		if b := strings.TrimPrefix(strings.TrimSpace(string(out)), remote+"/"); b != "" {
+			return b, nil
+		}
+	}
+	c, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(c, "git", "-C", top, "ls-remote", "--symref", remote, "HEAD")
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	if os.Getenv("GIT_SSH_COMMAND") == "" {
+		cmd.Env = append(cmd.Env, "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
+	}
+	if out, err := cmd.Output(); err == nil {
+		for line := range strings.Lines(string(out)) {
+			if ref, ok := strings.CutPrefix(line, "ref: refs/heads/"); ok {
+				if b, _, ok := strings.Cut(ref, "\t"); ok && b != "" {
+					return b, nil
+				}
+			}
+		}
+	}
+	return "", fmt.Errorf("can't tell %s's default branch (no refs/remotes/%s/HEAD, and asking the remote failed): pass --branch", remote, remote)
 }
 
 func ciPoliciesText(w io.Writer, r *struct {

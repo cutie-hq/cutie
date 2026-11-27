@@ -299,6 +299,15 @@ func (r gitRepo) mainCheckout() string {
 // identity names the repo the same way in every clone and worktree: its
 // normalized origin (or only) remote, else its git common dir.
 func (r gitRepo) identity() string {
+	if _, u := r.primaryRemote(); u != "" {
+		return normalizeRemote(u)
+	}
+	return r.common
+}
+
+// primaryRemote is the remote that identifies the repo: origin, else the
+// only one. Both are "" when there is neither.
+func (r gitRepo) primaryRemote() (name, url string) {
 	out, _ := exec.Command("git", "-C", r.top, "config", "--get-regexp", `^remote\..*\.url$`).Output()
 	remotes := map[string]string{}
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
@@ -310,14 +319,14 @@ func (r gitRepo) identity() string {
 		remotes[name] = v
 	}
 	if u, ok := remotes["origin"]; ok {
-		return normalizeRemote(u)
+		return "origin", u
 	}
 	if len(remotes) == 1 {
-		for _, u := range remotes {
-			return normalizeRemote(u)
+		for n, u := range remotes {
+			return n, u
 		}
 	}
-	return r.common
+	return "", ""
 }
 
 // normalizeRemote maps a remote URL to host/path, so that

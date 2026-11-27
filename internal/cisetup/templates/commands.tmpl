@@ -1,0 +1,18 @@
+Printed commands. Every value in one goes through |sh, so it stays one
+shell word. Lists (claims, paths) render one section per item.
+
+{%define policy-add%}qt ci policy add --issuer {%issuer|sh%} --audience {%audience|sh%} --subject {%subject|sh%}{%claims%} --scope {%scope|sh%} --principal {%principal|sh%}{%end%}
+
+{%define policy-claim%} --claim {%name|sh%}={%value|sh%}{%end%}
+
+{%define operator%}ask whoever runs the server to allow it: `qt serve --ci-issuer {%issuer|sh%}` or env `QT_CI_ISSUERS={%issuer|sh%}`{%end%}
+
+{%define glab-variable%}glab variable set QT_SERVER_URL {%audience|sh%} --repo {%repo|sh%}{%end%}
+
+{%define gitlab-variable-ui%}or in GitLab: Settings → CI/CD → Variables → Add variable QT_SERVER_URL = {%audience%} (not a secret: no need to mask or protect it){%end%}
+
+{%define gh-variable%}gh variable set QT_SERVER_URL --body {%audience|sh%} --repo {%repo|sh%}{%end%}
+
+{%define commit%}git add{%paths%} && git commit -m 'ci: complete tickets on merge (qt ci setup)'{%end%}
+
+{%define commit-path%} {%path|sh%}{%end%}

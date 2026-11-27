@@ -92,6 +92,62 @@ func TestPolicies(t *testing.T) {
 	if _, err := Plan("bitbucket", Repo{}, t.TempDir(), Options{}); err == nil {
 		t.Error("unknown provider")
 	}
+	// A * would make the subject a glob; whitespace can't be in one.
+	for _, r := range []Repo{
+		{Host: "github.com", Path: "owner/repo", Branch: "*"},
+		{Host: "github.com", Path: "owner/repo", Branch: "release/*"},
+		{Host: "gitlab.com", Path: "grp/*", Branch: "main"},
+		{Host: "gitlab.com", Path: "grp/app", Branch: "main\n  evil: true"},
+	} {
+		name := "gitlab"
+		if r.Host == "github.com" {
+			name = "github"
+		}
+		if _, err := Plan(name, r, t.TempDir(), Options{}); err == nil || !strings.Contains(err.Error(), "can't hold *") {
+			t.Errorf("%q %q: %v", r.Path, r.Branch, err)
+		}
+	}
+}
+
+// Every template renders with a value for each of its placeholders, and
+// render refuses a missing value, an unknown one, a malformed tag and an
+// unknown filter.
+func TestRender(t *testing.T) {
+	if len(tmpls) == 0 {
+		t.Fatal("no templates")
+	}
+	for name, body := range tmpls {
+		v := vals{}
+		for _, m := range placeholderTag.FindAllStringSubmatch(body, -1) {
+			v[m[1]] = "x"
+		}
+		if _, err := render(name, v); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// Values aren't scanned for placeholders; filters apply.
+	tmpls["t-ok"] = "a {%x%} {%y|sh%} {%x%}"
+	tmpls["t-bad-tag"] = "a {% x %}"
+	tmpls["t-bad-filter"] = "a {%x|nope%}"
+	t.Cleanup(func() { delete(tmpls, "t-ok"); delete(tmpls, "t-bad-tag"); delete(tmpls, "t-bad-filter") })
+	if got, err := render("t-ok", vals{"x": "{%y%}", "y": "it's"}); err != nil || got != `a {%y%} 'it'\''s' {%y%}` {
+		t.Errorf("render: %q %v", got, err)
+	}
+	for _, c := range []struct {
+		name string
+		v    vals
+		want string
+	}{
+		{"t-ok", vals{"x": "1"}, "no value for {%y|sh%}"},
+		{"t-ok", vals{"x": "1", "y": "2", "z": "3"}, "has no placeholder z"},
+		{"t-bad-tag", vals{"x": "1"}, "malformed"},
+		{"t-bad-filter", vals{"x": "1"}, "unknown filter"},
+		{"t-none", nil, "no template"},
+	} {
+		if _, err := render(c.name, c.v); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s %v: %v, want %q", c.name, c.v, err, c.want)
+		}
+	}
 }
 
 // Values that land in a printed command are shell-quoted.
@@ -154,7 +210,10 @@ func TestGitLabFiles(t *testing.T) {
 		t.Fatal("vendored component differs from templates/qt.yml")
 	}
 	ci, _ := os.ReadFile(filepath.Join(root, ".gitlab-ci.yml"))
-	checkInclude(t, ci, 1)
+	// The file's only job: GitLab never runs a pipeline of .post jobs alone.
+	if stage := includeOf(t, checkInclude(t, ci, 1))["inputs"].(map[string]any)["stage"]; stage != "test" {
+		t.Fatalf("minimal file's stage: %v\n%s", stage, ci)
+	}
 	// Again: nothing to do.
 	s = plan(t, "gitlab", r, root, Options{})
 	if s.Files[0].State != Same || s.Files[1].State != Same || s.CommitCommand() != "" {
@@ -178,6 +237,9 @@ func TestGitLabFiles(t *testing.T) {
 	if v["test"] == nil {
 		t.Fatal("the test job is gone")
 	}
+	if _, ok := includeOf(t, v)["inputs"].(map[string]any)["stage"]; ok {
+		t.Fatal("an appended include sets a stage")
+	}
 	if s := plan(t, "gitlab", r, root, Options{}); s.Files[1].State != Same {
 		t.Fatal("append isn't idempotent")
 	}
@@ -196,15 +258,39 @@ func TestGitLabFiles(t *testing.T) {
 		}
 	}
 
-	// Already includes qt another way: left alone.
+	// CRLF line endings: still the existing block-list include.
+	root = t.TempDir()
+	os.WriteFile(filepath.Join(root, ".gitlab-ci.yml"), []byte("include:\r\n  - project: ops/ci\r\n    file: base.yml\r\n"), 0o644)
+	writeAll(t, plan(t, "gitlab", r, root, Options{}))
+	ci, _ = os.ReadFile(filepath.Join(root, ".gitlab-ci.yml"))
+	checkInclude(t, ci, 2)
+	if n := strings.Count(string(ci), "include:"); n != 1 {
+		t.Fatalf("%d include: keys:\n%s", n, ci)
+	}
+
+	// A commented-out include isn't one: the include is added.
+	root = t.TempDir()
+	os.WriteFile(filepath.Join(root, ".gitlab-ci.yml"), []byte("# include:\n#   - local: .gitlab/ci/qt.yml\ntest:\n  script: make\n"), 0o644)
+	if s := plan(t, "gitlab", r, root, Options{}); s.Files[1].State != Update {
+		t.Fatalf("commented-out include: %v", s.Files[1].State)
+	}
+
+	// Already includes qt: left alone. From the vendored copy, the copy is
+	// still checked; from elsewhere, no copy is written.
+	root = t.TempDir()
+	os.WriteFile(filepath.Join(root, ".gitlab-ci.yml"), []byte("include:\n  - local: .gitlab/ci/qt.yml  # qt\n"), 0o644)
+	if s := plan(t, "gitlab", r, root, Options{}); len(s.Files) != 2 || s.Files[0].State != Create || s.Files[1].State != Same {
+		t.Fatalf("include of the copy: %+v", s.Files)
+	}
 	for _, existing := range []string{
 		"include:\n  - local: templates/qt.yml\n",
 		"include:\n  - component: $CI_SERVER_FQDN/grp/quick-ticket/qt@1.0\n",
 	} {
 		root = t.TempDir()
 		os.WriteFile(filepath.Join(root, ".gitlab-ci.yml"), []byte(existing), 0o644)
-		if s := plan(t, "gitlab", r, root, Options{}); s.Files[1].State != Same {
-			t.Fatalf("existing include %q: %v", existing, s.Files[1].State)
+		s := plan(t, "gitlab", r, root, Options{})
+		if len(s.Files) != 1 || s.Files[0].Path != ".gitlab-ci.yml" || s.Files[0].State != Same || s.CommitCommand() != "" {
+			t.Fatalf("existing include %q: %+v", existing, s.Files)
 		}
 	}
 
@@ -255,6 +341,18 @@ func checkInclude(t *testing.T, ci []byte, n int) map[string]any {
 		}
 	}
 	t.Fatalf("no qt include:\n%s", ci)
+	return nil
+}
+
+// includeOf is the qt entry of a parsed .gitlab-ci.yml's include list.
+func includeOf(t *testing.T, v map[string]any) map[string]any {
+	t.Helper()
+	for _, i := range v["include"].([]any) {
+		if m, _ := i.(map[string]any); m["local"] == ".gitlab/ci/qt.yml" {
+			return m
+		}
+	}
+	t.Fatal("no qt include")
 	return nil
 }
 

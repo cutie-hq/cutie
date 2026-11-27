@@ -620,6 +620,12 @@ On a self-hosted GitLab the server's operator must allow the issuer first
 "Run pipeline" (GitLab) or "Run workflow" (GitHub) on the default branch
 retries completion: a ticket already done stays done.
 
+The GitLab job runs in the `.post` stage, and GitLab doesn't start a pipeline
+whose jobs are all in `.pre` or `.post`. A `.gitlab-ci.yml` that `qt ci setup`
+creates therefore runs it in `test`. If no other job of yours runs on the
+default branch (on a push, or from "Run pipeline"), add `stage: <one of your
+stages>` to the include's `inputs`.
+
 The manual steps it automates, for reference:
 
 ```sh

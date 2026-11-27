@@ -1,6 +1,7 @@
-{%- /* Values derived from the repo: issuers, subjects, URLs. */ -%}
-{%- define "gitlab-issuer" -%}https://{%.Host%}{%- end -%}
-{%- define "gitlab-url" -%}https://{%.Host%}/{%.Path%}{%- end -%}
-{%- define "gitlab-subject" -%}project_path:{%.Path%}:ref_type:branch:ref:{%.Branch%}{%- end -%}
-{%- define "github-subject" -%}repo:{%.Path%}:ref:refs/heads/{%.Branch%}{%- end -%}
-{%- define "github-ref" -%}refs/heads/{%.Branch%}{%- end -%}
+Values derived from the repo: issuers, subjects, URLs.
+
+{%define gitlab-issuer%}https://{%host%}{%end%}
+{%define gitlab-url%}https://{%host%}/{%path%}{%end%}
+{%define gitlab-subject%}project_path:{%path%}:ref_type:branch:ref:{%branch%}{%end%}
+{%define github-subject%}repo:{%path%}:ref:refs/heads/{%branch%}{%end%}
+{%define github-ref%}refs/heads/{%branch%}{%end%}

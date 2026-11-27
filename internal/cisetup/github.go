@@ -30,7 +30,7 @@ func (github) policy(r Repo) Policy {
 	return Policy{
 		Issuer:    githubIssuer,
 		Audience:  r.Audience,
-		Subject:   mustRender("github-subject", r),
+		Subject:   mustRender("github-subject", vals{"path": r.Path, "branch": r.Branch}),
 		Principal: "github-ci",
 	}
 }
@@ -41,7 +41,8 @@ func (github) files(r Repo, root string, force bool) ([]*File, error) {
 		return nil, err
 	}
 	action.From = "actions/setup-qt/action.yml"
-	wf, err := render("github-workflow", struct{ Branch, Ref, Action string }{r.Branch, mustRender("github-ref", r), githubAction})
+	wf, err := render("github-workflow", vals{"branch": r.Branch,
+		"ref": mustRender("github-ref", vals{"branch": r.Branch}), "action": githubAction})
 	if err != nil {
 		return nil, err
 	}
@@ -53,5 +54,5 @@ func (github) files(r Repo, root string, force bool) ([]*File, error) {
 }
 
 func (github) variable(r Repo) []string {
-	return []string{mustRender("gh-variable", struct{ Audience, Repo string }{r.Audience, r.Path})}
+	return []string{mustRender("gh-variable", vals{"audience": r.Audience, "repo": r.Path})}
 }

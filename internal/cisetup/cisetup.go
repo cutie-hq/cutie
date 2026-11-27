@@ -4,8 +4,7 @@
 // provider is an adapter in its own file, listed in providers.
 //
 // Every generated text with values in it (files, snippets, printed
-// commands) is a text/template in templates/, with {% %} delimiters so
-// GitLab's $[[ ]] and GitHub's ${{ }} pass through.
+// commands) is a template in templates/, filled by render.
 package cisetup
 
 import (
@@ -14,43 +13,120 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-	"text/template"
+	"unicode"
 
 	"github.com/brendanstennett/quick-ticket/internal/control"
 	"github.com/brendanstennett/quick-ticket/internal/skills"
 )
 
+// The templates are filled by render, a strings.Replacer over named
+// placeholders, not by text/template: executing a text/template (or
+// html/template) calls methods by name through reflection, which stops the
+// linker dropping unused methods anywhere in the binary. That cost qt about
+// 8 MB stripped (+38%), and cmd/qt's TestNoTemplatePackages keeps it out.
+//
+// A templates/*.tmpl file holds sections, {%define name%}…{%end%}; the
+// newline right after the define tag isn't part of the text, and anything
+// outside a section is a comment. In a section, {%key%} is the value for
+// key and {%key|f%} that value through a filter: sh (one shell word), yaml
+// (a double-quoted scalar) or ghs (a GitHub expression string). Delimiters
+// {% %} leave GitLab's $[[ ]], GitHub's ${{ }} and YAML's << alone. Values
+// are never scanned for placeholders. A placeholder with no value, a value
+// with no placeholder and a malformed tag are errors.
+
 //go:embed templates/*.tmpl
 var tmplFS embed.FS
 
-var tmpl = template.Must(template.New("cisetup").Delims("{%", "%}").Funcs(template.FuncMap{
-	"sq":  shellQuote,
-	"yq":  yamlQuote,
-	"ghs": githubString,
-}).ParseFS(tmplFS, "templates/*.tmpl"))
+var (
+	sectionTag     = regexp.MustCompile(`(?s)\{%define ([a-z-]+)%\}\n?(.*?)\{%end%\}`)
+	placeholderTag = regexp.MustCompile(`\{%([a-z_]+)(?:\|([a-z]+))?%\}`)
+	filters        = map[string]func(string) string{"sh": shellQuote, "yaml": yamlQuote, "ghs": githubString}
+	tmpls          = loadTemplates()
+)
 
-// render executes the named template.
-func render(name string, data any) (string, error) {
-	var b bytes.Buffer
-	if err := tmpl.ExecuteTemplate(&b, name, data); err != nil {
-		return "", err
+// loadTemplates reads every section of templates/*.tmpl, by name.
+func loadTemplates() map[string]string {
+	m := map[string]string{}
+	files, err := fs.Glob(tmplFS, "templates/*.tmpl")
+	if err != nil {
+		panic(err)
 	}
-	return b.String(), nil
+	for _, f := range files {
+		b, err := tmplFS.ReadFile(f)
+		if err != nil {
+			panic(err)
+		}
+		for _, s := range sectionTag.FindAllStringSubmatch(string(b), -1) {
+			if _, dup := m[s[1]]; dup {
+				panic(fmt.Sprintf("cisetup: template %s defined twice", s[1]))
+			}
+			m[s[1]] = s[2]
+		}
+	}
+	return m
 }
 
-// mustRender is render for templates whose data can't fail them.
-func mustRender(name string, data any) string {
-	s, err := render(name, data)
+// vals are a template's placeholder values, by key.
+type vals map[string]string
+
+// render fills the named template with v.
+func render(name string, v vals) (string, error) {
+	t, ok := tmpls[name]
+	if !ok {
+		return "", fmt.Errorf("no template %s", name)
+	}
+	if strings.Contains(placeholderTag.ReplaceAllString(t, ""), "{%") {
+		return "", fmt.Errorf("template %s: a malformed {%% %%} tag", name)
+	}
+	used := map[string]bool{}
+	var pairs []string
+	for _, m := range placeholderTag.FindAllStringSubmatch(t, -1) {
+		tag, key, filter := m[0], m[1], m[2]
+		val, ok := v[key]
+		if !ok {
+			return "", fmt.Errorf("template %s: no value for %s", name, tag)
+		}
+		used[key] = true
+		if filter != "" {
+			f, ok := filters[filter]
+			if !ok {
+				return "", fmt.Errorf("template %s: unknown filter in %s", name, tag)
+			}
+			val = f(val)
+		}
+		pairs = append(pairs, tag, val)
+	}
+	for k := range v {
+		if !used[k] {
+			return "", fmt.Errorf("template %s has no placeholder %s", name, k)
+		}
+	}
+	return strings.NewReplacer(pairs...).Replace(t), nil
+}
+
+// mustRender is render for calls whose values can't fail the template.
+func mustRender(name string, v vals) string {
+	s, err := render(name, v)
 	if err != nil {
 		panic(err)
 	}
 	return s
+}
+
+// renderEach renders name once per vals and joins the results: a list.
+func renderEach(name string, each []vals) string {
+	var b strings.Builder
+	for _, v := range each {
+		b.WriteString(mustRender(name, v))
+	}
+	return b.String()
 }
 
 // shellSafe is what a POSIX shell word may hold unquoted.
@@ -142,6 +218,11 @@ func Plan(name string, r Repo, root string, o Options) (*Setup, error) {
 		return nil, fmt.Errorf("unknown CI provider %q: want %s", name, strings.Join(Names(), " or "))
 	}
 	p := providers[i]
+	for _, v := range []struct{ what, s string }{{"project path", r.Path}, {"branch", r.Branch}} {
+		if strings.ContainsFunc(v.s, func(c rune) bool { return c == '*' || unicode.IsSpace(c) || unicode.IsControl(c) }) {
+			return nil, fmt.Errorf("%s %q can't hold *, whitespace or control characters: the policy's subject names exactly one (* is a glob there)", v.what, v.s)
+		}
+	}
 	if err := p.check(r); err != nil {
 		return nil, err
 	}
@@ -188,26 +269,34 @@ func (s *Setup) Match(existing []control.CIPolicy) (same, conflict *control.CIPo
 
 // PolicyCommand is the qt ci policy add command that registers the
 // policy, for an admin to run.
-func (s *Setup) PolicyCommand() string { return mustRender("policy-add", s.Policy) }
+func (s *Setup) PolicyCommand() string {
+	p := s.Policy
+	var claims []vals
+	for _, k := range slices.Sorted(maps.Keys(p.Claims)) {
+		claims = append(claims, vals{"name": k, "value": p.Claims[k]})
+	}
+	return mustRender("policy-add", vals{"issuer": p.Issuer, "audience": p.Audience, "subject": p.Subject,
+		"claims": renderEach("policy-claim", claims), "scope": p.Scope, "principal": p.Principal})
+}
 
 // OperatorStep is what the server's operator must do to allow the issuer.
-func (s *Setup) OperatorStep() string { return mustRender("operator", s.Policy) }
+func (s *Setup) OperatorStep() string { return mustRender("operator", vals{"issuer": s.Policy.Issuer}) }
 
 // VariableLines tell the user how to set QT_SERVER_URL.
 func (s *Setup) VariableLines() []string { return s.p.variable(s.Repo) }
 
 // CommitCommand commits the files setup changed.
 func (s *Setup) CommitCommand() string {
-	var paths []string
+	var paths []vals
 	for _, f := range s.Files {
 		if f.State == Create || f.State == Update {
-			paths = append(paths, f.Path)
+			paths = append(paths, vals{"path": f.Path})
 		}
 	}
 	if len(paths) == 0 {
 		return ""
 	}
-	return mustRender("commit", paths)
+	return mustRender("commit", vals{"paths": renderEach("commit-path", paths)})
 }
 
 // Refused is the files that block setup: vendored copies that differ

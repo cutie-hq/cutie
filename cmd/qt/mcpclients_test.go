@@ -260,7 +260,7 @@ func ticketsTitled(t *testing.T, s *clientSandbox, repo, title string) []string 
 			Title string `json:"title"`
 		} `json:"items"`
 	}
-	out := s.qtOK(repo, "", "ls", "--all-projects", "--no-replica", "--limit", "500", "--json")
+	out := s.qtOK(repo, "", "ls", "--all-projects", "--limit", "500", "--json")
 	if err := json.Unmarshal([]byte(out), &page); err != nil {
 		t.Fatalf("qt ls --json: %v\n%s", err, out)
 	}

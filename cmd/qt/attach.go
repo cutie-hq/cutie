@@ -130,7 +130,7 @@ func attachmentLsCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return call(reader(), "GET", "/v1/tickets/"+url.PathEscape(id)+"?fields=attachments", nil, as(func(w io.Writer, t *engine.View) {
+			return call(server(), "GET", "/v1/tickets/"+url.PathEscape(id)+"?fields=attachments", nil, as(func(w io.Writer, t *engine.View) {
 				for _, at := range t.Attachments {
 					fmt.Fprintln(w, attachmentLine(at))
 				}

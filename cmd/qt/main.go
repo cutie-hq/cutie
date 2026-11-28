@@ -77,7 +77,7 @@ func ctx() context.Context { return context.Background() }
 
 func main() {
 	// `go install …@vX.Y.Z` builds carry the module version; prefer it over
-	// "dev" (skill stamps compare it to spot installs by a newer qt).
+	// "dev".
 	if bi, ok := debug.ReadBuildInfo(); ok && version == "dev" && strings.HasPrefix(bi.Main.Version, "v") {
 		version = bi.Main.Version
 	}
@@ -130,7 +130,7 @@ func newRoot() *cobra.Command {
 		releaseCmd(), heartbeatCmd(), planCmd(), historyCmd(), batchCmd(), watchCmd(), rmCmd())
 	add(grpParts, commentCmd(), attachmentCmd())
 	add(grpWorkspace, projectCmd(), labelCmd(), statusCmd(), memberCmd(), workspaceCmd(), ciCmd())
-	add(grpSetup, initCmd(), authCmd(), configCmd(), skillCmd(), syncCmd(), mcpCmd())
+	add(grpSetup, initCmd(), authCmd(), configCmd(), syncCmd(), mcpCmd())
 	add(grpServer, serverCmds()...)
 	root.SetHelpCommandGroupID(grpSetup)
 	root.SetCompletionCommandGroupID(grpSetup)

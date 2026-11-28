@@ -320,8 +320,6 @@ func (g *gen) operation(rt *route) *operation {
 			desc = "Session id from GET /v1/sessions"
 		case strings.HasPrefix(rt.Path, "/v1/identities"):
 			desc = "Identity id from GET /v1/identities"
-		case strings.HasPrefix(rt.Path, "/v1/skills"):
-			desc = "Skill name from GET /v1/skills, e.g. quick-ticket"
 		}
 		op.Parameters = append(op.Parameters, parameter{Name: m[1], In: "path", Required: true, Description: desc, Schema: &schema{Type: "string"}})
 	}

@@ -761,48 +761,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/skills": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Agent skills, as files to install
-         * @description Every built-in agent skill with its files, SKILL.md stamped exactly as `qt skill install` writes it. Write the files verbatim into a skills directory, one subdirectory per skill. MCP clients can use the get_skills tool, which also handles upgrades.
-         *
-         *     Requires `read` scope.
-         */
-        get: operations["listSkills"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/skills/{name}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * One agent skill, as files to install
-         * @description Requires `read` scope.
-         */
-        get: operations["getSkill"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/snapshot": {
         parameters: {
             query?: never;
@@ -1883,17 +1841,6 @@ export interface components {
         SettingsView: {
             strict_labels: boolean;
             ready_status: string;
-        };
-        SkillFiles: {
-            name: string;
-            description: string;
-            /** @description path within the skill's directory -> content */
-            files: {
-                [key: string]: string;
-            };
-        };
-        SkillsResponse: {
-            skills: components["schemas"]["SkillFiles"][];
         };
         SnapshotResponse: {
             seq: number;
@@ -3221,51 +3168,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AttachResult"];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    listSkills: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SkillsResponse"];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    getSkill: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Skill name from GET /v1/skills, e.g. quick-ticket */
-                name: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SkillFiles"];
                 };
             };
             default: components["responses"]["Error"];

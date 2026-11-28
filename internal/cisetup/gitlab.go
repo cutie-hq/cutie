@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/brendanstennett/quick-ticket/internal/skills"
+	"github.com/brendanstennett/quick-ticket/internal/textdiff"
 	"github.com/brendanstennett/quick-ticket/templates"
 )
 
@@ -163,7 +163,7 @@ func gitlabInclude(root string) (f *File, usesCopy bool, err error) {
 		out = mustRender("gitlab-splice", vals{"before": s, "sep": sep, "insert": gitlabBlock(false), "after": ""})
 	}
 	f.State, f.New = Update, []byte(out)
-	f.Diff = skills.Unified(gitlabCI+" (now)", gitlabCI+" (qt ci setup)", string(old), out)
+	f.Diff = textdiff.Unified(gitlabCI+" (now)", gitlabCI+" (qt ci setup)", string(old), out)
 	return f, true, nil
 }
 

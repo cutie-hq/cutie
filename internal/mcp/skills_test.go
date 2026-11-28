@@ -85,3 +85,42 @@ func TestScriptsManifest(t *testing.T) {
 		t.Fatalf("skills/qt-commander/scripts.sha256 is stale; write it as:\n%s", strings.Join(want, ""))
 	}
 }
+
+// Skills run on anyone's machine: no paths into one user's home. The only
+// home-relative paths allowed are the generic locations qt-setup and
+// qt-commander name.
+func TestSkillsHaveNoUserPaths(t *testing.T) {
+	allowed := strings.NewReplacer("${XDG_DATA_HOME:-$HOME/.local/share}", "", "~/.claude/skills/", "", "~/.config/opencode/skills/", "")
+	_ = fs.WalkDir(embedded.FS, ".", func(p string, e fs.DirEntry, err error) error {
+		if err != nil || e.IsDir() || !strings.Contains(p, "/") {
+			return err
+		}
+		b, _ := fs.ReadFile(embedded.FS, p)
+		text := allowed.Replace(string(b))
+		for _, bad := range []string{"~/", "/home/", "/Users/", "$HOME"} {
+			if strings.Contains(text, bad) {
+				t.Errorf("%s: contains %q; skills must not hard-code home or user paths", p, bad)
+			}
+		}
+		return nil
+	})
+}
+
+// skillLineBudget caps a shipped SKILL.md. Anthropic's skill-authoring
+// guidance keeps the body under ~500 lines; past that, conditional material
+// belongs in reference files the agent loads on demand.
+const skillLineBudget = 500
+
+// Every shipped SKILL.md stays within the line budget, so a growing skill
+// fails CI instead of being noticed later. Reference files and scripts are
+// not counted.
+func TestSkillLineBudget(t *testing.T) {
+	mds, _ := fs.Glob(embedded.FS, "*/SKILL.md")
+	for _, p := range mds {
+		md, _ := fs.ReadFile(embedded.FS, p)
+		if n := len(strings.Split(strings.TrimSuffix(string(md), "\n"), "\n")); n > skillLineBudget {
+			t.Errorf("%s is %d lines, over the %d-line budget: move conditional sections into reference files beside it "+
+				"(for qt-commander: Auto mode, Outside comments, Pairing)", p, n, skillLineBudget)
+		}
+	}
+}

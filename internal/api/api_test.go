@@ -22,10 +22,8 @@ import (
 	"github.com/brendanstennett/quick-ticket/internal/blob"
 	"github.com/brendanstennett/quick-ticket/internal/control"
 	"github.com/brendanstennett/quick-ticket/internal/model"
-	"github.com/brendanstennett/quick-ticket/internal/skills"
 	"github.com/brendanstennett/quick-ticket/internal/store"
 	"github.com/brendanstennett/quick-ticket/internal/tenant"
-	embedded "github.com/brendanstennett/quick-ticket/skills"
 )
 
 type env struct {
@@ -491,46 +489,6 @@ func TestTrailingJSONBody(t *testing.T) {
 	}
 	if r := e.do(e.read, "GET", "/v1/tickets/"+id, nil); r.code != 200 || r.body["title"] != "x" {
 		t.Errorf("%s after a refused update: %d %s", id, r.code, r.raw)
-	}
-}
-
-// Served skills are byte-identical to `qt skill install` output (stamped
-// with the server's version), so edit detection works however they arrive.
-func TestSkillsServedAsInstalled(t *testing.T) {
-	e := newEnv(t)
-	r := e.do(e.read, "GET", "/v1/skills", nil)
-	if r.code != 200 {
-		t.Fatalf("list: %d %s", r.code, r.raw)
-	}
-	var list api.SkillsResp
-	if err := json.Unmarshal([]byte(r.raw), &list); err != nil {
-		t.Fatal(err)
-	}
-	all, _ := skills.List(embedded.FS)
-	if len(list.Skills) != len(all) {
-		t.Fatalf("served %d skills, want %d", len(list.Skills), len(all))
-	}
-	for _, sk := range list.Skills {
-		want, err := skills.Render(embedded.FS, sk.Name, "dev")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(sk.Files) != len(want) {
-			t.Fatalf("%s: %d files, want %d", sk.Name, len(sk.Files), len(want))
-		}
-		for f, b := range want {
-			if sk.Files[f] != string(b) {
-				t.Fatalf("%s/%s differs from Render", sk.Name, f)
-			}
-		}
-	}
-	if r := e.do(e.read, "GET", "/v1/skills/qt-commander", nil); r.code != 200 || !strings.Contains(r.raw, `"backends/herdr.md"`) {
-		t.Fatalf("one skill: %d %s", r.code, r.raw[:min(len(r.raw), 200)])
-	}
-	for _, bad := range []string{"/v1/skills/nope", "/v1/skills/a%2Fb", "/v1/skills/.."} {
-		if r := e.do(e.read, "GET", bad, nil); r.code != 404 {
-			t.Fatalf("%s: %d %s", bad, r.code, r.raw)
-		}
 	}
 }
 

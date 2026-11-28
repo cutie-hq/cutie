@@ -36,7 +36,6 @@ func TestCommandTree(t *testing.T) {
 		{"workspace stats", "qt workspace stats"},
 		{"auth status", "qt auth status"},
 		{"config set project T", "qt config set project"},
-		{"skill ls", "qt skill ls"},
 		{"mcp", "qt mcp"},
 		{"mcp setup claude opencode", "qt mcp setup"},
 		{"admin workspace ls", "qt admin workspace ls"},

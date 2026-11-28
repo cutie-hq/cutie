@@ -7,7 +7,7 @@ repo. Design: [`docs/design.md`](docs/design.md).
 
 ## Build & test
 
-Requires Go 1.25+ and a C compiler (CGO for `mattn/go-sqlite3`; FTS5 is
+Requires Go 1.26+ and a C compiler (CGO for `mattn/go-sqlite3`; FTS5 is
 enabled with the `sqlite_fts5` build tag, which the Makefile sets). The web UI
 needs Node 22.
 

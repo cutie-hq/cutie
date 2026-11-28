@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -76,7 +77,10 @@ qt mcp setup registers it with Claude Code or OpenCode in one command.`,
 // streamable-HTTP endpoint. It keeps the client's initialize request, so
 // when the server forgets the session (a local daemon that exited while
 // idle or was replaced, a restarted server, the session timeout) it opens
-// a new one and retries, and the agent never notices.
+// a new one and retries, and the agent never notices. A stateless server
+// (protocol 2026-07-28, which the client opens with server/discover instead
+// of initialize) has no session to forget: each request stands alone, with
+// the headers mcpHeaders derives from it.
 type bridge struct {
 	endpoint string
 	http     *http.Client
@@ -99,6 +103,55 @@ type bridge struct {
 type rpcMsg struct {
 	ID     json.RawMessage `json:"id,omitempty"`
 	Method string          `json:"method,omitempty"`
+}
+
+// protocol20260728 is the first MCP revision without sessions: each request
+// carries its version in _meta, and over HTTP the server checks the
+// Mcp-Protocol-Version, Mcp-Method and Mcp-Name headers against the body.
+const protocol20260728 = "2026-07-28"
+
+// mcpHeaders are the headers a 2026-07-28 request needs over HTTP (SEP-2243),
+// read from the message itself; nil for an earlier-protocol message, which
+// rides the session's negotiated version.
+func mcpHeaders(msg []byte) http.Header {
+	var m struct {
+		Method string `json:"method"`
+		Params struct {
+			Meta map[string]any `json:"_meta"`
+			Name *string        `json:"name"`
+			URI  *string        `json:"uri"`
+		} `json:"params"`
+	}
+	if json.Unmarshal(msg, &m) != nil || m.Method == "" {
+		return nil
+	}
+	v, _ := m.Params.Meta["io.modelcontextprotocol/protocolVersion"].(string)
+	if v < protocol20260728 {
+		return nil
+	}
+	h := http.Header{"Mcp-Protocol-Version": {v}, "Mcp-Method": {m.Method}}
+	name := m.Params.Name
+	if m.Method == "resources/read" {
+		name = m.Params.URI
+	}
+	if name != nil && (m.Method == "tools/call" || m.Method == "prompts/get" || m.Method == "resources/read") {
+		h.Set("Mcp-Name", headerValue(*name))
+	}
+	return h
+}
+
+// headerValue encodes s as SEP-2243 requires: base64 in =?base64?...?= when
+// it isn't plain printable ASCII, has leading or trailing whitespace, or
+// already looks encoded.
+func headerValue(s string) string {
+	plain := s == "" || (s[0] != ' ' && s[0] != '\t' && s[len(s)-1] != ' ' && s[len(s)-1] != '\t')
+	for i := 0; plain && i < len(s); i++ {
+		plain = s[i] >= 0x20 && s[i] <= 0x7e
+	}
+	if plain && !(strings.HasPrefix(s, "=?base64?") && strings.HasSuffix(s, "?=")) {
+		return s
+	}
+	return "=?base64?" + base64.StdEncoding.EncodeToString([]byte(s)) + "?="
 }
 
 func (b *bridge) run(ctx context.Context, in io.Reader, out io.Writer) error {
@@ -169,6 +222,9 @@ func (b *bridge) post(ctx context.Context, msg []byte, session bool) (*http.Resp
 		req.Header.Set("Mcp-Protocol-Version", b.protocol)
 	}
 	b.mu.Unlock()
+	for k, v := range mcpHeaders(msg) {
+		req.Header[k] = v
+	}
 	return b.http.Do(req)
 }
 

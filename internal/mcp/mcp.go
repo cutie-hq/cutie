@@ -13,9 +13,9 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
-	"github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/brendanstennett/quick-ticket/internal/api"
@@ -34,28 +34,72 @@ const ProjectHeader = "X-QT-Project"
 
 // Handler returns the streamable-HTTP MCP handler. It must be mounted
 // behind api.Server's auth (which puts the actor in the request context).
+//
+// It is stateless: protocol 2026-07-28, which hosts need to load the served
+// skills, runs over streamable HTTP only in stateless mode. Every request is
+// authenticated on its own and gets its own server, so there is no session
+// to bind to a token.
 func Handler(svc *api.Service, log *slog.Logger) http.Handler {
-	h := sdk.NewStreamableHTTPHandler(func(r *http.Request) *sdk.Server {
+	servers := &serverCache{m: map[serverKey]*sdk.Server{}}
+	return sdk.NewStreamableHTTPHandler(func(r *http.Request) *sdk.Server {
 		a, ok := api.ActorFrom(r.Context())
 		if !ok {
 			return nil
 		}
-		return newServer(r.Context(), svc, a, r.Header.Get(ProjectHeader), baseURL(r))
+		return servers.get(r.Context(), svc, a, r.Header.Get(ProjectHeader), baseURL(r))
 	}, &sdk.StreamableHTTPOptions{
-		Logger:         log,
-		SessionTimeout: 30 * time.Minute,
-		JSONResponse:   true,
+		Logger:       log,
+		Stateless:    true,
+		JSONResponse: true,
 	})
-	// Bind each session to the identity that opened it: the SDK rejects a
-	// request whose TokenInfo.UserID differs from the session creator's, so
-	// a leaked session id is useless with any other token.
-	return auth.RequireBearerToken(func(ctx context.Context, _ string, _ *http.Request) (*auth.TokenInfo, error) {
-		a, ok := api.ActorFrom(ctx)
-		if !ok {
-			return nil, auth.ErrInvalidToken
+}
+
+// schemas caches the tools' input schemas across the servers built.
+var schemas = sdk.NewSchemaCache()
+
+// serverCache keeps built servers for reuse by later requests. Building one
+// registers every tool, which costs about 2 ms (the SDK re-marshals each
+// tool's schema to check it); a stateless handler would pay that on every
+// request. A server depends only on its key, so a cached one is the server
+// the request would have built. A changed vocabulary is a new key; old
+// entries are evicted at the cap.
+type serverCache struct {
+	mu sync.Mutex
+	m  map[serverKey]*sdk.Server
+}
+
+type serverKey struct {
+	actor                model.Actor
+	project, base, vocab string
+}
+
+const maxServers = 256
+
+func (c *serverCache) get(ctx context.Context, svc *api.Service, a model.Actor, project, base string) *sdk.Server {
+	s := &srv{svc: svc, actor: a, base: base}
+	v, err := svc.Vocabulary(ctx, a)
+	if err != nil {
+		return newServer(s, "") // not cached: a failed read must not stick
+	}
+	vocab := describe(v, s.defaultProject(v, strings.TrimSpace(project)))
+	k := serverKey{actor: a, project: s.project, base: base, vocab: vocab}
+	c.mu.Lock()
+	server, ok := c.m[k]
+	c.mu.Unlock()
+	if ok {
+		return server
+	}
+	server = newServer(s, vocab)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.m) >= maxServers {
+		for old := range c.m {
+			delete(c.m, old)
+			break
 		}
-		return &auth.TokenInfo{UserID: sessionUser(a), Expiration: time.Now().Add(time.Hour)}, nil
-	}, nil)(h)
+	}
+	c.m[k] = server
+	return server
 }
 
 // baseURL is the scheme and host the client reached this server on, for
@@ -68,12 +112,6 @@ func baseURL(r *http.Request) string {
 		scheme = "https"
 	}
 	return scheme + "://" + r.Host
-}
-
-// sessionUser identifies an actor for session binding. Scope is included so
-// a session can't outlive a change of privilege.
-func sessionUser(a model.Actor) string {
-	return a.Workspace + "\x00" + a.Name + "\x00" + a.Scope.String()
 }
 
 const instructions = `quick-ticket: an agent-native ticketing system.
@@ -111,14 +149,12 @@ func (s *srv) proj(p string) string {
 	return p
 }
 
-func newServer(ctx context.Context, svc *api.Service, a model.Actor, project, base string) *sdk.Server {
-	s := &srv{svc: svc, actor: a, base: base}
-	vocab := ""
-	if v, err := svc.Vocabulary(ctx, a); err == nil {
-		vocab = describe(v, s.defaultProject(v, strings.TrimSpace(project)))
-	}
+// newServer builds the MCP server for s, with vocab (describe) rendered
+// into its instructions and tool descriptions.
+func newServer(s *srv, vocab string) *sdk.Server {
+	a := s.actor
 	server := sdk.NewServer(&sdk.Implementation{Name: "quick-ticket", Version: Version},
-		&sdk.ServerOptions{Instructions: instructions + vocab})
+		&sdk.ServerOptions{Instructions: instructions + vocab, SchemaCache: schemas})
 
 	ro := &sdk.ToolAnnotations{ReadOnlyHint: true}
 	add(server, &sdk.Tool{Name: "claim_next", Description: "Atomically claim (lease) the most urgent, oldest claimable ticket. " +

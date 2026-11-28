@@ -273,18 +273,4 @@ func TestMCPLocalSocket(t *testing.T) {
 			t.Fatalf("%s %v on a local board: %v %v", c.name, c.args, res.Content[0].(*sdk.TextContent).Text, err)
 		}
 	}
-	// The same session id under another name is refused.
-	req, _ := http.NewRequest("POST", srv.URL+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":9,"method":"tools/list"}`))
-	req.Header.Set("Mcp-Session-Id", s.ID())
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.Header.Set(api.AsHeader, "impl-2")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode < 400 {
-		t.Fatalf("session reused by another name: %d", resp.StatusCode)
-	}
 }

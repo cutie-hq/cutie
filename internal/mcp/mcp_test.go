@@ -189,9 +189,10 @@ func (b swapBearer) RoundTrip(r *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(r)
 }
 
-// A session belongs to the token identity that opened it: a different
-// valid token (here read-only, from another workspace) must not drive it.
-func TestMCPSessionBoundToToken(t *testing.T) {
+// /mcp is stateless: every request acts as its own token, so a client that
+// switches tokens mid-connection (here to a read-only one from another
+// workspace) can do only what the new token may, there.
+func TestMCPRequestActsAsItsToken(t *testing.T) {
 	dir := t.TempDir()
 	ctl, err := control.Open(filepath.Join(dir, "system.db"))
 	if err != nil {
@@ -235,9 +236,9 @@ func TestMCPSessionBoundToToken(t *testing.T) {
 	}
 
 	tok.Store(ot)
-	if _, err := sess.CallTool(ctx, &sdk.CallToolParams{Name: "create_ticket",
-		Arguments: map[string]any{"title": "pwned"}}); err == nil {
-		t.Fatal("foreign token drove the session")
+	res, err = sess.CallTool(ctx, &sdk.CallToolParams{Name: "create_ticket", Arguments: map[string]any{"title": "pwned"}})
+	if err != nil || !res.IsError || !strings.Contains(res.Content[0].(*sdk.TextContent).Text, `"code":"forbidden"`) {
+		t.Fatalf("create_ticket as the read token: res=%v err=%v", res, err)
 	}
 	var count uint64
 	h, _ := reg.Get(ctx, victim.ID)

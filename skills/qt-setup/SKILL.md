@@ -73,9 +73,10 @@ default:
   one (`claude: Opus, high · opencode: <model>, high`). Propose the defaults and
   ask which the team wants.
 - **Project**: when the workspace has several projects, ask which one this
-  repo's tickets go in and say so under *Labels*. If the `qt` CLI is installed,
-  also run `qt config set project <PREFIX>` in the repo so its commands default
-  to it.
+  repo's tickets go in and say so under *Labels*. If the `qt` CLI is installed
+  and the board is hosted (a local board, from `qt init`, has no project
+  mapping), also run `qt config set project <PREFIX>` in the repo so its
+  commands default to it.
 
 Ask only what you can't read. Show the draft, confirm it, write it, and suggest
 committing it so every teammate and every worktree gets it. A team that

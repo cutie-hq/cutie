@@ -691,7 +691,7 @@ func partArgs(a []string, what string) (string, uint64, error) {
 func rmCmd() *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{Use: "rm <id>", Short: "Permanently delete a ticket (admin); cannot be undone", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
-		c := server() // the version must be current, not a replica's
+		c := server()
 		var t struct {
 			ID      string `json:"id"`
 			Title   string `json:"title"`

@@ -1833,6 +1833,7 @@ member (it has a token), and is assignable.
   the assignee on create, update and batch (in the writer, from the
   command's actor), the `assignee` and `reporter` query filters, and the
   existing `claim_next` filter and watch `exclude_actors`. `-` and `""`
+  unassign.
   So `me` and `-` are refused as principal names (tokens, invites,
   member add, `--as`): nobody could be assigned a principal spelled
   that way. `system` is refused the same way (T-132): it is the

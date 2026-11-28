@@ -87,7 +87,6 @@ func attachmentGetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// Blobs live on the server, never in a replica.
 			path := "/v1/tickets/" + url.PathEscape(id) + "/attachments/" + strconv.FormatUint(att, 10)
 			if outPath == "" {
 				return server().Download(ctx(), path, os.Stdout)

@@ -8,11 +8,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/extensions/skills"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/brendanstennett/quick-ticket/internal/api"
@@ -70,7 +73,7 @@ func TestMCPAgentLoop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools.Tools) != 23 { // incl. delete_comment; delete_ticket is admin-only
+	if len(tools.Tools) != 22 { // incl. delete_comment; delete_ticket is admin-only
 		t.Fatalf("got %d tools", len(tools.Tools))
 	}
 
@@ -578,6 +581,9 @@ func TestMCPSmoke(t *testing.T) {
 	connect := func(tok string) *sdk.ClientSession {
 		t.Helper()
 		c := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "0"}, nil)
+		if err := skills.AddMethods(c); err != nil {
+			t.Fatal(err)
+		}
 		s, err := c.Connect(ctx, &sdk.StreamableClientTransport{
 			Endpoint:   srv.URL + "/mcp",
 			HTTPClient: &http.Client{Transport: bearer{tok, http.DefaultTransport}},
@@ -672,7 +678,6 @@ func TestMCPSmoke(t *testing.T) {
 	want("describe_workspace", call("describe_workspace", map[string]any{}), `"ready_status":"todo"`)
 	want("describe_workspace members", call("describe_workspace", map[string]any{}), `"members":["agent-7"`)
 	want("list_labels", call("list_labels", map[string]any{}), `"area:smoke"`)
-	want("get_skills", call("get_skills", map[string]any{"names": []string{"quick-ticket"}}), `"quick-ticket"`)
 	want("wait_for_changes", call("wait_for_changes", map[string]any{"since": start.Cursor, "wait_seconds": 1}), `"ticket.created"`)
 
 	// A stale if_version carries the current state: no re-read needed.
@@ -707,6 +712,44 @@ func TestMCPSmoke(t *testing.T) {
 
 	if out, isErr := callAs(admin, "delete_ticket", map[string]any{"id": "T-1", "if_version": conflict.Error.Extra.CurrentVersion + 1}); isErr || out != `{"id":"T-1","deleted":true}` {
 		t.Fatalf("delete_ticket: %s", out)
+	}
+
+	// Skills (SEP-2640) on protocol 2026-07-28: every skill listed is
+	// fetched, and every file in its manifest is read and matches its
+	// digest and size (and SKILL.md its frontmatter).
+	if v := agent.InitializeResult().ProtocolVersion; v != "2026-07-28" {
+		t.Fatalf("negotiated %s", v)
+	}
+	var names []string
+	for sk, err := range skills.List(ctx, agent, nil, nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, sk.Frontmatter.Name())
+		got, err := skills.Get(ctx, agent, &skills.GetSkillParams{URI: sk.URI})
+		if err != nil || !reflect.DeepEqual(got.Skill, sk) {
+			t.Fatalf("skills/get %s: %v %+v", sk.URI, err, got)
+		}
+		files, _ := sk.Resources.List()
+		for _, f := range files {
+			res, err := agent.ReadResource(ctx, &sdk.ReadResourceParams{URI: f.URI})
+			if err != nil || len(res.Contents) != 1 {
+				t.Fatalf("resources/read %s: %v", f.URI, err)
+			}
+			verify := skills.VerifyResource(sk, f.URI, []byte(res.Contents[0].Text))
+			if f.URI == sk.URI {
+				verify = skills.VerifySkillMD(sk, []byte(res.Contents[0].Text))
+			}
+			if verify != nil {
+				t.Errorf("%s: %v", f.URI, verify)
+			}
+		}
+	}
+	if want := []string{"qt-commander", "qt-pair", "qt-qa", "qt-review-loop", "qt-review", "quick-ticket"}; !slices.Equal(names, want) {
+		t.Errorf("skills %v, want %v", names, want)
+	}
+	if caps := agent.InitializeResult().Capabilities; caps.Prompts != nil || caps.Tools.ListChanged {
+		t.Errorf("capabilities %+v: no prompts, no listChanged", caps)
 	}
 
 	// Guard: every tool any session can see was called with success.

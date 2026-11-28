@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/extensions/skills"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/brendanstennett/quick-ticket/internal/api"
@@ -56,6 +57,15 @@ func Handler(svc *api.Service, log *slog.Logger) http.Handler {
 
 // schemas caches the tools' input schemas across the servers built.
 var schemas = sdk.NewSchemaCache()
+
+// capabilities declares tools, resources (the skills' files) and the Skills
+// extension, with no listChanged: a server never changes once built, and a
+// stateless one couldn't notify outside a request anyway.
+func capabilities() *sdk.ServerCapabilities {
+	c := &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{}, Resources: &sdk.ResourceCapabilities{}}
+	c.AddExtension(skills.ExtensionID, nil)
+	return c
+}
 
 // serverCache keeps built servers for reuse by later requests. Building one
 // registers every tool, which costs about 2 ms (the SDK re-marshals each
@@ -125,7 +135,7 @@ Planning: use batch to create an epic, its children and their depends_on edges a
 Dependencies drive scheduling: a ticket is only claimable once everything it depends_on is done.
 "Blocked" is derived, never a status. Tickets with open children are containers and are not claimable.
 Responses are terse; absent fields are empty or false. Ask for more with fields (e.g. "+body" or "all").
-Agent skills for working this board: run the install-skills prompt, or ask to install the quick-ticket skills (get_skills).`
+Agent skills for working this board are served by this server (quick-ticket, qt-commander, qt-review-loop, qt-review, qt-qa, qt-pair); start with skill://quick-ticket/SKILL.md. The qt-setup skill tailors them to a repo (.claude/quick-ticket.md) and installs the scripts qt-commander runs.`
 
 type srv struct {
 	svc   *api.Service
@@ -154,7 +164,7 @@ func (s *srv) proj(p string) string {
 func newServer(s *srv, vocab string) *sdk.Server {
 	a := s.actor
 	server := sdk.NewServer(&sdk.Implementation{Name: "quick-ticket", Version: Version},
-		&sdk.ServerOptions{Instructions: instructions + vocab, SchemaCache: schemas})
+		&sdk.ServerOptions{Instructions: instructions + vocab, SchemaCache: schemas, Capabilities: capabilities()})
 
 	ro := &sdk.ToolAnnotations{ReadOnlyHint: true}
 	add(server, &sdk.Tool{Name: "claim_next", Description: "Atomically claim (lease) the most urgent, oldest claimable ticket. " +

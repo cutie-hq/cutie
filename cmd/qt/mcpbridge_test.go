@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/extensions/skills"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/brendanstennett/quick-ticket/internal/api"
@@ -186,6 +187,18 @@ func TestBridgeHosted(t *testing.T) {
 	if err != nil || res.IsError || !strings.Contains(res.Content[0].(*sdk.TextContent).Text, `"id":"OPS-3"`) {
 		t.Fatalf("create_ticket on 2026-07-28: %v %v", res, err)
 	}
+	// The skills come through too: list, then read a helper file.
+	n := 0
+	for _, err := range skills.List(context.Background(), cs, nil, nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		n++
+	}
+	helper := "skill://qt-commander/backends/herdr.md"
+	if r, err := cs.ReadResource(context.Background(), &sdk.ReadResourceParams{URI: helper}); n == 0 || err != nil || !strings.Contains(r.Contents[0].Text, "Herdr") {
+		t.Fatalf("skills over the bridge: %d listed, read %s: %v", n, helper, err)
+	}
 }
 
 // sdkOverBridge connects a go-sdk client to b over stdio pipes.
@@ -197,8 +210,11 @@ func sdkOverBridge(t *testing.T, b *bridge) *sdk.ClientSession {
 	go func() { b.run(context.Background(), inR, outW); outW.Close(); close(done) }()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	cs, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "0"}, nil).
-		Connect(ctx, &sdk.IOTransport{Reader: outR, Writer: inW}, nil)
+	c := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "0"}, nil)
+	if err := skills.AddMethods(c); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := c.Connect(ctx, &sdk.IOTransport{Reader: outR, Writer: inW}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -71,6 +71,13 @@ hard-code a status name another team might not have.
 
 ## Writing tickets
 
+- **Look for it first.** Before filing, search two or three phrasings of the
+  idea: the words you'd use, and how a user would describe the behaviour ("who
+  is working on what", not just "lease visibility"). Search every status
+  (`category: ["todo", "active", "done", "cancelled"]`, so backlog and closed
+  tickets count) and keep the default relevance order. A match that is done,
+  cancelled or in backlog still decides whether you file, link (`relates`) or
+  comment on the existing ticket instead.
 - **The body is what the next agent executes**, so it must work without
   questions. Open with one or two plain sentences: what is wrong or wanted, and
   why it matters. Then the spec, then a **Done when** list that someone else could

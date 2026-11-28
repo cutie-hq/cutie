@@ -1,14 +1,20 @@
 package mcp
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"unicode/utf8"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	embedded "github.com/brendanstennett/quick-ticket/skills"
 )
@@ -65,6 +71,36 @@ func TestSkillCatalog(t *testing.T) {
 		}
 		return err
 	})
+}
+
+// Built servers are cached and shared by concurrent requests, and the SDK
+// stamps every result it sends, so each read of a skill file must return a
+// result of its own (this fails under -race otherwise).
+func TestSkillReadsConcurrently(t *testing.T) {
+	server := sdk.NewServer(&sdk.Implementation{Name: "t", Version: "0"}, &sdk.ServerOptions{Capabilities: capabilities()})
+	addSkills(server)
+	srv := httptest.NewServer(sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server },
+		&sdk.StreamableHTTPOptions{Stateless: true, JSONResponse: true}))
+	defer srv.Close()
+	ctx := context.Background()
+	cs, err := sdk.NewClient(&sdk.Implementation{Name: "t", Version: "0"}, nil).Connect(ctx, &sdk.StreamableClientTransport{Endpoint: srv.URL}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	if v := cs.InitializeResult().ProtocolVersion; v != "2026-07-28" {
+		t.Fatalf("negotiated %s", v)
+	}
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			res, err := cs.ReadResource(ctx, &sdk.ReadResourceParams{URI: "skill://quick-ticket/SKILL.md"})
+			if err != nil || len(res.Contents) != 1 || !strings.HasPrefix(res.Contents[0].Text, "---\nname: quick-ticket\n") {
+				t.Errorf("read: %v %v", res, err)
+			}
+		})
+	}
+	wg.Wait()
 }
 
 // qt-commander's scripts.sha256 lists every script in the skill with its

@@ -872,8 +872,8 @@ draft above. Where they conflict, this section wins.
   carries the full new list). Both read state first, so the stream starts
   from the cursor taken before that read. With a default project the watch
   is filtered to it unless `--ids`, `--project` or `--all-projects`.
-- **Skills install over MCP, and upgrades are merged by the agent.** Most
-  hosted users have only an MCP URL and a token, so the server serves the
+- **Skills install over MCP, and upgrades are merged by the agent.**
+  (Superseded by *Skills served over MCP (T-139)*.) Most hosted users have only an MCP URL and a token, so the server serves the
   embedded skills (`get_skills`, the `install-skills` prompt, `GET
   /v1/skills`), rendered by the same code as `qt skill install` and stamped
   with the server's version. Customisation stays in files: a repo-scoped
@@ -885,7 +885,7 @@ draft above. Where they conflict, this section wins.
   current, the same as `qt skill install --merged`. Files travel as raw text
   blocks, not JSON strings, so the agent copies them verbatim.
 - **get_skills is two steps: the procedure, then files per skill** (T-85).
-  One call returning every skill's files was ~82 KB, over Claude Code's MCP
+  (Superseded by *Skills served over MCP (T-139)*.) One call returning every skill's files was ~82 KB, over Claude Code's MCP
   result limit: the client spilled it to a file, and an agent scripting the
   extraction never read the `how` (and skipped the repo tailoring interview).
   A call naming no skills, or several, returns only the states, file paths and
@@ -902,7 +902,7 @@ draft above. Where they conflict, this section wins.
   Skills are never split to fit a delivery limit; T-86's SKILL.md line
   budget guards their size.
 - **install-skills asks which harness, then its skills directory** (T-88).
-  OpenCode discovers `.claude/skills` as a compatibility source, so an
+  (Superseded by *Skills served over MCP (T-139)*.) OpenCode discovers `.claude/skills` as a compatibility source, so an
   install shaped for Claude Code silently served OpenCode too: an agent
   running install-skills inside OpenCode read "current" from `.claude/skills`
   and stopped, never offering OpenCode's own directories. The fix speaks in
@@ -1364,7 +1364,8 @@ draft above. Where they conflict, this section wins.
   encoding/json: `omitempty` = optional (absent, never null); a pointer
   without it is nullable; `jsonschema:"..."` tags are descriptions and
   `enum:"..."` restricts values. MCP (`/mcp`) is not in the spec.
-- **Agent skills are files the user owns, not a plugin.** Skills encode team
+- **Agent skills are files the user owns, not a plugin.** (Superseded by
+  *Skills served over MCP (T-139)*.) Skills encode team
   conventions, so they will be edited. They live in `skills/<name>/`
   (SKILL.md + helpers), are embedded in `qt`, and `qt skill install` writes
   them to `.claude/skills/` (git root) or `~/.claude/skills/`. The installed
@@ -2559,7 +2560,7 @@ skill`, `GET /v1/skills`, the `qt_skill_*` stamps, the upgrade and merge flow
 (T-85, T-88 and the stamp entries above), and `internal/skills`.
 
 - **The trade-off, accepted.** Only hosts with MCP skills load them: Claude
-  Code 2.1.331+ interactive (terminal, JetBrains, the Desktop Code tab),
+  Code 2.1.332+ interactive (terminal, JetBrains, the Desktop Code tab),
   claude.ai and VS Code Copilot Agent Host. OpenCode, `claude -p`, the Agent
   SDK, cloud sessions, Bedrock, Vertex, a custom base URL, Cursor, Codex and
   Gemini get none until they ship support, and that includes OpenCode workers

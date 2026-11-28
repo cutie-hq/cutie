@@ -30,8 +30,7 @@ var skillLimits = skills.Limits{MaxResourcesPerSkill: 512, MaxTotalSize: 400 << 
 
 // skillFile is one served file.
 type skillFile struct {
-	uri, mime string
-	content   []byte
+	uri, mime, text string
 }
 
 type skillCatalog struct {
@@ -81,7 +80,7 @@ func buildCatalog(src fs.FS) (*skillCatalog, error) {
 			}
 			uri := "skill://" + p
 			res = append(res, &skills.Resource{URI: uri, Digest: fmt.Sprintf("sha256:%x", sha256.Sum256(b)), Size: int64(len(b))})
-			c.files = append(c.files, skillFile{uri: uri, mime: mimeOf(p), content: b})
+			c.files = append(c.files, skillFile{uri: uri, mime: mimeOf(p), text: string(b)})
 		}
 		c.skills = append(c.skills, &skills.Skill{
 			URI:         "skill://" + name + "/SKILL.md",
@@ -127,9 +126,12 @@ func addSkills(server *sdk.Server) {
 		panic(fmt.Sprintf("embedded skills: %v", err)) // a build defect; the tests catch it
 	}
 	for _, f := range c.files {
-		res := &sdk.ReadResourceResult{Contents: []*sdk.ResourceContents{{URI: f.uri, MIMEType: f.mime, Text: string(f.content)}}}
-		server.AddResource(&sdk.Resource{URI: f.uri, Name: f.uri[len("skill://"):], MIMEType: f.mime, Size: int64(len(f.content))},
-			func(context.Context, *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) { return res, nil })
+		// A new result per read: the SDK stamps the results it sends, and
+		// a cached server serves concurrent requests.
+		server.AddResource(&sdk.Resource{URI: f.uri, Name: f.uri[len("skill://"):], MIMEType: f.mime, Size: int64(len(f.text))},
+			func(context.Context, *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
+				return &sdk.ReadResourceResult{Contents: []*sdk.ResourceContents{{URI: f.uri, MIMEType: f.mime, Text: f.text}}}, nil
+			})
 	}
 	if err := skills.Add(server, c.skills, &skills.ServerOptions{Limits: skillLimits}); err != nil {
 		panic(fmt.Sprintf("embedded skills: %v", err))

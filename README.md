@@ -384,7 +384,7 @@ install or upgrade. A host names each one `<server>:<skill>`: with the server
 added as `quick-ticket`, Claude Code shows `quick-ticket:qt-commander`, which
 you can run as `/quick-ticket:qt-commander T-4` or ask for in words.
 
-**Where they load.** Claude Code 2.1.331+ in an interactive terminal (incl.
+**Where they load.** Claude Code 2.1.332+ in an interactive terminal (incl.
 JetBrains) and in the Desktop app's Code tab, claude.ai, and VS Code Copilot
 Agent Host sessions. **Not** yet in OpenCode, `claude -p`, the Agent SDK,
 cloud sessions, Claude Code on Bedrock, Vertex or a custom base URL, Cursor,

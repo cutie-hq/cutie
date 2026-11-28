@@ -390,7 +390,10 @@ Agent Host sessions. **Not** yet in OpenCode, `claude -p`, the Agent SDK,
 cloud sessions, Claude Code on Bedrock, Vertex or a custom base URL, Cursor,
 Codex or Gemini. Those clients get the tools but no skills until they support
 the extension. That includes OpenCode workers under `qt-commander`, which run
-without a stage skill.
+without a stage skill. Claude Code also needs feature flag fetching on: with
+`DO_NOT_TRACK` or `DISABLE_TELEMETRY` set (in the shell or a settings `env`),
+it shows the tools but no skills, and `/status` has a *Features* row naming
+the variable.
 
 | Skill | What it does |
 |---|---|

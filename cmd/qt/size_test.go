@@ -15,10 +15,11 @@ import (
 // 8 MB (+38%) of a stripped qt when T-135 first used one. Generated text
 // uses internal/cisetup's strings.Replacer renderer instead.
 //
-// cobra imports text/template but executes it only for a template set
-// with Set{Usage,Help,Version}Template, so while qt sets none the linker
-// keeps nothing of it but the package's init. (The linked symbols can't
-// be checked directly: go test strips its binaries.)
+// From Go 1.26 the reflect Type/Value Methods iterators already turn that
+// elimination off program-wide, so text/template costs nothing extra
+// today (cobra's template execution is linked again). The guard stays to
+// keep it out for when a Go release restores the elimination. (The
+// linked symbols can't be checked directly: go test strips its binaries.)
 func TestNoTemplatePackages(t *testing.T) {
 	out, err := exec.Command("go", "list", "-deps", "-tags=sqlite_fts5", "-f", `{{.ImportPath}} {{join .Imports " "}}`, ".").CombinedOutput()
 	if err != nil {

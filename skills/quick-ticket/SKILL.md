@@ -101,10 +101,11 @@ hard-code a status name another team might not have.
   A link can point at a URL instead of a ticket: `{type: "mr", url}` is a
   ticket's merge request. `add_links` adds one without rewriting the list.
 
-## Labels (customise here)
+## Labels
 
-This is where a team records its own conventions: the install prompt drafts this
-section from the board, and an upgrade merge keeps it.
+If `.claude/quick-ticket.md` exists at the repo root (of the main checkout), read
+its *Labels* section first: the team's projects and label conventions, which add
+to these and win where they differ. The qt-setup skill drafts it.
 
 Reuse the labels `describe_workspace` lists rather than inventing
 near-duplicates. They are `key:value`:

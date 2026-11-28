@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -64,4 +65,23 @@ func TestSkillCatalog(t *testing.T) {
 		}
 		return err
 	})
+}
+
+// qt-commander's scripts.sha256 lists every script in the skill with its
+// digest, in sha256sum format: qt-setup checks the local copies it writes
+// against it, and qt-commander checks them before it runs one.
+func TestScriptsManifest(t *testing.T) {
+	var want []string
+	_ = fs.WalkDir(embedded.FS, "qt-commander", func(p string, e fs.DirEntry, err error) error {
+		if err == nil && strings.HasSuffix(p, ".sh") {
+			b, _ := fs.ReadFile(embedded.FS, p)
+			want = append(want, fmt.Sprintf("%x  %s\n", sha256.Sum256(b), strings.TrimPrefix(p, "qt-commander/")))
+		}
+		return err
+	})
+	slices.Sort(want)
+	got, err := fs.ReadFile(embedded.FS, "qt-commander/scripts.sha256")
+	if err != nil || string(got) != strings.Join(want, "") {
+		t.Fatalf("skills/qt-commander/scripts.sha256 is stale; write it as:\n%s", strings.Join(want, ""))
+	}
 }

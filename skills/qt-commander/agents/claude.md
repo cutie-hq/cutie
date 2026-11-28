@@ -5,10 +5,11 @@ delivers keys and prompts; this file says what to send.
 
 - **Kind:** `claude`.
 - **Instruction file:** CLAUDE.md.
-- **Stage skills:** it finds skills installed in the project or for the user.
-  Brief a stage skill as its command (`/qt-review-loop T-12 <START>`); when the
-  worktree has no copy of it (installed but gitignored), give its absolute path
-  from your checkout instead, with "read it and follow it".
+- **Stage skills:** it loads them from the quick-ticket MCP server (Claude Code
+  names them `<server>:<skill>`). Brief a stage skill in words ("Use the
+  qt-review-loop skill from the quick-ticket MCP server: review T-12 against
+  base <START>"), not as a typed `/command`: a just-started session may not have
+  listed the server's skills yet, and a typed command then fails as unknown.
 
 ## start
 

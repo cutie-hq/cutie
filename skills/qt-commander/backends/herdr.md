@@ -15,7 +15,7 @@ the traps met when one agent session drives others.
 | workspace | `herdr worktree create` → a linked workspace for the ticket |
 | start | a new tab in that workspace, then `herdr agent start --kind <kind>` with the agent adapter's launch args |
 | send | `herdr agent prompt` (no `--wait`) |
-| watch | `herdr-phase-done.sh` beside this file, run for you by qt-commander's `watch.sh` |
+| watch | `herdr-phase-done.sh` beside this file, run for you by qt-commander's `watch.sh` from the local copy of its scripts (`$QT_SCRIPTS/backends/`) |
 | gate | `herdr agent read --source visible`, then `herdr agent send-keys` |
 | stop | create the next tab first, then the adapter's exit and `herdr tab close` |
 | list | `herdr agent list` (name, status, cwd) |
@@ -81,7 +81,7 @@ anyone" reads as creating an unsupervised agent and gets refused.
 ## watch
 
 ```bash
-bash <this file's dir>/herdr-phase-done.sh <agent> --worktree <path> --base <START> --max <S>
+bash "$QT_SCRIPTS/backends/herdr-phase-done.sh" <agent> --worktree <path> --base <START> --max <S>
 ```
 
 qt-commander's `watch.sh` runs one per `--worker` (with `--max` past its own

@@ -5,9 +5,8 @@ delivers keys and prompts; this file says what to send.
 
 - **Kind:** `opencode`.
 - **Instruction file:** AGENTS.md.
-- **Stage skills:** brief a stage skill by its absolute path from your checkout,
-  with "read it and follow it". A worker in a worktree finds no skills that are
-  installed but gitignored.
+- **Stage skills:** none. OpenCode doesn't load skills from MCP servers yet, so
+  the worker works from the brief and the ticket alone.
 
 ## start
 

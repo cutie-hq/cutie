@@ -5,7 +5,7 @@ description: Adversarial QA of a ticket's change - run the real app, build real 
 
 # Adversarial QA
 
-`/qt-qa T-12` probes the change on the current branch for ticket T-12 the way a
+`qt-qa T-12` probes the change on the current branch for ticket T-12 the way a
 user would, and hands the ticket on. **How** to QA lives here; **when** QA runs is
 the team's or qt-commander's call.
 

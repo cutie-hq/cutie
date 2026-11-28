@@ -27,10 +27,10 @@ import (
 // Version is reported to MCP clients.
 var Version = "dev"
 
-// ProjectHeader names a session's default project (a prefix). A client
-// sends it on the initialize request, e.g. `qt mcp` from the repo's mapped
-// project; tools that take a project use it when the call leaves project
-// out. It only fills in an argument the caller could pass itself.
+// ProjectHeader names a client's default project (a prefix). /mcp is
+// stateless, so a client sends it on every request, e.g. `qt mcp` from the
+// repo's mapped project; tools that take a project use it when the call
+// leaves project out. It only fills in an argument the caller could pass itself.
 const ProjectHeader = "X-QT-Project"
 
 // Handler returns the streamable-HTTP MCP handler. It must be mounted

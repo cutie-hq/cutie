@@ -236,8 +236,8 @@ claude mcp add --transport http quick-ticket http://localhost:8080/mcp \
   --header "Authorization: Bearer $QT_TOKEN"
 ```
 
-An `X-QT-Project: <prefix>` header on the MCP session's first request makes
-that project the default for `create_ticket`, `batch` creates, `claim_next`
+An `X-QT-Project: <prefix>` header on every MCP request (`/mcp` is stateless)
+makes that project the default for `create_ticket`, `batch` creates, `claim_next`
 and `query_tickets` (`project: "*"` means every project); `qt mcp` sends the
 repo's project.
 
@@ -313,7 +313,7 @@ jobs:
 ```
 
 The `qt-commander` skill pairs with this: turn on its *Complete on merge* team
-rule and close-out leaves each ticket in the status of its last stage,
+rule (in `.claude/quick-ticket.md`, see *Agent skills*) and close-out leaves each ticket in the status of its last stage,
 unleased, instead of completing it, for this job to complete on merge.
 
 ### Outbound webhooks
@@ -377,38 +377,20 @@ curl -s -X POST "$QT_URL/v1/hooks" -H "Authorization: Bearer $QT_TOKEN" \
 ### Agent skills
 
 quick-ticket ships agent skills (Agent Skills format: a `SKILL.md` plus
-helper files) that teach agents how your team uses quick-ticket. They install
-as plain files you own, not a plugin, so edit them to match your conventions.
+helper files) that teach agents how your team uses quick-ticket. The MCP
+server serves them (the MCP Skills extension, protocol 2026-07-28), so a host
+that supports it loads them straight from `/mcp` or `qt mcp`, with nothing to
+install or upgrade. A host names each one `<server>:<skill>`: with the server
+added as `quick-ticket`, Claude Code shows `quick-ticket:qt-commander`, which
+you can run as `/quick-ticket:qt-commander T-4` or ask for in words.
 
-**Over MCP (no `qt` needed).** In Claude Code, run
-`/mcp__quick-ticket__install-skills` (other MCP clients list `install-skills`
-in their prompt menu), or just ask the agent to install the quick-ticket
-skills. It asks whether to install into this repo (committed for the team) or
-globally, and which harness(s) will load them (Claude Code, OpenCode, etc.):
-each harness reads its own skills directory (OpenCode's: `.opencode/skills`
-in a repo, `~/.config/opencode/skills` globally), and `.claude/skills` is
-shared — Claude Code and OpenCode both read it — so a repo with more than
-one harness installs once there; one directory or the other, never both. A
-repo install also drafts the skills' *customise
-here* sections (commander's team rules, label conventions) from your board and
-the repo's CLAUDE.md, and confirms them with you. Run it again to upgrade: the
-agent merges your team's edits into the new versions and shows you the result.
-The agent first gets each skill's state and the install steps, in a result
-small enough to read in full, then fetches the files one skill per call (or
-writes them with `qt skill install` when `qt` is on the machine). A skill's
-files can be more than the client shows inline; a client that saves such a
-result to a file is expected, and the agent extracts the files from it.
-Non-MCP clients can fetch the same files from `GET /v1/skills`.
-
-**With the `qt` binary.** These commands need no server or token, and write
-the same files, without the tailoring or merge help:
-
-```sh
-qt skill ls                      # built-in skills and their state (installed, outdated, modified, …)
-qt skill install                 # all of them into <git root>/.claude/skills (--user: ~/.claude/skills, --dir PATH)
-qt skill install quick-ticket    # or just some
-qt skill show quick-ticket       # print to stdout, for agents that don't read .claude/skills
-```
+**Where they load.** Claude Code 2.1.331+ in an interactive terminal (incl.
+JetBrains) and in the Desktop app's Code tab, claude.ai, and VS Code Copilot
+Agent Host sessions. **Not** yet in OpenCode, `claude -p`, the Agent SDK,
+cloud sessions, Claude Code on Bedrock, Vertex or a custom base URL, Cursor,
+Codex or Gemini. Those clients get the tools but no skills until they support
+the extension. That includes OpenCode workers under `qt-commander`, which run
+without a stage skill.
 
 | Skill | What it does |
 |---|---|
@@ -418,34 +400,38 @@ qt skill show quick-ticket       # print to stdout, for agents that don't read .
 | `qt-review-loop` | Review → fix → re-review until clean, then files pre-existing defects as linked tickets and hands the ticket on. |
 | `qt-qa` | Adversarial QA: probes the running app, fixes what the change broke, hands the ticket on. |
 | `qt-pair` | Pairs with a human on a ticket in the live app: they steer, the agent makes the changes, then hands the ticket on built (to review) or decided (back to the queue). |
+| `qt-setup` | Sets the skills up for a repo and a machine: drafts `.claude/quick-ticket.md`, installs `qt-commander`'s scripts. |
 
 The stage skills work on their own or under `qt-commander`. Commander reads
 its pipeline from the board (`describe_workspace`), so a board with other
-columns needs no edits; team choices (which status runs which skill, when QA
-runs, the models, the command that sets up a fresh worktree) are a short
-table at the top of the installed `qt-commander` skill. The
-backend is each person's own: commander detects it per session (Herdr when
-`HERDR_ENV=1`), so teammates can use different ones.
+columns needs no edits. The backend is each person's own: commander detects
+it per session (Herdr when `HERDR_ENV=1`), so teammates can use different
+ones.
 
-**Customising.** Edit the installed files and commit them with your project.
-Each `SKILL.md` carries a `metadata` stamp (`qt_skill_version`,
-`qt_skill_hash`) that lets `qt` tell your edits from upstream changes. Leave
-the stamp in place.
+**Setting up.** Run the `qt-setup` skill once per repo and once per machine.
 
-**Updating.** Over MCP, run the install prompt again. With the binary, after
-upgrading `qt`, run `qt skill install`. Unedited skills
-update in place, and edited skills with nothing new upstream are kept. An
-edited skill that also changed upstream is skipped with a note. For a
-skipped skill, `qt skill diff <name>` shows exactly what `install --force`
-would change (installed → built-in). Either merge the parts you want by hand
-and run `qt skill install <name> --merged` to mark it current while keeping
-your edits, or take the new version with `qt skill install <name> --force`.
-Files removed upstream are never deleted, and a plain `install` never
-overwrites a file you added at a path a newer skill uses. If a teammate's
-newer `qt` installed a skill, an older `qt` leaves it alone ("newer"). This
-needs release builds, semver (`vX.Y.Z`) or CalVer (`YYYY.MM.DD.N`, what CI
-tags); `dev` builds and bare commit versions can't be ordered, so keep
-teammates on the same `qt` until you use release builds.
+- **`.claude/quick-ticket.md`** holds the team's choices, read by the skills
+  over their defaults. It sits at the repo root, and you commit it. Its *Team
+  rules* table overrides `qt-commander`'s rows of the same name: which status
+  runs which skill, when QA runs, the Active column, complete on merge, the
+  worktree setup command, the merge request convention, and the models per
+  worker. Its *Labels* section adds to `quick-ticket`'s label conventions
+  (e.g. which project this repo uses). `qt-setup` drafts the file from your
+  board and the repo's CLAUDE.md, confirms it with you, and moves team edits
+  out of any skill copies an older quick-ticket installed into
+  `.claude/skills`. Edit the file by hand any time; that never changes what
+  the server serves.
+- **`qt-commander`'s scripts** (`watch.sh`, `backends/herdr-phase-done.sh`)
+  have to be on disk to run, so `qt-setup` writes them to
+  `${XDG_DATA_HOME:-~/.local/share}/quick-ticket/qt-commander/` and verifies
+  each against the skill's `scripts.sha256`. Commander checks that copy once
+  per session and asks you to rerun `qt-setup` when it is missing or stale,
+  for example after a server upgrade. The scripts are product code, not
+  settings: a local edit reads as stale and `qt-setup` overwrites it, so
+  changes go upstream in `skills/qt-commander/`.
+
+A skill's files change only when the server's do. A host that asks before
+loading a skill (Claude Code outside auto mode) asks again for a new version.
 
 The HTTP API is described by an OpenAPI 3.1 document generated from the
 code: `GET /v1/openapi.json`, also committed as

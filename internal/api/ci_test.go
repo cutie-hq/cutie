@@ -82,6 +82,7 @@ func TestCITokenExchange(t *testing.T) {
 	}{
 		{"admin scope", map[string]any{"scope": "admin"}},
 		{"match-all subject", map[string]any{"subject": "**"}},
+		{"wildcard namespace", map[string]any{"subject": "project_path:*:ref_type:branch:ref:main"}},
 		{"reserved principal", map[string]any{"principal": "system"}},
 		{"issuer not allowed", map[string]any{"issuer": "https://ci.example.invalid"}},
 		{"claim with its own field", map[string]any{"claims": map[string]string{"aud": "x"}}},

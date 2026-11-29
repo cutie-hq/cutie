@@ -2214,7 +2214,8 @@ which workspace scope, never what happens when. Code:
 
 - **Trust policies** (`/v1/ci/policies`, admin; `qt ci policy`): issuer,
   audience, a `subject` glob over `sub` (`*` matches any run of characters;
-  an all-`*` pattern is refused), optional `claims` globs over string claims,
+  an all-`*` pattern is refused, and the namespace must be literal: see
+  T-136 below), optional `claims` globs over string claims,
   scope read or write (never admin), and a `principal`. Stored in the control
   DB (`ci_policies`, migration 0003).
 - **Who the job acts as:** the policy's principal, a non-person member that
@@ -2264,6 +2265,35 @@ which workspace scope, never what happens when. Code:
   `QT_SERVER_URL` CI variable is set. The component also runs on `web`
   pipelines on the default branch (T-135), so "Run pipeline" retries
   completion; `qt done --merged` on a done ticket changes nothing.
+
+### CI policy subjects: a literal namespace (T-136)
+
+A policy's subject is the security boundary. On a shared issuer (gitlab.com,
+GitHub Actions) anyone gets a validly signed job token, and a job sets its
+token's `aud` freely, so the audience can't keep strangers out either. `*`
+crosses `/` and `:`, so `project_path:*:…`, `project_path:mygroup*…` (also
+`mygroup-evil/…`) and `repo:*/myrepo:*` trust other people's projects.
+`CheckPolicy` calls `CheckSubject` (`internal/control/ci.go`):
+
+- **The namespace must be literal and end at a literal `/`.** After
+  `project_path:` (GitLab, and any `--ci-issuer`) or `repo:` (GitHub), the
+  first `*` or `/` must be a `/`, and not the first character. Anything after
+  it may be a glob, and `mygroup/*` covers subgroups.
+- **Group- or org-wide trust stays allowed** (`project_path:mygroup/*:…`,
+  `repo:myorg/*:…`): one board for many repos is a common setup, and it's safe,
+  because only members create projects in a namespace you own and forks live in
+  the forker's namespace. The danger is a wildcard namespace, not a wildcard
+  project.
+- **A literal pin claim stands in:** `namespace_path`, `project_path`,
+  `repository_owner` or `repository`, non-empty with no `*`. Any of the four
+  counts for any subject. One the issuer doesn't send matches no token, since
+  an absent claim is a miss. The all-`*` refusal still comes first, pin or
+  not.
+- **Unknown shapes are refused,** with both shapes as the hint. There is no
+  escape hatch, not even for a self-hosted issuer: typing the namespace is
+  cheap, and any GitLab user can create personal projects there too.
+- Policies stored before the rule aren't checked again: nobody used CI
+  policies yet.
 
 ### CI setup: `qt ci setup gitlab|github` (T-135)
 

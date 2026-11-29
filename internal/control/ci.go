@@ -66,6 +66,9 @@ func CheckPolicy(p *CIPolicy) (model.Scope, error) {
 		return 0, model.Invalid("subject %q would match every job of the issuer", p.Subject).
 			WithHint("name the project and branch, e.g. project_path:group/repo:ref_type:branch:ref:main or repo:owner/repo:ref:refs/heads/main")
 	}
+	if err := CheckSubject(p.Subject, p.Claims); err != nil {
+		return 0, err
+	}
 	if len(p.Claims) > maxPolicyClaims {
 		return 0, model.Invalid("at most %d claims", maxPolicyClaims)
 	}
@@ -89,6 +92,41 @@ func CheckPolicy(p *CIPolicy) (model.Scope, error) {
 		return 0, err
 	}
 	return sc, nil
+}
+
+// pinClaims name a token's namespace or project (GitLab, GitHub). A
+// literal one pins a policy to it whatever its subject says.
+var pinClaims = []string{"namespace_path", "project_path", "repository_owner", "repository"}
+
+// CheckSubject refuses a subject that would trust projects outside one
+// namespace (T-136). On a shared issuer anyone gets a validly signed token
+// with any audience, so the subject is the boundary, and * crosses / and
+// :. The namespace (GitLab's top-level group or user, GitHub's owner) must
+// be literal and end at a literal /; anything after it may be a glob,
+// since only members create projects in a namespace and forks live in the
+// forker's. A literal pin claim stands in for the rule.
+func CheckSubject(subject string, claims map[string]string) error {
+	for _, k := range pinClaims {
+		if v, ok := claims[k]; ok && v != "" && !strings.Contains(v, "*") {
+			return nil
+		}
+	}
+	for _, sh := range []struct{ prefix, example, pin string }{
+		{"project_path:", "project_path:mygroup/*:ref_type:branch:ref:main", "namespace_path=mygroup"},
+		{"repo:", "repo:myorg/*:ref:refs/heads/main", "repository_owner=myorg"},
+	} {
+		rest, ok := strings.CutPrefix(subject, sh.prefix)
+		if !ok {
+			continue
+		}
+		if i := strings.IndexAny(rest, "*/"); i > 0 && rest[i] == '/' {
+			return nil
+		}
+		return model.Invalid("subject %q must name its namespace literally, ending at a /", subject).
+			WithHint("e.g. " + sh.example + " (or pin it with --claim " + sh.pin + ")")
+	}
+	return model.Invalid("subject %q isn't a GitLab (project_path:…) or GitHub (repo:…) subject", subject).
+		WithHint("e.g. project_path:mygroup/*:ref_type:branch:ref:main or repo:myorg/*:ref:refs/heads/main, the namespace literal (or pin it with --claim namespace_path=… or repository_owner=…)")
 }
 
 // CreatePolicy stores a trust policy in the workspace, created by admin

@@ -662,6 +662,17 @@ qt ci policy rm cp_...          # also revokes the tokens exchanged under it
 - `--subject` is a glob over the token's `sub` claim (`*` matches anything);
   `--claim name=glob` adds more (e.g. GitLab's `ref_protected=true`). The
   scope is `read` or `write` (the default), never admin.
+- **The subject must name its namespace literally,** ending at a `/`:
+  `project_path:mygroup/*:ref_type:branch:ref:main` or
+  `repo:myorg/*:ref:refs/heads/main` is accepted;
+  `project_path:*:…`, `project_path:mygroup*…` (also `mygroup-evil`) and
+  `repo:*/myrepo:*` are refused. On gitlab.com or GitHub anyone can get a
+  signed job token, with any audience they ask for, so the subject alone
+  decides who gets in, and `*` crosses `/` and `:`. A wildcard *project*
+  inside your own group or org stays allowed: only members create projects
+  there, and forks live in the forker's namespace. Otherwise, pin it with a
+  literal claim: `--claim namespace_path=mygroup` or `project_path=…`
+  (GitLab), `repository_owner=myorg` or `repository=…` (GitHub).
 - **Issuers:** `https://gitlab.com` and GitHub Actions are always allowed. A
   self-hosted GitLab must be allowed by whoever runs the server:
   `qt serve --ci-issuer https://gitlab.example.com` (repeatable; env

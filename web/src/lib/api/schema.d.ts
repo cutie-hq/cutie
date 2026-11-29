@@ -1428,7 +1428,7 @@ export interface components {
             issuer: string;
             /** @description the aud the job's token must carry; use this server's URL */
             audience: string;
-            /** @description glob over the token's sub claim (* matches any run of characters), e.g. project_path:group/repo:ref_type:branch:ref:main or repo:owner/repo:ref:refs/heads/main */
+            /** @description glob over the token's sub claim (* matches any run of characters), e.g. project_path:group/repo:ref_type:branch:ref:main or repo:owner/repo:ref:refs/heads/main; the namespace (group or owner) must be literal and end at a /, e.g. project_path:mygroup/*:... or repo:myorg/*:..., unless a literal namespace_path, project_path, repository_owner or repository claim pins it */
             subject: string;
             /** @description further string claims the token must match, each a glob */
             claims?: {

@@ -87,7 +87,7 @@ func (s *Server) ciTrust() *ciIssuers {
 type ciPolicyReq struct {
 	Issuer   string            `json:"issuer" jsonschema:"the CI provider's OIDC issuer, e.g. https://gitlab.com or https://token.actions.githubusercontent.com; self-hosted ones must be allowed by the server's operator (qt serve --ci-issuer)"`
 	Audience string            `json:"audience" jsonschema:"the aud the job's token must carry; use this server's URL"`
-	Subject  string            `json:"subject" jsonschema:"glob over the token's sub claim (* matches any run of characters), e.g. project_path:group/repo:ref_type:branch:ref:main or repo:owner/repo:ref:refs/heads/main"`
+	Subject  string            `json:"subject" jsonschema:"glob over the token's sub claim (* matches any run of characters), e.g. project_path:group/repo:ref_type:branch:ref:main or repo:owner/repo:ref:refs/heads/main; the namespace (group or owner) must be literal and end at a /, e.g. project_path:mygroup/*:... or repo:myorg/*:..., unless a literal namespace_path, project_path, repository_owner or repository claim pins it"`
 	Claims   map[string]string `json:"claims,omitempty" jsonschema:"further string claims the token must match, each a glob"`
 	Scope    string            `json:"scope" enum:"read,write"`
 	// Principal joins the workspace as a member when the policy is created.

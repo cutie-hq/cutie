@@ -587,6 +587,7 @@ Development, with hot reload against a real server:
 make dev          # qt serve + bin/qtsim (5,000 tickets on projects PLAT and OPS, six paced agents) + Vite on :5180
                   # QT_DEV_SPEED=5 speeds the agents up; data lives in .qt/dev
 cd web && npm run dev:mock   # the UI alone, on an in-browser simulator (no server)
+cd web && npm run storybook  # Storybook on :6006: components and every auth-screen state, network mocked (msw); dev-only
 ```
 
 Behind a reverse proxy, keep the browser's `Host` header (Caddy does by

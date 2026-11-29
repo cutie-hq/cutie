@@ -90,6 +90,7 @@ make openapi-check  # fail if either generated file is stale
 
 cd web && npm run check      # svelte-check; must be 0 errors
 cd web && npm run dev:mock   # UI on the in-browser simulator, no server
+cd web && npm run storybook  # Storybook on :6006 (stories in src/stories, msw-mocked); build-storybook in CI
 cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 ```
 

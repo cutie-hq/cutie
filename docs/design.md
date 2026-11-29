@@ -2091,11 +2091,13 @@ here, and signs in first only when that is the login.
     and setup's output names the config it wrote, which the test checks
     for `experimental.mcp_skills: true`. After a passing run,
     `opencode api` asserts the board's skills registered under
-    `quick-ticket:<name>` (the commander skill accepted under both its
-    pre- and post-T-142 name), that the session's messages hold the
-    skill's SKILL.md body, and that the server's instructions are gone
-    from the session — logged, not asserted, when the API shows nothing
-    to check.
+    `quick-ticket:<name>` (connecting the server at the sandbox repo's
+    location first: the skill registry is location-scoped, and a stdio
+    server's skills drop out of it once its session ends; the commander
+    skill is accepted under both its pre- and post-T-142 name), that
+    the session's messages hold the skill's SKILL.md body, and that the
+    server's instructions are gone from the session — logged, not
+    asserted, when the API shows nothing to check.
   - Models come from `QT_E2E_CLAUDE_MODEL` and `QT_E2E_OPENCODE_MODEL`.
     OpenCode's key comes through `QT_E2E_OPENCODE_KEY_VAR`, the name of the
     variable its provider reads, plus the provider key it names. The test

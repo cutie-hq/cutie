@@ -328,25 +328,41 @@ func checkOpenCodeFlag(t *testing.T, setupOut string) {
 // sandbox's own OpenCode service (recorded facts, never the model's text):
 // the board's skills registered under quick-ticket:<name>, the native skill
 // tool put the entry file's content into the session, and — with the flag
-// on — the server's instructions stayed out of it. What the API cannot
-// show is logged rather than asserted, so an upstream change is caught
-// where it can be.
+// on — the server's instructions stayed out of it. The skill registry is
+// location-scoped, and a stdio server's skills drop out of it once its
+// session ends, so the registry check connects the server at the sandbox
+// repo's location and reads that location's list — through opencode api's
+// operation-id form, the only one that passes the location parameter. What
+// the API cannot show is logged rather than asserted, so an upstream change
+// is caught where it can be.
 func checkOpenCodeSkills(t *testing.T, s *clientSandbox, repo string) {
 	t.Helper()
-	api := func(path string) string {
+	api := func(args ...string) string {
 		t.Helper()
-		out, err := s.run(repo, "", time.Minute, "opencode", "api", "get", path)
+		out, err := s.run(repo, "", time.Minute, "opencode", append([]string{"api"}, args...)...)
 		if err != nil {
-			t.Fatalf("opencode api get %s: %v\n%s", path, err, out)
+			t.Fatalf("opencode api %s: %v\n%s", strings.Join(args, " "), err, out)
 		}
 		return out
 	}
+	locParam := "location[directory]=" + repo
 
-	// The registry: the board's skills, under quick-ticket:<name>. T-142
-	// renames qt-commander to commander, so accept either.
-	reg := api("/api/skill")
+	// The registry: the board's skills, under quick-ticket:<name>. The
+	// run's session is over, so connect the server at the repo's location
+	// first (a no-op when it is still connected), then read that
+	// location's list, retrying briefly in case the connect is still
+	// settling. T-142 renames qt-commander to commander, so accept either.
+	api("experimental.mcp.connect", "--param", "server=quick-ticket", "--param", locParam)
+	var reg string
+	for try := 1; ; try++ {
+		reg = api("skill.list", "--param", locParam)
+		if strings.Contains(reg, `"quick-ticket:quick-ticket"`) || try == 3 {
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
 	if !strings.Contains(reg, `"quick-ticket:quick-ticket"`) {
-		t.Errorf("no quick-ticket:quick-ticket in the skill registry:\n%s", reg)
+		t.Errorf("no quick-ticket:quick-ticket in the skill registry at %s:\n%s", repo, reg)
 	}
 	if !strings.Contains(reg, `"quick-ticket:qt-commander"`) && !strings.Contains(reg, `"quick-ticket:commander"`) {
 		t.Errorf("no commander skill in the registry:\n%s", reg)
@@ -355,13 +371,13 @@ func checkOpenCodeSkills(t *testing.T, s *clientSandbox, repo string) {
 	// Per session: the skill's content loaded, the instructions gone.
 	var ids []string
 	var v any
-	if err := json.Unmarshal([]byte(api("/api/session")), &v); err != nil {
+	if err := json.Unmarshal([]byte(api("get", "/api/session")), &v); err != nil {
 		t.Logf("/api/session: %v", err)
 	}
 	collectIDs(v, &ids)
 	loaded := 0
 	for _, id := range ids {
-		body := api("/api/session/" + id + "/message")
+		body := api("get", "/api/session/"+id+"/message")
 		if strings.Contains(body, "Claim, don't read-then-claim") {
 			loaded++
 		}
@@ -377,7 +393,8 @@ func checkOpenCodeSkills(t *testing.T, s *clientSandbox, repo string) {
 	default:
 		t.Errorf("no session shows the quick-ticket skill's content loaded through the skill tool (T-141)")
 	}
-	t.Logf("flags: %s", strings.TrimSpace(api("/api/experimental/flag")))
+	// (No flag-state log: v2.4.2 has no /api/experimental/flag — the
+	// config check in checkOpenCodeFlag already pins the flag itself.)
 }
 
 // collectIDs walks a parsed /api/session reply for session ids (they start

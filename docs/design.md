@@ -2327,6 +2327,9 @@ changes: it uses the policy routes.
   `TestNoTemplatePackages` (`cmd/qt`) fails if any other package in qt's
   import graph imports `text/template` or `html/template`, or if qt sets a
   cobra template.
+  T-140 removed that guard: from Go 1.26 the reflect `Methods` iterators turn
+  off the elimination for the whole program, so templates no longer change
+  qt's size (about 29 MB stripped either way).
 
 ### Control DB migrations (T-124)
 

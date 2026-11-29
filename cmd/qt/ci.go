@@ -128,7 +128,7 @@ func ciCmd() *cobra.Command {
 	f := add.Flags()
 	f.StringVar(&p.issuer, "issuer", "", "the CI provider's OIDC issuer, e.g. https://gitlab.com or https://token.actions.githubusercontent.com")
 	f.StringVar(&p.audience, "audience", "", "the aud the job's token carries: this server's URL (default: QT_URL's origin, else the login's)")
-	f.StringVar(&p.subject, "subject", "", "glob over the token's sub claim (* matches anything)")
+	f.StringVar(&p.subject, "subject", "", "glob over the token's sub claim (* matches anything); the namespace (group or owner) must be literal, e.g. project_path:mygroup/*:... or repo:myorg/*:...")
 	f.StringArrayVar(&p.claims, "claim", nil, "another claim the token must match, name=glob (repeatable), e.g. ref_protected=true")
 	f.StringVar(&p.scope, "scope", "write", "read or write")
 	f.StringVar(&p.principal, "principal", "", "who the job acts as, e.g. gitlab-ci (joins as a member)")

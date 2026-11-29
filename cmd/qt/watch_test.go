@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -354,5 +355,31 @@ func TestWatchHoldLost(t *testing.T) {
 	out, errOut, err := runWatch("--ids", "T-1", "--hold", "--types", "comment.added", "--timeout", "20s")
 	if exitCode(err) != exitLeaseLost || out != "T-1 lease lost: no active lease\n" || !strings.HasPrefix(errOut, "(next: --since ") || time.Since(t0) > 5*time.Second {
 		t.Fatalf("got %q %q %v after %s", out, errOut, err, time.Since(t0))
+	}
+}
+
+// A renewal the server never answers (a connection the network silently
+// dropped) times out and is retried, instead of stalling every renewal
+// behind it until the OS gives up on the connection.
+func TestWatchHoldRenewalTimesOut(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		<-r.Context().Done() // never answers
+	}))
+	defer srv.Close()
+	oldTimeout, oldRetry := holdTimeout, holdRetry
+	holdTimeout, holdRetry = 100*time.Millisecond, 50*time.Millisecond
+	defer func() { holdTimeout, holdRetry = oldTimeout, oldRetry }()
+
+	h := &holder{cl: client.New(srv.URL, "tok"), ids: []string{"T-1"}, me: "agent-1", next: map[string]time.Time{"T-1": time.Now()}}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	h.run(ctx, cancel)
+	if n := calls.Load(); n < 3 {
+		t.Fatalf("want the hung renewal retried, got %d attempts in 2 s", n)
+	}
+	if err := h.failed(); err != nil {
+		t.Fatalf("a timeout is not a lost lease: %v", err)
 	}
 }

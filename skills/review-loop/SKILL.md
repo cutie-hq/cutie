@@ -1,11 +1,11 @@
 ---
-name: qt-review-loop
-description: Review a ticket's branch until it is clean - each pass runs qt-review in this session, then fix 🔴🟠🟡, verify, commit, repeat while it finds 🔴/🟠 (max 5) - then file pre-existing defects as linked tickets and hand the ticket on. Use for "review T-12", a review stage on the board, or a qt-commander review worker.
+name: review-loop
+description: Review a ticket's branch until it is clean - each pass runs review in this session, then fix 🔴🟠🟡, verify, commit, repeat while it finds 🔴/🟠 (max 5) - then file pre-existing defects as linked tickets and hand the ticket on. Use for "review T-12", a review stage on the board, or a commander review worker.
 ---
 
 # Review loop
 
-`qt-review-loop T-12 [BASE]` reviews the work on the current branch for ticket
+`review-loop T-12 [BASE]` reviews the work on the current branch for ticket
 T-12, fixes what the review finds, and hands the ticket on. Without a ticket id it
 runs the same loop with no board steps.
 
@@ -36,7 +36,7 @@ runs the same loop with no board steps.
 
 ## Each pass (n = 1..5)
 
-1. **Review in this session**: follow the qt-review skill yourself (from the
+1. **Review in this session**: follow the review skill yourself (from the
    quick-ticket MCP server, as this one is), against
    BASE, for pass <n>. This session is fresh against the implementation; keep it
    fresh against your own fixes too:

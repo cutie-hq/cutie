@@ -1,18 +1,18 @@
 ---
-name: qt-setup
-description: Set up quick-ticket's skills for this repo and this machine - draft or update the repo's .claude/quick-ticket.md (the team's rules for qt-commander and label conventions for quick-ticket) from the board and the repo, and install the scripts qt-commander runs. Use after connecting the quick-ticket MCP server, for "set up quick-ticket", "tailor the quick-ticket skills", or when qt-commander says its scripts are missing or stale.
+name: setup
+description: Set up quick-ticket's skills for this repo and this machine - draft or update the repo's .claude/quick-ticket.md (the team's rules for commander and label conventions for quick-ticket) from the board and the repo, and install the scripts commander runs. Use after connecting the quick-ticket MCP server, for "set up quick-ticket", "tailor the quick-ticket skills", or when commander says its scripts are missing or stale.
 ---
 
-# qt-setup
+# setup
 
-quick-ticket's skills (quick-ticket, qt-commander, qt-review-loop, qt-review,
-qt-qa, qt-pair and this one) come from the quick-ticket MCP server, the same for
+quick-ticket's skills (quick-ticket, commander, review-loop, review,
+qa, pair and this one) come from the quick-ticket MCP server, the same for
 every team. Two things make them work here, and you can do either one alone:
 
 1. **Team settings**: the repo's `.claude/quick-ticket.md`, which the skills read
    over their defaults. Once per repo, and again when the team's choices change.
-2. **qt-commander's scripts**: a local copy of the scripts it runs. Once per
-   machine, and again when qt-commander says the copy is missing or stale.
+2. **commander's scripts**: a local copy of the scripts it runs. Once per
+   machine, and again when commander says the copy is missing or stale.
 
 Asked for one ("the scripts are stale"), do that one. Otherwise do both.
 
@@ -25,7 +25,7 @@ The file sits at the root of the main checkout (from a worktree: the parent of
 # quick-ticket
 
 Team settings read by the quick-ticket MCP server's skills; they override those
-skills' defaults. Edit by hand or rerun the qt-setup skill.
+skills' defaults. Edit by hand or rerun the setup skill.
 
 ## Team rules
 
@@ -38,7 +38,7 @@ skills' defaults. Edit by hand or rerun the qt-setup skill.
 This repo's tickets go in project `T` (Main). ...
 ```
 
-- **Team rules** holds rows of qt-commander's *Team rules* table, with the same
+- **Team rules** holds rows of commander's *Team rules* table, with the same
   Rule names. A row here replaces that default. Leave out any row the team keeps
   as the default.
 - **Labels** is prose that adds to quick-ticket's *Labels* section and wins where
@@ -47,7 +47,7 @@ This repo's tickets go in project `T` (Main). ...
 
 **Draft it from what you can read.** Read `describe_workspace` (statuses,
 labels, projects), the repo's instruction file (CLAUDE.md, AGENTS.md) and README,
-qt-commander's *Team rules* defaults, and any existing `.claude/quick-ticket.md`.
+commander's *Team rules* defaults, and any existing `.claude/quick-ticket.md`.
 Then decide each of these, stating a row only where the team differs from the
 default:
 
@@ -80,7 +80,7 @@ default:
 
 Ask only what you can't read. Show the draft, confirm it, write it, and suggest
 committing it so every teammate and every worktree gets it. A team that
-gitignores `.claude` keeps it local; qt-commander then passes its path to
+gitignores `.claude` keeps it local; commander then passes its path to
 workers, whose worktrees lack it.
 
 **Local copies of the skills.** Earlier quick-ticket versions installed the
@@ -95,19 +95,19 @@ found:
   dropping them silently: they belong upstream or nowhere;
 - then offer to delete the copy.
 
-## 2. qt-commander's scripts
+## 2. commander's scripts
 
-qt-commander runs `watch.sh` and each backend's watcher (e.g.
+commander runs `watch.sh` and each backend's watcher (e.g.
 `backends/herdr-phase-done.sh`). A served skill has no files on disk, so the
 scripts run from a local copy in one fixed place per user:
 
 ```bash
-${XDG_DATA_HOME:-$HOME/.local/share}/quick-ticket/qt-commander/
+${XDG_DATA_HOME:-$HOME/.local/share}/quick-ticket/commander/
 ```
 
-1. Read `skill://qt-commander/scripts.sha256` from the quick-ticket MCP server.
+1. Read `skill://commander/scripts.sha256` from the quick-ticket MCP server.
    It lists each script's path within the skill and its sha256.
-2. Read each listed script (`skill://qt-commander/<path>`). Write it to the same
+2. Read each listed script (`skill://commander/<path>`). Write it to the same
    relative path under that directory, byte for byte: no reformatting, and no
    whitespace or final-newline changes. Write the manifest beside them as
    `scripts.sha256`.
@@ -117,7 +117,7 @@ ${XDG_DATA_HOME:-$HOME/.local/share}/quick-ticket/qt-commander/
 
 The scripts are product code, not settings: don't edit the local copies. A
 changed copy reads as stale, and this skill overwrites it. Changes go upstream
-into quick-ticket's `skills/qt-commander/`.
+into quick-ticket's `skills/commander/`.
 
 ## Finish
 

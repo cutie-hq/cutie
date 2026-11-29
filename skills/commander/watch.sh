@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# watch.sh: qt-commander's one wait. It keeps your leases alive and wakes you
+# watch.sh: commander's one wait. It keeps your leases alive and wakes you
 # when something needs your judgement.
 #
 # Run it as a background job of your agent harness (never `&`), one at a time,

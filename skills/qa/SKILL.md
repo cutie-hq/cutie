@@ -1,13 +1,13 @@
 ---
-name: qt-qa
-description: Adversarial QA of a ticket's change - run the real app, build real state, probe the flows the change touches, fix what it broke, file what was already broken, then hand the ticket on. Use for "QA T-12", a QA stage on the board, or a qt-commander QA worker. Not a code review and not a test run.
+name: qa
+description: Adversarial QA of a ticket's change - run the real app, build real state, probe the flows the change touches, fix what it broke, file what was already broken, then hand the ticket on. Use for "QA T-12", a QA stage on the board, or a commander QA worker. Not a code review and not a test run.
 ---
 
 # Adversarial QA
 
-`qt-qa T-12` probes the change on the current branch for ticket T-12 the way a
+`qa T-12` probes the change on the current branch for ticket T-12 the way a
 user would, and hands the ticket on. **How** to QA lives here; **when** QA runs is
-the team's or qt-commander's call.
+the team's or commander's call.
 
 ## On the board
 

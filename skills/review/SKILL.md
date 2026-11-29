@@ -1,6 +1,6 @@
 ---
-name: qt-review
-description: One thorough, read-only code review pass over a local git diff against a base commit, reported as a severity-ranked list (🔴🟠🟡🔵) with a tally line first. Use when asked to review a branch or diff, or when qt-review-loop runs a pass. Never edits files.
+name: review
+description: One thorough, read-only code review pass over a local git diff against a base commit, reported as a severity-ranked list (🔴🟠🟡🔵) with a tally line first. Use when asked to review a branch or diff, or when review-loop runs a pass. Never edits files.
 ---
 
 # One review pass

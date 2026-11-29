@@ -113,7 +113,7 @@ hard-code a status name another team might not have.
 
 If `.claude/quick-ticket.md` exists at the repo root (of the main checkout), read
 its *Labels* section first: the team's projects and label conventions, which add
-to these and win where they differ. The qt-setup skill drafts it.
+to these and win where they differ. The setup skill drafts it.
 
 Reuse the labels `describe_workspace` lists rather than inventing
 near-duplicates. They are `key:value`:

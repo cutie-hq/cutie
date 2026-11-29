@@ -1,11 +1,11 @@
 ---
-name: qt-pair
-description: Pair with a human on a ticket against the live app - set up the ticket's worktree and a dev stack you own, then change things while they watch and steer, and hand the ticket on with what was decided. Use for "qt-pair T-12", "let me iterate on T-12", trying a finished change hands-on before merge, or working out a UI problem that has no clear solution yet.
+name: pair
+description: Pair with a human on a ticket against the live app - set up the ticket's worktree and a dev stack you own, then change things while they watch and steer, and hand the ticket on with what was decided. Use for "pair T-12", "let me iterate on T-12", trying a finished change hands-on before merge, or working out a UI problem that has no clear solution yet.
 ---
 
 # Pairing
 
-`qt-pair T-12` is an implement stage the human steers turn by turn. You make the
+`pair T-12` is an implement stage the human steers turn by turn. You make the
 changes; they look at the running app and decide. Two common entries:
 
 - **After close-out:** the branch is built, reviewed and has a merge request
@@ -30,9 +30,9 @@ changes; they look at the running app and decide. Two common entries:
    existing branch, or a new branch from
    `origin/<default branch>`. When `HERDR_ENV` is `1`, create it the way the
    Herdr backend's *workspace* operation does (`backends/herdr.md` in the
-   qt-commander skill, which the quick-ticket MCP server serves with this one)
+   commander skill, which the quick-ticket MCP server serves with this one)
    and use the path it returns, never a guessed one; otherwise use plain
-   `git worktree add`. A new worktree gets the qt-commander skill's *Worktree
+   `git worktree add`. A new worktree gets the commander skill's *Worktree
    setup* rule (or its row in the repo's `.claude/quick-ticket.md`), run before
    anything else in it; with `none`
    (or no rule), bootstrap it as the repo's instruction file (CLAUDE.md,
@@ -79,8 +79,8 @@ then post **one outcome comment** and move the ticket:
 - **Built** (the change is meant to ship): the comment names the commits, the
   checks with counts, and `Review BASE: <BASE>`. Then
   `advance(T-12, to: <the first review stage>)`. Review and QA (when the team
-  routes it) run as usual, against `BASE`: `qt-commander T-12` picks the ticket
-  up there, or `qt-review-loop T-12 <BASE>` by hand. Pushing and the merge
+  routes it) run as usual, against `BASE`: `commander T-12` picks the ticket
+  up there, or `review-loop T-12 <BASE>` by hand. Pushing and the merge
   request come after them, as always.
 - **Decided, not built** (a prototype that settled the design): the comment
   links the decision comment and says what happens to the prototype commits:

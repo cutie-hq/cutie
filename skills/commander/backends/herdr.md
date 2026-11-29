@@ -1,10 +1,10 @@
-# qt-commander backend: Herdr
+# commander backend: Herdr
 
-Implements qt-commander's backend operations with [Herdr](https://herdr.dev), a
+Implements commander's backend operations with [Herdr](https://herdr.dev), a
 terminal workspace manager for coding agents.
 
 **Preconditions:** this session runs inside Herdr (`HERDR_ENV` is `1`), and
-`herdr` and `python3` are on the `PATH`. This is how qt-commander detects Herdr. **The installed binary is the authority on syntax**: run
+`herdr` and `python3` are on the `PATH`. This is how commander detects Herdr. **The installed binary is the authority on syntax**: run
 `herdr --skill` once per session and read it. This file covers what that doesn't:
 the traps met when one agent session drives others.
 
@@ -15,7 +15,7 @@ the traps met when one agent session drives others.
 | workspace | `herdr worktree create` → a linked workspace for the ticket |
 | start | a new tab in that workspace, then `herdr agent start --kind <kind>` with the agent adapter's launch args |
 | send | `herdr agent prompt` (no `--wait`) |
-| watch | `herdr-phase-done.sh` beside this file, run for you by qt-commander's `watch.sh` from the local copy of its scripts (`$QT_SCRIPTS/backends/`) |
+| watch | `herdr-phase-done.sh` beside this file, run for you by commander's `watch.sh` from the local copy of its scripts (`$QT_SCRIPTS/backends/`) |
 | gate | `herdr agent read --source visible`, then `herdr agent send-keys` |
 | stop | create the next tab first, then the adapter's exit and `herdr tab close` |
 | list | `herdr agent list` (name, status, cwd) |
@@ -68,7 +68,7 @@ herdr agent start impl-t12 --kind <kind> --pane <pane> -- <the adapter's launch 
    inline double-quoted string. Briefs are full of backticks, and an unquoted
    heredoc runs them in your shell.
 2. `herdr agent prompt <name> "$(cat "$brief")"`, **without** `--wait`.
-3. Then, in a **separate** call, re-arm qt-commander's `watch.sh` with this
+3. Then, in a **separate** call, re-arm commander's `watch.sh` with this
    worker as a `--worker`.
 
 Never put a blocking call last in a compound command, and never escape one with
@@ -84,7 +84,7 @@ anyone" reads as creating an unsupervised agent and gets refused.
 bash "$QT_SCRIPTS/backends/herdr-phase-done.sh" <agent> --worktree <path> --base <START> --max <S>
 ```
 
-qt-commander's `watch.sh` runs one per `--worker` (with `--max` past its own
+commander's `watch.sh` runs one per `--worker` (with `--max` past its own
 clock) and prefixes its line with `WORKER <agent>`; run it directly only in the
 no-`qt`-CLI fallback, with `--max 840` so you wake to heartbeat. It samples every 5 s and counts a
 worker at rest when it is `done`/`idle` with no gate on screen, no running shell

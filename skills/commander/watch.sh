@@ -91,7 +91,7 @@ while :; do
     elif [ -n "$event" ] && [ "$rc" -eq 0 ] && [ -n "$next" ]; then
       printf 'COMMENT %s\n' "$event"; done_line "$next"
     elif [ "$rc" -eq 0 ] && [ -n "$next" ]; then
-      echo "TIMEOUT: nothing for ${max}s; leases renewed"; done_line "$next"
+      echo "TIMEOUT: nothing for ${max}s"; done_line "$next"
     else
       printf 'ERROR board watch exited %s: %s\n' "$rc" "$event"; done_line "${next:-$since}"
     fi
@@ -106,7 +106,7 @@ while :; do
     i=$((i + 1))
   done
   if [ $(( $(date +%s) - start )) -ge "$max" ]; then
-    echo "TIMEOUT: nothing for ${max}s; leases renewed"; done_line "$since"; exit 0
+    echo "TIMEOUT: nothing for ${max}s"; done_line "$since"; exit 0
   fi
   sleep 2
 done

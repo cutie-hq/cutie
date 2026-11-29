@@ -315,7 +315,7 @@ and exits on the first of these with one line, then details, then
 | `WORKER <agent> <outcome>` | the backend's outcome table (FINISHED, BLOCKED → **gate**, GONE, ...) |
 | `COMMENT <event>` | *Outside comments* |
 | `LEASE-LOST <id>: <why>` | someone else has it or it moved: stop that ticket's worker, report it, don't fight over it |
-| `TIMEOUT` | nothing happened in `--max` (default an hour); leases were renewed |
+| `TIMEOUT` | nothing happened in `--max` (default an hour). Re-arm: its first renewal reports any lease that lapsed meanwhile (say, while the machine slept) |
 | `ERROR <what>` | fix (qt down, bad args), then re-arm |
 
 - **Re-arm after every wake** with every ticket you still hold and every live

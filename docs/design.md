@@ -2021,7 +2021,17 @@ here, and signs in first only when that is the login.
     masked. The user is never left without an entry.
   - OpenCode (2.x keeps servers under `mcp.servers`): `opencode mcp add
     [--global]`. It replaces a same-named entry in place and keeps the
-    file's other keys, formatting and JSONC comments.
+    file's other keys, formatting and JSONC comments. At project scope
+    setup also sets `experimental.mcp_skills: true` in that same file
+    (T-141): OpenCode loads a server's SEP-2640 skills only with the
+    flag on, and it is off in release builds. The edit (`setJSONBool`
+    in `json.go`) is a textual splice that keeps everything outside the
+    inserted member byte for byte, JSONC comments included, and it runs
+    after the CLI's own rewrite, which therefore cannot clobber it. A
+    flag already on is left unspoken; one explicitly off is the user's
+    choice, left alone with a line saying the skills stay off. At user
+    scope the global config is never edited (§12, T-141). Once the flag
+    goes GA, writing it is redundant but harmless; a follow-up drops it.
 - **Shown, then replaced.** An existing entry (e.g. a URL with a pasted
   token) is replaced without a prompt, since agents run this too. The
   change is printed as a diff with `qt_` tokens masked. `--dry-run` signs
@@ -2072,10 +2082,29 @@ here, and signs in first only when that is the login.
     `--max-budget-usd` cap and thinking off. An `sk-ant-oat` value in
     `ANTHROPIC_API_KEY` (a `claude setup-token` token) is passed as
     `CLAUDE_CODE_OAUTH_TOKEN`.
-  - OpenCode runs `run --standalone`, so never the user's service, with
-    `OPENCODE_CONFIG_CONTENT` denying every permission but `quick-ticket_*`
-    and capping the agent at 4 steps. The sandbox gets its own service port
-    for setup's `opencode mcp add`.
+  - OpenCode runs `run` on the sandbox's own service (its HOME and its
+    port are the sandbox's, so never the user's real one) with
+    `OPENCODE_CONFIG_CONTENT` denying every permission but
+    `quick-ticket_*` and the board's skills (`skill` on
+    `quick-ticket:*`) and setting `experimental.mcp_skills: true` — the
+    test's own config, since a user-scope setup no longer writes the
+    flag (T-141) — capping the agent at 6 steps. The sandbox gets its
+    own service port for setup's `opencode mcp add`. The run loads one
+    board skill through the native skill tool before the create (T-141),
+    and setup's output names the config it wrote, which the test checks
+    carries the flag at project scope (the local board) and does not
+    gain it at user scope (hosted). After a passing run,
+    `opencode api` asserts that the session's messages hold the skill's
+    SKILL.md body — the native skill tool resolving
+    `quick-ticket:quick-ticket` by name is what pins registration — and
+    that the server's instructions are gone from the session, logged
+    rather than asserted when the API shows nothing to check. The skill
+    registry itself is recorded, not asserted (T-141's assert-or-log):
+    the run's `OPENCODE_CONFIG_CONTENT`, which its permissions need and
+    through which alone the sandbox service is reachable, also hides
+    file-based MCP entries from the service's location-scoped lookups,
+    so once the run's session ends no queryable location lists the
+    skills (verified against faithful replicas of both boards).
   - Models come from `QT_E2E_CLAUDE_MODEL` and `QT_E2E_OPENCODE_MODEL`.
     OpenCode's key comes through `QT_E2E_OPENCODE_KEY_VAR`, the name of the
     variable its provider reads, plus the provider key it names. The test
@@ -2703,6 +2732,41 @@ skill`, `GET /v1/skills`, the `qt_skill_*` stamps, the upgrade and merge flow
   end (`wait_for_changes`: at most 60 s). An SSE `subscriptions/listen` would
   be buffered by the bridge, but nothing invites one, since there is no
   `listChanged`.
+
+### OpenCode opts into MCP skills (T-141)
+
+`qt mcp setup` also writes `experimental.mcp_skills: true` beside the
+OpenCode entry, in the repo's `opencode.json(c)` — project scope only.
+OpenCode loads a server's SEP-2640 skills only with that flag, and it is
+off in release builds, so without the opt-in an OpenCode user gets the
+board's tools but not its skills. Revised 2026-11-29 (brendan): the write
+started at every scope; a user's global config is never edited now.
+
+- **Project scope only; a user's global config is never edited.** Consent
+  belongs to the user: a user-scope setup writes the entry and nothing
+  else — no flag write, no flag read, no output line. The pre-GA window
+  (a user-scope setup loads the board's tools but not its skills) is a
+  README item, not a behavior: users set `experimental.mcp_skills`
+  themselves until the flag goes GA.
+- **Splice, not rewrite.** The edit (`setJSONBool` in
+  `internal/mcpsetup/json.go`) inserts the one member textually: the
+  file's formatting, JSONC comments and other `experimental` keys stay
+  byte for byte. It runs after `opencode mcp add`'s own rewrite, which
+  therefore cannot clobber it. Already `true` is silent; an explicit
+  `false` is the user's choice, left alone with one line saying the
+  skills stay off.
+- **The flag replaces the instructions.** With it on, OpenCode drops the
+  server's `<mcp_instructions>` block from the system prompt, so the
+  `quick-ticket` skill (not a new mechanism) carries what the instructions
+  taught; Claude Code is unaffected, it keeps both.
+- **The test sandbox sets the flag itself.** `TestRealClients`' OpenCode
+  run needs the flag on for its skills assertions, and a user-scope setup
+  no longer writes it, so the sandbox's `OPENCODE_CONFIG_CONTENT` sets
+  `experimental.mcp_skills: true`: the hosted subtest asserts the sandbox
+  HOME config does not gain the flag, the local one (project scope) that
+  the repo's `opencode.json` carries it.
+- **GA drops it.** Once the flag defaults on in releases, writing it is
+  redundant but harmless; a follow-up removes it.
 
 ### `qt sync` removed (T-138)
 

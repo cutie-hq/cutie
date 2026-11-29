@@ -36,6 +36,12 @@ func userSpot(dir string) Spot {
 	return Spot{Scope: "user", Root: dir, WD: dir, Main: dir, Command: []string{"qt", "mcp"}}
 }
 
+// projectSpot is what qt mcp setup --scope project plans from, in the same
+// place.
+func projectSpot(dir string) Spot {
+	return Spot{Scope: "project", Root: dir, WD: dir, Main: dir, Command: []string{"qt", "mcp"}}
+}
+
 // setup plans c's target for s and applies it, as one qt mcp setup run
 // does for that client.
 func setup(t *testing.T, c adapter, s Spot) (*Target, string, error) {

@@ -34,8 +34,21 @@ func (c opencodeClient) plan(s Spot) (*Target, error) {
 			}
 		}
 		t.scope = "project"
-		t.old, err = readEntry(t.file, "mcp", "servers", serverName)
-		return t, err
+		// The board's skills load only with this flag on (off in release
+		// builds for now). The repo's config is the team's to commit, so
+		// setup turns it on there; a user's global config is never
+		// edited — that opt-in is the user's own (README says how).
+		t.flag = &flagEdit{
+			path: []string{"experimental", "mcp_skills"},
+			name: "experimental.mcp_skills",
+			on:   "loads the board's skills",
+			off:  "the board's skills stay off until you turn it on",
+			want: true,
+		}
+		if t.old, err = readEntry(t.file, "mcp", "servers", serverName); err != nil {
+			return t, err
+		}
+		return t, t.readFlag()
 	}
 	dir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "opencode")
 	if os.Getenv("XDG_CONFIG_HOME") == "" {
@@ -60,7 +73,9 @@ func (c opencodeClient) plan(s Spot) (*Target, error) {
 			t.notes = append(t.notes, fmt.Sprintf("%s has a project quick-ticket, which wins in this repo", p))
 		}
 	}
-	return t, err
+	// No flag at user scope: the user's global config is never edited,
+	// read or spoken about (T-141 revision).
+	return t, nil
 }
 
 // write sets the entry with opencode mcp add, which replaces a same-named

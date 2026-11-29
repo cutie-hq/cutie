@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -61,15 +62,20 @@ var realClients = []realClient{{
 	// by QT_E2E_OPENCODE_KEY_VAR.
 	keyVar: "QT_E2E_OPENCODE_KEY_VAR",
 	mdl:    "QT_E2E_OPENCODE_MODEL",
-	// Deny every permission but the quick-ticket tools, and cap the agent's
-	// steps.
+	// Deny every permission but the quick-ticket tools and the board's
+	// skills (the skill rule keeps the run non-interactive once OpenCode
+	// starts asking before loading one), turn on the mcp_skills flag (the
+	// test's own config — a user-scope setup no longer writes it), and
+	// cap the agent's steps.
 	env: func(name, key string) []string {
 		return []string{name + "=" + key, "OPENCODE_DISABLE_AUTOUPDATE=1", "OPENCODE_DISABLE_CLAUDE_CODE=1",
-			`OPENCODE_CONFIG_CONTENT={"permission":{"*":"deny","quick-ticket_*":"allow"},"agent":{"build":{"steps":4}}}`}
+			`OPENCODE_CONFIG_CONTENT={"experimental":{"mcp_skills":true},"permissions":[{"action":"*","resource":"*","effect":"deny"},{"action":"quick-ticket_*","resource":"*","effect":"allow"},{"action":"skill","resource":"quick-ticket:*","effect":"allow"}],"agent":{"build":{"steps":6}}}`}
 	},
-	// --standalone: a private server, never the per-user background service.
+	// No --standalone: the run's session must land on the sandbox's own
+	// service (its HOME and port are the sandbox's, so never the user's
+	// real one) for the skills checks, which read it through opencode api.
 	args: func(model, prompt string) []string {
-		return []string{"run", "--standalone", "--auto", "-m", model, prompt}
+		return []string{"run", "--auto", "-m", model, prompt}
 	},
 }}
 
@@ -214,17 +220,30 @@ func runRealClient(t *testing.T, s *clientSandbox, c realClient, board, model st
 	}
 
 	// Setup twice: the second run reads back the entry the real client wrote.
-	if out := s.qtOK(repo, "", "mcp", "setup", c.name); !strings.Contains(out, "added quick-ticket") {
-		t.Fatalf("setup:\n%s", out)
+	first := s.qtOK(repo, "", "mcp", "setup", c.name)
+	if !strings.Contains(first, "added quick-ticket") {
+		t.Fatalf("setup:\n%s", first)
 	}
 	if out := s.qtOK(repo, "", "mcp", "setup", c.name); !strings.Contains(out, "quick-ticket is already set up") {
 		t.Fatalf("setup again didn't find the entry %s wrote:\n%s", c.name, out)
+	}
+	if c.name == "opencode" {
+		// T-141: at project scope (the local board) setup also splices
+		// the skills flag into the repo's config its output names; at
+		// user scope (hosted) the sandbox HOME's config must not gain
+		// it — the run's own flag comes from OPENCODE_CONFIG_CONTENT.
+		checkOpenCodeFlag(t, first, board == "local")
 	}
 
 	b := make([]byte, 6)
 	rand.Read(b)
 	nonce := "e2e-" + c.name + "-" + board + "-" + hex.EncodeToString(b)
 	prompt := "Use the quick-ticket MCP server's create_ticket tool to create one ticket titled exactly " + nonce + " (leave the project out). Do nothing else."
+	if c.name == "opencode" {
+		// The run also loads one board skill through the native skill
+		// tool, so checkOpenCodeSkills has something to find (T-141).
+		prompt = "Use the skill tool to load the skill named quick-ticket:quick-ticket. Then use the quick-ticket MCP server's create_ticket tool to create one ticket titled exactly " + nonce + " (leave the project out). Do nothing else."
+	}
 	for attempt := 1; ; attempt++ {
 		out, err := s.run(repo, "", 4*time.Minute, c.name, c.args(model, prompt)...)
 		if c.name == "claude" {
@@ -240,6 +259,9 @@ func runRealClient(t *testing.T, s *clientSandbox, c realClient, board, model st
 		switch {
 		case len(ids) == 1 && strings.HasPrefix(ids[0], project+"-"):
 			t.Logf("attempt %d: %s created %s", attempt, c.name, ids[0])
+			if c.name == "opencode" {
+				checkOpenCodeSkills(t, s, repo)
+			}
 			return
 		case len(ids) > 0:
 			t.Fatalf("%s created %v, want one ticket in project %s\n%s", c.name, ids, project, out)
@@ -271,4 +293,148 @@ func ticketsTitled(t *testing.T, s *clientSandbox, repo, title string) []string 
 		}
 	}
 	return ids
+}
+
+// openCodeCfgPath is the config file setup names in its output, e.g.
+// "OpenCode (user, /home/.../opencode.json): ...".
+func openCodeCfgPath(t *testing.T, setupOut string) string {
+	t.Helper()
+	m := regexp.MustCompile(`OpenCode \((?:user|local|project), ([^)]+)\):`).FindStringSubmatch(setupOut)
+	if m == nil {
+		t.Fatalf("setup output doesn't name the OpenCode config:\n%s", setupOut)
+	}
+	return m[1]
+}
+
+// checkOpenCodeFlag is T-141's first check against the real client: at
+// project scope the repo's opencode.json that setup wrote the entry into
+// also carries the skills flag; at user scope the sandbox HOME's config
+// must not gain it — the user's global config is never edited, and the
+// flag the run itself runs with is the one the test's
+// OPENCODE_CONFIG_CONTENT sets.
+func checkOpenCodeFlag(t *testing.T, setupOut string, wantFlag bool) {
+	t.Helper()
+	b, err := os.ReadFile(openCodeCfgPath(t, setupOut))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Experimental struct {
+			MCPSkills *bool `json:"mcp_skills"`
+		} `json:"experimental"`
+	}
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		t.Fatalf("read the config setup wrote: %v\n%s", err, b)
+	}
+	switch {
+	case wantFlag && (cfg.Experimental.MCPSkills == nil || !*cfg.Experimental.MCPSkills):
+		t.Errorf("experimental.mcp_skills is not true in the config setup wrote:\n%s", b)
+	case !wantFlag && cfg.Experimental.MCPSkills != nil:
+		t.Errorf("setup wrote experimental.mcp_skills into the user's config, which it must never edit (the run's flag comes from OPENCODE_CONFIG_CONTENT):\n%s", b)
+	}
+}
+
+// checkOpenCodeSkills is T-141's pinned behaviour, read back through the
+// sandbox's own OpenCode service (recorded facts, never the model's text):
+// the native skill tool put the entry file's content into the session —
+// resolving quick-ticket:quick-ticket by name, which is what pins that
+// the board's skills register under quick-ticket:<name> — and, with the
+// flag on, the server's instructions stayed out of it. The skill registry
+// itself is recorded, not asserted (the ticket's assert-or-log): the
+// sandbox's OPENCODE_CONFIG_CONTENT — which the run's permissions need,
+// and through which alone the sandbox service is reachable — also hides
+// file-based MCP entries from the service's location-scoped lookups, so
+// once the run's session ends no queryable location lists the skills
+// (verified against faithful replicas of both boards). The registry calls
+// stay in so an upstream change shows up in the log.
+func checkOpenCodeSkills(t *testing.T, s *clientSandbox, repo string) {
+	t.Helper()
+	api := func(args ...string) string {
+		t.Helper()
+		out, err := s.run(repo, "", time.Minute, "opencode", append([]string{"api"}, args...)...)
+		if err != nil {
+			t.Fatalf("opencode api %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+		return out
+	}
+	locParam := "location[directory]=" + repo
+
+	// The registry, recorded rather than asserted (the ticket's
+	// assert-or-log): the run's OPENCODE_CONFIG_CONTENT — its permissions
+	// need it, and the sandbox service is reachable only through it — also
+	// hides file-based MCP entries from the service's location-scoped
+	// lookups: the local board's project-scope entry is not found at its
+	// repo location at all, and the hosted user-scope one connects at the
+	// default location without its skills listing there (both verified
+	// against faithful replicas of the sandbox). The load assertion below
+	// is the pin that matters: the session resolved
+	// quick-ticket:quick-ticket by name through the native skill tool.
+	// These calls stay so an upstream change shows up in the log.
+	out, cerr := s.run(repo, "", time.Minute, "opencode", "api", "experimental.mcp.connect", "--param", "server=quick-ticket", "--param", locParam)
+	t.Logf("registry connect at %s (recorded, not asserted): %v\n%s", repo, cerr, out)
+	out, lerr := s.run(repo, "", time.Minute, "opencode", "api", "skill.list", "--param", locParam)
+	var reg struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if lerr == nil && json.Unmarshal([]byte(out), &reg) == nil {
+		names := make([]string, len(reg.Data))
+		for i, sk := range reg.Data {
+			names[i] = sk.ID
+		}
+		t.Logf("skill registry at %s (recorded, not asserted): %v", repo, names)
+	} else {
+		t.Logf("skill registry at %s (recorded, not asserted): %v\n%s", repo, lerr, out)
+	}
+
+	// Per session: the skill's content loaded, the instructions gone.
+	var ids []string
+	var v any
+	if err := json.Unmarshal([]byte(api("get", "/api/session")), &v); err != nil {
+		t.Logf("/api/session: %v", err)
+	}
+	collectIDs(v, &ids)
+	loaded := 0
+	for _, id := range ids {
+		body := api("get", "/api/session/"+id+"/message")
+		if strings.Contains(body, "Claim, don't read-then-claim") {
+			loaded++
+		}
+		if strings.Contains(body, "quick-ticket: an agent-native ticketing system") {
+			t.Errorf("session %s has the server's instructions in it; with mcp_skills on they must be gone:\n%s", id, body)
+		}
+	}
+	switch {
+	case loaded > 0:
+		t.Logf("%d of %d sessions show the quick-ticket skill's content loaded", loaded, len(ids))
+	case len(ids) == 0:
+		t.Logf("no sessions listed; the skill-load and instructions checks are inconclusive (an upstream change?)")
+	default:
+		t.Errorf("no session shows the quick-ticket skill's content loaded through the skill tool (T-141)")
+	}
+	// (No flag-state log: v2.4.2 has no /api/experimental/flag —
+	// checkOpenCodeFlag pins the flag where setup writes it, and the
+	// load check above pins that it was on for the run.)
+}
+
+// collectIDs walks a parsed /api/session reply for session ids (they start
+// with ses_), from whichever shape it answers with.
+func collectIDs(v any, ids *[]string) {
+	switch v := v.(type) {
+	case []any:
+		for _, it := range v {
+			collectIDs(it, ids)
+		}
+	case map[string]any:
+		for k, val := range v {
+			if k == "id" {
+				if s, ok := val.(string); ok && strings.HasPrefix(s, "ses_") {
+					*ids = append(*ids, s)
+				}
+			} else {
+				collectIDs(val, ids)
+			}
+		}
+	}
 }

@@ -149,7 +149,7 @@ test-clients:
   image: golang:1.26-bookworm
   variables:
     CLAUDE_VERSION: "2.1.332"
-    OPENCODE_VERSION: "2.3.2"
+    OPENCODE_VERSION: "2.4.2" # SEP-2640 MCP skills first shipped in v2.4.2; TestRealClients' skills case needs it
   cache:
     key:
       files: [go.sum]

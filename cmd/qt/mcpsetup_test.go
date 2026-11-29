@@ -55,7 +55,7 @@ func mustJSON(v any) string {
 // --dry-run shows the change but runs no client, writes nothing and signs
 // nobody in; the old entry's server is the one it would sign in to.
 func TestMCPSetupDryRun(t *testing.T) {
-	home, _, log := setupEnv(t)
+	home, repo, log := setupEnv(t)
 	t.Setenv("QT_URL", "")
 	t.Setenv("QT_TOKEN", "")
 	cfg := filepath.Join(home, ".claude", ".claude.json")
@@ -71,14 +71,39 @@ func TestMCPSetupDryRun(t *testing.T) {
 			t.Errorf("output lacks %q:\n%s", s, out)
 		}
 	}
+	// The user's global config is never edited, so a user-scope dry run
+	// has no flag line at all (T-141 revision).
+	if strings.Contains(out, "mcp_skills") {
+		t.Errorf("user-scope dry run mentions the skills flag:\n%s", out)
+	}
 	if calls := readLog(t, log); calls != "" {
 		t.Errorf("clients ran:\n%s", calls)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".config", "opencode", "opencode.json")); !os.IsNotExist(err) {
+		t.Errorf("dry run wrote the OpenCode config: %v", err)
 	}
 	if b, _ := os.ReadFile(cfg); string(b) != body {
 		t.Errorf("config changed: %s", b)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".config", "qt", "config.json")); !os.IsNotExist(err) {
 		t.Errorf("a login was saved: %v", err)
+	}
+
+	// At project scope the repo's opencode.json would get the flag.
+	out, _, err = run(newRoot(), "", "mcp", "setup", "--scope", "project", "opencode", "--dry-run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"OpenCode (project, " + filepath.Join(repo, "opencode.json") + "): would have added quick-ticket", "would set experimental.mcp_skills: true (loads the board's skills)"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("project dry-run output lacks %q:\n%s", s, out)
+		}
+	}
+	if calls := readLog(t, log); calls != "" {
+		t.Errorf("clients ran:\n%s", calls)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "opencode.json")); !os.IsNotExist(err) {
+		t.Errorf("dry run wrote the repo's opencode.json: %v", err)
 	}
 }
 
@@ -102,13 +127,18 @@ func TestMCPSetupProject(t *testing.T) {
 	if got := readLog(t, log); !sameCalls(got, want) {
 		t.Fatalf("calls:\n%s\nwant:\n%s", got, want)
 	}
-	for _, s := range []string{"Claude Code (project, " + filepath.Join(repo, ".mcp.json") + "): added quick-ticket", "approve quick-ticket when the next session starts", "OpenCode (project, " + filepath.Join(repo, "opencode.json") + "): added quick-ticket"} {
+	for _, s := range []string{"Claude Code (project, " + filepath.Join(repo, ".mcp.json") + "): added quick-ticket", "approve quick-ticket when the next session starts", "OpenCode (project, " + filepath.Join(repo, "opencode.json") + "): added quick-ticket", "set experimental.mcp_skills: true (loads the board's skills)"} {
 		if !strings.Contains(out, s) {
 			t.Errorf("output lacks %q:\n%s", s, out)
 		}
 	}
 	if strings.Contains(out, `"other"`) {
 		t.Errorf("output names the other entry:\n%s", out)
+	}
+	// The skills flag lands in the same opencode.json the entry goes to
+	// (the fake client writes no file, so setup's edit is all of it).
+	if b, err := os.ReadFile(filepath.Join(repo, "opencode.json")); err != nil || string(b) != "{\n  \"experimental\": {\n    \"mcp_skills\": true\n  }\n}\n" {
+		t.Errorf("repo opencode.json lacks the skills flag:\n%s", b)
 	}
 
 	// A -e key must be a variable name, never something opencode would
@@ -173,6 +203,9 @@ func TestMCPSetupLocalBoard(t *testing.T) {
 	}
 	if !strings.Contains(out, "OpenCode (project, "+filepath.Join(wt, "opencode.jsonc")+"): added quick-ticket") || strings.Contains(out, "once it's committed") {
 		t.Errorf("worktree output:\n%s", out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(wt, "opencode.jsonc")); string(b) != "{\"experimental\": {\"mcp_skills\": true}}\n" {
+		t.Errorf("worktree opencode.jsonc lacks the skills flag:\n%s", b)
 	}
 	t.Chdir(repo)
 

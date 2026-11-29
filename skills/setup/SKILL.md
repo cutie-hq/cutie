@@ -71,9 +71,13 @@ default:
   `none`.
 - **Merge request**: the repo's convention, from its instruction file.
 - **Models and efforts** for each worker (Implement, QA, Review, Conflict
-  resolution). Give one value per agent when the team's workers run on more than
-  one (`claude: Opus, high · opencode: <model>, high`). Propose the defaults and
-  ask which the team wants.
+  resolution). Propose the defaults for the agent you are running in: Claude
+  Code (CLI or desktop app) defaults to Anthropic models (commander's
+  `claude:` values); Codex or OpenCode defaults to OpenAI models (GPT-6.1 Sol,
+  at the same efforts: commander's `opencode:` values).
+  Give one value per agent when the team's workers run on more than one
+  (`claude: Opus, high · opencode: GPT-6.1 Sol, high`). Ask which the team
+  wants.
 - **Project**: when the workspace has several projects, ask which one this
   repo's tickets go in and say so under *Labels*. If the `qt` CLI is installed
   and the board is hosted (a local board, from `qt init`, has no project

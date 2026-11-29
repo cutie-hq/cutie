@@ -45,17 +45,17 @@ here. The setup skill drafts it from the board and the repo.
 | QA runs for | label `qa:required`, "with QA" on the command, or the label for UI-visible changes (e.g. `area:web`) |
 | Active column | the first active status with no stage skill (e.g. `in_progress`); `none` keeps tickets in the ready status while worked |
 | Complete on merge | off: close-out completes the ticket. On: close-out leaves it in the status of its last stage, unleased, for the team's post-merge CI job (`qt done --merged`) to complete |
-| Implement | Opus, medium |
-| QA | Opus, high |
-| Review | Opus, xhigh: the review worker runs every pass and every fix in its own session |
-| Conflict resolution | Opus, high |
+| Implement | claude: Opus, medium · opencode: GPT-6.1 Sol, medium |
+| QA | claude: Opus, high · opencode: GPT-6.1 Sol, high |
+| Review | claude: Opus, xhigh · opencode: GPT-6.1 Sol, xhigh: the review worker runs every pass and every fix in its own session |
+| Conflict resolution | claude: Opus, high · opencode: GPT-6.1 Sol, high |
 | Outside comments: exclude | `me`: your own comments and your workers' (they share your token) are never relayed |
 | Worktree setup | `none`: workers bootstrap as the repo's instruction file / README says |
 | Merge request | as the repo's instruction file / README says |
 
-A team whose workers run on more than one kind of agent gives a model row one
-value per agent, keyed by its adapter's name (`claude: Opus, high · opencode:
-<model>, high`).
+A model row gives one value per agent, keyed by its adapter's name; each worker
+takes its own agent's value. A team overriding a row needs only the agents its
+workers run on.
 
 **Models are always explicit.** Start every worker with both the model and the
 effort from these rows, the way its agent adapter says. Never rely on a session

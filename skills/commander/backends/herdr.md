@@ -81,6 +81,7 @@ anyone" reads as creating an unsupervised agent and gets refused.
 ## watch
 
 ```bash
+QT_SCRIPTS="${XDG_DATA_HOME:-$HOME/.local/share}/quick-ticket/commander"
 bash "$QT_SCRIPTS/backends/herdr-phase-done.sh" <agent> --worktree <path> --base <START> --max <S>
 ```
 

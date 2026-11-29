@@ -288,9 +288,11 @@ mechanism, not just its name.
 
 You wait on **one** background job of your harness at a time, `watch.sh`
 (never `&`), run from the local copy of this skill's scripts in
-`$QT_SCRIPTS` = `${XDG_DATA_HOME:-$HOME/.local/share}/quick-ticket/commander`:
+`$QT_SCRIPTS`. A harness's shell calls (background jobs above all) don't keep
+variables between calls, so set it in the same command:
 
 ```bash
+QT_SCRIPTS="${XDG_DATA_HOME:-$HOME/.local/share}/quick-ticket/commander"
 bash "$QT_SCRIPTS/watch.sh" --ids <every ticket you hold, comma-separated: T-1,T-2> --since H [--exclude-actor me] \
   [--backend <name> --worker <agent> <worktree> <START>...]
 ```

@@ -2724,6 +2724,26 @@ skill`, `GET /v1/skills`, the `qt_skill_*` stamps, the upgrade and merge flow
   be buffered by the bridge, but nothing invites one, since there is no
   `listChanged`.
 
+### OpenCode opts into MCP skills (T-141)
+
+`qt mcp setup` also writes `experimental.mcp_skills: true` into the same
+`opencode.json(c)` as the OpenCode entry. OpenCode loads a server's SEP-2640
+skills only with that flag, and it is off in release builds, so without the
+opt-in an OpenCode user gets the board's tools but not its skills.
+
+- **Splice, not rewrite.** The edit (`setJSONBool` in
+  `internal/mcpsetup/json.go`) inserts the one member textually: the user's
+  formatting, JSONC comments and other `experimental` keys stay byte for
+  byte. It runs after `opencode mcp add`'s own rewrite, which therefore
+  cannot clobber it. Already `true` is silent; an explicit `false` is the
+  user's choice, left alone with one line saying the skills stay off.
+- **The flag replaces the instructions.** With it on, OpenCode drops the
+  server's `<mcp_instructions>` block from the system prompt, so the
+  `quick-ticket` skill (not a new mechanism) carries what the instructions
+  taught; Claude Code is unaffected, it keeps both.
+- **GA drops it.** Once the flag defaults on in releases, writing it is
+  redundant but harmless; a follow-up removes it.
+
 ### `qt sync` removed (T-138)
 
 `qt sync` ran a local replica of a hosted board (`internal/replica`) so CLI

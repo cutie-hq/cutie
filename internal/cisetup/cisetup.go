@@ -27,10 +27,7 @@ import (
 )
 
 // The templates are filled by render, a strings.Replacer over named
-// placeholders, not by text/template: executing a text/template (or
-// html/template) calls methods by name through reflection, which stops the
-// linker dropping unused methods anywhere in the binary. That cost qt about
-// 8 MB stripped (+38%), and cmd/qt's TestNoTemplatePackages keeps it out.
+// placeholders.
 //
 // A templates/*.tmpl file holds sections, {%define name%}…{%end%}; the
 // newline right after the define tag isn't part of the text, and anything

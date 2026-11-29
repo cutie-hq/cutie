@@ -2021,7 +2021,16 @@ here, and signs in first only when that is the login.
     masked. The user is never left without an entry.
   - OpenCode (2.x keeps servers under `mcp.servers`): `opencode mcp add
     [--global]`. It replaces a same-named entry in place and keeps the
-    file's other keys, formatting and JSONC comments.
+    file's other keys, formatting and JSONC comments. Setup also sets
+    `experimental.mcp_skills: true` in that same file (T-141): OpenCode
+    loads a server's SEP-2640 skills only with the flag on, and it is
+    off in release builds. The edit (`setJSONBool` in `json.go`) is a
+    textual splice that keeps everything outside the inserted member
+    byte for byte, JSONC comments included, and it runs after the CLI's
+    own rewrite, which therefore cannot clobber it. A flag already on is
+    left unspoken; one explicitly off is the user's choice, left alone
+    with a line saying the skills stay off. Once the flag goes GA,
+    writing it is redundant but harmless; a follow-up drops it.
 - **Shown, then replaced.** An existing entry (e.g. a URL with a pasted
   token) is replaced without a prompt, since agents run this too. The
   change is printed as a diff with `qt_` tokens masked. `--dry-run` signs

@@ -114,6 +114,21 @@ type Target struct {
 	old    json.RawMessage
 	want   json.RawMessage
 	notes  []string // same-named entries elsewhere that win here
+	// flag is a config flag setup also turns on in the same file as the
+	// entry (OpenCode's experimental.mcp_skills), or nil when there is
+	// none.
+	flag *flagEdit
+}
+
+// flagEdit is a boolean config key setup turns on beside the entry: what
+// it is, what the file says now, and what it should be.
+type flagEdit struct {
+	path []string // the key's nested path in the config file
+	name string   // how setup shows it, e.g. experimental.mcp_skills
+	on   string   // what turning it on does, for setup's output
+	off  string   // what leaving it off means, for setup's output
+	old  *bool    // nil: not set in the file; else the value there
+	want bool
 }
 
 // PreviousURL is the server an existing quick-ticket entry points at
@@ -137,6 +152,9 @@ func (t *Target) Apply(out io.Writer, dryRun bool) error {
 	switch {
 	case t.old != nil && sameJSON(t.old, t.want):
 		fmt.Fprintf(out, "%s: quick-ticket is already set up\n", where)
+		if err := t.applyFlag(out, dryRun); err != nil {
+			return err
+		}
 		t.printNotes(out)
 		return nil
 	case t.old == nil:
@@ -150,6 +168,9 @@ func (t *Target) Apply(out io.Writer, dryRun bool) error {
 		return fmt.Errorf("%s (%s): %w", t.client.label(), t.scope, err)
 	}
 	fmt.Fprintf(out, "%s: %s quick-ticket\n%s", where, verb, change)
+	if err := t.applyFlag(out, dryRun); err != nil {
+		return err
+	}
 	t.printNotes(out)
 	if dryRun {
 		return nil
@@ -158,6 +179,45 @@ func (t *Target) Apply(out io.Writer, dryRun bool) error {
 		fmt.Fprintln(out, l)
 	}
 	fmt.Fprintf(out, "Start a new %s session to load it.\n", t.client.label())
+	return nil
+}
+
+// applyFlag sets the client's config flag after the entry's own write (a
+// dry run only says so). One already on is left untouched and unspoken;
+// one explicitly off is the user's choice and stays, with a line saying
+// what that means.
+func (t *Target) applyFlag(out io.Writer, dryRun bool) error {
+	f := t.flag
+	if f == nil || (f.old != nil && *f.old == f.want) {
+		return nil
+	}
+	if f.old != nil {
+		fmt.Fprintf(out, "%s is %v in %s: leaving it — %s\n", f.name, *f.old, t.file, f.off)
+		return nil
+	}
+	if !dryRun {
+		if err := setJSONBool(t.file, f.path, f.want); err != nil {
+			return fmt.Errorf("%s (%s): %w", t.client.label(), t.scope, err)
+		}
+	}
+	verb := "set"
+	if dryRun {
+		verb = "would set"
+	}
+	fmt.Fprintf(out, "%s (%s, %s): %s %s: %v (%s)\n", t.client.label(), t.scope, t.file, verb, f.name, f.want, f.on)
+	return nil
+}
+
+// readFlag reads the flag's current value from t.file into t.flag.
+func (t *Target) readFlag() error {
+	if t.flag == nil {
+		return nil
+	}
+	v, err := readJSONBool(t.file, t.flag.path...)
+	if err != nil {
+		return err
+	}
+	t.flag.old = v
 	return nil
 }
 

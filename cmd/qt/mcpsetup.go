@@ -43,7 +43,10 @@ repo needs.
 Claude Code is configured through claude mcp, OpenCode through opencode mcp
 add. An existing quick-ticket entry (e.g. a URL with a pasted token) is
 replaced, and the change shown with tokens masked; --dry-run only shows it.
-Entries with other names are never touched.`,
+Entries with other names are never touched. For OpenCode, setup also turns
+on the mcp_skills experiment (experimental.mcp_skills: true in the same
+file), so release builds load the board's skills; one set to false
+yourself is left alone, with a line saying so.`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if asFlag != "" {

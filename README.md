@@ -221,7 +221,11 @@ OpenCode has no private per-repo config, so its repo entry is a file that a
 new worktree only gets once it's committed (or run `qt mcp setup` in each
 worktree). A repo's entry has the same name as the user one, so it
 overrides it with nothing duplicated (`--as`, `-e KEY=VALUE` add what that
-repo needs). Claude Code asks once to approve a project's `.mcp.json`
+repo needs). For OpenCode, setup also sets `experimental.mcp_skills:
+true` in the same `opencode.json`: release builds load a server's skills
+only with that experiment on. One set to `false` yourself is left alone,
+with a line saying the skills stay off. Claude Code asks once to approve
+a project's `.mcp.json`
 servers. An existing
 `quick-ticket` entry, such as a URL with a pasted token, is replaced, with
 the change shown and tokens masked. Entries with other names are never

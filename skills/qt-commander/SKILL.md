@@ -291,7 +291,7 @@ You wait on **one** background job of your harness at a time, `watch.sh`
 `$QT_SCRIPTS` = `${XDG_DATA_HOME:-$HOME/.local/share}/quick-ticket/qt-commander`:
 
 ```bash
-bash "$QT_SCRIPTS/watch.sh" --ids <every ticket you hold> --since H [--exclude-actor me] \
+bash "$QT_SCRIPTS/watch.sh" --ids <every ticket you hold, comma-separated: T-1,T-2> --since H [--exclude-actor me] \
   [--backend <name> --worker <agent> <worktree> <START>...]
 ```
 

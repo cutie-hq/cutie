@@ -98,9 +98,10 @@ hard-code a status name another team might not have.
 
 ## Planning work
 
-- Create an epic and its children in one `batch`, wiring `depends_on` with
-  `$refs`. Dependencies drive scheduling: a ticket can't be claimed until
-  everything it depends on is done, and `get_plan` shows the parallel waves.
+- Create an epic and its children in one `batch` (atomic: all or nothing),
+  wiring `depends_on` with `$refs`. Dependencies drive scheduling: a ticket
+  can't be claimed until everything it depends on is done, and `get_plan`
+  shows the parallel waves. "Blocked" is derived from that, never a status.
 - Prefer several small claimable tickets to one big one: they parallelise, and a
   ticket with open children is a container that can't be claimed itself.
 - `parent` is decomposition (epic → task); `depends_on` is ordering. Don't use
@@ -125,6 +126,7 @@ near-duplicates. They are `key:value`:
 
 ## Keep responses cheap
 
-Reads are terse by default. Ask for more only when needed, e.g.
-`fields: "+body"` or `"+comments"`. To wait for something on the board, use
+Reads are terse by default: absent fields are empty or false, not missing.
+Ask for more only when needed, e.g. `fields: "+body"` or `"+comments"`, or
+`"all"` for everything. To wait for something on the board, use
 `wait_for_changes` with a cursor rather than re-querying in a loop.

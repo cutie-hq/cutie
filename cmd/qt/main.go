@@ -555,16 +555,25 @@ func transitionCmd(use, short string) *cobra.Command {
 			if use == "advance" && to == "" {
 				return errors.New("advance --merged needs --to <status>: a retried job would advance the ticket again")
 			}
-			found, how, sha, subject, err := mergedTickets(merged)
+			found, none, err := mergedTickets(merged)
 			if err != nil {
 				return err
 			}
 			if len(found) == 0 {
-				fmt.Fprintf(os.Stderr, "qt: no ticket in %s %q; nothing to do\n", sha, subject)
+				fmt.Fprintf(os.Stderr, "qt: no ticket in %s; nothing to do\n", none)
 				return nil
 			}
-			fmt.Fprintf(os.Stderr, "(%s from %s of %s)\n", strings.Join(found, ", "), how, sha)
-			ids = found
+			// One line per source, so a surprise is easy to trace.
+			for i := 0; i < len(found); {
+				var group []string
+				j := i
+				for ; j < len(found) && found[j].from == found[i].from; j++ {
+					group = append(group, found[j].id)
+				}
+				fmt.Fprintf(os.Stderr, "(%s from %s)\n", strings.Join(group, ", "), found[i].from)
+				ids = append(ids, group...)
+				i = j
+			}
 		} else {
 			id, err := ticketArg(a)
 			if err != nil {
@@ -602,7 +611,7 @@ func transitionCmd(use, short string) *cobra.Command {
 		}
 		return errors.Join(errs...)
 	}}
-	cmd.Flags().StringVar(&merged, "merged", "", "take the ticket from the merge commit at `rev` (default HEAD), for a post-merge CI job; no ticket there is a note, exit 0")
+	cmd.Flags().StringVar(&merged, "merged", "", "take the tickets from the commit at `rev` (default HEAD), or from each merge in a range from..to, for a post-merge CI job; no ticket there is a note, exit 0")
 	cmd.Flags().Lookup("merged").NoOptDefVal = "HEAD"
 	if use == "advance" {
 		cmd.Flags().StringVar(&to, "to", "", "target status (default: the next one)")

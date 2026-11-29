@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -135,5 +136,121 @@ func TestDoneMerged(t *testing.T) {
 	}
 	if s := status(other); s != "done" {
 		t.Errorf("%s moved to %s by advance --merged without --to", other, s)
+	}
+}
+
+// A merge completes every ticket it brings in, and a range every merge in
+// it (T-137), against real git repos and a real server.
+func TestDoneMergedEveryTicket(t *testing.T) {
+	srvURL, tok := hostedEnv(t)
+	repo := newRepo(t, "")
+	qtIn(t, repo, nil, tok, "auth", "login", "--url", srvURL, "--token-stdin", "--project", "T").ok(t, "login")
+	run := func(dir string, args ...string) result {
+		t.Helper()
+		return qtIn(t, dir, nil, "", args...)
+	}
+	n := 0
+	newTicket := func() string {
+		t.Helper()
+		n++
+		run(repo, "new", "--json", fmt.Sprintf("title %d", n)).ok(t, "new")
+		return fmt.Sprintf("T-%d", n)
+	}
+	status := func(id string) string {
+		t.Helper()
+		out := run(repo, "get", id).ok(t, "get").out
+		_, rest, _ := strings.Cut(out, "[")
+		s, _, _ := strings.Cut(rest, "]")
+		return s
+	}
+	commit := func(subject string) {
+		t.Helper()
+		git(t, repo, "commit", "-q", "--allow-empty", "-m", subject)
+	}
+	// merge merges a branch named after branchTicket, with one commit per
+	// subject, into main with a GitLab subject.
+	merge := func(branchTicket string, subjects ...string) {
+		t.Helper()
+		branch := strings.ToLower(branchTicket) + "-x"
+		git(t, repo, "checkout", "-q", "-b", branch)
+		for _, s := range subjects {
+			commit(s)
+		}
+		git(t, repo, "checkout", "-q", "main")
+		git(t, repo, "merge", "-q", "--no-ff", "-m", "Merge branch '"+branch+"' into 'main'", branch)
+	}
+	done := func(ids ...string) string {
+		var b strings.Builder
+		for _, id := range ids {
+			b.WriteString(id + " → done (v2)\n")
+		}
+		return b.String()
+	}
+
+	// The branch's commits name a second ticket: both complete, once each,
+	// and each source is named.
+	a, b := newTicket(), newTicket()
+	merge(a, "feat: one ("+a+")", "feat: two ("+b+", "+a+")")
+	r := run(repo, "done", "--merged").ok(t, "multi-ticket merge")
+	if r.out != done(a, b) || !strings.Contains(r.err, "("+a+" from merged branch t-1-x of ") || !strings.Contains(r.err, "("+b+" from commit ") || !strings.Contains(r.err, " in merge ") {
+		t.Errorf("multi-ticket merge: out %q err %q", r.out, r.err)
+	}
+
+	// Main merged into the branch first: main's commits aren't collected.
+	c, onMain := newTicket(), newTicket()
+	git(t, repo, "checkout", "-q", "-b", "t-3-x")
+	commit("feat: three (" + c + ")")
+	git(t, repo, "checkout", "-q", "main")
+	commit("fix: on main (" + onMain + ")")
+	git(t, repo, "checkout", "-q", "t-3-x")
+	git(t, repo, "merge", "-q", "--no-ff", "-m", "Merge branch 'main' into 't-3-x'", "main")
+	git(t, repo, "checkout", "-q", "main")
+	git(t, repo, "merge", "-q", "--no-ff", "-m", "Merge branch 't-3-x' into 'main'", "t-3-x")
+	if r := run(repo, "done", "--merged").ok(t, "main merged in"); r.out != done(c) {
+		t.Errorf("main merged in: %q", r.out)
+	}
+	if s := status(onMain); s == "done" {
+		t.Errorf("%s, on main, completed by a merge that only synced it", onMain)
+	}
+
+	// A push of two merges: the range completes both merges' tickets.
+	start := git(t, repo, "rev-parse", "HEAD")
+	d, e, f := newTicket(), newTicket(), newTicket()
+	merge(d, "feat: d ("+d+")")
+	merge(e, "feat: e ("+e+")", "feat: f ("+f+")")
+	if r := run(repo, "done", "--merged="+start+"..HEAD").ok(t, "range"); r.out != done(d, e, f) {
+		t.Errorf("range: %q", r.out)
+	}
+
+	// A zero or empty start (first push, manual run) reads the tip alone.
+	for _, from := range []string{strings.Repeat("0", 40), ""} {
+		g, h := newTicket(), newTicket()
+		merge(g, "feat: g ("+g+")")
+		merge(h, "feat: h ("+h+")")
+		if r := run(repo, "done", "--merged="+from+"..HEAD").ok(t, "zero start"); r.out != done(h) {
+			t.Errorf("--merged=%s..HEAD: %q", from, r.out)
+		}
+		if s := status(g); s == "done" {
+			t.Errorf("--merged=%s..HEAD completed %s, before the tip", from, g)
+		}
+	}
+
+	// A start the clone doesn't have is an error, not a silent skip.
+	if r := run(repo, "done", "--merged="+strings.Repeat("a", 40)+"..HEAD"); r.code == 0 || !strings.Contains(r.err, "isn't in this clone") {
+		t.Errorf("unknown start: exit %d, err %q", r.code, r.err)
+	}
+
+	// A shallow clone (like fetch-depth: 2) reads the merge's subject only,
+	// and says so.
+	i, j := newTicket(), newTicket()
+	merge(i, "feat: i ("+j+")")
+	shallow := filepath.Join(t.TempDir(), "shallow")
+	git(t, repo, "clone", "-q", "--depth", "2", "file://"+repo, shallow)
+	r = run(shallow, "done", "--merged").ok(t, "shallow")
+	if r.out != done(i) || !strings.Contains(r.err, "this clone is shallow") {
+		t.Errorf("shallow: out %q err %q", r.out, r.err)
+	}
+	if s := status(j); s == "done" {
+		t.Errorf("%s completed from a shallow clone", j)
 	}
 }

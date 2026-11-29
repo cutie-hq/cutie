@@ -222,9 +222,15 @@ new worktree only gets once it's committed (or run `qt mcp setup` in each
 worktree). A repo's entry has the same name as the user one, so it
 overrides it with nothing duplicated (`--as`, `-e KEY=VALUE` add what that
 repo needs). For OpenCode, setup also sets `experimental.mcp_skills:
-true` in the same `opencode.json`: release builds load a server's skills
-only with that experiment on. One set to `false` yourself is left alone,
-with a line saying the skills stay off. Claude Code asks once to approve
+true` in the repo's `opencode.json` (committed, so clones get it too):
+release builds load a server's skills only with that experiment on. One
+set to `false` yourself is left alone, with a line saying the skills stay
+off. A user-level setup never edits your global opencode config: until
+the flag goes GA (default on in releases — it merged 2026-11-25 and
+releases are about weekly, so the window is likely brief), a user-scope
+setup loads the board's tools but not its skills; set
+`experimental.mcp_skills: true` yourself in your own opencode.json to
+turn them on. Claude Code asks once to approve
 a project's `.mcp.json`
 servers. An existing
 `quick-ticket` entry, such as a URL with a pasted token, is replaced, with

@@ -115,8 +115,8 @@ type Target struct {
 	want   json.RawMessage
 	notes  []string // same-named entries elsewhere that win here
 	// flag is a config flag setup also turns on in the same file as the
-	// entry (OpenCode's experimental.mcp_skills), or nil when there is
-	// none.
+	// entry (OpenCode's experimental.mcp_skills, at project scope only),
+	// or nil when there is none.
 	flag *flagEdit
 }
 

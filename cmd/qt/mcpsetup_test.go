@@ -55,7 +55,7 @@ func mustJSON(v any) string {
 // --dry-run shows the change but runs no client, writes nothing and signs
 // nobody in; the old entry's server is the one it would sign in to.
 func TestMCPSetupDryRun(t *testing.T) {
-	home, _, log := setupEnv(t)
+	home, repo, log := setupEnv(t)
 	t.Setenv("QT_URL", "")
 	t.Setenv("QT_TOKEN", "")
 	cfg := filepath.Join(home, ".claude", ".claude.json")
@@ -66,10 +66,15 @@ func TestMCPSetupDryRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{"Would sign in to https://qt.example\n", "): would have replaced quick-ticket", "OpenCode (user, " + filepath.Join(home, ".config", "opencode", "opencode.json") + "): would have added quick-ticket", "OpenCode (user, " + filepath.Join(home, ".config", "opencode", "opencode.json") + "): would set experimental.mcp_skills: true (loads the board's skills)"} {
+	for _, s := range []string{"Would sign in to https://qt.example\n", "): would have replaced quick-ticket", "OpenCode (user, " + filepath.Join(home, ".config", "opencode", "opencode.json") + "): would have added quick-ticket"} {
 		if !strings.Contains(out, s) {
 			t.Errorf("output lacks %q:\n%s", s, out)
 		}
+	}
+	// The user's global config is never edited, so a user-scope dry run
+	// has no flag line at all (T-141 revision).
+	if strings.Contains(out, "mcp_skills") {
+		t.Errorf("user-scope dry run mentions the skills flag:\n%s", out)
 	}
 	if calls := readLog(t, log); calls != "" {
 		t.Errorf("clients ran:\n%s", calls)
@@ -82,6 +87,23 @@ func TestMCPSetupDryRun(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(home, ".config", "qt", "config.json")); !os.IsNotExist(err) {
 		t.Errorf("a login was saved: %v", err)
+	}
+
+	// At project scope the repo's opencode.json would get the flag.
+	out, _, err = run(newRoot(), "", "mcp", "setup", "--scope", "project", "opencode", "--dry-run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"OpenCode (project, " + filepath.Join(repo, "opencode.json") + "): would have added quick-ticket", "would set experimental.mcp_skills: true (loads the board's skills)"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("project dry-run output lacks %q:\n%s", s, out)
+		}
+	}
+	if calls := readLog(t, log); calls != "" {
+		t.Errorf("clients ran:\n%s", calls)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "opencode.json")); !os.IsNotExist(err) {
+		t.Errorf("dry run wrote the repo's opencode.json: %v", err)
 	}
 }
 

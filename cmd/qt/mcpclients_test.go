@@ -64,10 +64,12 @@ var realClients = []realClient{{
 	mdl:    "QT_E2E_OPENCODE_MODEL",
 	// Deny every permission but the quick-ticket tools and the board's
 	// skills (the skill rule keeps the run non-interactive once OpenCode
-	// starts asking before loading one), and cap the agent's steps.
+	// starts asking before loading one), turn on the mcp_skills flag (the
+	// test's own config — a user-scope setup no longer writes it), and
+	// cap the agent's steps.
 	env: func(name, key string) []string {
 		return []string{name + "=" + key, "OPENCODE_DISABLE_AUTOUPDATE=1", "OPENCODE_DISABLE_CLAUDE_CODE=1",
-			`OPENCODE_CONFIG_CONTENT={"permissions":[{"action":"*","resource":"*","effect":"deny"},{"action":"quick-ticket_*","resource":"*","effect":"allow"},{"action":"skill","resource":"quick-ticket:*","effect":"allow"}],"agent":{"build":{"steps":6}}}`}
+			`OPENCODE_CONFIG_CONTENT={"experimental":{"mcp_skills":true},"permissions":[{"action":"*","resource":"*","effect":"deny"},{"action":"quick-ticket_*","resource":"*","effect":"allow"},{"action":"skill","resource":"quick-ticket:*","effect":"allow"}],"agent":{"build":{"steps":6}}}`}
 	},
 	// No --standalone: the run's session must land on the sandbox's own
 	// service (its HOME and port are the sandbox's, so never the user's
@@ -226,9 +228,11 @@ func runRealClient(t *testing.T, s *clientSandbox, c realClient, board, model st
 		t.Fatalf("setup again didn't find the entry %s wrote:\n%s", c.name, out)
 	}
 	if c.name == "opencode" {
-		// T-141: setup also spliced the skills flag into the config its
-		// output names; check that against the real client's file.
-		checkOpenCodeFlag(t, first)
+		// T-141: at project scope (the local board) setup also splices
+		// the skills flag into the repo's config its output names; at
+		// user scope (hosted) the sandbox HOME's config must not gain
+		// it — the run's own flag comes from OPENCODE_CONFIG_CONTENT.
+		checkOpenCodeFlag(t, first, board == "local")
 	}
 
 	b := make([]byte, 6)
@@ -302,10 +306,13 @@ func openCodeCfgPath(t *testing.T, setupOut string) string {
 	return m[1]
 }
 
-// checkOpenCodeFlag is T-141's first check against the real client: the
-// config that setup wrote the server entry into also carries the skills
-// flag.
-func checkOpenCodeFlag(t *testing.T, setupOut string) {
+// checkOpenCodeFlag is T-141's first check against the real client: at
+// project scope the repo's opencode.json that setup wrote the entry into
+// also carries the skills flag; at user scope the sandbox HOME's config
+// must not gain it — the user's global config is never edited, and the
+// flag the run itself runs with is the one the test's
+// OPENCODE_CONFIG_CONTENT sets.
+func checkOpenCodeFlag(t *testing.T, setupOut string, wantFlag bool) {
 	t.Helper()
 	b, err := os.ReadFile(openCodeCfgPath(t, setupOut))
 	if err != nil {
@@ -319,8 +326,11 @@ func checkOpenCodeFlag(t *testing.T, setupOut string) {
 	if err := json.Unmarshal(b, &cfg); err != nil {
 		t.Fatalf("read the config setup wrote: %v\n%s", err, b)
 	}
-	if cfg.Experimental.MCPSkills == nil || !*cfg.Experimental.MCPSkills {
+	switch {
+	case wantFlag && (cfg.Experimental.MCPSkills == nil || !*cfg.Experimental.MCPSkills):
 		t.Errorf("experimental.mcp_skills is not true in the config setup wrote:\n%s", b)
+	case !wantFlag && cfg.Experimental.MCPSkills != nil:
+		t.Errorf("setup wrote experimental.mcp_skills into the user's config, which it must never edit (the run's flag comes from OPENCODE_CONFIG_CONTENT):\n%s", b)
 	}
 }
 
@@ -403,8 +413,9 @@ func checkOpenCodeSkills(t *testing.T, s *clientSandbox, repo string) {
 	default:
 		t.Errorf("no session shows the quick-ticket skill's content loaded through the skill tool (T-141)")
 	}
-	// (No flag-state log: v2.4.2 has no /api/experimental/flag — the
-	// config check in checkOpenCodeFlag already pins the flag itself.)
+	// (No flag-state log: v2.4.2 has no /api/experimental/flag —
+	// checkOpenCodeFlag pins the flag where setup writes it, and the
+	// load check above pins that it was on for the run.)
 }
 
 // collectIDs walks a parsed /api/session reply for session ids (they start

@@ -9,30 +9,24 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/url"
 	"os"
-	"os/signal"
 	"runtime/debug"
 	"strconv"
 	"strings"
-	"syscall"
 	"text/tabwriter"
-	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/brendanstennett/quick-ticket/internal/client"
 	"github.com/brendanstennett/quick-ticket/internal/engine"
 	"github.com/brendanstennett/quick-ticket/internal/model"
-	"github.com/brendanstennett/quick-ticket/internal/replica"
 )
 
 var version = "dev"
 
 var (
-	noReplica bool
-	asJSON    bool
+	asJSON bool
 )
 
 // loadTarget resolves the board for commands that talk to one.
@@ -61,17 +55,6 @@ func loadTarget(cmd *cobra.Command) error {
 }
 
 func server() *client.Client { return tgt.client() }
-
-// reader prefers a fresh local replica (zero network RTT) for reads.
-func reader() *client.Client {
-	if !noReplica && !tgt.local {
-		_, sock := replica.Paths(tgt.url, tgt.token)
-		if c := replica.LocalClient(sock, time.Minute); c != nil {
-			return c
-		}
-	}
-	return server()
-}
 
 func ctx() context.Context { return context.Background() }
 
@@ -109,7 +92,6 @@ func newRoot() *cobra.Command {
 	}
 	root.PersistentFlags().BoolVar(&globalFlag, "global", false, "use the global login (qt auth login) even where a local board is found")
 	root.PersistentFlags().StringVar(&asFlag, "as", "", "local board: act as this name (lease holder, comment author; env QT_AS, default $USER)")
-	root.PersistentFlags().BoolVar(&noReplica, "no-replica", false, "always read from the server (read-your-writes)")
 	root.PersistentFlags().BoolVar(&asJSON, "json", false, "print the server's JSON instead of text")
 	root.AddGroup(
 		&cobra.Group{ID: grpWork, Title: "Ticket work:"},
@@ -130,7 +112,7 @@ func newRoot() *cobra.Command {
 		releaseCmd(), heartbeatCmd(), planCmd(), historyCmd(), batchCmd(), watchCmd(), rmCmd())
 	add(grpParts, commentCmd(), attachmentCmd())
 	add(grpWorkspace, projectCmd(), labelCmd(), statusCmd(), memberCmd(), workspaceCmd(), ciCmd())
-	add(grpSetup, initCmd(), authCmd(), configCmd(), skillCmd(), syncCmd(), mcpCmd())
+	add(grpSetup, initCmd(), authCmd(), configCmd(), skillCmd(), mcpCmd())
 	add(grpServer, serverCmds()...)
 	root.SetHelpCommandGroupID(grpSetup)
 	root.SetCompletionCommandGroupID(grpSetup)
@@ -306,7 +288,7 @@ func getCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return call(reader(), "GET", "/v1/tickets/"+id+"?fields="+url.QueryEscape(fields), nil, as(ticketText))
+		return call(server(), "GET", "/v1/tickets/"+id+"?fields="+url.QueryEscape(fields), nil, as(ticketText))
 	}}
 	cmd.Flags().StringVarP(&fields, "fields", "f", "all", "fields: all, default, +body, +comments, ...")
 	return cmd
@@ -351,12 +333,8 @@ func lsCmd() *cobra.Command {
 		set("fields", fields)
 		set("cursor", cursor)
 		v.Set("limit", strconv.Itoa(limit))
-		c := reader()
-		if text != "" || assignee == "me" || reporter == "me" {
-			c = server() // full-text search and me are server-side: a replica doesn't know who you are
-		}
 		var raw json.RawMessage
-		if err := c.Do(ctx(), "GET", "/v1/tickets?"+v.Encode(), nil, &raw); err != nil {
+		if err := server().Do(ctx(), "GET", "/v1/tickets?"+v.Encode(), nil, &raw); err != nil {
 			return err
 		}
 		if asJSON {
@@ -713,7 +691,7 @@ func partArgs(a []string, what string) (string, uint64, error) {
 func rmCmd() *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{Use: "rm <id>", Short: "Permanently delete a ticket (admin); cannot be undone", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
-		c := server() // the version must be current, not a replica's
+		c := server()
 		var t struct {
 			ID      string `json:"id"`
 			Title   string `json:"title"`
@@ -763,7 +741,7 @@ func confirm(prompt string) bool {
 func planCmd() *cobra.Command {
 	return &cobra.Command{Use: "plan <id>", Short: "Show parallel waves and the critical path", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
 		var raw json.RawMessage
-		if err := reader().Do(ctx(), "GET", "/v1/plan/"+a[0], nil, &raw); err != nil {
+		if err := server().Do(ctx(), "GET", "/v1/plan/"+a[0], nil, &raw); err != nil {
 			return err
 		}
 		if asJSON {
@@ -834,32 +812,6 @@ func batchCmd() *cobra.Command {
 	}}
 	cmd.Flags().StringVarP(&file, "file", "f", "-", "batch JSON file (- for stdin)")
 	return cmd
-}
-
-func syncCmd() *cobra.Command {
-	return &cobra.Command{Use: "sync", Short: "Run a local replica; reads (get, ls, plan) then skip the network", RunE: func(*cobra.Command, []string) error {
-		if tgt.local {
-			return errors.New("a local board needs no replica: its daemon already serves reads from memory")
-		}
-		log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-		cache, sock := replica.Paths(tgt.url, tgt.token)
-		r, err := replica.Open(server(), cache, log)
-		if err != nil {
-			return err
-		}
-		c, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer cancel()
-		errc := make(chan error, 2)
-		go func() { errc <- r.Run(c) }()
-		go func() { errc <- r.Serve(c, sock) }()
-		log.Info("replica running", "socket", sock, "cache", cache, "cursor", r.Cursor())
-		select {
-		case <-c.Done():
-			return nil
-		case err := <-errc:
-			return err
-		}
-	}}
 }
 
 func historyCmd() *cobra.Command {

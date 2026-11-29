@@ -1,20 +1,19 @@
 // Command qtchaos breaks a real `qt serve` process while agents, an SSE watcher
-// and a local replica are using it, then checks that nothing was lost,
+// and a change-feed follower are using it, then checks that nothing was lost,
 // duplicated or diverged.
 //
 // Faults injected while the workload runs:
 //   - the server is SIGKILLed, SIGTERMed or SIGSTOPped/SIGCONTed at random
 //   - every client connection goes through a proxy that delays traffic,
 //     resets connections and truncates responses
-//   - the replica is stopped at random and its cache file is torn
-//     (truncated mid-line) or has garbage appended before it restarts
+//   - the follower is stopped at random and resumes from its cursor
 //
 // Afterwards, with faults off:
 //   - every acknowledged write is present (creates, comments, versions)
 //   - idempotent retries applied exactly once (unique titles/comments)
 //   - the change feed is gap-free and replays to the server's state
 //   - the SSE watcher saw every event exactly once, in order
-//   - the replica matches the server field-for-field
+//   - the follower matches the server field-for-field
 //   - `qt admin verify` passes (projections == event replay)
 package main
 
@@ -26,11 +25,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
 	"math/rand/v2"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -49,7 +46,6 @@ import (
 	"github.com/brendanstennett/quick-ticket/internal/client"
 	"github.com/brendanstennett/quick-ticket/internal/engine"
 	"github.com/brendanstennett/quick-ticket/internal/model"
-	"github.com/brendanstennett/quick-ticket/internal/replica"
 )
 
 var (
@@ -58,7 +54,7 @@ var (
 	duration = flag.Duration("duration", 60*time.Second, "how long to inject faults")
 	writers  = flag.Int("writers", 8, "concurrent writer agents")
 	syncMode = flag.String("sync", "full", "qt serve --sync mode")
-	noKill   = flag.Bool("no-kill", false, "don't signal the server (network + replica faults only)")
+	noKill   = flag.Bool("no-kill", false, "don't signal the server (network + follower faults only)")
 	lockDB   = flag.Bool("lock", false, "instead of signalling the server, hold the workspace's SQLite write lock from another connection (forces commit failures)")
 	seed     = flag.Uint64("seed", uint64(time.Now().UnixNano()), "random seed (fault schedule and workload)")
 	scenario = flag.String("scenario", "", "run a targeted scenario instead: restore | evict")
@@ -91,7 +87,7 @@ func quit(code int, keepDir bool) {
 			if keepDir || *keep || failures.Load() > 0 {
 				fmt.Println("work dir kept:", madeDir)
 			} else {
-				// In-process goroutines (replica, watcher) may still be
+				// In-process goroutines (follower, watcher) may still be
 				// writing on an interrupt; retry briefly.
 				var err error
 				for i := 0; i < 5; i++ {
@@ -172,7 +168,7 @@ func main() {
 	}
 
 	wp := newProxy(srv.addr) // writers + watcher
-	rp := newProxy(srv.addr) // replica
+	rp := newProxy(srv.addr) // follower
 	direct := client.New("http://"+srv.addr, tok.Token)
 	direct.HTTP.Timeout = 30 * time.Second
 
@@ -201,13 +197,12 @@ func main() {
 	wwg.Add(1)
 	go func() { defer wwg.Done(); wat.loop(watchCtx) }()
 
-	// --- replica -------------------------------------------------------------
-	rc := client.New("http://"+rp.addr(), tok.Token)
-	rep := &replicaRunner{c: rc, cache: filepath.Join(*dir, "replica.jsonl")}
-	repCtx, stopRep := context.WithCancel(context.Background())
-	var rwg sync.WaitGroup
-	rwg.Add(1)
-	go func() { defer rwg.Done(); rep.loop(repCtx, ctx) }()
+	// --- follower ------------------------------------------------------------
+	fol := newFollower(client.New("http://"+rp.addr(), tok.Token))
+	folCtx, stopFol := context.WithCancel(context.Background())
+	var fwg sync.WaitGroup
+	fwg.Add(1)
+	go func() { defer fwg.Done(); fol.loop(folCtx, ctx) }()
 
 	// --- faults --------------------------------------------------------------
 	wp.faults.Store(true)
@@ -250,7 +245,7 @@ func main() {
 	wg.Wait()
 	wp.faults.Store(false)
 	rp.faults.Store(false)
-	fmt.Printf("faults: %v, replica restarts: %d (torn %d, garbage %d)\n", stats, rep.restarts, rep.torn, rep.garbage)
+	fmt.Printf("faults: %v, follower restarts: %d\n", stats, fol.restarts.Load())
 	fmt.Printf("acked: %d creates, %d comments, %d updates; writer retries: %d; unacked (gave up): %d\n",
 		len(led.created), len(led.comments), led.updates, led.retries.Load(), led.gaveUp.Load())
 
@@ -280,14 +275,14 @@ func main() {
 	wwg.Wait()
 	wat.check(last)
 
-	// Replica must catch up and match the server.
-	waitFor("replica", func() bool { return rep.cursor() >= last }, 30*time.Second)
-	stopRep()
-	rwg.Wait()
-	if rep.err != nil {
-		failf("replica stopped with error: %v", rep.err)
+	// The follower must catch up and match the server.
+	waitFor("follower", func() bool { return fol.Cursor() >= last }, 30*time.Second)
+	stopFol()
+	fwg.Wait()
+	if err := fol.Err(); err != nil {
+		failf("follower stopped with error: %v", err)
 	} else {
-		compareReplica(bg, direct, rep, rp2)
+		compareFollower(bg, direct, fol, rp2)
 	}
 
 	srv.signal(syscall.SIGTERM)
@@ -713,82 +708,99 @@ func (w *watcher) check(last uint64) {
 	}
 }
 
-// --- replica -------------------------------------------------------------------
+// --- follower ------------------------------------------------------------------
 
-type replicaRunner struct {
-	c                       *client.Client
-	cache                   string
-	mu                      sync.Mutex
-	r                       *replica.Replica
-	err                     error
-	restarts, torn, garbage int
+// follower follows /v1/changes into an in-memory engine, as any client
+// keeping a local copy must: resume from its cursor and since_ts, start over
+// from 0 on cursor_reset, and back off on other errors.
+type follower struct {
+	c        *client.Client
+	mu       sync.Mutex
+	rp       *engine.Replayer
+	cur      uint64
+	curTS    time.Time // timestamp of the event at cur
+	err      error     // an event that wouldn't apply; stops the follower
+	restarts atomic.Int32
 }
 
-func (rr *replicaRunner) cursor() uint64 {
-	rr.mu.Lock()
-	defer rr.mu.Unlock()
-	if rr.r == nil {
-		return 0
-	}
-	return rr.r.Cursor()
+func newFollower(c *client.Client) *follower { return &follower{c: c, rp: engine.NewReplayer()} }
+
+func (f *follower) Cursor() uint64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.cur
 }
 
-// loop runs the replica until done; while chaos is live it is stopped at
-// random and its cache damaged before reopening.
-func (rr *replicaRunner) loop(done, chaos context.Context) {
-	rnd := rand.New(rand.NewPCG(5, 5))
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	for done.Err() == nil {
-		r, err := replica.Open(rr.c, rr.cache, log)
+func (f *follower) Err() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.err
+}
+
+// run follows the feed until ctx ends or an event fails to apply.
+func (f *follower) run(ctx context.Context) {
+	backoff := time.Second
+	for ctx.Err() == nil {
+		f.mu.Lock()
+		cur, curTS := f.cur, f.curTS
+		f.mu.Unlock()
+		ch, err := f.c.ChangesAt(ctx, &cur, curTS, 30*time.Second, 1000)
 		if err != nil {
-			rr.err = fmt.Errorf("open: %w", err)
-			return
+			if ctx.Err() != nil {
+				return
+			}
+			if client.Code(err) == model.CodeCursorReset {
+				f.mu.Lock()
+				f.rp, f.cur, f.curTS = engine.NewReplayer(), 0, time.Time{}
+				f.mu.Unlock()
+				continue
+			}
+			select {
+			case <-time.After(backoff):
+			case <-ctx.Done():
+				return
+			}
+			backoff = min(backoff*2, 30*time.Second)
+			continue
 		}
-		rr.mu.Lock()
-		rr.r = r
-		rr.mu.Unlock()
+		backoff = time.Second
+		f.mu.Lock()
+		for _, ce := range ch.Events {
+			if ce.Seq <= f.cur {
+				continue
+			}
+			// The feed carries ids only; the replayer resolves them.
+			e := model.Event{Seq: ce.Seq, TS: ce.TS, Actor: ce.Actor, Type: ce.Type, ID: ce.ID, Payload: ce.Data}
+			if err := f.rp.Apply(e); err != nil {
+				f.err = fmt.Errorf("apply seq %d: %w", e.Seq, err)
+				f.mu.Unlock()
+				return
+			}
+			f.cur, f.curTS = e.Seq, e.TS
+		}
+		f.mu.Unlock()
+	}
+}
+
+// loop runs the follower until done; while chaos is live it is stopped at
+// random and restarted, resuming from its in-memory cursor.
+func (f *follower) loop(done, chaos context.Context) {
+	rnd := rand.New(rand.NewPCG(5, 5))
+	for done.Err() == nil && f.Err() == nil {
 		ctx, cancel := context.WithCancel(done)
-		errc := make(chan error, 1)
-		go func() { errc <- r.Run(ctx) }()
+		stopped := make(chan struct{})
+		go func() { f.run(ctx); close(stopped) }()
 		var life <-chan time.Time
 		if chaos.Err() == nil {
 			life = time.After(time.Duration(300+rnd.IntN(3000)) * time.Millisecond)
 		}
 		select {
-		case err := <-errc:
-			cancel()
-			if err != nil {
-				rr.err = err
-				return
-			}
-			continue
 		case <-life:
 			cancel()
-			if err := <-errc; err != nil {
-				rr.err = err
-				return
-			}
-		case <-done.Done():
+			<-stopped
+			f.restarts.Add(1)
+		case <-stopped: // done, or an apply error
 			cancel()
-			if err := <-errc; err != nil {
-				rr.err = err
-			}
-			return
-		}
-		rr.restarts++
-		st, err := os.Stat(rr.cache)
-		if err != nil || st.Size() == 0 {
-			continue
-		}
-		switch rnd.IntN(3) {
-		case 0: // torn: lose a random suffix, usually mid-line
-			rr.torn++
-			os.Truncate(rr.cache, rnd.Int64N(st.Size()))
-		case 1: // a crash mid-append leaves a partial line
-			rr.garbage++
-			f, _ := os.OpenFile(rr.cache, os.O_WRONLY|os.O_APPEND, 0)
-			f.Write([]byte(`{"seq":999999,"ts":"2026-01-01T00:00:00Z","type":"ticket.upd`))
-			f.Close()
 		}
 	}
 }
@@ -796,7 +808,7 @@ func (rr *replicaRunner) loop(done, chaos context.Context) {
 // --- checks --------------------------------------------------------------------
 
 // checkFeed reads the whole change feed, asserts seqs are contiguous, and
-// replays it (the same path a fresh replica takes).
+// replays it (the same path a fresh follower takes).
 func checkFeed(ctx context.Context, c *client.Client, last uint64) *engine.Replayer {
 	rp := engine.NewReplayer()
 	var cursor uint64
@@ -887,12 +899,51 @@ func checkLedger(ctx context.Context, c *client.Client, led *ledger, rp *engine.
 	fmt.Printf("ledger: %d tickets checked, %d comments, %d duplicate titles\n", n, len(rp.Comments), dups)
 }
 
-func compareReplica(ctx context.Context, c *client.Client, rr *replicaRunner, rp *engine.Replayer) {
-	h := rr.r.Handler()
-	local := func(path string) (json.RawMessage, int) {
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
-		return bytes.TrimSpace(rec.Body.Bytes()), rec.Code
+// compareFollower renders the follower's state with the calls the server's
+// read handlers make and compares each with the server's response.
+func compareFollower(ctx context.Context, c *client.Client, f *follower, rp *engine.Replayer) {
+	type probe struct {
+		path  string
+		local func(s *engine.State) (any, error)
+	}
+	query := func(path string) probe {
+		u, _ := url.Parse(path)
+		return probe{path, func(s *engine.State) (any, error) {
+			q, _, err := engine.ParseQueryValues(u.Query())
+			if err != nil {
+				return nil, err
+			}
+			return s.Run(q)
+		}}
+	}
+	probes := []probe{
+		{"/v1/vocabulary", func(s *engine.State) (any, error) {
+			v := map[string]any{"projects": s.Projects(), "statuses": s.Statuses(), "labels": s.Labels(), "settings": s.Settings()}
+			if ms := s.MemberNames(); len(ms) > 0 {
+				v["members"] = ms // like the server's, omitted when empty
+			}
+			return v, nil
+		}},
+		query("/v1/tickets?ready=true&limit=1000"),
+		query("/v1/tickets?limit=1000&fields=all"),
+		query("/v1/tickets?category=active&limit=1000"),
+	}
+	for _, id := range ticketIDs(rp.State()) {
+		probes = append(probes,
+			probe{"/v1/tickets/" + id + "?fields=all", func(s *engine.State) (any, error) {
+				n, err := s.Resolve(id)
+				if err != nil {
+					return nil, err
+				}
+				return s.Get(n, engine.AllFields) // "all" excludes comments
+			}},
+			probe{"/v1/plan/" + id, func(s *engine.State) (any, error) {
+				n, err := s.Resolve(id)
+				if err != nil {
+					return nil, err
+				}
+				return s.Plan(n)
+			}})
 	}
 	norm := func(b []byte) string {
 		var v any
@@ -900,32 +951,34 @@ func compareReplica(ctx context.Context, c *client.Client, rr *replicaRunner, rp
 		out, _ := json.Marshal(v)
 		return string(out)
 	}
-	paths := []string{"/v1/vocabulary", "/v1/tickets?ready=true&limit=1000", "/v1/tickets?limit=1000&fields=all", "/v1/tickets?category=active&limit=1000"}
-	for _, id := range ticketIDs(rp.State()) {
-		paths = append(paths, "/v1/tickets/"+id+"?fields=all", "/v1/plan/"+id)
+	errJSON := func(err error) []byte {
+		code := client.Code(err)
+		if me, ok := err.(*model.Error); ok {
+			code = me.Code
+		}
+		return []byte(fmt.Sprintf(`{"error":%q}`, code))
 	}
 	diffs := 0
-	for _, p := range paths {
-		want, err := getJSON(ctx, c, p)
+	for _, p := range probes {
+		want, err := getJSON(ctx, c, p.path)
 		if err != nil {
-			want = []byte(fmt.Sprintf(`{"error":%q}`, client.Code(err)))
+			want = errJSON(err)
 		}
-		got, code := local(p)
-		if code >= 400 {
-			var env struct {
-				Error model.Error `json:"error"`
-			}
-			json.Unmarshal(got, &env)
-			got = []byte(fmt.Sprintf(`{"error":%q}`, env.Error.Code))
+		f.mu.Lock()
+		v, err := p.local(f.rp.State())
+		f.mu.Unlock()
+		got := errJSON(err)
+		if err == nil {
+			got, _ = json.Marshal(v)
 		}
 		if norm(want) != norm(got) {
 			diffs++
 			if diffs <= 5 {
-				failf("replica differs on %s\n  server:  %.300s\n  replica: %.300s", p, norm(want), norm(got))
+				failf("follower differs on %s\n  server:   %.300s\n  follower: %.300s", p.path, norm(want), norm(got))
 			}
 		}
 	}
-	fmt.Printf("replica: compared %d endpoints, %d differ\n", len(paths), diffs)
+	fmt.Printf("follower: compared %d endpoints, %d differ\n", len(probes), diffs)
 }
 
 // ticketIDs lists every live ticket id in st.
@@ -954,13 +1007,14 @@ func holdLock(path string, d time.Duration) {
 	tx.Rollback()
 }
 
-func startReplica(c *client.Client, cache string) (*replica.Replica, context.CancelFunc, chan error) {
-	r, err := replica.Open(c, cache, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	must(err)
+// startFollower runs a follower without restarts; stop cancels it and
+// waits for it to return.
+func startFollower(c *client.Client) (f *follower, stop func()) {
+	f = newFollower(c)
 	ctx, cancel := context.WithCancel(context.Background())
-	errc := make(chan error, 1)
-	go func() { errc <- r.Run(ctx) }()
-	return r, cancel, errc
+	stopped := make(chan struct{})
+	go func() { f.run(ctx); close(stopped) }()
+	return f, func() { cancel(); <-stopped }
 }
 
 func cursorOf(c *client.Client) uint64 {
@@ -977,19 +1031,19 @@ func creates(c *client.Client, n int, tag string) {
 }
 
 // scenarioRestore: the server is restored from an older snapshot (disaster
-// recovery, or --sync normal after power loss) while a replica that had
+// recovery, or --sync normal after power loss) while a follower that had
 // seen newer events keeps running.
 func scenarioRestore(srv *server, token, wsID string) {
 	c := client.New("http://"+srv.addr, token)
-	r, cancel, errc := startReplica(c, filepath.Join(*dir, "replica.jsonl"))
+	r, stop := startFollower(c)
 	creates(c, 20, "before-backup")
 	snap := filepath.Join(*dir, "snap.db")
 	run(srv.bin, "admin", "--data", srv.data, "backup", wsID, snap)
 	s1 := cursorOf(c)
 	creates(c, 20, "lost-after-backup")
 	s2 := cursorOf(c)
-	waitFor("replica", func() bool { return r.Cursor() >= s2 }, 10*time.Second)
-	fmt.Printf("backup at seq %d; server+replica then reached %d\n", s1, s2)
+	waitFor("follower", func() bool { return r.Cursor() >= s2 }, 10*time.Second)
+	fmt.Printf("backup at seq %d; server+follower then reached %d\n", s1, s2)
 
 	srv.signal(syscall.SIGTERM)
 	srv.wait()
@@ -1005,37 +1059,36 @@ func scenarioRestore(srv *server, token, wsID string) {
 	creates(c, 30, "after-restore")
 	s3 := cursorOf(c)
 	time.Sleep(3 * time.Second)
-	cancel()
-	rerr := <-errc
-	fmt.Printf("server cursor %d, replica cursor %d, replica error: %v\n", s3, r.Cursor(), rerr)
+	stop()
+	fmt.Printf("server cursor %d, follower cursor %d, follower error: %v\n", s3, r.Cursor(), r.Err())
 	rp := checkFeed(context.Background(), c, s3)
-	compareReplica(context.Background(), c, &replicaRunner{r: r}, rp)
+	compareFollower(context.Background(), c, r, rp)
 	if failures.Load() > 0 {
 		quit(1, true)
 	}
 	fmt.Println("PASS")
 }
 
-// scenarioEvict: the workspace goes idle and is unloaded while a replica
-// is long-polling it; a later write must still reach the replica promptly.
+// scenarioEvict: the workspace goes idle and is unloaded while a follower
+// is long-polling it; a later write must still reach the follower promptly.
 func scenarioEvict(srv *server, token string) {
 	c := client.New("http://"+srv.addr, token)
-	r, cancel, _ := startReplica(c, filepath.Join(*dir, "replica.jsonl"))
-	defer cancel()
+	r, stop := startFollower(c)
+	defer stop()
 	creates(c, 5, "warm")
-	waitFor("replica", func() bool { return r.Cursor() >= cursorOf(c) }, 10*time.Second)
-	fmt.Println("idle for 65s so the workspace is evicted under the replica's long-poll...")
+	waitFor("follower", func() bool { return r.Cursor() >= cursorOf(c) }, 10*time.Second)
+	fmt.Println("idle for 65s so the workspace is evicted under the follower's long-poll...")
 	time.Sleep(65 * time.Second)
 	b, _ := os.ReadFile(srv.log)
 	fmt.Println("evicted:", bytes.Contains(b, []byte("workspace evicted")))
 	creates(c, 1, "after-evict")
 	want := cursorOf(c)
 	t0 := time.Now()
-	waitFor("replica after eviction", func() bool { return r.Cursor() >= want }, 45*time.Second)
+	waitFor("follower after eviction", func() bool { return r.Cursor() >= want }, 45*time.Second)
 	lag := time.Since(t0)
-	fmt.Printf("replica saw the post-eviction write after %s\n", lag.Round(time.Millisecond))
+	fmt.Printf("follower saw the post-eviction write after %s\n", lag.Round(time.Millisecond))
 	if lag > 5*time.Second {
-		failf("replica lagged %s behind a write after idle eviction", lag.Round(time.Millisecond))
+		failf("follower lagged %s behind a write after idle eviction", lag.Round(time.Millisecond))
 	}
 	b, _ = os.ReadFile(srv.log)
 	for _, l := range strings.Split(string(b), "\n") {

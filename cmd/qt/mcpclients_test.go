@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -61,15 +62,18 @@ var realClients = []realClient{{
 	// by QT_E2E_OPENCODE_KEY_VAR.
 	keyVar: "QT_E2E_OPENCODE_KEY_VAR",
 	mdl:    "QT_E2E_OPENCODE_MODEL",
-	// Deny every permission but the quick-ticket tools, and cap the agent's
-	// steps.
+	// Deny every permission but the quick-ticket tools and the board's
+	// skills (the skill rule keeps the run non-interactive once OpenCode
+	// starts asking before loading one), and cap the agent's steps.
 	env: func(name, key string) []string {
 		return []string{name + "=" + key, "OPENCODE_DISABLE_AUTOUPDATE=1", "OPENCODE_DISABLE_CLAUDE_CODE=1",
-			`OPENCODE_CONFIG_CONTENT={"permission":{"*":"deny","quick-ticket_*":"allow"},"agent":{"build":{"steps":4}}}`}
+			`OPENCODE_CONFIG_CONTENT={"permissions":[{"action":"*","resource":"*","effect":"deny"},{"action":"quick-ticket_*","resource":"*","effect":"allow"},{"action":"skill","resource":"quick-ticket:*","effect":"allow"}],"agent":{"build":{"steps":6}}}`}
 	},
-	// --standalone: a private server, never the per-user background service.
+	// No --standalone: the run's session must land on the sandbox's own
+	// service (its HOME and port are the sandbox's, so never the user's
+	// real one) for the skills checks, which read it through opencode api.
 	args: func(model, prompt string) []string {
-		return []string{"run", "--standalone", "--auto", "-m", model, prompt}
+		return []string{"run", "--auto", "-m", model, prompt}
 	},
 }}
 
@@ -214,17 +218,28 @@ func runRealClient(t *testing.T, s *clientSandbox, c realClient, board, model st
 	}
 
 	// Setup twice: the second run reads back the entry the real client wrote.
-	if out := s.qtOK(repo, "", "mcp", "setup", c.name); !strings.Contains(out, "added quick-ticket") {
-		t.Fatalf("setup:\n%s", out)
+	first := s.qtOK(repo, "", "mcp", "setup", c.name)
+	if !strings.Contains(first, "added quick-ticket") {
+		t.Fatalf("setup:\n%s", first)
 	}
 	if out := s.qtOK(repo, "", "mcp", "setup", c.name); !strings.Contains(out, "quick-ticket is already set up") {
 		t.Fatalf("setup again didn't find the entry %s wrote:\n%s", c.name, out)
+	}
+	if c.name == "opencode" {
+		// T-141: setup also spliced the skills flag into the config its
+		// output names; check that against the real client's file.
+		checkOpenCodeFlag(t, first)
 	}
 
 	b := make([]byte, 6)
 	rand.Read(b)
 	nonce := "e2e-" + c.name + "-" + board + "-" + hex.EncodeToString(b)
 	prompt := "Use the quick-ticket MCP server's create_ticket tool to create one ticket titled exactly " + nonce + " (leave the project out). Do nothing else."
+	if c.name == "opencode" {
+		// The run also loads one board skill through the native skill
+		// tool, so checkOpenCodeSkills has something to find (T-141).
+		prompt = "Use the skill tool to load the skill named quick-ticket:quick-ticket. Then use the quick-ticket MCP server's create_ticket tool to create one ticket titled exactly " + nonce + " (leave the project out). Do nothing else."
+	}
 	for attempt := 1; ; attempt++ {
 		out, err := s.run(repo, "", 4*time.Minute, c.name, c.args(model, prompt)...)
 		if c.name == "claude" {
@@ -240,6 +255,9 @@ func runRealClient(t *testing.T, s *clientSandbox, c realClient, board, model st
 		switch {
 		case len(ids) == 1 && strings.HasPrefix(ids[0], project+"-"):
 			t.Logf("attempt %d: %s created %s", attempt, c.name, ids[0])
+			if c.name == "opencode" {
+				checkOpenCodeSkills(t, s, repo)
+			}
 			return
 		case len(ids) > 0:
 			t.Fatalf("%s created %v, want one ticket in project %s\n%s", c.name, ids, project, out)
@@ -271,4 +289,114 @@ func ticketsTitled(t *testing.T, s *clientSandbox, repo, title string) []string 
 		}
 	}
 	return ids
+}
+
+// openCodeCfgPath is the config file setup names in its output, e.g.
+// "OpenCode (user, /home/.../opencode.json): ...".
+func openCodeCfgPath(t *testing.T, setupOut string) string {
+	t.Helper()
+	m := regexp.MustCompile(`OpenCode \((?:user|local|project), ([^)]+)\):`).FindStringSubmatch(setupOut)
+	if m == nil {
+		t.Fatalf("setup output doesn't name the OpenCode config:\n%s", setupOut)
+	}
+	return m[1]
+}
+
+// checkOpenCodeFlag is T-141's first check against the real client: the
+// config that setup wrote the server entry into also carries the skills
+// flag.
+func checkOpenCodeFlag(t *testing.T, setupOut string) {
+	t.Helper()
+	b, err := os.ReadFile(openCodeCfgPath(t, setupOut))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Experimental struct {
+			MCPSkills *bool `json:"mcp_skills"`
+		} `json:"experimental"`
+	}
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		t.Fatalf("read the config setup wrote: %v\n%s", err, b)
+	}
+	if cfg.Experimental.MCPSkills == nil || !*cfg.Experimental.MCPSkills {
+		t.Errorf("experimental.mcp_skills is not true in the config setup wrote:\n%s", b)
+	}
+}
+
+// checkOpenCodeSkills is T-141's pinned behaviour, read back through the
+// sandbox's own OpenCode service (recorded facts, never the model's text):
+// the board's skills registered under quick-ticket:<name>, the native skill
+// tool put the entry file's content into the session, and — with the flag
+// on — the server's instructions stayed out of it. What the API cannot
+// show is logged rather than asserted, so an upstream change is caught
+// where it can be.
+func checkOpenCodeSkills(t *testing.T, s *clientSandbox, repo string) {
+	t.Helper()
+	api := func(path string) string {
+		t.Helper()
+		out, err := s.run(repo, "", time.Minute, "opencode", "api", "get", path)
+		if err != nil {
+			t.Fatalf("opencode api get %s: %v\n%s", path, err, out)
+		}
+		return out
+	}
+
+	// The registry: the board's skills, under quick-ticket:<name>. T-142
+	// renames qt-commander to commander, so accept either.
+	reg := api("/api/skill")
+	if !strings.Contains(reg, `"quick-ticket:quick-ticket"`) {
+		t.Errorf("no quick-ticket:quick-ticket in the skill registry:\n%s", reg)
+	}
+	if !strings.Contains(reg, `"quick-ticket:qt-commander"`) && !strings.Contains(reg, `"quick-ticket:commander"`) {
+		t.Errorf("no commander skill in the registry:\n%s", reg)
+	}
+
+	// Per session: the skill's content loaded, the instructions gone.
+	var ids []string
+	var v any
+	if err := json.Unmarshal([]byte(api("/api/session")), &v); err != nil {
+		t.Logf("/api/session: %v", err)
+	}
+	collectIDs(v, &ids)
+	loaded := 0
+	for _, id := range ids {
+		body := api("/api/session/" + id + "/message")
+		if strings.Contains(body, "Claim, don't read-then-claim") {
+			loaded++
+		}
+		if strings.Contains(body, "quick-ticket: an agent-native ticketing system") {
+			t.Errorf("session %s has the server's instructions in it; with mcp_skills on they must be gone:\n%s", id, body)
+		}
+	}
+	switch {
+	case loaded > 0:
+		t.Logf("%d of %d sessions show the quick-ticket skill's content loaded", loaded, len(ids))
+	case len(ids) == 0:
+		t.Logf("no sessions listed; the skill-load and instructions checks are inconclusive (an upstream change?)")
+	default:
+		t.Errorf("no session shows the quick-ticket skill's content loaded through the skill tool (T-141)")
+	}
+	t.Logf("flags: %s", strings.TrimSpace(api("/api/experimental/flag")))
+}
+
+// collectIDs walks a parsed /api/session reply for session ids (they start
+// with ses_), from whichever shape it answers with.
+func collectIDs(v any, ids *[]string) {
+	switch v := v.(type) {
+	case []any:
+		for _, it := range v {
+			collectIDs(it, ids)
+		}
+	case map[string]any:
+		for k, val := range v {
+			if k == "id" {
+				if s, ok := val.(string); ok && strings.HasPrefix(s, "ses_") {
+					*ids = append(*ids, s)
+				}
+			} else {
+				collectIDs(val, ids)
+			}
+		}
+	}
 }

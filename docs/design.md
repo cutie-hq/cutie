@@ -2081,10 +2081,21 @@ here, and signs in first only when that is the login.
     `--max-budget-usd` cap and thinking off. An `sk-ant-oat` value in
     `ANTHROPIC_API_KEY` (a `claude setup-token` token) is passed as
     `CLAUDE_CODE_OAUTH_TOKEN`.
-  - OpenCode runs `run --standalone`, so never the user's service, with
-    `OPENCODE_CONFIG_CONTENT` denying every permission but `quick-ticket_*`
-    and capping the agent at 4 steps. The sandbox gets its own service port
-    for setup's `opencode mcp add`.
+  - OpenCode runs `run` on the sandbox's own service (its HOME and its
+    port are the sandbox's, so never the user's real one) with
+    `OPENCODE_CONFIG_CONTENT` denying every permission but
+    `quick-ticket_*` and the board's skills (`skill` on
+    `quick-ticket:*`), capping the agent at 6 steps. The sandbox gets its
+    own service port for setup's `opencode mcp add`. The run loads one
+    board skill through the native skill tool before the create (T-141),
+    and setup's output names the config it wrote, which the test checks
+    for `experimental.mcp_skills: true`. After a passing run,
+    `opencode api` asserts the board's skills registered under
+    `quick-ticket:<name>` (the commander skill accepted under both its
+    pre- and post-T-142 name), that the session's messages hold the
+    skill's SKILL.md body, and that the server's instructions are gone
+    from the session — logged, not asserted, when the API shows nothing
+    to check.
   - Models come from `QT_E2E_CLAUDE_MODEL` and `QT_E2E_OPENCODE_MODEL`.
     OpenCode's key comes through `QT_E2E_OPENCODE_KEY_VAR`, the name of the
     variable its provider reads, plus the provider key it names. The test

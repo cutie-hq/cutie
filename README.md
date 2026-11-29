@@ -285,11 +285,13 @@ leave out the parentheses (`prep for T-12`). Each id completes once, and
 stderr names where each came from (the merged branch, or a commit's hash).
 
 `--merged=<from>..<to>` reads every merge a push brings in: each commit
-along `<to>`'s first parents after `<from>`, as above. An empty or all-zero
-`<from>` (CI's previous tip on a branch's first push or a manual run) reads
-`<to>` alone, and an empty `<to>` is `HEAD`. A range needs the history back
-to `<from>`: a `<from>` the clone doesn't have is an error. A shallow clone
-reads a merge's subject only, and says so.
+along `<to>`'s first parents after `<from>`, as above, never reading what
+was already on the branch at `<from>`. An empty or all-zero `<from>` (CI's
+previous tip on a branch's first push or a manual run) reads `<to>` alone,
+and an empty `<to>` is `HEAD`. A range needs the history back to `<from>`:
+a `<from>` the clone doesn't have is an error. A shallow clone reads a
+merge's subject only (with a note when the clone holds the merge's parents;
+at depth 1 it can't tell the commit is a merge).
 
 No ticket in the commit, or an id the board doesn't have, is a note and exit
 0: a merge never fails the pipeline over it. A rerun is a no-op. `qt advance

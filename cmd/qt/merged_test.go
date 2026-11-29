@@ -222,6 +222,27 @@ func TestDoneMergedEveryTicket(t *testing.T) {
 		t.Errorf("range: %q", r.out)
 	}
 
+	// A range never reads what main had before it, even through a merge
+	// whose first parent is the branch (a fast-forwarded sync merge, or a
+	// pull merge on main).
+	k, before := newTicket(), newTicket()
+	kb := strings.ToLower(k) + "-x"
+	git(t, repo, "checkout", "-q", "-b", kb)
+	commit("feat: k (" + k + ")")
+	git(t, repo, "checkout", "-q", "main")
+	commit("fix: pushed earlier (" + before + ")")
+	start = git(t, repo, "rev-parse", "HEAD")
+	git(t, repo, "checkout", "-q", kb)
+	git(t, repo, "merge", "-q", "--no-ff", "-m", "Merge branch 'main' into '"+kb+"'", "main")
+	git(t, repo, "checkout", "-q", "main")
+	git(t, repo, "merge", "-q", "--ff-only", kb)
+	if r := run(repo, "done", "--merged="+start+"..HEAD").ok(t, "ff sync merge"); r.out != done(k) {
+		t.Errorf("ff sync merge: %q", r.out)
+	}
+	if s := status(before); s == "done" {
+		t.Errorf("%s, on main before the push, completed by the range", before)
+	}
+
 	// A zero or empty start (first push, manual run) reads the tip alone.
 	for _, from := range []string{strings.Repeat("0", 40), ""} {
 		g, h := newTicket(), newTicket()

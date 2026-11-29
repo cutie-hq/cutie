@@ -2447,7 +2447,10 @@ merged ticket stuck in review.
   skips as `not_found`. Each id completes once, and stderr names its source
   (the merged branch, or a commit's hash).
 - **A push completes every merge in it.** `--merged=<from>..<to>` reads each
-  commit along `<to>`'s first parents. The component runs it with
+  commit along `<to>`'s first parents, excluding `<from>`'s history from
+  each merge's commits too: a pull merge on main or a fast-forwarded sync
+  merge has the branch as its first parent, so `rev^1..rev^2` alone would
+  read what main already had. The component runs it with
   `$CI_COMMIT_BEFORE_SHA..$CI_COMMIT_SHA`, the workflow with
   `github.event.before..$GITHUB_SHA`. An empty or all-zero `<from>` (first
   push, manual or web run) reads `<to>` alone. That fallback is in `qt`
@@ -2457,7 +2460,9 @@ merged ticket stuck in review.
   because a shallow boundary can drop the commits a merge brings in or let
   main's commits through. A range whose `<from>` the clone lacks is an
   error. In a shallow clone (an older hand-written config), a merge falls
-  back to its subject alone, with a note, so existing setups keep working.
+  back to its subject alone, so existing setups keep working: with a note
+  when its parents are in the clone, silently at depth 1, where the commit
+  shows no parents.
 - **Not covered:** merges a pipeline never ran for (`[skip ci]`, a cancelled
   pipeline). Retrying the pipeline completes the tip, and
   `qt done --merged=<range>` by hand covers the rest.

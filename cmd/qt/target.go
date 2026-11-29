@@ -466,13 +466,13 @@ type mergedID struct{ id, from string }
 func mergedTickets(rev string) (found []mergedID, none string, err error) {
 	from, to, isRange := strings.Cut(rev, "..")
 	if !isRange {
-		return commitTickets(rev, rev)
+		return commitTickets(rev, rev, "")
 	}
 	if to == "" {
 		to = "HEAD"
 	}
 	if strings.Trim(from, "0") == "" {
-		return commitTickets(rev, to)
+		return commitTickets(rev, to, "")
 	}
 	if err := exec.Command("git", "rev-parse", "--verify", "--quiet", from+"^{commit}").Run(); err != nil {
 		return nil, "", fmt.Errorf("--merged=%s: commit %s isn't in this clone; a range needs the history back to it (GitLab: GIT_DEPTH: 0, GitHub: fetch-depth: 0)", rev, from)
@@ -483,7 +483,7 @@ func mergedTickets(rev string) (found []mergedID, none string, err error) {
 	}
 	seen := map[string]bool{}
 	for _, c := range strings.Fields(out) {
-		f, _, err := commitTickets(rev, c)
+		f, _, err := commitTickets(rev, c, from)
 		if err != nil {
 			return nil, "", err
 		}
@@ -500,9 +500,12 @@ func mergedTickets(rev string) (found []mergedID, none string, err error) {
 // commitTickets is the tickets one commit brings in: mergedIDs of its
 // subject and, for a merge, the parenthesised ids in the subjects of the
 // commits it merges (rev^1..rev^2, so never main's, even when main was
-// merged into the branch). none is the commit's short hash and subject.
-// label is the --merged value, for errors.
-func commitTickets(label, rev string) (found []mergedID, none string, err error) {
+// merged into the branch). A range's start, since, is excluded too: a
+// merge whose first parent is the branch (a pull merge on main, or a
+// fast-forwarded sync merge) would otherwise read what main already had.
+// none is the commit's short hash and subject. label is the --merged
+// value, for errors.
+func commitTickets(label, rev, since string) (found []mergedID, none string, err error) {
 	out, err := gitMerged(label, "log", "-1", "--format=%h%x00%p%x00%s", rev, "--")
 	if err != nil {
 		return nil, "", err
@@ -524,7 +527,11 @@ func commitTickets(label, rev string) (found []mergedID, none string, err error)
 		if sh, _ := gitMerged(label, "rev-parse", "--is-shallow-repository"); strings.TrimSpace(sh) == "true" {
 			fmt.Fprintf(os.Stderr, "qt: %s is a merge, but this clone is shallow: only its subject is read, not the commits it merges (fetch the full history: GitLab GIT_DEPTH: 0, GitHub fetch-depth: 0)\n", sha)
 		} else {
-			out, err := gitMerged(label, "log", "--reverse", "--format=%h%x00%s", rev+"^1.."+rev+"^2", "--")
+			args := []string{"log", "--reverse", "--format=%h%x00%s", rev + "^1.." + rev + "^2"}
+			if since != "" {
+				args = append(args, "^"+since)
+			}
+			out, err := gitMerged(label, append(args, "--")...)
 			if err != nil {
 				return nil, "", err
 			}

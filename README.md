@@ -133,7 +133,7 @@ qt done AUTH-1           # → "AUTH-1 → done (v2)" then "unblocked: AUTH-2"
 qt claim AUTH-2          # ...work it, then:
 qt advance AUTH-2 --to in_review   # hand off to a named stage (default: the next one)
 qt advance AUTH-2 --to in_progress --hold   # move it and keep your lease (you must hold it)
-qt done --merged         # post-merge CI: the ticket(s) HEAD's merge commit names (see Complete tickets on merge)
+qt done --merged         # post-merge CI: every ticket HEAD's merge brings in; --merged=A..B for a push (see Complete tickets on merge)
 qt comment AUTH-2 "found it"   # short for qt comment add; qt comment rm AUTH-2 N deletes one (yours, or any as admin)
 qt edit AUTH-2 --add-link mr=https://git.example.com/g/r/-/merge_requests/7   # a link is a ticket (relates=AUTH-1) or a URL; mr = its merge request
 qt rm AUTH-9             # admin: permanently delete a ticket (prompts; prefer cancelling)
@@ -270,10 +270,26 @@ lives in your CI config: the server has no inbound webhooks.
 
 1. A merge commit names the merged branch: GitLab `Merge branch 't-12-x' into
    'main'`, GitHub `Merge pull request #3 from owner/t-12-x` → T-12 (the same
-   branch naming as everywhere else in `qt`).
+   branch naming as everywhere else in `qt`). It also brings in **the ticket
+   ids in parentheses in the subjects of the commits it merges**
+   (`git log <rev>^1..<rev>^2`), so an MR that carries several tickets
+   completes them all. Commits already on main are never read, even when
+   main was merged into the branch.
 2. Otherwise (squash or fast-forward), the ticket ids in parentheses in the
-   subject: `fix(cli): strip the path (T-12)`, `(T-12, T-13)`. The body is
-   never read, since squash bodies mention other tickets.
+   subject: `fix(cli): strip the path (T-12)`, `(T-12, T-13)`.
+
+Bodies are never read, since squash bodies mention other tickets. The
+convention: a `(T-12)` in a commit subject says the commit belongs to T-12,
+and merging it finishes T-12. To mention a ticket a commit doesn't finish,
+leave out the parentheses (`prep for T-12`). Each id completes once, and
+stderr names where each came from (the merged branch, or a commit's hash).
+
+`--merged=<from>..<to>` reads every merge a push brings in: each commit
+along `<to>`'s first parents after `<from>`, as above. An empty or all-zero
+`<from>` (CI's previous tip on a branch's first push or a manual run) reads
+`<to>` alone, and an empty `<to>` is `HEAD`. A range needs the history back
+to `<from>`: a `<from>` the clone doesn't have is an error. A shallow clone
+reads a merge's subject only, and says so.
 
 No ticket in the commit, or an id the board doesn't have, is a note and exit
 0: a merge never fails the pipeline over it. A rerun is a no-op. `qt advance
@@ -283,6 +299,12 @@ always explicit, never a fallback: `qt done` with no id on `main` doesn't
 guess. Name an earlier commit as `--merged=HEAD~1` (with `=`; a separate word
 is read as a ticket id and refused).
 
+Run the job independently of the rest of the pipeline (`needs: []` on
+GitLab; its own workflow on GitHub): the merge is the fact, whatever tests,
+builds or deploys do on main. A merge no pipeline ran for (`[skip ci]`, a
+cancelled pipeline) isn't caught. Retrying the pipeline on main completes
+the tip, and `qt done --merged=<from>..<to>` by hand covers the rest.
+
 The job authenticates with `QT_URL` and `QT_TOKEN` (a `write` token, kept as
 a masked CI secret), and needs `qt` on its `PATH` (build it as in *Build &
 test*):
@@ -291,8 +313,10 @@ test*):
 # .gitlab-ci.yml
 ticket-done:
   stage: .post
+  needs: []                     # run whatever the other jobs do
+  variables: { GIT_DEPTH: "0" } # the range needs the history
   rules: [{ if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH }]
-  script: qt done --merged
+  script: qt done --merged="$CI_COMMIT_BEFORE_SHA..$CI_COMMIT_SHA"
 ```
 
 ```yaml
@@ -305,8 +329,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: qt done --merged
+        with: { fetch-depth: 0 }
+      - run: qt done --merged="$BEFORE..$GITHUB_SHA"
         env:
+          BEFORE: ${{ github.event.before }}
           QT_URL: ${{ vars.QT_URL }}
           QT_TOKEN: ${{ secrets.QT_TOKEN }}
 ```
@@ -599,16 +625,20 @@ from the host, and the audience from the board `qt` uses here. Then it:
    a copy of the setup-qt action in `.github/actions/setup-qt` and
    `.github/workflows/qt-done.yml`. A copy that exists and differs is
    refused with a diff, unless `--force`. Run again after upgrading qt to
-   pick up a newer copy.
+   pick up a newer copy: in a repo with an older copy it shows the diff,
+   and `--force` writes the new one.
 3. prints what's left: the `glab variable set` / `gh variable set` command
    for `QT_SERVER_URL` (it never runs them), and committing the files.
 
 On a self-hosted GitLab the server's operator must allow the issuer first
 (below); until then `qt ci setup` stops before writing anything and says so.
 "Run pipeline" (GitLab) or "Run workflow" (GitHub) on the default branch
-retries completion: a ticket already done stays done.
+retries completion of the tip: a ticket already done stays done.
 
-The GitLab job runs in the `.post` stage, and GitLab doesn't start a pipeline
+The job reads every merge a push brings in
+(`qt done --merged=<before>..<sha>`) from a full clone, and it waits for no
+other job (`needs: []`), so a failing test, build or deploy never skips it.
+It runs in the `.post` stage, and GitLab doesn't start a pipeline
 whose jobs are all in `.pre` or `.post`. A `.gitlab-ci.yml` that `qt ci setup`
 creates therefore runs it in `test`. If no other job of yours runs on the
 default branch (on a push, or from "Run pipeline"), add `stage: <one of your
@@ -649,15 +679,16 @@ qt ci policy rm cp_...          # also revokes the tokens exchanged under it
   available, usually linux/amd64.
 
 **GitLab:** this repo's CI/CD component, `templates/qt.yml`, installs qt and
-runs a command (`qt done --merged` by default) in `.post` on pushes to the
-default branch and on pipelines run from the UI there:
+runs a command (by default `qt done --merged="$CI_COMMIT_BEFORE_SHA..$CI_COMMIT_SHA"`)
+in `.post`, with `needs: []`, on pushes to the default branch and on
+pipelines run from the UI there:
 
 ```yaml
 include:
   - component: $CI_SERVER_FQDN/<group>/quick-ticket/qt@<ref>
     inputs:
       url: https://qt.example.com       # also the job token's audience
-      # command: qt advance --merged --to merging
+      # command: qt advance --merged="$CI_COMMIT_BEFORE_SHA..$CI_COMMIT_SHA" --to merging
 ```
 
 **GitHub Actions:** the `actions/setup-qt` action installs qt and sets
@@ -675,11 +706,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 2 }
+        with: { fetch-depth: 0 }
       - uses: <owner>/quick-ticket/actions/setup-qt@<ref>
         with:
           url: https://qt.example.com
-      - run: qt done --merged
+      - run: qt done --merged="$BEFORE..$GITHUB_SHA"
+        env:
+          BEFORE: ${{ github.event.before }}
 ```
 
 Without a policy, the same jobs work with a masked `QT_TOKEN` CI variable: a

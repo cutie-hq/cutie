@@ -1,6 +1,6 @@
 ---
 name: review-loop
-description: Review a ticket's branch until it is clean - each pass runs review in this session, then fix 🔴🟠🟡, verify, commit, repeat while it finds 🔴/🟠 (max 5) - then file pre-existing defects as linked tickets and hand the ticket on. Use for "review T-12", a review stage on the board, or a commander review worker.
+description: Review a ticket's branch until it is clean - each pass runs the review skill in this session, then fix 🔴🟠🟡, verify, commit, repeat while it finds 🔴/🟠 (max 5) - then file pre-existing defects as linked tickets and hand the ticket on. Use for "review T-12", a review stage on the board, or a commander review worker.
 ---
 
 # Review loop

@@ -407,8 +407,8 @@ Per ticket, after the last stage reports:
 
 ## Pairing
 
-pair is an implement stage the human steers turn by turn in the live app, in
-an agent they talk to directly. Offer it:
+The pair skill is an implement stage the human steers turn by turn in the live
+app, in an agent they talk to directly. Offer it:
 
 - **at close-out**, for a change people will see, so the human can adjust it
   hands-on before merge;

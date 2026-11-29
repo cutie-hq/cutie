@@ -48,6 +48,8 @@ This repo's tickets go in project `T` (Main). ...
 **Draft it from what you can read.** Read `describe_workspace` (statuses,
 labels, projects), the repo's instruction file (CLAUDE.md, AGENTS.md) and README,
 commander's *Team rules* defaults, and any existing `.claude/quick-ticket.md`.
+The skills were once named with a `qt-` prefix (`qt-review-loop`, `qt-qa`): in
+an existing file, rename them to today's names.
 Then decide each of these, stating a row only where the team differs from the
 default:
 
@@ -85,9 +87,10 @@ workers, whose worktrees lack it.
 
 **Local copies of the skills.** Earlier quick-ticket versions installed the
 skills as files, which now duplicate the served ones. Look for directories named
-after any of these skills in `.claude/skills/` and `.opencode/skills/` in the
-repo, and in `~/.claude/skills/` and `~/.config/opencode/skills/`. For each copy
-found:
+after any of these skills, or after their old names (`qt-commander`,
+`qt-review-loop`, `qt-review`, `qt-qa`, `qt-pair`), in `.claude/skills/` and
+`.opencode/skills/` in the repo, and in `~/.claude/skills/` and
+`~/.config/opencode/skills/`. For each copy found:
 
 - carry its team edits into the file: Team rules rows that differ from the
   defaults, and Labels additions;
@@ -114,6 +117,8 @@ ${XDG_DATA_HOME:-$HOME/.local/share}/quick-ticket/commander/
 3. Verify in that directory: `sha256sum -c scripts.sha256` (macOS:
    `shasum -a 256 -c scripts.sha256`). Rewrite any file that fails, once. If it
    still fails, report it and stop.
+4. An older copy may sit beside it in `quick-ticket/qt-commander/`. Nothing
+   reads it any more: offer to delete it.
 
 The scripts are product code, not settings: don't edit the local copies. A
 changed copy reads as stale, and this skill overwrites it. Changes go upstream

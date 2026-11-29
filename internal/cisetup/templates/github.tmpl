@@ -1,9 +1,10 @@
 {%define github-workflow%}
-# Written by qt ci setup: completes the ticket a merge to {%branch%}
-# carries (qt done --merged), with the job's OIDC identity and no stored
-# secret. Inert until the QT_SERVER_URL repository variable (the board's
-# URL, not a secret) is set. Run workflow on {%branch%} retries it: a
-# done ticket stays done.
+# Written by qt ci setup: completes every ticket a push to {%branch%}
+# brings in (qt done --merged=<before>..<sha>: each merge's branch and the
+# ids in its commits' subjects), with the job's OIDC identity and no
+# stored secret. Inert until the QT_SERVER_URL repository variable (the
+# board's URL, not a secret) is set. Run workflow on {%branch%} retries
+# the tip (it has no before): a done ticket stays done.
 name: qt done
 on:
   push:
@@ -19,9 +20,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       - uses: ./{%action%}
         with:
           url: ${{ vars.QT_SERVER_URL }}
-      - run: qt done --merged
+      - run: qt done --merged="$BEFORE..$GITHUB_SHA"
+        env:
+          BEFORE: ${{ github.event.before }}
 {%end%}

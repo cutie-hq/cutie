@@ -423,6 +423,15 @@ func mergedIDs(subject string) (ids []string, how string) {
 			return nil, ""
 		}
 	}
+	if ids = subjectIDs(subject); ids == nil {
+		return nil, ""
+	}
+	return ids, "commit subject"
+}
+
+// subjectIDs is the ticket ids in parentheses in a commit subject, each
+// once, in order.
+func subjectIDs(subject string) (ids []string) {
 	seen := map[string]bool{}
 	for _, g := range subjectParens.FindAllStringSubmatch(subject, -1) {
 		for _, id := range subjectID.FindAllString(g[1], -1) {
@@ -432,10 +441,7 @@ func mergedIDs(subject string) (ids []string, how string) {
 			}
 		}
 	}
-	if ids == nil {
-		return nil, ""
-	}
-	return ids, "commit subject"
+	return ids
 }
 
 // validID reports whether id is a well-formed ticket id (a prefix of at
@@ -447,18 +453,106 @@ func validID(id string) bool {
 	return err == nil
 }
 
-// mergedTickets reads the subject of the commit at rev and the tickets it
-// names (mergedIDs). sha is the commit's short hash.
-func mergedTickets(rev string) (ids []string, how, sha, subject string, err error) {
-	out, err := exec.Command("git", "log", "-1", "--format=%h%x00%s", rev, "--").Output()
+// mergedID is a ticket --merged found, and where: "merged branch t-1-x of
+// abc1234", "commit def5678 in merge abc1234" or "commit subject of
+// abc1234".
+type mergedID struct{ id, from string }
+
+// mergedTickets is the tickets the commits at rev bring in, each once, in
+// order, and what to name when there are none. rev is a commit, or a range
+// from..to whose commits along to's first parents are each read (a push of
+// several merges). An empty or all-zero from, which CI gives on a branch's
+// first push or a manual run, reads to alone; an empty to is HEAD.
+func mergedTickets(rev string) (found []mergedID, none string, err error) {
+	from, to, isRange := strings.Cut(rev, "..")
+	if !isRange {
+		return commitTickets(rev, rev, "")
+	}
+	if to == "" {
+		to = "HEAD"
+	}
+	if strings.Trim(from, "0") == "" {
+		return commitTickets(rev, to, "")
+	}
+	if err := exec.Command("git", "rev-parse", "--verify", "--quiet", from+"^{commit}").Run(); err != nil {
+		return nil, "", fmt.Errorf("--merged=%s: commit %s isn't in this clone; a range needs the history back to it (GitLab: GIT_DEPTH: 0, GitHub: fetch-depth: 0)", rev, from)
+	}
+	out, err := gitMerged(rev, "rev-list", "--first-parent", "--reverse", from+".."+to, "--")
+	if err != nil {
+		return nil, "", err
+	}
+	seen := map[string]bool{}
+	for _, c := range strings.Fields(out) {
+		f, _, err := commitTickets(rev, c, from)
+		if err != nil {
+			return nil, "", err
+		}
+		for _, m := range f {
+			if !seen[m.id] {
+				seen[m.id] = true
+				found = append(found, m)
+			}
+		}
+	}
+	return found, rev, nil
+}
+
+// commitTickets is the tickets one commit brings in: mergedIDs of its
+// subject and, for a merge, the parenthesised ids in the subjects of the
+// commits it merges (rev^1..rev^2, so never main's, even when main was
+// merged into the branch). A range's start, since, is excluded too: a
+// merge whose first parent is the branch (a pull merge on main, or a
+// fast-forwarded sync merge) would otherwise read what main already had.
+// none is the commit's short hash and subject. label is the --merged
+// value, for errors.
+func commitTickets(label, rev, since string) (found []mergedID, none string, err error) {
+	out, err := gitMerged(label, "log", "-1", "--format=%h%x00%p%x00%s", rev, "--")
+	if err != nil {
+		return nil, "", err
+	}
+	f := strings.SplitN(strings.TrimRight(out, "\n"), "\x00", 3)
+	sha, parents, subject := f[0], strings.Fields(f[1]), f[2]
+	seen := map[string]bool{}
+	add := func(ids []string, from string) {
+		for _, id := range ids {
+			if !seen[id] {
+				seen[id] = true
+				found = append(found, mergedID{id, from})
+			}
+		}
+	}
+	ids, how := mergedIDs(subject)
+	add(ids, how+" of "+sha)
+	if len(parents) == 2 {
+		if sh, _ := gitMerged(label, "rev-parse", "--is-shallow-repository"); strings.TrimSpace(sh) == "true" {
+			fmt.Fprintf(os.Stderr, "qt: %s is a merge, but this clone is shallow: only its subject is read, not the commits it merges (fetch the full history: GitLab GIT_DEPTH: 0, GitHub fetch-depth: 0)\n", sha)
+		} else {
+			args := []string{"log", "--reverse", "--format=%h%x00%s", rev + "^1.." + rev + "^2"}
+			if since != "" {
+				args = append(args, "^"+since)
+			}
+			out, err := gitMerged(label, append(args, "--")...)
+			if err != nil {
+				return nil, "", err
+			}
+			for line := range strings.Lines(out) {
+				h, s, _ := strings.Cut(strings.TrimRight(line, "\n"), "\x00")
+				add(subjectIDs(s), "commit "+h+" in merge "+sha)
+			}
+		}
+	}
+	return found, fmt.Sprintf("%s %q", sha, subject), nil
+}
+
+// gitMerged runs git for --merged=label, failing with git's own message.
+func gitMerged(label string, args ...string) (string, error) {
+	out, err := exec.Command("git", args...).Output()
 	if err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) && len(ee.Stderr) > 0 {
-			return nil, "", "", "", fmt.Errorf("--merged=%s: %s", rev, strings.TrimSpace(string(ee.Stderr)))
+			return "", fmt.Errorf("--merged=%s: %s", label, strings.TrimSpace(string(ee.Stderr)))
 		}
-		return nil, "", "", "", fmt.Errorf("--merged=%s: %w", rev, err)
+		return "", fmt.Errorf("--merged=%s: %w", label, err)
 	}
-	sha, subject, _ = strings.Cut(strings.TrimRight(string(out), "\n"), "\x00")
-	ids, how = mergedIDs(subject)
-	return ids, how, sha, subject, nil
+	return string(out), nil
 }

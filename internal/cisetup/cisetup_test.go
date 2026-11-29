@@ -379,7 +379,7 @@ func TestGitHubFiles(t *testing.T) {
 	if job["if"] != "vars.QT_SERVER_URL != '' && github.ref == 'refs/heads/trunk'" {
 		t.Fatalf("if: %v", job["if"])
 	}
-	for _, want := range []string{"id-token: write", "fetch-depth: 2", "uses: ./.github/actions/setup-qt", "url: ${{ vars.QT_SERVER_URL }}", "run: qt done --merged"} {
+	for _, want := range []string{"id-token: write", "fetch-depth: 0", "uses: ./.github/actions/setup-qt", "url: ${{ vars.QT_SERVER_URL }}", `run: qt done --merged="$BEFORE..$GITHUB_SHA"`, "BEFORE: ${{ github.event.before }}"} {
 		if !strings.Contains(string(wf), want) {
 			t.Fatalf("workflow lacks %q:\n%s", want, wf)
 		}
@@ -400,7 +400,9 @@ func TestGitHubFiles(t *testing.T) {
 	}
 }
 
-// The vendored GitLab component parses as YAML (two documents: spec, job).
+// The vendored GitLab component parses as YAML (two documents: spec, job),
+// and its job waits for no other (T-137): a failed test, build or deploy
+// job never skips it.
 func TestTemplateYAML(t *testing.T) {
 	dec := yaml.NewDecoder(bytes.NewReader(templates.QtYML))
 	for i := range 2 {
@@ -409,9 +411,16 @@ func TestTemplateYAML(t *testing.T) {
 			t.Fatalf("templates/qt.yml document %d: %v", i, err)
 		}
 		if i == 1 {
-			rules := v["qt"].(map[string]any)["rules"].([]any)
+			job := v["qt"].(map[string]any)
+			rules := job["rules"].([]any)
 			if len(rules) != 2 || !strings.Contains(rules[1].(map[string]any)["if"].(string), `"web"`) {
 				t.Fatalf("rules: %v", rules)
+			}
+			if needs, ok := job["needs"].([]any); !ok || len(needs) != 0 {
+				t.Fatalf("needs: %#v, want []", job["needs"])
+			}
+			if d := job["variables"].(map[string]any)["GIT_DEPTH"]; d != "0" {
+				t.Fatalf("GIT_DEPTH: %#v, want \"0\"", d)
 			}
 		}
 	}

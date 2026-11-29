@@ -2258,7 +2258,8 @@ which workspace scope, never what happens when. Code:
   server's version, and no release-asset hosting or hostnames are needed. Only
   the server's own platform is available. The GitHub Action
   (`actions/setup-qt`) and the GitLab component (`templates/qt.yml`, run
-  in `.post` on pushes to the default branch) live in this repo and download
+  in `.post` with `needs: []` on pushes to the default branch, T-137) live
+  in this repo and download
   from `$QT_URL`. This repo includes the component, inert until the
   `QT_SERVER_URL` CI variable is set. The component also runs on `web`
   pipelines on the default branch (T-135), so "Run pipeline" retries
@@ -2419,6 +2420,52 @@ Now a merge completes the ticket.
   Token-less CI auth is T-133, whose OIDC GitLab component is this repo's
   post-merge path: a project-wide `QT_URL`/`QT_TOKEN` would also reach the
   test jobs, so the repo runs no stored-token `ticket-done` job.
+
+### Post-merge completion: every ticket, whatever the pipeline (T-137)
+
+T-102's `--merged` read one commit and named one ticket per merge, and the
+component's job sat in `.post` behind every other stage. Three gaps left a
+merged ticket stuck in review.
+
+- **The job waits for nothing.** `templates/qt.yml` gives the job
+  `needs: []`, so it starts with the pipeline and a failed test, build or
+  deploy (or the deploy's `resource_group`) never skips or holds it: the
+  merge is the fact. GitLab accepts `needs: []` in `.post` (checked with
+  `glab ci lint --dry-run`), so the `stage` input keeps its default. The
+  rule that a pipeline of only `.pre`/`.post` jobs never starts is about
+  stages, so a `.gitlab-ci.yml` that `qt ci setup` creates still runs the
+  job in `test` (T-135). The GitHub workflow was already its own workflow.
+- **A merge completes every ticket it brings in.** For a two-parent commit,
+  `--merged` also collects the parenthesised ids in the subjects of
+  `rev^1..rev^2`: the branch's own commits, never main's, even when main was
+  merged into the branch. Same rule as squash subjects (parentheses,
+  subject only). No guard on those ids (such as "only active tickets"): by
+  convention a commit's `(T-n)` names the ticket it belongs to, a guard
+  would cost a read per id, and it would skip a ticket filed and fixed on
+  the branch without changing stage. Over main's last 60 merges this added
+  T-98 and T-86 (both right) and `SEP-2640`, a spec number, which the board
+  skips as `not_found`. Each id completes once, and stderr names its source
+  (the merged branch, or a commit's hash).
+- **A push completes every merge in it.** `--merged=<from>..<to>` reads each
+  commit along `<to>`'s first parents, excluding `<from>`'s history from
+  each merge's commits too: a pull merge on main or a fast-forwarded sync
+  merge has the branch as its first parent, so `rev^1..rev^2` alone would
+  read what main already had. The component runs it with
+  `$CI_COMMIT_BEFORE_SHA..$CI_COMMIT_SHA`, the workflow with
+  `github.event.before..$GITHUB_SHA`. An empty or all-zero `<from>` (first
+  push, manual or web run) reads `<to>` alone. That fallback is in `qt`
+  rather than the job script, so GitLab, GitHub and by-hand runs share it
+  and a test covers it.
+- **History.** The job clones in full (`GIT_DEPTH: "0"`, `fetch-depth: 0`),
+  because a shallow boundary can drop the commits a merge brings in or let
+  main's commits through. A range whose `<from>` the clone lacks is an
+  error. In a shallow clone (an older hand-written config), a merge falls
+  back to its subject alone, so existing setups keep working: with a note
+  when its parents are in the clone, silently at depth 1, where the commit
+  shows no parents.
+- **Not covered:** merges a pipeline never ran for (`[skip ci]`, a cancelled
+  pipeline). Retrying the pipeline completes the tip, and
+  `qt done --merged=<range>` by hand covers the rest.
 
 ### Outbound webhooks (T-101)
 

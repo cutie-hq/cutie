@@ -295,7 +295,7 @@ func (s *Server) routes() []route {
 		// --- sync -----------------------------------------------------------
 		{
 			Method: "GET", Path: "/v1/snapshot", Handler: s.snapshot,
-			Tag: "sync", ID: "getSnapshot", Summary: "Full board for a local replica",
+			Tag: "sync", ID: "getSnapshot", Summary: "Full board (the web UI boots from it)",
 			Desc: "Every ticket in a compact row form plus the vocabulary and `seq`, the cursor to follow with /v1/ws or /v1/changes. Gzipped when accepted.",
 			Resp: snapshotResp{},
 		},

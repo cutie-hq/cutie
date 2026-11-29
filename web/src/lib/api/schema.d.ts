@@ -769,7 +769,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Full board for a local replica
+         * Full board (the web UI boots from it)
          * @description Every ticket in a compact row form plus the vocabulary and `seq`, the cursor to follow with /v1/ws or /v1/changes. Gzipped when accepted.
          *
          *     Requires `read` scope.

@@ -56,7 +56,7 @@ made deliberately, the alternative we rejected, and the reason.
 | Labels are free-form `key:value`, interned and held as bitmaps (§4) | Custom fields | They cover about 90% of what custom fields are used for, and filters cost microseconds. |
 | Workspace-level read/write/admin (§9) | Per-ticket or per-field ACLs | Permission checks stay O(1). |
 | In-memory state, one writer per workspace, event log as truth (§7) | A shared database on the hot path | One team's data is tiny. Audit history, watch and replay come for free. |
-| Co-locate with agents; clients can keep a local replica (§7.4–7.5) | Optimising for human latency | Once the server takes about 1 ms, network distance is the budget. |
+| Co-locate with agents (§7.4) | Optimising for human latency | Once the server takes about 1 ms, network distance is the budget. |
 | Measure p99 (§8) | Averages | Jira's problem is the 2-second tail. |
 | The API is the product; a UI only views it | A UI-first product | Agents are the primary users. A UI that grows its own semantics splits the model. |
 
@@ -377,7 +377,7 @@ them. Cycle checks run over the whole batch before commit.
   Clients send it back as `since_ts`; a cursor ahead of the log, or one
   naming a different event, gets `410 cursor_reset` (the server was
   restored from a backup or lost commits under `--sync normal`). The client
-  must drop local state and resync from 0; `qt sync` does this itself.
+  must drop local state and resync from 0.
 - Unloading an idle workspace wakes its long-pollers, so they re-poll the
   reopened workspace instead of sleeping on the old one.
 - Long-poll form for MCP: "block until something matching changes, or 30 s".
@@ -398,7 +398,7 @@ The one exception is the search box, since bodies are not in the snapshot.
   `n`; the browser interns ids to numbers of its own, as it does labels.
 - `GET /v1/ws?since=<seq>&since_ts=<ts>` streams JSON frames: `hello`
   (with the starting cursor), then `events` batches of the same events SSE
-  sends. The browser folds each diff into its copy, as the replica does.
+  sends. The browser folds each diff into its copy.
 - A snapshot can be one group commit ahead of the log (reads see applied,
   not yet committed, state). The socket therefore waits up to 3 s for the
   log to reach `since` before checking the cursor, rather than resetting.
@@ -510,11 +510,9 @@ Once server time is ~1 ms, network distance *is* the latency budget.
 - No multi-region writes. If multi-region reads are ever needed, use read
   replicas fed by the event log; writes go to the tenant's home.
 
-### 7.5 Client-side replica
+### 7.5 Client-side replica (dropped)
 
-The CLI/MCP client can maintain a **local SQLite replica** fed by `watch`.
-Reads become zero-RTT; only writes go to the server. Hosted source of truth,
-local-first read speed (the same idea behind Linear's sync engine).
+Built as `qt sync`, then removed (T-138): see §12 "`qt sync` removed".
 
 ---
 
@@ -1080,8 +1078,8 @@ draft above. Where they conflict, this section wins.
   stale tab gets reloaded.
 - **Strict input.** Unknown JSON fields are rejected (HTTP and batch ops),
   so agent typos like `depends` for `depends_on` fail loudly. So is a
-  malformed query string (a bad `%` escape, a `;` separator) on every route
-  and on the `qt sync` replica: 400 `invalid`, where Go's `r.URL.Query()`
+  malformed query string (a bad `%` escape, a `;` separator) on every route:
+  400 `invalid`, where Go's `r.URL.Query()`
   would drop the pair and widen the filter or reset `since` (T-51). A
   request body is one JSON value: anything after it but whitespace is 400
   `invalid` (`trailing data`), not silently dropped (T-62).
@@ -1242,9 +1240,6 @@ draft above. Where they conflict, this section wins.
   multi-MB body before the server's 400 and froze the tab for minutes. Its
   copy of the limit, `MAX_BODY` in `web/src/lib/limits.ts`, is pinned to
   `engine.MaxBody` by `TestWebBodyLimit`.
-- **Client replica** (`qt sync`): replays the event stream into the same
-  engine locally (with a JSONL cache) instead of copying rows, so derived
-  fields like `ready` stay exact; reads go over a unix socket.
 - **Backups:** `--backup-dir` writes periodic `VACUUM INTO` snapshots of
   workspaces that changed; the deploy ships them to S3 (in-region).
 - **Blob store** (T-81, for attachments, T-13): file bytes never sit in RAM
@@ -1271,9 +1266,8 @@ draft above. Where they conflict, this section wins.
   says, because the referencing event commits after it), so an object path
   only ever holds complete bytes; a crash leaves only a `.tmp-*` file.
   Delete leaves empty shard directories, because removing one would race a
-  concurrent Put. `--backup-dir` snapshots cover SQLite only, and
-  `qt sync` replicas carry attachment metadata only (see "Attachments"). The CLI,
-  `qt admin`, `qt sync`, qtload and qtchaos open no store.
+  concurrent Put. `--backup-dir` snapshots cover SQLite only (see
+  "Attachments"). The CLI, `qt admin`, qtload and qtchaos open no store.
 - **S3 blob store** (T-82): `blob.S3`, the same contract on an
   S3-compatible bucket (AWS SDK for Go v2, the only dependency it adds).
   - *Selection:* `qt serve` picks it only when `AWS_ACCESS_KEY_ID` and
@@ -1509,10 +1503,9 @@ carry.
   stdin) and `qt attachment get [id] <n> [-o file]` use the normal token and
   stream both ways; `qt attachment ls [id]` and `qt attachment rm [id] <n>`
   list and remove.
-  Downloads always go to the server, never a replica.
-- **Backups and replicas carry metadata only.** `--backup-dir` snapshots
-  and `qt sync` replicas have the attachment rows and events, never the
-  bytes. Downloads go to the server.
+  Downloads always go to the server.
+- **Backups carry metadata only.** `--backup-dir` snapshots have the
+  attachment rows and events, never the bytes. Downloads go to the server.
   - *Restore caveat:* removing an attachment deletes its bytes at once, so
     restoring a backup taken before the removal brings the attachment back
     without them. Its download is a clear 404 ("attachment N's file is
@@ -1721,9 +1714,7 @@ control DB, so for them the log is the only place membership can live.
   on history, but can't be newly assigned. The projection is the `members`
   table (migration 0010), part of the snapshot that `qt admin verify`
   compares with a replay. The board snapshot carries `members` (current
-  principals), and the web store follows `member.*` live. An older `qt sync`
-  binary stops on the new types (`unknown type`): upgrade clients with the
-  server.
+  principals), and the web store follows `member.*` live.
 - **Membership ends only on explicit removal**, for people and service
   principals alike. Revoking tokens, even a principal's last one, removes
   nobody. A member without credentials is still a member: assignable and
@@ -1843,8 +1834,7 @@ member (it has a token), and is assignable.
   the assignee on create, update and batch (in the writer, from the
   command's actor), the `assignee` and `reporter` query filters, and the
   existing `claim_next` filter and watch `exclude_actors`. `-` and `""`
-  unassign. A local replica (`qt sync`) doesn't know who the caller is,
-  so `qt ls --assignee me` / `--reporter me` read from the server.
+  unassign.
   So `me` and `-` are refused as principal names (tokens, invites,
   member add, `--as`): nobody could be assigned a principal spelled
   that way. `system` is refused the same way (T-132): it is the
@@ -2633,6 +2623,26 @@ skill`, `GET /v1/skills`, the `qt_skill_*` stamps, the upgrade and merge flow
   end (`wait_for_changes`: at most 60 s). An SSE `subscriptions/listen` would
   be buffered by the bridge, but nothing invites one, since there is no
   `listChanged`.
+
+### `qt sync` removed (T-138)
+
+`qt sync` ran a local replica of a hosted board (`internal/replica`) so CLI
+reads (`get`, `ls`, `plan`, `attachment ls`) skipped the network. It was
+removed: MCP never read from it; writes, search and `me` filters always went
+to the server; its one-minute freshness check meant it didn't help offline;
+and it saved one round trip per CLI read, which §7.4 already answers by
+putting the server next to the agents. It was also a second implementation
+of the read API that had to keep matching the server (T-129 patched its
+`/v1/vocabulary`). Don't re-add it.
+
+It doesn't block HA: a standby needs synchronous replication in the
+`Tenant` commit path, fencing and store-level replication, none of which
+grows from this code. What HA would reuse stays: `engine.Replayer`, the
+change feed's `since`/`since_ts`/`cursor_reset` semantics and the event log.
+`/v1/snapshot` stays because the web UI boots from it. qtchaos now follows
+the change feed with its own in-memory follower (stopped and restarted at
+random during chaos, compared with the server at the end, and used by
+`-scenario restore` and `-scenario evict`).
 
 ### Deploy hand-off (writer lock)
 

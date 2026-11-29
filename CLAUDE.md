@@ -58,8 +58,7 @@ everything:
   from RAM, an event log as the source of truth, group-committed durability.
   No query planner or ORM on the hot path.
 - **Network distance is the latency floor.** Co-locate with the agents (a
-  Canadian region, for data residency) rather than with the humans, and let
-  clients keep a local replica fed by watch.
+  Canadian region, for data residency) rather than with the humans.
 - **Measure p99, not averages.** Jira's problem is the 2-second tail.
   Targets: server p99 under 2 ms, same-region round trip p99 under 5 ms,
   1 tool call to pick up and start a ticket.
@@ -107,7 +106,7 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 |---|---|
 | `cmd/qt` | CLI, `serve`, `admin` (one binary); local boards (`init.go`: `qt init`; `local.go`: the `qt serve --db` socket daemon), `qt mcp` stdio bridge (`mcpbridge.go`), the board resolution chain (`target.go`) |
 | `cmd/qtload` | load generator; verifies invariants from the event log |
-| `cmd/qtchaos` | fault-injection harness (kill/stop/term, network faults, torn replica caches) |
+| `cmd/qtchaos` | fault-injection harness (kill/stop/term, network faults, a change-feed follower) |
 | `cmd/qtsim` | dev data: seeds realistic tickets, runs paced agents and a triage bot |
 | `cmd/qteval` | search relevance eval over `eval/search` (corpus, blind cases, baseline) |
 | `internal/engine` | in-memory state, ops, replay, the single-writer `Tenant` |
@@ -118,7 +117,6 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 | `internal/api` | HTTP API (`http.go`), service layer, `/v1/snapshot` + `/v1/ws` (`ws.go`) |
 | `internal/mcp` | MCP over streamable HTTP at `/mcp` |
 | `internal/mcpsetup` | `qt mcp setup`'s client adapters: one file per MCP client (Claude Code, OpenCode) plus the registry |
-| `internal/replica` | `qt sync`: local replica that replays the event stream |
 | `internal/ui` | `go:embed all:dist` + SPA handler; `dist/` is build output (only `.keep` is committed) |
 | `web/` | SvelteKit + shadcn-svelte admin UI |
 | `deploy/tofu` | OpenTofu VM deployment |
@@ -228,7 +226,7 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   shape matters. Edge-case semantics belong in `internal/engine` tests.
 - The chaos harness is for crash/recovery code, not everyday changes. Run it
   (and require `PASS`) only when touching `internal/store`, the `Tenant`
-  commit/ack path, `internal/watch`, `internal/replica`, or cursor/resume
+  commit/ack path, `internal/watch`, or cursor/resume
   handling (`/v1/ws`, watch, changes):
   `make build && bin/qtchaos -duration 2m` (`-seed N` reproduces a schedule;
   `-scenario restore|evict` for targeted cases). Engine semantics that only

@@ -145,7 +145,6 @@ qt watch --ids AUTH-2 --hold --types comment.added --once
                          # the same, renewing your lease on AUTH-2 meanwhile (never claims); exit 3 if it's lost
 qt watch --until AUTH-2 --timeout 1h   # exit 0 once AUTH-2 is done or cancelled (AUTH-2:in_review for a status)
 qt watch --label area:auth             # only tickets with the label (key:* and prefix* too)
-qt sync &                # local replica: get/ls/plan skip the network
 ```
 
 `qt --help` lists the commands in five groups: ticket work (the commands
@@ -178,7 +177,7 @@ uploads to without a token (single-use, 10 minutes), and `get_attachment`
 one to download from. On a local board they return the `qt` command to run
 instead. Every upload stores its own copy of the bytes (no dedupe), and
 removing an attachment, or deleting its ticket, deletes them. Backups
-(`--backup-dir`) and `qt sync` replicas carry attachment metadata only, so
+(`--backup-dir`) carry attachment metadata only, so
 restoring a backup taken before a removal brings the attachment back
 without its bytes (its download is a 404). To invalidate every outstanding signed URL,
 delete the signing key (`DELETE FROM keys` in `system.db`); a new one is
@@ -693,10 +692,10 @@ service token an admin mints (`POST /v1/tokens` with a `principal`, or
 bin/qtload -url http://localhost:8080 -token $ADMIN_TOKEN -agents 32 -tickets 5000 -chain 5
 bin/qt admin verify acme   # event replay == stored projections
 
-# Chaos: SIGKILL/SIGTERM/SIGSTOP the server, drop/truncate/slow connections and
-# tear the replica's cache while agents, an SSE watcher and a replica run;
-# then check no acked write was lost or duplicated, the feed is gap-free,
-# the replica matches the server and verify passes.
+# Chaos: SIGKILL/SIGTERM/SIGSTOP the server and drop/truncate/slow connections
+# while agents, an SSE watcher and a change-feed follower run; then check no
+# acked write was lost or duplicated, the feed is gap-free, the follower
+# matches the server and verify passes.
 bin/qtchaos -duration 60s                  # also: -sync normal, -lock, -seed N
                                            # the temp work dir is removed on PASS and
                                            # kept (path printed) on FAIL or with -keep

@@ -78,8 +78,8 @@ func (r *Replayer) Apply(e model.Event) error {
 		return fmt.Errorf("event %d: expected seq %d (gap in log)", e.Seq, s.seq+1)
 	}
 	s.seq = e.Seq
-	// The store's events carry the internal number; the change feed (replica,
-	// qtchaos) carries only the id, which resolves against the state so far.
+	// The store's events carry the internal number; the change feed (as
+	// qtchaos follows it) carries only the id, which resolves against the state so far.
 	n := e.Ticket
 	if n == 0 && e.ID != "" && e.Type != model.EvTicketCreated {
 		v, err := s.Resolve(e.ID)

@@ -1,0 +1,35 @@
+import type { Preview } from '@storybook/sveltekit';
+import { withThemeByClassName } from '@storybook/addon-themes';
+import { mswLoader } from 'msw-storybook-addon/csf3';
+import { setupWorker } from 'msw/browser';
+import '../src/app.css';
+import '@fontsource/schibsted-grotesk/400.css';
+import '@fontsource/schibsted-grotesk/500.css';
+import '@fontsource/schibsted-grotesk/600.css';
+import '@fontsource/schibsted-grotesk/700.css';
+
+/**
+ * The app's global CSS and fonts, as routes/+layout.svelte loads them. The
+ * theme toolbar toggles the `.dark` class on <html>, which is what
+ * mode-watcher does in the app. Each story mocks its network through
+ * `parameters.msw.handlers`; the loader resets them between stories. Only
+ * an unmocked API call warns, not Vite's own module requests.
+ */
+async function startWorker() {
+	const worker = setupWorker();
+	await worker.start({
+		quiet: true,
+		onUnhandledRequest: (req, print) => {
+			if (new URL(req.url).pathname.startsWith('/v1/')) print.warning();
+		}
+	});
+	return worker;
+}
+
+const preview: Preview = {
+	loaders: [mswLoader(startWorker)],
+	decorators: [withThemeByClassName({ themes: { light: '', dark: 'dark' }, defaultTheme: 'light' })],
+	parameters: { layout: 'fullscreen' }
+};
+
+export default preview;

@@ -181,7 +181,7 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   from `X-QT-As`. Only `api.Server.LocalHandler` reads that header; never
   give that handler to a TCP listener. One daemon per db (flock on
   `.qt/db.lock`) keeps the single writer across processes.
-- MCP's `X-QT-Project` header (initialize request) sets a session's default
+- MCP's `X-QT-Project` header (on every request) sets the client's default
   project; it grants nothing.
 
 ## Web UI (`web/`)

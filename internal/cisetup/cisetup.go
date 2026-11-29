@@ -23,7 +23,7 @@ import (
 	"unicode"
 
 	"github.com/brendanstennett/quick-ticket/internal/control"
-	"github.com/brendanstennett/quick-ticket/internal/skills"
+	"github.com/brendanstennett/quick-ticket/internal/textdiff"
 )
 
 // The templates are filled by render, a strings.Replacer over named
@@ -369,7 +369,7 @@ func vendored(root, path string, want []byte, force bool) (*File, error) {
 	case bytes.Equal(old, want):
 		f.State = Same
 	default:
-		f.Diff = skills.Unified(path+" (now)", path+" (qt ci setup)", string(old), string(want))
+		f.Diff = textdiff.Unified(path+" (now)", path+" (qt ci setup)", string(old), string(want))
 		if force {
 			f.State = Update
 		} else {

@@ -11,10 +11,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/extensions/skills"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/brendanstennett/quick-ticket/internal/api"
 	"github.com/brendanstennett/quick-ticket/internal/control"
@@ -169,6 +173,115 @@ func TestBridgeHosted(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the bridge didn't end with stdin")
+	}
+
+	// A current client opens with server/discover and speaks 2026-07-28:
+	// no session, and per-request headers the bridge derives from each
+	// message. The default project still applies.
+	cs := sdkOverBridge(t, &bridge{endpoint: srv.URL + "/mcp", http: &http.Client{}, log: io.Discard, header: http.Header{
+		"Authorization": {"Bearer " + tok}, mcp.ProjectHeader: {"OPS"}}})
+	if v := cs.InitializeResult().ProtocolVersion; v != "2026-07-28" {
+		t.Fatalf("negotiated %s over the bridge", v)
+	}
+	res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "create_ticket", Arguments: map[string]any{"title": "c"}})
+	if err != nil || res.IsError || !strings.Contains(res.Content[0].(*sdk.TextContent).Text, `"id":"OPS-3"`) {
+		t.Fatalf("create_ticket on 2026-07-28: %v %v", res, err)
+	}
+	// The skills come through too: list, then read a helper file.
+	n := 0
+	for _, err := range skills.List(context.Background(), cs, nil, nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		n++
+	}
+	helper := "skill://qt-commander/backends/herdr.md"
+	if r, err := cs.ReadResource(context.Background(), &sdk.ReadResourceParams{URI: helper}); n == 0 || err != nil || !strings.Contains(r.Contents[0].Text, "Herdr") {
+		t.Fatalf("skills over the bridge: %d listed, read %s: %v", n, helper, err)
+	}
+}
+
+// sdkOverBridge connects a go-sdk client to b over stdio pipes.
+func sdkOverBridge(t *testing.T, b *bridge) *sdk.ClientSession {
+	t.Helper()
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan struct{})
+	go func() { b.run(context.Background(), inR, outW); outW.Close(); close(done) }()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	c := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "0"}, nil)
+	if err := skills.AddMethods(c); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := c.Connect(ctx, &sdk.IOTransport{Reader: outR, Writer: inW}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cs.Close(); inW.Close(); <-done })
+	return cs
+}
+
+// An older server is stateful (go-sdk before 2026-07-28 support): a current
+// client falls back to initialize through the bridge, and the bridge opens a
+// new session when the server forgets its one.
+func TestBridgeStatefulServer(t *testing.T) {
+	var cur atomic.Pointer[http.Handler]
+	restart := func() {
+		s := sdk.NewServer(&sdk.Implementation{Name: "old", Version: "0"}, nil)
+		sdk.AddTool(s, &sdk.Tool{Name: "echo"}, func(_ context.Context, _ *sdk.CallToolRequest, in struct {
+			X string `json:"x"`
+		}) (*sdk.CallToolResult, any, error) {
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: in.X}}}, nil, nil
+		})
+		var h http.Handler = sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return s }, &sdk.StreamableHTTPOptions{JSONResponse: true})
+		cur.Store(&h)
+	}
+	restart()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { (*cur.Load()).ServeHTTP(w, r) }))
+	t.Cleanup(srv.Close)
+	b := &bridge{endpoint: srv.URL, http: &http.Client{}, log: io.Discard, header: http.Header{}}
+	cs := sdkOverBridge(t, b)
+	if v := cs.InitializeResult().ProtocolVersion; v >= "2026-07-28" {
+		t.Fatalf("a stateful server negotiated %s", v)
+	}
+	echo := func(x string) {
+		t.Helper()
+		res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "echo", Arguments: map[string]any{"x": x}})
+		if err != nil || res.IsError || res.Content[0].(*sdk.TextContent).Text != x {
+			t.Fatalf("echo %s: %v %v", x, res, err)
+		}
+	}
+	echo("a")
+	restart()
+	echo("b")
+}
+
+// 2026-07-28 requests carry their version, method and name as headers;
+// earlier ones carry none of their own.
+func TestBridgeMCPHeaders(t *testing.T) {
+	meta := `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}`
+	for _, c := range []struct {
+		msg  string
+		want http.Header
+	}{
+		{`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_ticket",` + meta + `}}`,
+			http.Header{"Mcp-Protocol-Version": {"2026-07-28"}, "Mcp-Method": {"tools/call"}, "Mcp-Name": {"get_ticket"}}},
+		{`{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"skill://qt-qa/SKILL.md",` + meta + `}}`,
+			http.Header{"Mcp-Protocol-Version": {"2026-07-28"}, "Mcp-Method": {"resources/read"}, "Mcp-Name": {"skill://qt-qa/SKILL.md"}}},
+		{`{"jsonrpc":"2.0","id":1,"method":"prompts/get","params":{"name":" café",` + meta + `}}`,
+			http.Header{"Mcp-Protocol-Version": {"2026-07-28"}, "Mcp-Method": {"prompts/get"}, "Mcp-Name": {"=?base64?IGNhZsOp?="}}},
+		{`{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{` + meta + `}}`,
+			http.Header{"Mcp-Protocol-Version": {"2026-07-28"}, "Mcp-Method": {"server/discover"}}},
+		{`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_ticket"}}`, nil},
+		{`{"jsonrpc":"2.0","id":1,"result":{}}`, nil},
+	} {
+		if got := mcpHeaders([]byte(c.msg)); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %v, want %v", c.msg, got, c.want)
+		}
+	}
+	if got := headerValue("=?base64?eA==?="); got != "=?base64?PT9iYXNlNjQ/ZUE9PT89?=" {
+		t.Errorf("a value that looks encoded: %s", got)
 	}
 }
 

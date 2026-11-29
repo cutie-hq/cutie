@@ -1,20 +1,25 @@
 ---
 name: qt-commander
-description: Drive quick-ticket tickets through the team's board with worker agents - one worktree per ticket, a fresh agent per stage (implement, review, QA), plan gates surfaced to the human, explicit hand-offs, then push and open the merge request. Use for "/qt-commander T-4 T-7", "/qt-commander auto", "run these tickets", "work the queue", or orchestrating several agents on the board. Runs workers through a pluggable backend (Herdr today).
+description: Drive quick-ticket tickets through the team's board with worker agents - one worktree per ticket, a fresh agent per stage (implement, review, QA), plan gates surfaced to the human, explicit hand-offs, then push and open the merge request. Use for "qt-commander T-4 T-7", "qt-commander auto", "run these tickets", "work the queue", or orchestrating several agents on the board. Runs workers through a pluggable backend (Herdr today).
 ---
 
 # qt-commander
 
-`/qt-commander T-4 T-7 [with QA] [fully auto] [backend: <name>] [workers: <kind>] [impl: <model> <effort>]` takes hand-picked tickets from the
+`qt-commander T-4 T-7 [with QA] [fully auto] [backend: <name>] [workers: <kind>] [impl: <model> <effort>]` takes hand-picked tickets from the
 board to open merge requests, in **the repo this session runs in**.
-`/qt-commander auto [max N] [labels a:b,...]` keeps up to N tickets moving from
+`qt-commander auto [max N] [labels a:b,...]` keeps up to N tickets moving from
 the ready queue instead (*Auto mode*). You spawn, brief, watch and gate.
 **Workers do the work; you never do.** You judge plans against the code and run
 the terminal gate, so run this session on a strong model at high effort.
 
+The skills named here (quick-ticket, qt-review-loop, qt-qa, qt-pair, qt-setup)
+come from the quick-ticket MCP server, as this one does. A host may prefix them
+with the server's name, the same prefix as this skill's own name (Claude Code:
+`quick-ticket:qt-review-loop`).
+
 - **The board is the config.** The pipeline comes from `describe_workspace`; the
-  team's choices are the *Team rules* below. This installed copy is the team's:
-  edit it.
+  team's choices are the *Team rules* below, as the repo's
+  `.claude/quick-ticket.md` overrides them.
 - **All work goes through you, and you hold the leases.** You claim each ticket
   before anything is spawned for it, keep its lease alive, and make every status
   move. Workers never claim, advance or release: they do one stage and report.
@@ -28,14 +33,15 @@ the terminal gate, so run this session on a strong model at high effort.
   drive each kind of worker agent (*Worker agents*). Read both before the first
   dispatch.
 
-## Team rules (customise here)
+## Team rules (defaults)
 
-This is where a team tailors the skill: the install prompt drafts these rows from
-the board and the repo, and an upgrade merge keeps them.
+If `.claude/quick-ticket.md` exists at the repo root (of the main checkout), read
+it first: each row in its *Team rules* table overrides the row of the same name
+here. The qt-setup skill drafts it from the board and the repo.
 
 | Rule | Default |
 |---|---|
-| Stage skills (status name → skill) | `*review*` → `/qt-review-loop` · `*qa*` → `/qt-qa` |
+| Stage skills (status name → skill) | `*review*` → qt-review-loop · `*qa*` → qt-qa |
 | QA runs for | label `qa:required`, "with QA" on the command, or the label for UI-visible changes (e.g. `area:web`) |
 | Active column | the first active status with no stage skill (e.g. `in_progress`); `none` keeps tickets in the ready status while worked |
 | Complete on merge | off: close-out completes the ticket. On: close-out leaves it in the status of its last stage, unleased, for the team's post-merge CI job (`qt done --merged`) to complete |
@@ -153,6 +159,7 @@ Below, *the repo's instruction file* means the one your agents read
 
 - Load the quick-ticket skill before your first board action: it has the
   board's conventions for writing, planning and overlapping tickets.
+- Check the scripts before the first `watch.sh` (*Waiting*).
 - `get_plan(id)` for each picked id (it takes one). Order them by `depends_on`. A dependency outside
   the pick that isn't done: **report it**, don't skip silently. A container (open
   children): list its claimable children and ask.
@@ -225,10 +232,12 @@ ticket) and check its commits are on the branch. Then you decide:
 - **Stage failed** (review hit its cap with 🔴 open, QA found breakage it couldn't
   fix): send it back (*Leases*), **stop** the worker, tear down, and report.
 
-- Review brief: `/qt-review-loop T-n <START>`. Start the review worker
+- Review brief: "Use the qt-review-loop skill from the quick-ticket MCP server:
+  review T-n against base `<START>`." Start the review worker
   (`rev-<id>`, `rev-t12`) at the Review setting. It is fresh against the implementation (it never saw it being
   built) and runs the whole loop, reviews and fixes, in its own session.
-- QA brief: `/qt-qa T-n`, BASE = `START`, to a worker named `qa-<id>`
+- QA brief: "Use the qt-qa skill from the quick-ticket MCP server: QA T-n,
+  BASE `<START>`", to a worker named `qa-<id>`
   (`qa-t12`) at the QA setting. Provenance only; never your hunches
   about where bugs are. QA's own fixes are small and come with a test; your
   terminal gate checks them.
@@ -249,11 +258,11 @@ A worker starts with zero context. Every brief carries:
 - the worktree path, the branch and **`START`** (literal SHA);
 - "follow the repo's instruction file; run its checks; commit with its
   conventions";
-- the stage skill and the quick-ticket skill, in the form the adapter gives:
-  by name (`/qt-review-loop T-n <START>`; "use the quick-ticket skill") for a
-  worker that finds skills in the worktree; otherwise each one's absolute path
-  from your checkout, with "read it and follow it" (skills installed but
-  gitignored aren't in a worktree);
+- the stage skill and the quick-ticket skill by name, in words ("use the
+  quick-ticket skill from the quick-ticket MCP server"), as the adapter says;
+- when `.claude/quick-ticket.md` isn't committed, its absolute path in your
+  checkout ("read it: it overrides the skills' defaults"), since a worktree
+  lacks it;
 - "do not push, merge or open a merge request";
 - **minimal change**: "change only what this ticket needs. A defect you didn't
   cause: fix it only if trivial (🔧, its own commit, at most 3), otherwise report it
@@ -277,13 +286,20 @@ mechanism, not just its name.
 
 ## Waiting
 
-You wait on **one** background job of your harness at a time, `watch.sh` beside
-this file (never `&`):
+You wait on **one** background job of your harness at a time, `watch.sh`
+(never `&`), run from the local copy of this skill's scripts in
+`$QT_SCRIPTS` = `${XDG_DATA_HOME:-$HOME/.local/share}/quick-ticket/qt-commander`:
 
 ```bash
-bash <this dir>/watch.sh --ids <every ticket you hold> --since H [--exclude-actor me] \
+bash "$QT_SCRIPTS/watch.sh" --ids <every ticket you hold> --since H [--exclude-actor me] \
   [--backend <name> --worker <agent> <worktree> <START>...]
 ```
+
+**Check the scripts** once per session, before the first run: in
+`$QT_SCRIPTS`, run `sha256sum -c --quiet` (macOS: `shasum -a 256 -c --quiet`)
+on the text of `scripts.sha256` beside this file, fed on stdin. Any failure, or
+no `$QT_SCRIPTS`: the copy is missing or stale. Tell the human to run the
+qt-setup skill, which writes it, and stop.
 
 `--backend` is the one you chose (*Backends*); `watch.sh` itself knows no backend.
 
@@ -338,7 +354,7 @@ own comments and your workers', and keeps everyone else's. The team rule
   with no arguments. After every wake, `H` = the `next: --since N` it printed.
   Comments are only delivered after `H`, so re-arming never drops or repeats one.
 - **No `qt` CLI** (MCP only): `watch.sh` can't run. Fall back to the backend's
-  phase-done watcher per worker with `--max 840`, and on every wake
+  phase-done watcher in `$QT_SCRIPTS` per worker with `--max 840`, and on every wake
   `heartbeat` each lease and call
   `wait_for_changes(since, types: ["comment.added"], ids, exclude_actors: ["me"], wait_seconds: 1)`
   (drop `exclude_actors` if the rule is none), keeping its cursor.
@@ -391,8 +407,8 @@ Per ticket, after the last stage reports:
 
 ## Pairing
 
-`/qt-pair` (a skill beside this one) is an implement stage the human steers turn
-by turn in the live app, in an agent they talk to directly. Offer it:
+qt-pair is an implement stage the human steers turn by turn in the live app, in
+an agent they talk to directly. Offer it:
 
 - **at close-out**, for a change people will see, so the human can adjust it
   hands-on before merge;
@@ -405,11 +421,12 @@ When the human takes it up:
 2. **start** an agent named `pair-<id>` (`pair-t12`) at the Implement
    setting, in build (not plan) mode, in the ticket's worktree when one exists
    (after close-out, create one on the branch and run *Worktree setup* in it,
-   as in step 2 of *Per ticket*). **send** it `/qt-pair T-n`, focus it for the human,
-   and drop the ticket from `watch.sh` (re-arm without it).
+   as in step 2 of *Per ticket*). **send** it "Use the qt-pair skill from the
+   quick-ticket MCP server: pair on T-n", focus it for the human, and drop the
+   ticket from `watch.sh` (re-arm without it).
 3. The pairing ends with the ticket in a review stage (built, `Review BASE` in
    its outcome comment) or back in the ready status (decided). Either way,
-   `/qt-commander T-n` picks it up from there (*Intake*).
+   `qt-commander T-n` picks it up from there (*Intake*).
 
 ## Auto mode
 

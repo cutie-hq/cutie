@@ -21,10 +21,8 @@ import (
 	"github.com/brendanstennett/quick-ticket/internal/control"
 	"github.com/brendanstennett/quick-ticket/internal/engine"
 	"github.com/brendanstennett/quick-ticket/internal/model"
-	"github.com/brendanstennett/quick-ticket/internal/skills"
 	"github.com/brendanstennett/quick-ticket/internal/store"
 	"github.com/brendanstennett/quick-ticket/internal/watch"
-	embedded "github.com/brendanstennett/quick-ticket/skills"
 )
 
 const maxBodyBytes = 4 << 20
@@ -55,8 +53,8 @@ type Server struct {
 	MCP http.Handler
 	// UI, when set, serves the web admin for every non-API GET.
 	UI http.Handler
-	// Version is the build (short git commit, or "dev"): it stamps served
-	// agent skills (qt_skill_version) and is reported by /v1/snapshot.
+	// Version is the build (short git commit, or "dev"), reported by
+	// /v1/snapshot and as X-QT-Version.
 	Version string
 	// OIDC, when set, turns on sign-in through an OpenID Connect provider.
 	OIDC *OIDCConfig
@@ -1334,50 +1332,6 @@ func (s *Server) revokeSession(w http.ResponseWriter, r *http.Request) error {
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
-}
-
-func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) error {
-	list, err := skills.List(embedded.FS)
-	if err != nil {
-		return err
-	}
-	out := SkillsResp{Skills: make([]SkillFiles, 0, len(list))}
-	for _, sk := range list {
-		f, err := s.skillFiles(sk)
-		if err != nil {
-			return err
-		}
-		out.Skills = append(out.Skills, f)
-	}
-	writeJSON(w, 200, out)
-	return nil
-}
-
-func (s *Server) getSkill(w http.ResponseWriter, r *http.Request) error {
-	// Any lookup failure (unknown or malformed name, e.g. "a/b") is a 404:
-	// the embedded FS can't fail otherwise.
-	sk, err := skills.Get(embedded.FS, r.PathValue("name"))
-	if err != nil {
-		return model.NotFound("no skill named %q", r.PathValue("name")).WithHint("GET /v1/skills lists them")
-	}
-	f, err := s.skillFiles(sk)
-	if err != nil {
-		return err
-	}
-	writeJSON(w, 200, f)
-	return nil
-}
-
-func (s *Server) skillFiles(sk skills.Skill) (SkillFiles, error) {
-	files, err := skills.Render(embedded.FS, sk.Name, s.version())
-	if err != nil {
-		return SkillFiles{}, err
-	}
-	out := SkillFiles{Name: sk.Name, Description: sk.Description, Files: make(map[string]string, len(files))}
-	for p, b := range files {
-		out.Files[p] = string(b)
-	}
-	return out, nil
 }
 
 func (s *Server) version() string {

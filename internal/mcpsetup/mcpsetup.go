@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/brendanstennett/quick-ticket/internal/skills"
+	"github.com/brendanstennett/quick-ticket/internal/textdiff"
 )
 
 // serverName is the one name qt's MCP server goes by in every client config.
@@ -142,7 +142,7 @@ func (t *Target) Apply(out io.Writer, dryRun bool) error {
 	case t.old == nil:
 		verb, change = "added", indent(prettyEntry(t.want))
 	default:
-		verb, change = "replaced", skills.Unified("before", "after", prettyEntry(t.old), prettyEntry(t.want))
+		verb, change = "replaced", textdiff.Unified("before", "after", prettyEntry(t.old), prettyEntry(t.want))
 	}
 	if dryRun {
 		verb = "would have " + verb

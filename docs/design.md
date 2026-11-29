@@ -870,8 +870,8 @@ draft above. Where they conflict, this section wins.
   carries the full new list). Both read state first, so the stream starts
   from the cursor taken before that read. With a default project the watch
   is filtered to it unless `--ids`, `--project` or `--all-projects`.
-- **Skills install over MCP, and upgrades are merged by the agent.** Most
-  hosted users have only an MCP URL and a token, so the server serves the
+- **Skills install over MCP, and upgrades are merged by the agent.**
+  (Superseded by *Skills served over MCP (T-139)*.) Most hosted users have only an MCP URL and a token, so the server serves the
   embedded skills (`get_skills`, the `install-skills` prompt, `GET
   /v1/skills`), rendered by the same code as `qt skill install` and stamped
   with the server's version. Customisation stays in files: a repo-scoped
@@ -883,7 +883,7 @@ draft above. Where they conflict, this section wins.
   current, the same as `qt skill install --merged`. Files travel as raw text
   blocks, not JSON strings, so the agent copies them verbatim.
 - **get_skills is two steps: the procedure, then files per skill** (T-85).
-  One call returning every skill's files was ~82 KB, over Claude Code's MCP
+  (Superseded by *Skills served over MCP (T-139)*.) One call returning every skill's files was ~82 KB, over Claude Code's MCP
   result limit: the client spilled it to a file, and an agent scripting the
   extraction never read the `how` (and skipped the repo tailoring interview).
   A call naming no skills, or several, returns only the states, file paths and
@@ -900,7 +900,7 @@ draft above. Where they conflict, this section wins.
   Skills are never split to fit a delivery limit; T-86's SKILL.md line
   budget guards their size.
 - **install-skills asks which harness, then its skills directory** (T-88).
-  OpenCode discovers `.claude/skills` as a compatibility source, so an
+  (Superseded by *Skills served over MCP (T-139)*.) OpenCode discovers `.claude/skills` as a compatibility source, so an
   install shaped for Claude Code silently served OpenCode too: an agent
   running install-skills inside OpenCode read "current" from `.claude/skills`
   and stopped, never offering OpenCode's own directories. The fix speaks in
@@ -1358,7 +1358,8 @@ draft above. Where they conflict, this section wins.
   encoding/json: `omitempty` = optional (absent, never null); a pointer
   without it is nullable; `jsonschema:"..."` tags are descriptions and
   `enum:"..."` restricts values. MCP (`/mcp`) is not in the spec.
-- **Agent skills are files the user owns, not a plugin.** Skills encode team
+- **Agent skills are files the user owns, not a plugin.** (Superseded by
+  *Skills served over MCP (T-139)*.) Skills encode team
   conventions, so they will be edited. They live in `skills/<name>/`
   (SKILL.md + helpers), are embedded in `qt`, and `qt skill install` writes
   them to `.claude/skills/` (git root) or `~/.claude/skills/`. The installed
@@ -2540,6 +2541,89 @@ The secret is shown only on create and rotate. A create's idempotency
 record holds it for the replay window (24 h), in the same DB as
 `hook_secrets`. No CLI, MCP tool or web UI yet: the API comes first.
 
+### Skills served over MCP (T-139)
+
+The agent skills are served by `/mcp` (and so by `qt mcp`) over the MCP Skills
+extension (`io.modelcontextprotocol/skills`, SEP-2640, Beta v0.1.0). This
+supersedes the installer: `get_skills`, the `install-skills` prompt, `qt
+skill`, `GET /v1/skills`, the `qt_skill_*` stamps, the upgrade and merge flow
+(T-85, T-88 and the stamp entries above), and `internal/skills`.
+
+- **The trade-off, accepted.** Only hosts with MCP skills load them: Claude
+  Code 2.1.332+ interactive (terminal, JetBrains, the Desktop Code tab),
+  claude.ai and VS Code Copilot Agent Host. OpenCode, `claude -p`, the Agent
+  SDK, cloud sessions, Bedrock, Vertex, a custom base URL, Cursor, Codex and
+  Gemini get none until they ship support, and that includes OpenCode workers
+  under qt-commander. There is no tool-based fallback.
+- **Wire.** One skill per `skills/<name>/` with a `SKILL.md`, at
+  `skill://<name>/SKILL.md`. Every file in the directory is a resource
+  `skill://<name>/<path>`, served from the embedded bytes. Its manifest digest
+  is sha256 of exactly those bytes, so two builds of a commit serve identical
+  digests, and a host re-asks approval only when a file changed. `cacheScope`
+  is public, since the skills are the same for every workspace.
+  `TestSkillCatalog` holds the catalog to Claude Code's limits (100 skills,
+  100 KB per text file, 400 KB per skill). Capabilities are explicit: tools,
+  resources and the extension, with no prompts and no `listChanged`.
+- **Protocol 2026-07-28, so `/mcp` is stateless.** Claude Code loads skills
+  only from servers on 2026-07-28 or later, and go-sdk serves that revision
+  over streamable HTTP only with `Stateless: true`. Every request is
+  authenticated on its own, so the session-to-token binding is gone: a client
+  that switches tokens acts as the new one. `X-QT-Project` is read on every
+  request, which clients already send. Older clients still negotiate
+  ≤2025-11-25 through `initialize`, served per request.
+- **Built servers are cached.** A stateless handler builds a server per
+  request, and go-sdk's `AddTool` re-marshals each tool's schema to validate
+  `x-mcp-header`. That cost 2.26 ms per call (`BenchmarkMCPCall`). The handler
+  therefore caches servers keyed by everything one depends on: the actor, the
+  default project, the base URL and the rendered vocabulary. A cached server is
+  exactly the one the request would build, and a vocabulary change is a new
+  key. At most 256 entries, and never cached when the vocabulary read fails.
+  Result: 212 µs per call, against 209 µs before the change.
+- **`qt mcp` on 2026-07-28.** A current client opens with `server/discover`
+  and sends `_meta` on each request, with no `initialize`. The bridge copies
+  each such message's version, method and name into `Mcp-Protocol-Version`,
+  `Mcp-Method` and `Mcp-Name` (SEP-2243, base64 where needed). Without them the
+  server rejects the request, and the client silently falls back to
+  2025-11-25, which loses the skills. The session and reinit path stays for
+  older, stateful servers or daemons.
+- **go-sdk pin.** A pseudo-version of go-sdk `main` at `13d3c71`
+  (`v1.9.0-pre.1.0.20261127161310-13d3c71f7f58`), because no tag contains
+  `extensions/skills` (`48c1dd0`) yet. Move to the first release that does. It
+  requires Go 1.26 (go.mod, CI, Dockerfile).
+- **Names.** A host prefixes served skills with its name for the server
+  (Claude Code: `quick-ticket:qt-review-loop`), so the skill text names
+  siblings by bare name, "from the quick-ticket MCP server". Worker briefs
+  name a stage skill in words, not as a typed `/server:skill` command, which
+  fails as unknown until a freshly started session has listed the server's
+  skills.
+- **Team settings live in the repo, not the skills.** `.claude/quick-ticket.md`
+  at the root of the main checkout. Its *Team rules* table overrides
+  qt-commander's rows by name, and its *Labels* section adds to
+  quick-ticket's, winning where they differ. Editing it never changes a served
+  digest. The `qt-setup` skill, not an MCP prompt, is the one entry point,
+  because every MCP-skills host reaches a skill. It drafts the file with the
+  old install prompt's tailoring, and moves team edits out of old local
+  copies. When `.claude/quick-ticket.md` isn't committed, qt-commander passes
+  its path to workers.
+- **Scripts.** A served skill has no files on disk, but qt-commander runs
+  `watch.sh` and the backend watchers. `qt-setup` reads them over
+  `resources/read` and writes them, verbatim, to
+  `${XDG_DATA_HOME:-~/.local/share}/quick-ticket/qt-commander/`. It verifies
+  them against `skills/qt-commander/scripts.sha256`, which is served beside
+  them and kept exact by `TestScriptsManifest`. The copy is per user, not per
+  repo, because the scripts are machine tooling tied to the server's version:
+  one copy serves every repo and worktree, and nothing gets committed and goes
+  stale for a teammate. qt-commander checks the copy once per session
+  (`sha256sum -c` on the manifest) and sends the human to `qt-setup` when it is
+  missing or stale. The scripts are product code, not settings: a local edit
+  reads as stale and is overwritten. No `qt` command was added for this, so
+  the CLI has no installer left.
+- **Known gaps.** A 2026-07-28 `notifications/cancelled` relayed by `qt mcp`
+  reaches a stateless server with nothing to cancel, so the call runs to its
+  end (`wait_for_changes`: at most 60 s). An SSE `subscriptions/listen` would
+  be buffered by the bridge, but nothing invites one, since there is no
+  `listChanged`.
+
 ### `qt sync` removed (T-138)
 
 `qt sync` ran a local replica of a hosted board (`internal/replica`) so CLI
@@ -2637,9 +2721,7 @@ set once to `process_mode=oldest_first` through the API: they run one at a
 time in pipeline order, so tags follow merge order and `:latest` is always the
 newest merge. The stamped build version is
 `<tag>+<short sha>`; the hash is deliberately not part of the tag, because a
-hex segment cannot be ordered and the tag already names one commit. Skill sync
-orders four-part CalVer like semver (`internal/skills`); a year sorts above any
-semver major, so the move from `vX.Y.Z` reads as an upgrade. The tag's own
+hex segment cannot be ordered and the tag already names one commit. The tag's own
 pipeline runs no jobs, so tagging cannot loop. `make build` outside CI stamps
 `git describe --always --dirty` (e.g. `2026.11.18.2-3-gabc1234-dirty`).
 

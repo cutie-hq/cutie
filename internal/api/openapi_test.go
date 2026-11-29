@@ -127,9 +127,6 @@ func TestOpenAPIConformance(t *testing.T) {
 	noBody("", "DELETE", "/v1/session", "x", same...)
 	call("DELETE /v1/session", "", "/v1/session", "", 204, same...)
 	call("GET /v1/me", e.agent, "/v1/me", "", 200)
-	call("GET /v1/skills", e.read, "/v1/skills", "", 200)
-	call("GET /v1/skills/{name}", e.read, "/v1/skills/quick-ticket", "", 200)
-	call("GET /v1/skills/{name}", e.read, "/v1/skills/nope", "", 404)
 
 	// A fresh workspace: no tickets, no labels. Empty lists must be [],
 	// never null (the web UI maps over them).

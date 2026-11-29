@@ -13,7 +13,7 @@ ARG VERSION=dev
 RUN QT_VERSION=${VERSION} npm run build
 
 # Build: CGO is required by mattn/go-sqlite3; FTS5 is enabled via build tag.
-FROM golang:1.25.11-bookworm AS build
+FROM golang:1.26.11-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download

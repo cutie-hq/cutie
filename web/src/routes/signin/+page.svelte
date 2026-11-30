@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button } from '$lib/components/ui/button';
+	import SsoButton from '$lib/components/SsoButton.svelte';
 	import { authMethods, signIn } from '$lib/backend/http';
 	import { ApiError } from '$lib/types';
 	import type { AuthMethods } from '$lib/api/types';
@@ -103,8 +104,7 @@
 			<p class="mt-3 text-[13px] {reason === 'not_invited' ? '' : 'text-destructive'}" role="alert">{error}</p>
 		{/if}
 		{#if sso}
-			<!-- A server route, not an app page: a full navigation. -->
-			<Button href={ssoHref()} data-sveltekit-reload class="mt-5 w-full">Sign in with {methods?.oidc_name}</Button>
+			<SsoButton name={methods?.oidc_name ?? ''} href={ssoHref()} />
 			{#if !showToken}
 				<button type="button" class="mt-3 w-full text-center text-[12.5px] text-muted-ink hover:text-ink" onclick={() => (showToken = true)}>
 					Use an API token instead

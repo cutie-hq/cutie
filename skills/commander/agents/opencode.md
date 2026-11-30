@@ -5,8 +5,13 @@ delivers keys and prompts; this file says what to send.
 
 - **Kind:** `opencode`.
 - **Instruction file:** AGENTS.md.
-- **Stage skills:** none. OpenCode doesn't load skills from MCP servers yet, so
-  the worker works from the brief and the ticket alone.
+- **Stage skills:** OpenCode 2.4.2+ loads them from the quick-ticket MCP server
+  only with `experimental.mcp_skills` true, which a project-scope `qt mcp setup`
+  writes into the repo's `opencode.json(c)`. When the worktree's
+  `opencode.json(c)` (or the user's global config) has it on, brief a stage skill in words as for
+  Claude Code ("Use the review-loop skill from the quick-ticket MCP server:
+  review T-12 against base <START>"). Otherwise the worker works from the
+  brief and the ticket alone.
 
 ## start
 

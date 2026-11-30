@@ -13,3 +13,4 @@ internal/ui/dist/*
 .claude
 web/test-results/
 web/playwright-report/
+web/storybook-static/

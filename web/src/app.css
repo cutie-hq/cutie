@@ -1,6 +1,14 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 
+/*
+ * Storybook (dev-only) is not the app: its files stay out of the shipped CSS.
+ * So stories use only classes the app already uses (inline styles for
+ * story-only layout); any other class renders unstyled in Storybook.
+ */
+@source not './stories';
+@source not '../.storybook';
+
 @custom-variant dark (&:is(.dark *));
 
 /*

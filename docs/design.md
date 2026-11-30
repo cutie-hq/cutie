@@ -1339,6 +1339,21 @@ draft above. Where they conflict, this section wins.
   ~30 s, so every spec makes its own tickets and scopes its assertions to
   them. Why: a gate that stays fast keeps being run; depth lives in the Go
   tests, where it is cheap and exact.
+- **Storybook is dev-only, with the network mocked** (T-144). `web/src/stories`
+  renders the real route components (sign-in, `/device`, `/oauth/authorize`)
+  and shared components unchanged; each story sets its API responses with
+  msw (`parameters.msw.handlers`, the API's real error envelope, a
+  never-resolving response for loading and busy states) and `$app/state`
+  through the SvelteKit framework's mocks. Nothing reaches `internal/ui/dist`:
+  msw's worker lives in `web/.storybook/public`, not `web/static`, and
+  `app.css` keeps the story files out of Tailwind's sources (`@source not`),
+  so stories use only classes the app already uses. CI only
+  builds it, on merge requests touching `web/`; the test runner, Vitest and
+  a11y addons are deferred, so the smoke suite stays the one UI gate. msw is
+  held at 2.x, the line msw-storybook-addon documents. Under Storybook
+  (`STORYBOOK=true`) `svelte.config.js` strips TypeScript with esbuild: Svelte
+  5.39 with esrap 2.4 prints `let x!: T` as `let x!;`, and the Svelte CSF
+  addon's runtime uses that syntax.
 - **OpenAPI is generated, not written.** `internal/api/routes.go` is the one
   route table, a flat `[]route` literal: method, path, handler, scope, and
   the request/response types as zero values (`Body: claimReq{}`). The same

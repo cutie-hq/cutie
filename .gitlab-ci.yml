@@ -124,6 +124,28 @@ test-web:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
+# Storybook (T-144, dev-only): a build-only check so stories can't rot
+# silently when the components they render change. It runs on merge requests
+# that touch web/, never on the default branch or the schedule, and release
+# doesn't need it. Same image and npm cache as test-web (Node, no browser use).
+storybook:
+  stage: test
+  image: mcr.microsoft.com/playwright:v1.63.0-noble
+  variables:
+    npm_config_cache: $CI_PROJECT_DIR/.npm
+  cache:
+    key:
+      files: [web/package-lock.json]
+    paths: [.npm]
+  script:
+    - cd web && npm ci && npm run build-storybook
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - web/**/*
+
 # The real Claude Code and OpenCode against qt mcp setup (make test-clients,
 # TestRealClients in cmd/qt, T-126): in a sandboxed HOME, setup registers
 # the server, each client runs one prompt on a cheap model with only the

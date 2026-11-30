@@ -2678,7 +2678,9 @@ skill`, `GET /v1/skills`, the `qt_skill_*` stamps, the upgrade and merge flow
   claude.ai and VS Code Copilot Agent Host. OpenCode, `claude -p`, the Agent
   SDK, cloud sessions, Bedrock, Vertex, a custom base URL, Cursor, Codex and
   Gemini get none until they ship support, and that includes OpenCode workers
-  under commander. There is no tool-based fallback.
+  under commander. There is no tool-based fallback. (Since T-141, OpenCode
+  loads them when `experimental.mcp_skills` is on; see *OpenCode opts into
+  MCP skills (T-141)*.)
 - **Wire.** One skill per `skills/<name>/` with a `SKILL.md`, at
   `skill://<name>/SKILL.md`. Every file in the directory is a resource
   `skill://<name>/<path>`, served from the embedded bytes. Its manifest digest

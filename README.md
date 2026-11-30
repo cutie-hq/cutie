@@ -423,11 +423,12 @@ you can run as `/quick-ticket:commander T-4` or ask for in words.
 
 **Where they load.** Claude Code 2.1.332+ in an interactive terminal (incl.
 JetBrains) and in the Desktop app's Code tab, claude.ai, and VS Code Copilot
-Agent Host sessions. **Not** yet in OpenCode, `claude -p`, the Agent SDK,
-cloud sessions, Claude Code on Bedrock, Vertex or a custom base URL, Cursor,
-Codex or Gemini. Those clients get the tools but no skills until they support
-the extension. That includes OpenCode workers under `commander`, which run
-without a stage skill. Claude Code also needs feature flag fetching on: with
+Agent Host sessions, and OpenCode 2.4.2+ with `experimental.mcp_skills` on
+(a project-scope `qt mcp setup` sets it; after a user-scope one, set it
+yourself: see `qt mcp setup` above). **Not** yet in `claude -p`, the Agent
+SDK, cloud sessions, Claude Code on Bedrock, Vertex or a custom base URL,
+Cursor, Codex or Gemini. Those clients get the tools but no skills until they
+support the extension. Claude Code also needs feature flag fetching on: with
 `DO_NOT_TRACK` or `DISABLE_TELEMETRY` set (in the shell or a settings `env`),
 it shows the tools but no skills, and `/status` has a *Features* row naming
 the variable.

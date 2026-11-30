@@ -147,6 +147,23 @@ func (e *env) do(fn func(tx *engine.Tx) (any, error)) {
 	if _, err := e.h.Tenant.Do(context.Background(), root, "", fn); err != nil {
 		e.t.Fatal(err)
 	}
+	e.published()
+}
+
+// published waits for the hub to publish every committed event: the
+// tenant acks a write before publishing it, so Hub.Last() read straight
+// after a write could miss it.
+func (e *env) published() {
+	e.t.Helper()
+	seq := e.h.Tenant.CommittedSeq()
+	if seq == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := e.h.Hub.Wait(ctx, seq-1); err != nil {
+		e.t.Fatal(err)
+	}
 }
 
 func (e *env) project() {
@@ -187,6 +204,7 @@ func (e *env) hook(rc *receiver, f engine.HookFilter) string {
 	if err != nil {
 		e.t.Fatal(err)
 	}
+	e.published()
 	return id
 }
 
@@ -206,6 +224,7 @@ func (e *env) setEnabled(id string, on, rebaseline bool) {
 	}); err != nil {
 		e.t.Fatal(err)
 	}
+	e.published()
 }
 
 func waitFor(t *testing.T, what string, cond func() bool) {

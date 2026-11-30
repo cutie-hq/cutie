@@ -1350,10 +1350,7 @@ draft above. Where they conflict, this section wins.
   so stories use only classes the app already uses. CI only
   builds it, on merge requests touching `web/`; the test runner, Vitest and
   a11y addons are deferred, so the smoke suite stays the one UI gate. msw is
-  held at 2.x, the line msw-storybook-addon documents. Under Storybook
-  (`STORYBOOK=true`) `svelte.config.js` strips TypeScript with esbuild: Svelte
-  5.39 with esrap 2.4 prints `let x!: T` as `let x!;`, and the Svelte CSF
-  addon's runtime uses that syntax.
+  held at 2.x, the line msw-storybook-addon documents.
 - **OpenAPI is generated, not written.** `internal/api/routes.go` is the one
   route table, a flat `[]route` literal: method, path, handler, scope, and
   the request/response types as zero values (`Body: claimReq{}`). The same

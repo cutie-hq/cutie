@@ -3,8 +3,7 @@ import type { StorybookConfig } from '@storybook/sveltekit';
 /**
  * Storybook is a dev-only tool (T-144): nothing here reaches internal/ui/dist
  * or the qt binary. msw's service worker is served from ./public, never from
- * web/static, so it can't end up in the embedded UI. svelte.config.js strips
- * TypeScript with esbuild under Storybook (see the note there).
+ * web/static, so it can't end up in the embedded UI.
  */
 const config: StorybookConfig = {
 	framework: '@storybook/sveltekit',

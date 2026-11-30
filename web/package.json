@@ -37,7 +37,7 @@
 		"msw-storybook-addon": "3.0.3",
 		"openapi-typescript": "7.13.0",
 		"storybook": "10.6.9",
-		"svelte": "5.39.6",
+		"svelte": "5.45.10",
 		"svelte-check": "4.3.2",
 		"svelte-sonner": "1.2.1",
 		"tailwind-merge": "3.3.1",

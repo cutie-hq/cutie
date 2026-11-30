@@ -269,7 +269,9 @@ live process.
 - **Cadence:** at once, then each lease at half its own length, measured as
   the heartbeat response's `expires_at` minus now (the ticket read has no
   `renewed_at`). A client clock off by half the ttl or more could renew late.
-  A network error or 5xx is retried after 5 s.
+  A network error or 5xx is retried after 5 s, and so is a renewal
+  unanswered after 10 s (a connection the network silently dropped would
+  otherwise stall every renewal until the OS gives up on it).
 - **Failure:** a refused check or renewal (no lease, someone else's, ticket
   gone) prints one line, `T-1 lease lost: <why>`, and the resume cursor
   `(next: --since N)`, and exits **3**, with or without `--once`; any other

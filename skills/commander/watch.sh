@@ -20,7 +20,7 @@
 #   COMMENT <the qt watch event line>
 #   LEASE-LOST <id>: <why>     a renewal failed: the lease expired, someone
 #                              else holds it, or the ticket moved without you
-#   TIMEOUT                    --max passed quietly (leases were renewed)
+#   TIMEOUT                    --max passed quietly
 #   ERROR <what>               the board watch failed; fix, then re-arm
 #
 # usage: watch.sh --ids T-1,T-2 --since N [--exclude-actor me]

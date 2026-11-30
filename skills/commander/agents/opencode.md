@@ -1,4 +1,4 @@
-# qt-commander worker agent: OpenCode
+# commander worker agent: OpenCode
 
 How to drive an OpenCode worker. The backend gives it a place to run and
 delivers keys and prompts; this file says what to send.

@@ -269,7 +269,9 @@ live process.
 - **Cadence:** at once, then each lease at half its own length, measured as
   the heartbeat response's `expires_at` minus now (the ticket read has no
   `renewed_at`). A client clock off by half the ttl or more could renew late.
-  A network error or 5xx is retried after 5 s.
+  A network error or 5xx is retried after 5 s, and so is a renewal
+  unanswered after 10 s (a connection the network silently dropped would
+  otherwise stall every renewal until the OS gives up on it).
 - **Failure:** a refused check or renewal (no lease, someone else's, ticket
   gone) prints one line, `T-1 lease lost: <why>`, and the resume cursor
   `(next: --since N)`, and exits **3**, with or without `--once`; any other
@@ -669,10 +671,10 @@ draft above. Where they conflict, this section wins.
   changes in one frame, so the lease doesn't flicker). The response is the
   usual `WriteResult` plus `lease` (holder, status, expires_at). A plain
   advance still releases, so hand-offs to another agent are unchanged.
-- **Orchestration is a skill, and the board is its config.** `qt-commander`
+- **Orchestration is a skill, and the board is its config.** `commander`
   derives its pipeline from `describe_workspace`: the ready status is the
-  implementation queue, active statuses with a stage skill (`qt-qa`,
-  `qt-review-loop`) are stages, and the first active status without one
+  implementation queue, active statuses with a stage skill (`qa`,
+  `review-loop`) are stages, and the first active status without one
   (e.g. `in_progress`) is the *active column*, where a ticket sits while it is
   implemented (team rule; `none` keeps it in the ready status). QA, when
   routed, runs after review, so it probes the code that ships; a board with
@@ -697,7 +699,7 @@ draft above. Where they conflict, this section wins.
   failure stops the ticket. The install interview finds an existing one or
   offers to draft one (idempotent, quiet on success, safe to rerun).
 - **One commander for every worker agent; agents are adapters** (T-52 Phase
-  C). An OpenCode fork of qt-commander was run on real tickets, then diffed
+  C). An OpenCode fork of commander was run on real tickets, then diffed
   against the Claude Code copy: the watchers were identical, half the
   SKILL.md diff was drift (sections the fork never received), and every real
   difference was how a worker agent is launched (model, effort, plan mode),
@@ -710,7 +712,7 @@ draft above. Where they conflict, this section wins.
   real plan mode, verified, because a "plan first" brief is not a gate. The
   shipped skills carry nothing about this repo: they install into any
   repository with a board.
-- **`qt-pair` is an implement stage a human steers.** The pairing agent runs
+- **`pair` is an implement stage a human steers.** The pairing agent runs
   where the human talks to it, owns its dev stack, claims and moves the
   ticket itself, and hands it on either built (to review, its outcome
   comment naming `Review BASE`) or decided (back to the ready status, with a
@@ -894,7 +896,7 @@ draft above. Where they conflict, this section wins.
   embedded copy differs from the server's. A test keeps the planning call
   under 8 KB with no file blocks: that is the invariant. A skill's files
   result may exceed a client's inline limit (Claude Code saves results over
-  50,000 characters to a file; qt-commander's is ~52k) and that is expected:
+  50,000 characters to a file; commander's is ~52k) and that is expected:
   the agent has read the procedure by then, and the short `how` says to
   extract the blocks from the saved file with a script, not retype them.
   Skills are never split to fit a delivery limit; T-86's SKILL.md line
@@ -1686,7 +1688,7 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
   minted it) and `name` (a label: "laptop", "claude-code"; T-115's device
   tokens use it). A token minted
   without `principal` **acts as its owner**, so attribution and
-  qt-commander's `--exclude-actor me` (workers share the human's identity)
+  commander's `--exclude-actor me` (workers share the human's identity)
   are unchanged. Any scope mints for itself at most its own scope, and
   lists and revokes its own up to that scope; an admin also lists every token
   (`?all=true`), revokes any, and mints service tokens for another
@@ -2676,7 +2678,7 @@ skill`, `GET /v1/skills`, the `qt_skill_*` stamps, the upgrade and merge flow
   claude.ai and VS Code Copilot Agent Host. OpenCode, `claude -p`, the Agent
   SDK, cloud sessions, Bedrock, Vertex, a custom base URL, Cursor, Codex and
   Gemini get none until they ship support, and that includes OpenCode workers
-  under qt-commander. There is no tool-based fallback.
+  under commander. There is no tool-based fallback.
 - **Wire.** One skill per `skills/<name>/` with a `SKILL.md`, at
   `skill://<name>/SKILL.md`. Every file in the directory is a resource
   `skill://<name>/<path>`, served from the embedded bytes. Its manifest digest
@@ -2713,30 +2715,32 @@ skill`, `GET /v1/skills`, the `qt_skill_*` stamps, the upgrade and merge flow
   `extensions/skills` (`48c1dd0`) yet. Move to the first release that does. It
   requires Go 1.26 (go.mod, CI, Dockerfile).
 - **Names.** A host prefixes served skills with its name for the server
-  (Claude Code: `quick-ticket:qt-review-loop`), so the skill text names
+  (Claude Code: `quick-ticket:review-loop`), so the skill text names
   siblings by bare name, "from the quick-ticket MCP server". Worker briefs
   name a stage skill in words, not as a typed `/server:skill` command, which
   fails as unknown until a freshly started session has listed the server's
-  skills.
+  skills. The skills dropped their `qt-` prefix (`qt-qa` became `qa`): the
+  host's server prefix already says whose they are, so `quick-ticket:qt-qa`
+  said it twice.
 - **Team settings live in the repo, not the skills.** `.claude/quick-ticket.md`
   at the root of the main checkout. Its *Team rules* table overrides
-  qt-commander's rows by name, and its *Labels* section adds to
+  commander's rows by name, and its *Labels* section adds to
   quick-ticket's, winning where they differ. Editing it never changes a served
-  digest. The `qt-setup` skill, not an MCP prompt, is the one entry point,
+  digest. The `setup` skill, not an MCP prompt, is the one entry point,
   because every MCP-skills host reaches a skill. It drafts the file with the
   old install prompt's tailoring, and moves team edits out of old local
-  copies. When `.claude/quick-ticket.md` isn't committed, qt-commander passes
+  copies. When `.claude/quick-ticket.md` isn't committed, commander passes
   its path to workers.
-- **Scripts.** A served skill has no files on disk, but qt-commander runs
-  `watch.sh` and the backend watchers. `qt-setup` reads them over
+- **Scripts.** A served skill has no files on disk, but commander runs
+  `watch.sh` and the backend watchers. `setup` reads them over
   `resources/read` and writes them, verbatim, to
-  `${XDG_DATA_HOME:-~/.local/share}/quick-ticket/qt-commander/`. It verifies
-  them against `skills/qt-commander/scripts.sha256`, which is served beside
+  `${XDG_DATA_HOME:-~/.local/share}/quick-ticket/commander/`. It verifies
+  them against `skills/commander/scripts.sha256`, which is served beside
   them and kept exact by `TestScriptsManifest`. The copy is per user, not per
   repo, because the scripts are machine tooling tied to the server's version:
   one copy serves every repo and worktree, and nothing gets committed and goes
-  stale for a teammate. qt-commander checks the copy once per session
-  (`sha256sum -c` on the manifest) and sends the human to `qt-setup` when it is
+  stale for a teammate. Commander checks the copy once per session
+  (`sha256sum -c` on the manifest) and sends the human to `setup` when it is
   missing or stale. The scripts are product code, not settings: a local edit
   reads as stale and is overwritten. No `qt` command was added for this, so
   the CLI has no installer left.

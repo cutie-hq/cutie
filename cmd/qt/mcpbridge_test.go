@@ -195,7 +195,7 @@ func TestBridgeHosted(t *testing.T) {
 		}
 		n++
 	}
-	helper := "skill://qt-commander/backends/herdr.md"
+	helper := "skill://commander/backends/herdr.md"
 	if r, err := cs.ReadResource(context.Background(), &sdk.ReadResourceParams{URI: helper}); n == 0 || err != nil || !strings.Contains(r.Contents[0].Text, "Herdr") {
 		t.Fatalf("skills over the bridge: %d listed, read %s: %v", n, helper, err)
 	}
@@ -267,8 +267,8 @@ func TestBridgeMCPHeaders(t *testing.T) {
 	}{
 		{`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_ticket",` + meta + `}}`,
 			http.Header{"Mcp-Protocol-Version": {"2026-07-28"}, "Mcp-Method": {"tools/call"}, "Mcp-Name": {"get_ticket"}}},
-		{`{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"skill://qt-qa/SKILL.md",` + meta + `}}`,
-			http.Header{"Mcp-Protocol-Version": {"2026-07-28"}, "Mcp-Method": {"resources/read"}, "Mcp-Name": {"skill://qt-qa/SKILL.md"}}},
+		{`{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"skill://qa/SKILL.md",` + meta + `}}`,
+			http.Header{"Mcp-Protocol-Version": {"2026-07-28"}, "Mcp-Method": {"resources/read"}, "Mcp-Name": {"skill://qa/SKILL.md"}}},
 		{`{"jsonrpc":"2.0","id":1,"method":"prompts/get","params":{"name":" café",` + meta + `}}`,
 			http.Header{"Mcp-Protocol-Version": {"2026-07-28"}, "Mcp-Method": {"prompts/get"}, "Mcp-Name": {"=?base64?IGNhZsOp?="}}},
 		{`{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{` + meta + `}}`,

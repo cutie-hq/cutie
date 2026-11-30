@@ -103,28 +103,28 @@ func TestSkillReadsConcurrently(t *testing.T) {
 	wg.Wait()
 }
 
-// qt-commander's scripts.sha256 lists every script in the skill with its
-// digest, in sha256sum format: qt-setup checks the local copies it writes
-// against it, and qt-commander checks them before it runs one.
+// commander's scripts.sha256 lists every script in the skill with its
+// digest, in sha256sum format: setup checks the local copies it writes
+// against it, and commander checks them before it runs one.
 func TestScriptsManifest(t *testing.T) {
 	var want []string
-	_ = fs.WalkDir(embedded.FS, "qt-commander", func(p string, e fs.DirEntry, err error) error {
+	_ = fs.WalkDir(embedded.FS, "commander", func(p string, e fs.DirEntry, err error) error {
 		if err == nil && strings.HasSuffix(p, ".sh") {
 			b, _ := fs.ReadFile(embedded.FS, p)
-			want = append(want, fmt.Sprintf("%x  %s\n", sha256.Sum256(b), strings.TrimPrefix(p, "qt-commander/")))
+			want = append(want, fmt.Sprintf("%x  %s\n", sha256.Sum256(b), strings.TrimPrefix(p, "commander/")))
 		}
 		return err
 	})
 	slices.Sort(want)
-	got, err := fs.ReadFile(embedded.FS, "qt-commander/scripts.sha256")
+	got, err := fs.ReadFile(embedded.FS, "commander/scripts.sha256")
 	if err != nil || string(got) != strings.Join(want, "") {
-		t.Fatalf("skills/qt-commander/scripts.sha256 is stale; write it as:\n%s", strings.Join(want, ""))
+		t.Fatalf("skills/commander/scripts.sha256 is stale; write it as:\n%s", strings.Join(want, ""))
 	}
 }
 
 // Skills run on anyone's machine: no paths into one user's home. The only
-// home-relative paths allowed are the generic locations qt-setup and
-// qt-commander name.
+// home-relative paths allowed are the generic locations setup and
+// commander name.
 func TestSkillsHaveNoUserPaths(t *testing.T) {
 	allowed := strings.NewReplacer("${XDG_DATA_HOME:-$HOME/.local/share}", "", "~/.claude/skills/", "", "~/.config/opencode/skills/", "")
 	_ = fs.WalkDir(embedded.FS, ".", func(p string, e fs.DirEntry, err error) error {
@@ -156,7 +156,7 @@ func TestSkillLineBudget(t *testing.T) {
 		md, _ := fs.ReadFile(embedded.FS, p)
 		if n := len(strings.Split(strings.TrimSuffix(string(md), "\n"), "\n")); n > skillLineBudget {
 			t.Errorf("%s is %d lines, over the %d-line budget: move conditional sections into reference files beside it "+
-				"(for qt-commander: Auto mode, Outside comments, Pairing)", p, n, skillLineBudget)
+				"(for commander: Auto mode, Outside comments, Pairing)", p, n, skillLineBudget)
 		}
 	}
 }

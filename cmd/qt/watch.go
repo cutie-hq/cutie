@@ -270,7 +270,10 @@ func (h *holder) run(ctx context.Context, stop context.CancelFunc) {
 			return
 		case <-time.After(time.Until(due)):
 		}
-		if err := h.renew(ctx, id); err != nil {
+		rctx, cancel := context.WithTimeout(ctx, holdTimeout)
+		err := h.renew(rctx, id)
+		cancel()
+		if err != nil {
 			if ctx.Err() != nil {
 				return // the watch ended mid-renewal; nothing was lost
 			}
@@ -292,6 +295,11 @@ func (h *holder) run(ctx context.Context, stop context.CancelFunc) {
 
 // holdRetry is how soon a renewal that couldn't reach the server is retried.
 var holdRetry = 5 * time.Second
+
+// holdTimeout bounds one renewal. A request on a connection the network has
+// silently dropped otherwise waits until the OS gives up on it (about 15
+// minutes on Linux), and every lease waits behind it.
+var holdTimeout = 10 * time.Second
 
 // refused makes a server's refusal of id's renewal a lost lease; transport
 // errors and 5xx pass through.

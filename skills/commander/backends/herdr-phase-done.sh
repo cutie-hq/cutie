@@ -31,7 +31,7 @@
 #
 # Samples are cheap (one socket call and one pane read), so the interval is
 # short; --quiet is what guards against firing between turns.
-# --max defaults to 840 s, under half of qt-commander's 1800 s lease, so the
+# --max defaults to 840 s, under half of commander's 1800 s lease, so the
 # commander wakes in time to heartbeat even while a worker is still busy.
 # --shell-quiet must stay under --max, or IDLE-WITH-SHELL could never fire.
 set -u

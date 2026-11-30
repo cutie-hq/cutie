@@ -1609,7 +1609,8 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
 
 - **Config.** `qt serve --oidc-issuer`, `--oidc-client-id`, env
   `QT_OIDC_CLIENT_SECRET` (env only: argv is world-readable), optional
-  `--oidc-name` for the button. All three or none; none changes nothing (the
+  `--oidc-name` for the button (a recognised name gets the provider's
+  branded button, from its official assets, purely in the UI: T-127). All three or none; none changes nothing (the
   OIDC routes are 404 and `GET /v1/auth/methods` is `{}`). Nothing is
   provider-specific; GitLab is the first in use. **Discovery is lazy** (first
   sign-in, retried after a failure), so a provider that is down never stops

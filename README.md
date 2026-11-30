@@ -555,6 +555,11 @@ bin/qt serve --oidc-issuer https://gitlab.example.com --oidc-client-id <applicat
 # or QT_OIDC_ISSUER / QT_OIDC_CLIENT_ID / QT_OIDC_NAME
 ```
 
+- **The button** reads "Sign in with <oidc-name>". A name the sign-in page
+  recognises (case-insensitive: GitLab, Google, Microsoft or Entra ID, Okta,
+  Auth0, Keycloak, authentik) gets that provider's branded button, built from
+  its official brand assets (`web/src/lib/auth/brands/SOURCES.md`). Any
+  other name gets a generic one. This is cosmetic only: any OIDC issuer works.
 - **Register qt with the provider** as a confidential OAuth application with
   the scopes `openid`, `email` and `profile`, and the redirect URI
   `https://<qt host>/v1/auth/oidc/callback` (qt builds it from the request's

@@ -1,22 +1,15 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { board } from '$lib/store.svelte';
-	import { MockBackend } from '$lib/backend/mock';
 	import type { Category, Ticket } from '$lib/types';
 	import TicketCard from '$lib/components/TicketCard.svelte';
+	import { bootBoard } from '../board';
 
 	/*
-	 * The card reads the board store, so the stories boot it once on the
-	 * in-browser simulator and pick tickets by kind. The seed has no leases,
-	 * so the simulator runs until an agent claims one, then pauses so the
-	 * cards hold still. The status shows as the card's category colour.
+	 * The card reads the board store, so the stories boot it on the
+	 * in-browser simulator (../board.ts) and pick tickets by kind. The status
+	 * shows as the card's category colour.
 	 */
-	async function boot() {
-		if (board.backend) return;
-		await board.init(new MockBackend(300));
-		for (let i = 0; i < 50 && ![...board.tickets.values()].some((t) => t.lease); i++) await new Promise((r) => setTimeout(r, 100));
-		board.mock?.setPaused(true);
-	}
 
 	const category = (t: Ticket): Category | undefined => board.statusById.get(t.status_id)?.category;
 	const kinds: Record<string, (t: Ticket) => boolean> = {
@@ -34,7 +27,7 @@
 		parameters: { layout: 'padded' },
 		loaders: [
 			async ({ name }) => {
-				await boot();
+				await bootBoard();
 				const pick = kinds[name.toLowerCase()];
 				return { n: [...board.tickets.values()].find(pick)?.n };
 			}

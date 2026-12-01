@@ -79,7 +79,7 @@ First match wins:
 
 `qt config show` prints what it resolved and why. A project is never
 required: the repo's (or login's) project is the default for `qt new` and
-filters `qt claim`, `qt ls` and `qt watch`; `--project` overrides it and
+`qt batch` creates, and filters `qt claim`, `qt ls` and `qt watch`; `--project` overrides it and
 `--all-projects` widens it. A local board reads nothing from the global
 config, so it has no default project; `qt init --prefix CRM` picks its ticket
 prefix. On a branch named after a ticket

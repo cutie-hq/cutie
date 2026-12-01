@@ -22,7 +22,7 @@ func TestClaudeUser(t *testing.T) {
 	if err != nil {
 		t.Fatalf("setup: %v\n%s", err, out)
 	}
-	if got := PreviousURL([]*Target{tg}); got != "https://qt.example" {
+	if got := PreviousURL([]*Target{tg}); got != "https://cutie.example" {
 		t.Errorf("PreviousURL = %q", got)
 	}
 	want := "claude [" + dir + "] mcp remove --scope user cutie\n" +
@@ -61,7 +61,7 @@ func TestClaudeRestore(t *testing.T) {
 	os.Remove(log + ".adds")
 	t.Setenv("FAKE_FAIL_ADDS", "2")
 	_, _, err = setup(t, claudeClient{}, userSpot(dir))
-	want := `claude mcp add-json --scope user cutie '{"type":"http","url":"https://qt.example/mcp","headers":{"Authorization":"Bearer <your token>"}}'`
+	want := `claude mcp add-json --scope user cutie '{"type":"http","url":"https://cutie.example/mcp","headers":{"Authorization":"Bearer <your token>"}}'`
 	if err == nil || !strings.Contains(err.Error(), "putting the old entry back failed too") || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), pastedToken) {
 		t.Fatalf("restore fails too: %v", err)
 	}

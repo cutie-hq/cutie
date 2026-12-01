@@ -120,7 +120,7 @@ experimental.mcp_skills yourself to load the board's skills.`,
 	f.StringVar(&scope, "scope", "", "the entry to write: local (this repo, private), project (.mcp.json / opencode.json) or user (every repo); default local with a local board here, else user")
 	f.StringArrayVarP(&envs, "env", "e", nil, "in a repo's entry: an environment variable for qt mcp, KEY=VALUE (repeatable)")
 	f.BoolVar(&dryRun, "dry-run", false, "show the change without signing in or writing anything")
-	f.StringVar(&srvURL, "url", "", "server to sign in to when there is no login, e.g. https://qt.example.com")
+	f.StringVar(&srvURL, "url", "", "server to sign in to when there is no login, e.g. https://cutie.example.com")
 	f.BoolVar(&noBrowser, "no-browser", false, "print the sign-in link without opening a browser")
 	return cmd
 }

@@ -104,9 +104,9 @@ func ciCmd() *cobra.Command {
 		claims                                      []string
 	}
 	add := &cobra.Command{Use: "add", Short: "Trust a CI provider's job tokens (admin): matching jobs act as --principal with no stored secret",
-		Example: `  qt ci policy add --issuer https://gitlab.com --audience https://qt.example.com \
+		Example: `  qt ci policy add --issuer https://gitlab.com --audience https://cutie.example.com \
     --subject 'project_path:group/repo:ref_type:branch:ref:main' --principal gitlab-ci
-  qt ci policy add --issuer https://token.actions.githubusercontent.com --audience https://qt.example.com \
+  qt ci policy add --issuer https://token.actions.githubusercontent.com --audience https://cutie.example.com \
     --subject 'repo:owner/repo:ref:refs/heads/main' --principal github-ci`,
 		Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
 			claims := map[string]string{}

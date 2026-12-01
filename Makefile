@@ -45,7 +45,7 @@ release: web
 
 # docker builds the deployable image (UI embedded), tagged with the git version.
 docker:
-	docker build --build-arg VERSION=$(VERSION) -t quick-ticket:$(VERSION) -t quick-ticket:latest .
+	docker build --build-arg VERSION=$(VERSION) -t cutie:$(VERSION) -t cutie:latest .
 
 # dev runs qt serve + simulated agents + the Vite dev server (see scripts/dev.sh).
 dev: build

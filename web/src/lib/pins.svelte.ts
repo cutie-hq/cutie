@@ -4,7 +4,7 @@ import { board } from '$lib/store.svelte';
 // graph view options. They are view state, not workspace data, so the server
 // never sees them. Keyed by workspace, since labels belong to one; stored by
 // name, since the UI's label ids are interned per page load.
-const KEY = 'qt.pinnedLabels';
+const KEY = 'cutie.pinnedLabels';
 type Stored = Record<string, string[]>;
 
 /** The stored pins; anything malformed falls back to none. */

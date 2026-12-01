@@ -66,7 +66,7 @@ func TestMCPSetupDryRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{"Would sign in to https://qt.example\n", "): would have replaced cutie", "OpenCode (user, " + filepath.Join(home, ".config", "opencode", "opencode.json") + "): would have added cutie"} {
+	for _, s := range []string{"Would sign in to https://cutie.example\n", "): would have replaced cutie", "OpenCode (user, " + filepath.Join(home, ".config", "opencode", "opencode.json") + "): would have added cutie"} {
 		if !strings.Contains(out, s) {
 			t.Errorf("output lacks %q:\n%s", s, out)
 		}

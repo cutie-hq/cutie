@@ -65,7 +65,7 @@ export default async function globalSetup() {
 	run('make', ['--no-print-directory', 'web-build']);
 	run('make', ['--no-print-directory', 'build']);
 
-	const data = mkdtempSync(join(tmpdir(), 'qt-e2e-'));
+	const data = mkdtempSync(join(tmpdir(), 'cutie-e2e-'));
 	run(qt, ['admin', '--data', data, 'workspace', 'add', 'smoke']);
 	const admin = JSON.parse(run(qt, ['admin', '--data', data, 'token', 'add', 'smoke', 'e2e-admin', '--scope', 'admin', '--json'])).token as string;
 	// A second workspace, left without projects, for first-run onboarding.

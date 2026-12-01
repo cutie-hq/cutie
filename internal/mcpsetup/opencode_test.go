@@ -14,7 +14,7 @@ func TestOpenCodeUser(t *testing.T) {
 	home, dir, log := setupEnv(t)
 	cfgDir := filepath.Join(home, ".config", "opencode")
 	cfg := filepath.Join(cfgDir, "opencode.json")
-	writeFile(t, cfg, `{"mcp":{"servers":{"other":{"type":"remote","url":"https://o"},"cutie":{"type":"remote","url":"https://qt.example/mcp"}}}}`)
+	writeFile(t, cfg, `{"mcp":{"servers":{"other":{"type":"remote","url":"https://o"},"cutie":{"type":"remote","url":"https://cutie.example/mcp"}}}}`)
 	writeFile(t, filepath.Join(cfgDir, "opencode.jsonc"), `{
   // the comment says "cutie": not a key
   "mcp": {"servers": {"cutie": {"type": "local", "command": ["old"],},},}, /* trailing */
@@ -37,7 +37,7 @@ func TestOpenCodeUser(t *testing.T) {
 	if strings.Contains(out, "mcp_skills") {
 		t.Errorf("user-scope setup mentions the skills flag:\n%s", out)
 	}
-	if b, _ := os.ReadFile(cfg); string(b) != `{"mcp":{"servers":{"other":{"type":"remote","url":"https://o"},"cutie":{"type":"remote","url":"https://qt.example/mcp"}}}}` {
+	if b, _ := os.ReadFile(cfg); string(b) != `{"mcp":{"servers":{"other":{"type":"remote","url":"https://o"},"cutie":{"type":"remote","url":"https://cutie.example/mcp"}}}}` {
 		t.Errorf("config after setup:\n%s", b)
 	}
 

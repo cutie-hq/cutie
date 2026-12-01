@@ -9,12 +9,12 @@ import (
 	"github.com/cutie-hq/cutie/internal/tenant"
 )
 
-// newLocalEnv is a local daemon's server: one qt.db, no control database,
+// newLocalEnv is a local daemon's server: one cutie.db, no control database,
 // served through LocalHandler. Tokens in e.do are ignored there.
 func newLocalEnv(t *testing.T) *env {
 	t.Helper()
 	dir := t.TempDir()
-	db := filepath.Join(dir, "qt.db")
+	db := filepath.Join(dir, "cutie.db")
 	reg, err := tenant.NewRegistry(dir, tenant.Options{Path: func(id string) string {
 		if id == "local" {
 			return db

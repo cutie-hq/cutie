@@ -219,7 +219,7 @@ func TestMCPDefaultProject(t *testing.T) {
 // actor is X-Cutie-As, and the session stays bound to that name.
 func TestMCPLocalSocket(t *testing.T) {
 	dir := t.TempDir()
-	db := filepath.Join(dir, "qt.db")
+	db := filepath.Join(dir, "cutie.db")
 	reg, err := tenant.NewRegistry(dir, tenant.Options{Path: func(id string) string {
 		if id == "local" {
 			return db

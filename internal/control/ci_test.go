@@ -22,7 +22,7 @@ func TestCheckSubject(t *testing.T) {
 		{"repo:owner/repo:ref:refs/heads/*", nil, true},
 		// A wildcard (or missing) namespace trusts strangers.
 		{"project_path:*:ref_type:branch:ref:main", nil, false},
-		{"project_path:*quick-ticket*", nil, false},
+		{"project_path:*cutie*", nil, false},
 		{"project_path:mygroup*:ref_type:branch:ref:main", nil, false},
 		{"project_path:mygroup*/app:ref_type:branch:ref:main", nil, false},
 		{"project_path:/app:ref_type:branch:ref:main", nil, false},

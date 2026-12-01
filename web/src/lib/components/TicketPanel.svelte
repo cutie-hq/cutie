@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	const KEY = 'qt.panelWidth';
+	const KEY = 'cutie.panelWidth';
 	/** Default width, as a fraction of the viewport (clamped to 420px–80vw in CSS). */
 	const DEFAULT = 0.45;
 

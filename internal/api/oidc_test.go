@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	testClientID     = "qt-test"
+	testClientID     = "cutie-test"
 	testClientSecret = "s3cret"
 )
 

@@ -962,10 +962,10 @@ draft above. Where they conflict, this section wins.
   selection (`board.open` plus `board.view`). Opened in the app, the full
   view is a SvelteKit shallow route (`pushState`): the board or list stays
   mounted behind it and Back closes it. Loaded fresh, `/tickets/[id]` is a
-  real route that draws the last board/list view (`qt.lastView` in
+  real route that draws the last board/list view (`cutie.lastView` in
   `localStorage`) behind it, and closing goes to that view. The side panel
   has no URL; its width is a viewport fraction in `localStorage`
-  (`qt.panelWidth`).
+  (`cutie.panelWidth`).
 - **Title and description edits save only on Save** (T-59). Blur neither
   saves nor discards; Esc cancels, ⌘/Ctrl+Enter saves (Enter too for the
   title). The draft lives in memory per ticket and field for the browser
@@ -980,7 +980,7 @@ draft above. Where they conflict, this section wins.
 - **Drafts survive a reload** (T-67). Title and description edits, the
   comment being written (per ticket) and the Create ticket form are kept in
   `localStorage` (`web/src/lib/stash.ts`), one key per draft:
-  `qt.draft:<workspace>:<principal>:<form>`, with forms `new-ticket`,
+  `cutie.draft:<workspace>:<principal>:<form>`, with forms `new-ticket`,
   `comment:<id>` and `edit:<id>:title|body`. They're keyed by ticket id,
   because the UI's ticket numbers are interned per page load. Writes are
   debounced 300 ms and flushed on `pagehide`. An edit draft stores its
@@ -1051,7 +1051,7 @@ draft above. Where they conflict, this section wins.
   (T-65). The label list is just the distinct label names, with no label
   entity to carry a flag, and a pin is view state like the graph options, so
   the server never sees it. That means no API, MCP or schema change.
-  - **Storage:** `localStorage['qt.pinnedLabels']` holds
+  - **Storage:** `localStorage['cutie.pinnedLabels']` holds
     `{workspace: [names]}`, in pin order. It is keyed by workspace because
     labels belong to one, and by name because the UI's label ids are
     interned per page load. Tabs sync through the `storage` event.

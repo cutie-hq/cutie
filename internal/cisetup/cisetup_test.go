@@ -15,7 +15,7 @@ import (
 	"github.com/cutie-hq/cutie/templates"
 )
 
-const aud = "https://qt.example.com"
+const aud = "https://cutie.example.com"
 
 func plan(t *testing.T, name string, r Repo, root string, o Options) *Setup {
 	t.Helper()
@@ -59,13 +59,13 @@ func TestPolicies(t *testing.T) {
 	}{
 		{"gitlab", Repo{Host: "gitlab.com", Path: "grp/app", Branch: "main"},
 			"https://gitlab.com", "project_path:grp/app:ref_type:branch:ref:main", "gitlab-ci", map[string]string{"ref_protected": "true"},
-			"glab variable set CUTIE_SERVER_URL https://qt.example.com --repo grp/app"},
+			"glab variable set CUTIE_SERVER_URL https://cutie.example.com --repo grp/app"},
 		{"gitlab", Repo{Host: "git.example.com", Path: "team/sub/app", Branch: "trunk"},
 			"https://git.example.com", "project_path:team/sub/app:ref_type:branch:ref:trunk", "gitlab-ci", map[string]string{"ref_protected": "true"},
-			"glab variable set CUTIE_SERVER_URL https://qt.example.com --repo https://git.example.com/team/sub/app"},
+			"glab variable set CUTIE_SERVER_URL https://cutie.example.com --repo https://git.example.com/team/sub/app"},
 		{"github", Repo{Host: "github.com", Path: "owner/repo", Branch: "main"},
 			"https://token.actions.githubusercontent.com", "repo:owner/repo:ref:refs/heads/main", "github-ci", nil,
-			"gh variable set CUTIE_SERVER_URL --body https://qt.example.com --repo owner/repo"},
+			"gh variable set CUTIE_SERVER_URL --body https://cutie.example.com --repo owner/repo"},
 	} {
 		s := plan(t, c.name, c.r, t.TempDir(), Options{})
 		p := s.Policy
@@ -153,7 +153,7 @@ func TestRender(t *testing.T) {
 // Values that land in a printed command are shell-quoted.
 func TestCommandsQuoted(t *testing.T) {
 	s := plan(t, "gitlab", Repo{Host: "gitlab.com", Path: "grp/app", Branch: "it's"}, t.TempDir(), Options{Principal: "ci"})
-	want := `qt ci policy add --issuer https://gitlab.com --audience https://qt.example.com --subject 'project_path:grp/app:ref_type:branch:ref:it'\''s' --claim ref_protected=true --scope write --principal ci`
+	want := `qt ci policy add --issuer https://gitlab.com --audience https://cutie.example.com --subject 'project_path:grp/app:ref_type:branch:ref:it'\''s' --claim ref_protected=true --scope write --principal ci`
 	if got := s.PolicyCommand(); got != want {
 		t.Fatalf("policy command:\n got %s\nwant %s", got, want)
 	}
@@ -284,7 +284,7 @@ func TestGitLabFiles(t *testing.T) {
 	}
 	for _, existing := range []string{
 		"include:\n  - local: templates/qt.yml\n",
-		"include:\n  - component: $CI_SERVER_FQDN/grp/quick-ticket/qt@1.0\n",
+		"include:\n  - component: $CI_SERVER_FQDN/grp/cutie/qt@1.0\n",
 	} {
 		root = t.TempDir()
 		os.WriteFile(filepath.Join(root, ".gitlab-ci.yml"), []byte(existing), 0o644)

@@ -175,9 +175,9 @@ export class Keyed<V> {
 }
 
 
-const LAST_VIEW = 'qt.lastView';
+const LAST_VIEW = 'cutie.lastView';
 /** The project the views show (its id), remembered in this browser; absent = all. */
-const CURRENT_PROJECT = 'qt.project';
+const CURRENT_PROJECT = 'cutie.project';
 function storedProject(): number | null {
 	try {
 		const v = Number(localStorage.getItem(CURRENT_PROJECT));

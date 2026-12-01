@@ -11,19 +11,19 @@ write_files:
           flush_interval -1
         }
       }
-  - path: /etc/systemd/system/quick-ticket.service
+  - path: /etc/systemd/system/cutie.service
     content: |
       [Unit]
-      Description=quick-ticket server
+      Description=cutie server
       After=docker.service data.mount
       Requires=docker.service data.mount
       [Service]
       Restart=always
-      ExecStartPre=-/usr/bin/docker rm -f quick-ticket
-      ExecStart=/usr/bin/docker run --name quick-ticket --network host \
+      ExecStartPre=-/usr/bin/docker rm -f cutie
+      ExecStart=/usr/bin/docker run --name cutie --network host \
         -v /data:/data -e CUTIE_SYNC=${sync_mode} -e CUTIE_ADDR=127.0.0.1:8080 -e CUTIE_INTERNAL_ADDR=127.0.0.1:9090 \
         -e CUTIE_BACKUP_DIR=/data/backups ${image} serve
-      ExecStop=/usr/bin/docker stop -t 15 quick-ticket
+      ExecStop=/usr/bin/docker stop -t 15 cutie
       [Install]
       WantedBy=multi-user.target
   - path: /etc/systemd/system/caddy.service
@@ -40,14 +40,14 @@ write_files:
       ExecStop=/usr/bin/docker stop caddy
       [Install]
       WantedBy=multi-user.target
-  - path: /etc/systemd/system/qt-backup-ship.service
+  - path: /etc/systemd/system/cutie-backup-ship.service
     content: |
       [Unit]
-      Description=Ship quick-ticket snapshots to S3
+      Description=Ship cutie snapshots to S3
       [Service]
       Type=oneshot
       ExecStart=/usr/bin/aws s3 sync /data/backups s3://${backup_bucket}/snapshots --region ${region} --only-show-errors
-  - path: /etc/systemd/system/qt-backup-ship.timer
+  - path: /etc/systemd/system/cutie-backup-ship.timer
     content: |
       [Unit]
       Description=Ship snapshots every 5 minutes
@@ -70,4 +70,4 @@ runcmd:
     mount /data
     chown 1000:1000 /data
   - systemctl daemon-reload
-  - systemctl enable --now quick-ticket caddy qt-backup-ship.timer
+  - systemctl enable --now cutie caddy cutie-backup-ship.timer

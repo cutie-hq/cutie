@@ -139,10 +139,10 @@ func TestEvictionWakesLongPoll(t *testing.T) {
 }
 
 // Options.Path serves exactly the files it names: a local daemon's one
-// qt.db, with no tenants/ directory, and not_found for any other id.
+// cutie.db, with no tenants/ directory, and not_found for any other id.
 func TestRegistryPath(t *testing.T) {
 	dir := t.TempDir()
-	db := filepath.Join(dir, "qt.db")
+	db := filepath.Join(dir, "cutie.db")
 	r, err := NewRegistry(dir, Options{Path: func(id string) string {
 		if id == "local" {
 			return db
@@ -159,7 +159,7 @@ func TestRegistryPath(t *testing.T) {
 	}
 	addProject(t, h)
 	if _, err := os.Stat(db); err != nil {
-		t.Fatalf("qt.db: %v", err)
+		t.Fatalf("cutie.db: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "tenants")); !os.IsNotExist(err) {
 		t.Fatalf("tenants/ should not exist: %v", err)

@@ -31,7 +31,7 @@ const PastedToken = "cutie_pastedpastedpasted1234"
 
 // PastedEntry is a cutie entry from before qt mcp setup: the
 // server's URL with a pasted token.
-const PastedEntry = `{"type":"http","url":"https://qt.example/mcp","headers":{"Authorization":"Bearer ` + PastedToken + `"}}`
+const PastedEntry = `{"type":"http","url":"https://cutie.example/mcp","headers":{"Authorization":"Bearer ` + PastedToken + `"}}`
 
 // Sandbox sandboxes HOME and every client config dir and puts the fake
 // clients first on PATH. log is the file they log their calls to.

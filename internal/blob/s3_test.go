@@ -52,7 +52,7 @@ func newTestBucket(t *testing.T, cfg aws.Config) string {
 	c := s3.NewFromConfig(cfg, func(o *s3.Options) { o.UsePathStyle = true })
 	b := make([]byte, 6)
 	rand.Read(b)
-	bucket := "qt-test-" + hex.EncodeToString(b)
+	bucket := "cutie-test-" + hex.EncodeToString(b)
 	ctx := context.Background()
 	deadline := time.Now().Add(15 * time.Second)
 	for {

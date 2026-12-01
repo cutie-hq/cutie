@@ -25,8 +25,8 @@ an S3-compatible server (CI runs it against a SeaweedFS sidecar). To run it
 locally, with no config (SeaweedFS's S3 API is open then, so any key works):
 
 ```sh
-podman run -d --rm --name qt-seaweed -p 127.0.0.1:8333:8333 chrislusf/seaweedfs:4.52 mini -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0 -master.telemetry=false
-export CUTIE_TEST_S3_ENDPOINT=http://127.0.0.1:8333 CUTIE_TEST_S3_KEY=qt-test CUTIE_TEST_S3_SECRET=qt-test
+podman run -d --rm --name cutie-seaweed -p 127.0.0.1:8333:8333 chrislusf/seaweedfs:4.52 mini -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0 -master.telemetry=false
+export CUTIE_TEST_S3_ENDPOINT=http://127.0.0.1:8333 CUTIE_TEST_S3_KEY=cutie-test CUTIE_TEST_S3_SECRET=cutie-test
 make test   # CUTIE_TEST_S3_REQUIRE=1 makes an unreachable endpoint fail instead of skip
 ```
 
@@ -97,9 +97,9 @@ the repo (same origin) shares it:
 
 ```sh
 qt auth login            # prompts for the URL, then signs in through the browser: approve the code it shows
-qt auth login --url https://qt.example.com --project AUTH --no-browser   # print the link instead of opening it
-qt auth login --url https://qt.example.com --token-stdin --project AUTH < token-file   # a token instead (CI, servers without OIDC)
-qt auth login --url https://qt.example.com --project ''   # signing in again keeps the default project; '' clears it
+qt auth login --url https://cutie.example.com --project AUTH --no-browser   # print the link instead of opening it
+qt auth login --url https://cutie.example.com --token-stdin --project AUTH < token-file   # a token instead (CI, servers without OIDC)
+qt auth login --url https://cutie.example.com --project ''   # signing in again keeps the default project; '' clears it
 qt auth status           # URL, principal, workspace, scope, project, token masked (cutie_abcd…wxyz)
 qt config set project AUTH   # this repo's default project
 qt auth logout           # forgets the login (doesn't revoke the token)
@@ -252,7 +252,7 @@ repo's project.
 
 Clients that take only a URL, such as claude.ai custom connectors, connect
 through the MCP authorization flow, with qt as the authorization server. Add
-`https://qt.example.com/mcp` as the connector's URL and leave the OAuth client
+`https://cutie.example.com/mcp` as the connector's URL and leave the OAuth client
 fields empty, then click Connect. The browser opens qt's approve page (signed
 out, it goes through sign-in first: the identity provider, or a token on a
 server without OIDC). It shows the app's name and where approving sends the
@@ -665,10 +665,10 @@ The manual steps it automates, for reference:
 
 ```sh
 # GitLab: trust main of group/repo. The audience is your qt server's URL.
-qt ci policy add --issuer https://gitlab.com --audience https://qt.example.com \
+qt ci policy add --issuer https://gitlab.com --audience https://cutie.example.com \
   --subject 'project_path:group/repo:ref_type:branch:ref:main' --principal gitlab-ci
 # GitHub Actions
-qt ci policy add --issuer https://token.actions.githubusercontent.com --audience https://qt.example.com \
+qt ci policy add --issuer https://token.actions.githubusercontent.com --audience https://cutie.example.com \
   --subject 'repo:owner/repo:ref:refs/heads/main' --principal github-ci
 qt ci policy ls
 qt ci policy rm cp_...          # also revokes the tokens exchanged under it
@@ -715,7 +715,7 @@ pipelines run from the UI there:
 include:
   - component: $CI_SERVER_FQDN/<group>/quick-ticket/qt@<ref>
     inputs:
-      url: https://qt.example.com       # also the job token's audience
+      url: https://cutie.example.com       # also the job token's audience
       # command: qt advance --merged="$CI_COMMIT_BEFORE_SHA..$CI_COMMIT_SHA" --to merging
 ```
 
@@ -737,7 +737,7 @@ jobs:
         with: { fetch-depth: 0 }
       - uses: <owner>/quick-ticket/actions/setup-qt@<ref>
         with:
-          url: https://qt.example.com
+          url: https://cutie.example.com
       - run: qt done --merged="$BEFORE..$GITHUB_SHA"
         env:
           BEFORE: ${{ github.event.before }}
@@ -771,7 +771,7 @@ make eval-search                           # EVALFLAGS=-update records a new bas
 
 ### Docker
 
-`make docker` builds `quick-ticket:<git version>`: a distroless, non-root
+`make docker` builds `cutie:<git version>`: a distroless, non-root
 image with the web UI embedded. The build stamps the short git commit
 (`VERSION`, from `git describe --always --dirty`; pass `--build-arg
 VERSION=...` when building without make, since `.git` is not in the build
@@ -831,8 +831,8 @@ than immediately.
 Without Compose:
 
 ```sh
-docker run -d --name quick-ticket -p 127.0.0.1:8080:8080 \
-  -v "$PWD/data:/data" quick-ticket:latest
+docker run -d --name cutie -p 127.0.0.1:8080:8080 \
+  -v "$PWD/data:/data" cutie:latest
 ```
 
 ### Kubernetes

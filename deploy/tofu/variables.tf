@@ -1,6 +1,6 @@
 variable "name" {
   type    = string
-  default = "quick-ticket"
+  default = "cutie"
 }
 
 variable "region" {
@@ -30,7 +30,7 @@ variable "instance_type" {
 }
 
 variable "image" {
-  description = "Container image for quick-ticket (built from the repo Dockerfile)."
+  description = "Container image for cutie (built from the repo Dockerfile)."
   type        = string
 }
 

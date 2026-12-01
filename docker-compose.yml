@@ -1,4 +1,4 @@
-# Single-node quick-ticket. Configure with environment variables or a .env
+# Single-node cutie. Configure with environment variables or a .env
 # file next to this one:
 #
 #   CUTIE_DATA_DIR  host directory for the SQLite files (required; must exist
@@ -20,7 +20,7 @@ services:
       context: .
       args:
         VERSION: ${CUTIE_VERSION:-dev}
-    image: quick-ticket:${CUTIE_VERSION:-dev}
+    image: cutie:${CUTIE_VERSION:-dev}
     restart: unless-stopped
     user: "${CUTIE_UID:-1000}:${CUTIE_GID:-1000}"
     environment:

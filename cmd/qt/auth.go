@@ -347,7 +347,7 @@ unless --project is given; --project '' clears it.`,
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&srvURL, "url", "", "server URL, e.g. https://qt.example.com")
+	f.StringVar(&srvURL, "url", "", "server URL, e.g. https://cutie.example.com")
 	f.StringVar(&token, "token", "", "API token (prefer --token-stdin: flags show up in ps and shell history)")
 	f.BoolVar(&tokenStdin, "token-stdin", false, "read the token from stdin")
 	f.StringVar(&project, "project", "", "default project prefix for repos with no mapping (kept on signing in again to the same URL; '' clears it)")

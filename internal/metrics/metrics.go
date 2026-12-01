@@ -30,20 +30,20 @@ func New(openWorkspaces func() int) *Metrics {
 	m := &Metrics{
 		reg: reg,
 		requests: prometheus.NewHistogramVec(prometheus.HistogramOpts{
-			Name: "qt_http_request_duration_seconds", Help: "HTTP request latency by route.", Buckets: latencyBuckets,
+			Name: "cutie_http_request_duration_seconds", Help: "HTTP request latency by route.", Buckets: latencyBuckets,
 		}, []string{"route", "code"}),
 		commit: prometheus.NewHistogram(prometheus.HistogramOpts{
-			Name: "qt_commit_duration_seconds", Help: "Apply + durable commit time per group commit.", Buckets: latencyBuckets,
+			Name: "cutie_commit_duration_seconds", Help: "Apply + durable commit time per group commit.", Buckets: latencyBuckets,
 		}),
 		batchCmds: prometheus.NewHistogram(prometheus.HistogramOpts{
-			Name: "qt_commit_batch_commands", Help: "Commands per group commit.", Buckets: prometheus.ExponentialBuckets(1, 2, 10),
+			Name: "cutie_commit_batch_commands", Help: "Commands per group commit.", Buckets: prometheus.ExponentialBuckets(1, 2, 10),
 		}),
-		events:    prometheus.NewCounter(prometheus.CounterOpts{Name: "qt_events_total", Help: "Committed events."}),
-		commitErr: prometheus.NewCounter(prometheus.CounterOpts{Name: "qt_commit_errors_total", Help: "Failed commits (tenant poisoned)."}),
+		events:    prometheus.NewCounter(prometheus.CounterOpts{Name: "cutie_events_total", Help: "Committed events."}),
+		commitErr: prometheus.NewCounter(prometheus.CounterOpts{Name: "cutie_commit_errors_total", Help: "Failed commits (tenant poisoned)."}),
 	}
 	reg.MustRegister(m.requests, m.commit, m.batchCmds, m.events, m.commitErr,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
-		prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: "qt_open_workspaces", Help: "Workspaces loaded in memory."},
+		prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: "cutie_open_workspaces", Help: "Workspaces loaded in memory."},
 			func() float64 { return float64(openWorkspaces()) }))
 	return m
 }

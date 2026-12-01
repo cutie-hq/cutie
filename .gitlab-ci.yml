@@ -66,8 +66,8 @@ test:
                 "-s3.port.iceberg=0", "-s3.port.lance=0", "-master.telemetry=false"]
   variables:
     CUTIE_TEST_S3_ENDPOINT: http://seaweedfs:8333
-    CUTIE_TEST_S3_KEY: qt-test
-    CUTIE_TEST_S3_SECRET: qt-test
+    CUTIE_TEST_S3_KEY: cutie-test
+    CUTIE_TEST_S3_SECRET: cutie-test
     CUTIE_TEST_S3_REQUIRE: "1"
   cache:
     key:

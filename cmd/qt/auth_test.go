@@ -186,14 +186,14 @@ func TestConfigMigrates(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	path, _ := configPath()
 	os.MkdirAll(filepath.Dir(path), 0o700)
-	if err := os.WriteFile(path, []byte(`{"url":"https://qt.example","token":"cutie_abc"}`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"url":"https://cutie.example","token":"cutie_abc"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	g, err := loadGlobal()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l := g.login(); l == nil || l.URL != "https://qt.example" || l.Token != "cutie_abc" {
+	if l := g.login(); l == nil || l.URL != "https://cutie.example" || l.Token != "cutie_abc" {
 		t.Fatalf("login: %+v", l)
 	}
 	b, _ := os.ReadFile(path)
@@ -322,13 +322,13 @@ func approveDevice(t *testing.T, srvURL, tok string, stderr *syncBuffer, opened 
 // The CLI opens only http(s) links on the server it signs in to.
 func TestOnServer(t *testing.T) {
 	for link, want := range map[string]bool{
-		"https://qt.example/device?code=BCDF-GHJK": true,
-		"http://qt.example/device":                 true, // behind a TLS proxy the scheme can differ
-		"https://evil.example/device":              false,
-		"file:///usr/bin/xterm":                    false,
-		"javascript:alert(1)":                      false,
+		"https://cutie.example/device?code=BCDF-GHJK": true,
+		"http://cutie.example/device":                 true, // behind a TLS proxy the scheme can differ
+		"https://evil.example/device":                 false,
+		"file:///usr/bin/xterm":                       false,
+		"javascript:alert(1)":                         false,
 	} {
-		if got := onServer(link, "https://qt.example"); got != want {
+		if got := onServer(link, "https://cutie.example"); got != want {
 			t.Errorf("%s: %v, want %v", link, got, want)
 		}
 	}
@@ -377,19 +377,19 @@ func TestAuthLoginNoDeviceSignIn(t *testing.T) {
 
 func TestNormalizeURL(t *testing.T) {
 	for in, want := range map[string]string{
-		"https://qt.example.com":           "https://qt.example.com",
-		"https://qt.example.com/":          "https://qt.example.com",
-		"https://qt.example.com/board":     "https://qt.example.com",
-		"https://qt.example.com/board/":    "https://qt.example.com",
-		"https://qt.example.com/mcp?x=1#f": "https://qt.example.com",
-		"http://localhost:8080/board":      "http://localhost:8080",
-		"  https://qt.example.com/  ":      "https://qt.example.com",
+		"https://cutie.example.com":           "https://cutie.example.com",
+		"https://cutie.example.com/":          "https://cutie.example.com",
+		"https://cutie.example.com/board":     "https://cutie.example.com",
+		"https://cutie.example.com/board/":    "https://cutie.example.com",
+		"https://cutie.example.com/mcp?x=1#f": "https://cutie.example.com",
+		"http://localhost:8080/board":         "http://localhost:8080",
+		"  https://cutie.example.com/  ":      "https://cutie.example.com",
 	} {
 		if got, err := normalizeURL(in); err != nil || got != want {
 			t.Errorf("normalizeURL(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"qt.example.com", "ftp://qt.example.com", "https://", ""} {
+	for _, in := range []string{"cutie.example.com", "ftp://cutie.example.com", "https://", ""} {
 		if got, err := normalizeURL(in); err == nil {
 			t.Errorf("normalizeURL(%q) = %q; want an error", in, got)
 		}

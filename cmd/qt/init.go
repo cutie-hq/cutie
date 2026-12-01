@@ -87,7 +87,7 @@ func initActor() string {
 	if asFlag != "" {
 		return asFlag
 	}
-	if v := os.Getenv("QT_AS"); v != "" {
+	if v := os.Getenv("CUTIE_AS"); v != "" {
 		return v
 	}
 	return fallbackActor()

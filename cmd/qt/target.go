@@ -46,9 +46,9 @@ var (
 var errNoBoard = errors.New("no quick-ticket board here: run qt init to create one next to the repo, or qt auth login to use a server")
 
 // resolveTarget finds the board, first match wins:
-//  1. --global: the global login (QT_URL / QT_TOKEN override its fields);
-//  2. QT_URL / QT_TOKEN (a server) or QT_DB (a local board); in a CI job,
-//     QT_URL with no QT_TOKEN exchanges the job's OIDC token (ciIdentity);
+//  1. --global: the global login (CUTIE_URL / CUTIE_TOKEN override its fields);
+//  2. CUTIE_URL / CUTIE_TOKEN (a server) or CUTIE_DB (a local board); in a CI job,
+//     CUTIE_URL with no CUTIE_TOKEN exchanges the job's OIDC token (ciIdentity);
 //  3. a .qt/db found from the working directory (findLocalDB): a local file
 //     wins over the login;
 //  4. the repo's project mapping plus the global login;
@@ -59,25 +59,25 @@ var errNoBoard = errors.New("no quick-ticket board here: run qt init to create o
 //
 // Nothing found is errNoBoard.
 func resolveTarget() (*target, error) {
-	envURL, envTok, envDB := os.Getenv("QT_URL"), os.Getenv("QT_TOKEN"), os.Getenv("QT_DB")
+	envURL, envTok, envDB := os.Getenv("CUTIE_URL"), os.Getenv("CUTIE_TOKEN"), os.Getenv("CUTIE_DB")
 	hostedEnv := envURL != "" || envTok != ""
 	via := ""
 	switch {
 	case globalFlag:
 		via = "--global"
 	case envDB != "" && hostedEnv:
-		return nil, errors.New("QT_DB names a local board and QT_URL/QT_TOKEN a server: unset one")
+		return nil, errors.New("CUTIE_DB names a local board and CUTIE_URL/CUTIE_TOKEN a server: unset one")
 	case envDB != "":
 		db, err := canonDB(envDB)
 		if err != nil {
 			return nil, err
 		}
 		if _, err := os.Stat(db); err != nil {
-			return nil, fmt.Errorf("QT_DB=%s: no board there (qt init --path %s creates one)", envDB, filepath.Dir(db))
+			return nil, fmt.Errorf("CUTIE_DB=%s: no board there (qt init --path %s creates one)", envDB, filepath.Dir(db))
 		}
-		return localTarget(db, "QT_DB")
+		return localTarget(db, "CUTIE_DB")
 	case hostedEnv:
-		via = "QT_URL/QT_TOKEN"
+		via = "CUTIE_URL/CUTIE_TOKEN"
 	default:
 		db, how, err := findLocalDB()
 		if err != nil {
@@ -105,13 +105,13 @@ func resolveTarget() (*target, error) {
 func localTarget(db, via string) (*target, error) {
 	as := asFlag
 	if as == "" {
-		as = os.Getenv("QT_AS")
+		as = os.Getenv("CUTIE_AS")
 	}
 	if as == "" {
 		as = fallbackActor()
 	}
 	if err := control.ValidPrincipal(as); err != nil {
-		return nil, fmt.Errorf("actor %q (--as, QT_AS or $USER): use 1-64 of a-z 0-9 - _ ., not me, - or system", as)
+		return nil, fmt.Errorf("actor %q (--as, CUTIE_AS or $USER): use 1-64 of a-z 0-9 - _ ., not me, - or system", as)
 	}
 	db, err := canonDB(db)
 	if err != nil {
@@ -120,7 +120,7 @@ func localTarget(db, via string) (*target, error) {
 	return &target{local: true, db: db, as: as, via: via}, nil
 }
 
-// hostedTarget is the global login, with QT_URL / QT_TOKEN overriding.
+// hostedTarget is the global login, with CUTIE_URL / CUTIE_TOKEN overriding.
 func hostedTarget(g *globalConfig, via string) (*target, error) {
 	if asFlag != "" {
 		if !asOnlyLocal {
@@ -128,7 +128,7 @@ func hostedTarget(g *globalConfig, via string) (*target, error) {
 		}
 		fmt.Fprintf(os.Stderr, "qt: --as %s ignored: this repo uses a server, where the token is the identity\n", asFlag)
 	}
-	envURL, envTok := os.Getenv("QT_URL"), os.Getenv("QT_TOKEN")
+	envURL, envTok := os.Getenv("CUTIE_URL"), os.Getenv("CUTIE_TOKEN")
 	t := &target{via: via}
 	l := g.login()
 	if l != nil {

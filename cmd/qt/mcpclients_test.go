@@ -37,7 +37,7 @@ type realClient struct {
 var realClients = []realClient{{
 	name: "claude",
 	key:  "ANTHROPIC_API_KEY",
-	mdl:  "QT_E2E_CLAUDE_MODEL",
+	mdl:  "CUTIE_E2E_CLAUDE_MODEL",
 	// ANTHROPIC_API_KEY may hold an API key or a Claude subscription's
 	// OAuth token (claude setup-token, sk-ant-oat...), which Claude Code
 	// reads from CLAUDE_CODE_OAUTH_TOKEN.
@@ -59,9 +59,9 @@ var realClients = []realClient{{
 }, {
 	name: "opencode",
 	// The model's provider reads its key from a variable of its own, named
-	// by QT_E2E_OPENCODE_KEY_VAR.
-	keyVar: "QT_E2E_OPENCODE_KEY_VAR",
-	mdl:    "QT_E2E_OPENCODE_MODEL",
+	// by CUTIE_E2E_OPENCODE_KEY_VAR.
+	keyVar: "CUTIE_E2E_OPENCODE_KEY_VAR",
+	mdl:    "CUTIE_E2E_OPENCODE_MODEL",
 	// Deny every permission but the quick-ticket tools and the board's
 	// skills (the skill rule keeps the run non-interactive once OpenCode
 	// starts asking before loading one), turn on the mcp_skills flag (the
@@ -81,19 +81,19 @@ var realClients = []realClient{{
 
 // TestRealClients is the real-client half of the qt mcp setup tests
 // (TestMCPSetupMatrix is the fake-client half). It runs only through
-// make test-clients (QT_TEST_CLIENTS=1, QT_BIN a built qt), since it spends
+// make test-clients (CUTIE_TEST_CLIENTS=1, CUTIE_BIN a built qt), since it spends
 // real API money. For each client and board (hosted, local): in a
 // sandboxed HOME, qt mcp setup registers the server (twice: the second run
 // must find the entry the client wrote), then the client runs one prompt
 // that creates a ticket with a nonce title, and the test checks the board,
 // never the model's text. The model step is retried once.
 func TestRealClients(t *testing.T) {
-	if os.Getenv("QT_TEST_CLIENTS") != "1" {
+	if os.Getenv("CUTIE_TEST_CLIENTS") != "1" {
 		t.Skip("spends API money: run make test-clients")
 	}
-	qtBin := os.Getenv("QT_BIN")
+	qtBin := os.Getenv("CUTIE_BIN")
 	if fi, err := os.Stat(qtBin); qtBin == "" || err != nil || fi.IsDir() {
-		t.Fatalf("QT_BIN must name a built qt (make test-clients builds bin/qt): %q", qtBin)
+		t.Fatalf("CUTIE_BIN must name a built qt (make test-clients builds bin/qt): %q", qtBin)
 	}
 	for _, c := range realClients {
 		t.Run(c.name, func(t *testing.T) {
@@ -151,7 +151,7 @@ func newClientSandbox(t *testing.T, qtBin, clientDir string, extra []string) *cl
 		"XDG_STATE_HOME=" + filepath.Join(home, ".local", "state"),
 		"XDG_CACHE_HOME=" + filepath.Join(home, ".cache"),
 		"CLAUDE_CONFIG_DIR=" + filepath.Join(home, ".claude"),
-		"QT_DAEMON_IDLE=1m",
+		"CUTIE_DAEMON_IDLE=1m",
 	}
 	for _, k := range []string{"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS"} {
 		if v, ok := os.LookupEnv(k); ok {

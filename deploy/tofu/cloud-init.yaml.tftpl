@@ -21,8 +21,8 @@ write_files:
       Restart=always
       ExecStartPre=-/usr/bin/docker rm -f quick-ticket
       ExecStart=/usr/bin/docker run --name quick-ticket --network host \
-        -v /data:/data -e QT_SYNC=${sync_mode} -e QT_ADDR=127.0.0.1:8080 -e QT_INTERNAL_ADDR=127.0.0.1:9090 \
-        -e QT_BACKUP_DIR=/data/backups ${image} serve
+        -v /data:/data -e CUTIE_SYNC=${sync_mode} -e CUTIE_ADDR=127.0.0.1:8080 -e CUTIE_INTERNAL_ADDR=127.0.0.1:9090 \
+        -e CUTIE_BACKUP_DIR=/data/backups ${image} serve
       ExecStop=/usr/bin/docker stop -t 15 quick-ticket
       [Install]
       WantedBy=multi-user.target

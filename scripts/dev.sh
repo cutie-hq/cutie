@@ -5,17 +5,17 @@
 # and seeds tickets; later runs reuse them. Vite injects the token into
 # proxied requests, so the browser needs no sign-in.
 #
-#   QT_DEV_DATA     data directory          (default .qt/dev)
-#   QT_DEV_PORT     qt serve port           (default 8080)
-#   QT_DEV_TICKETS  tickets on first run    (default 5000)
-#   QT_DEV_SPEED    agent pace multiplier   (default 1)
+#   CUTIE_DEV_DATA     data directory          (default .qt/dev)
+#   CUTIE_DEV_PORT     qt serve port           (default 8080)
+#   CUTIE_DEV_TICKETS  tickets on first run    (default 5000)
+#   CUTIE_DEV_SPEED    agent pace multiplier   (default 1)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-DATA=${QT_DEV_DATA:-$PWD/.qt/dev}
-PORT=${QT_DEV_PORT:-8080}
-TICKETS=${QT_DEV_TICKETS:-5000}
-SPEED=${QT_DEV_SPEED:-1}
+DATA=${CUTIE_DEV_DATA:-$PWD/.qt/dev}
+PORT=${CUTIE_DEV_PORT:-8080}
+TICKETS=${CUTIE_DEV_TICKETS:-5000}
+SPEED=${CUTIE_DEV_SPEED:-1}
 URL="http://127.0.0.1:$PORT"
 
 [ -x bin/qt ] && [ -x bin/qtsim ] || make build
@@ -56,6 +56,6 @@ echo "  qt serve   $URL   (data $DATA)"
 echo "  web UI     http://localhost:${WEB_PORT:-5180}"
 echo "  sign-in    $TOKEN_FILE"
 echo
-(cd web && QT_TOKEN="$TOKEN" QT_API_PROXY_TARGET="$URL" npm run dev) &
+(cd web && CUTIE_TOKEN="$TOKEN" CUTIE_API_PROXY_TARGET="$URL" npm run dev) &
 pids+=($!)
 wait -n

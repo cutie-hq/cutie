@@ -290,7 +290,7 @@ func startQT(t *testing.T, dir string, env []string, args ...string) (*mcpPeer, 
 	t.Helper()
 	cmd := exec.Command(os.Args[0], args...)
 	cmd.Dir = dir
-	cmd.Env = append(append(os.Environ(), "QT_TEST_MAIN=1", "GORACE=atexit_sleep_ms=0"), env...)
+	cmd.Env = append(append(os.Environ(), "CUTIE_TEST_MAIN=1", "GORACE=atexit_sleep_ms=0"), env...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	in, err := cmd.StdinPipe()
@@ -350,7 +350,7 @@ func TestBridgeLocal(t *testing.T) {
 	// The daemon goes away and another version takes over: the session
 	// carries on through it, and the bridge doesn't replace it.
 	stopDaemon(db)
-	qtIn(t, repo, []string{"QT_TEST_VERSION=other"}, "", "ls").ok(t, "ls as another version")
+	qtIn(t, repo, []string{"CUTIE_TEST_VERSION=other"}, "", "ls").ok(t, "ls as another version")
 	other, err := getInfo(sockPath(db))
 	if err != nil {
 		t.Fatal(err)

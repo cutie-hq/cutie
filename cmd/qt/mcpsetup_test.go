@@ -28,14 +28,14 @@ var (
 const pastedEntry = mcpsetuptest.PastedEntry
 
 // setupEnv sandboxes the clients' configs with fake clients on PATH (see
-// mcpsetuptest.Sandbox) and works in a new repo with no board. The QT_URL
-// and QT_TOKEN pair counts as signed in; tests that sign in clear it.
+// mcpsetuptest.Sandbox) and works in a new repo with no board. The CUTIE_URL
+// and CUTIE_TOKEN pair counts as signed in; tests that sign in clear it.
 func setupEnv(t *testing.T) (home, repo, log string) {
 	t.Helper()
 	localEnv(t)
 	home, log = mcpsetuptest.Sandbox(t)
-	t.Setenv("QT_URL", "http://qt.invalid")
-	t.Setenv("QT_TOKEN", "qt_envenvenvenv")
+	t.Setenv("CUTIE_URL", "http://qt.invalid")
+	t.Setenv("CUTIE_TOKEN", "qt_envenvenvenv")
 	repo = newRepo(t, "")
 	t.Chdir(repo)
 	return home, repo, log
@@ -56,8 +56,8 @@ func mustJSON(v any) string {
 // nobody in; the old entry's server is the one it would sign in to.
 func TestMCPSetupDryRun(t *testing.T) {
 	home, repo, log := setupEnv(t)
-	t.Setenv("QT_URL", "")
-	t.Setenv("QT_TOKEN", "")
+	t.Setenv("CUTIE_URL", "")
+	t.Setenv("CUTIE_TOKEN", "")
 	cfg := filepath.Join(home, ".claude", ".claude.json")
 	body := `{"mcpServers":{"quick-ticket":` + pastedEntry + `}}`
 	writeFile(t, cfg, body)
@@ -156,8 +156,8 @@ func TestMCPSetupProject(t *testing.T) {
 // one on PATH is set up.
 func TestMCPSetupLocalBoard(t *testing.T) {
 	home, repo, log := setupEnv(t)
-	t.Setenv("QT_URL", "")
-	t.Setenv("QT_TOKEN", "")
+	t.Setenv("CUTIE_URL", "")
+	t.Setenv("CUTIE_TOKEN", "")
 	writeFile(t, boardDB(repo), "")
 	key, _ := filepath.EvalSymlinks(repo)
 	cfg := filepath.Join(home, ".claude", ".claude.json")
@@ -224,8 +224,8 @@ func TestMCPSetupLocalBoard(t *testing.T) {
 func TestMCPSetupLoginFails(t *testing.T) {
 	srvURL, _ := hostedEnv(t)
 	home, _, log := setupEnv(t)
-	t.Setenv("QT_URL", "")
-	t.Setenv("QT_TOKEN", "")
+	t.Setenv("CUTIE_URL", "")
+	t.Setenv("CUTIE_TOKEN", "")
 
 	if _, _, err := run(newRoot(), "", "mcp", "setup", "claude", "--url", srvURL); err == nil || !strings.Contains(err.Error(), "pass --token-stdin") || !strings.Contains(err.Error(), "sign in with qt auth login, then run qt mcp setup again") {
 		t.Fatalf("no login, no OIDC, no terminal: %v", err)
@@ -246,8 +246,8 @@ func TestMCPSetupLoginFails(t *testing.T) {
 func TestMCPSetupDeviceLogin(t *testing.T) {
 	srvURL, tok := hostedEnv(t, withOIDC)
 	_, repo, log := setupEnv(t)
-	t.Setenv("QT_URL", "")
-	t.Setenv("QT_TOKEN", "")
+	t.Setenv("CUTIE_URL", "")
+	t.Setenv("CUTIE_TOKEN", "")
 	defer func(d time.Duration) { control.DevicePollInterval = d }(control.DevicePollInterval)
 	control.DevicePollInterval = time.Second
 	opened := ""
@@ -456,12 +456,12 @@ func TestMCPSetupMatrix(t *testing.T) {
 		args:   []string{"claude"},
 		launch: []launchCheck{{scope: "user", dir: func(e *matrixEnv) string { return e.dir }, board: "server", project: "OPS"}},
 	}, {
-		// QT_URL and QT_TOKEN are a board: no sign-in, nothing saved, and
+		// CUTIE_URL and CUTIE_TOKEN are a board: no sign-in, nothing saved, and
 		// the entry (started with them) reaches that server.
-		name: "hosted board from QT_URL and QT_TOKEN",
+		name: "hosted board from CUTIE_URL and CUTIE_TOKEN",
 		prep: func(e *matrixEnv) {
-			e.t.Setenv("QT_URL", e.srvURL)
-			e.t.Setenv("QT_TOKEN", e.tok)
+			e.t.Setenv("CUTIE_URL", e.srvURL)
+			e.t.Setenv("CUTIE_TOKEN", e.tok)
 		},
 		args:   []string{"claude"},
 		notOut: []string{"Signed in", "Logged in"},
@@ -521,8 +521,8 @@ func TestMCPSetupMatrix(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			srvURL, tok := hostedEnv(t)
 			home, repo, log := setupEnv(t)
-			t.Setenv("QT_URL", "")
-			t.Setenv("QT_TOKEN", "")
+			t.Setenv("CUTIE_URL", "")
+			t.Setenv("CUTIE_TOKEN", "")
 			e := &matrixEnv{t: t, home: home, repo: repo, log: log, dir: repo, srvURL: srvURL, tok: tok}
 			if row.prep != nil {
 				row.prep(e)

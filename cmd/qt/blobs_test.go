@@ -40,7 +40,7 @@ func TestOpenBlobsStartupErrors(t *testing.T) {
 	}{
 		{"key only", []string{"AWS_ACCESS_KEY_ID", "k"}, "b", false, "must both be set"},
 		{"secret only", []string{"AWS_SECRET_ACCESS_KEY", "s"}, "b", false, "must both be set"},
-		{"no bucket", both, "", false, "needs a bucket: --blob-bucket or QT_BLOB_BUCKET"},
+		{"no bucket", both, "", false, "needs a bucket: --blob-bucket or CUTIE_BLOB_BUCKET"},
 		{"bucket without credentials", nil, "b", false, "needs AWS_ACCESS_KEY_ID"},
 		{"path style without credentials", nil, "", true, "needs AWS_ACCESS_KEY_ID"},
 		{"no region", append(both, "AWS_ENDPOINT_URL", "http://127.0.0.1:1"), "b", true, "set AWS_REGION"},

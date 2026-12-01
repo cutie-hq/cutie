@@ -54,7 +54,7 @@ const (
 func boardDB(dir string) string { return filepath.Join(dir, boardDir, dbName) }
 
 // blobDir is where db's daemon keeps attachment bytes: blobs/ beside a
-// .qt/db, or <db>.blobs for a db with any other name (--db, QT_DB), so two
+// .qt/db, or <db>.blobs for a db with any other name (--db, CUTIE_DB), so two
 // boards in one directory never share a blob store.
 func blobDir(db string) string {
 	if filepath.Base(db) == dbName {
@@ -64,7 +64,7 @@ func blobDir(db string) string {
 }
 
 // defaultIdleExit is how long a daemon waits with nothing to do before it
-// exits (env QT_DAEMON_IDLE).
+// exits (env CUTIE_DAEMON_IDLE).
 const defaultIdleExit = 15 * time.Minute
 
 // sockPath is the daemon's socket for db: next to it, or, when that path is

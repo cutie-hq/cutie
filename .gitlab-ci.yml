@@ -30,22 +30,22 @@ stages:
 
 # Post-merge ticket completion with no stored secret (T-133): the qt
 # component completes every ticket a push to the default branch brings in.
-# Inert until the QT_SERVER_URL CI variable (the board's URL, not a secret)
+# Inert until the CUTIE_SERVER_URL CI variable (the board's URL, not a secret)
 # is set and an admin has trusted this project's default branch with
 # `qt ci policy add`.
 include:
   - local: templates/qt.yml
     inputs:
-      url: $QT_SERVER_URL
+      url: $CUTIE_SERVER_URL
     rules:
-      - if: $QT_SERVER_URL
+      - if: $CUTIE_SERVER_URL
 
 variables:
   GOPATH: $CI_PROJECT_DIR/.go
   GOCACHE: $CI_PROJECT_DIR/.go-build
 
 # The S3 blob store suite (internal/blob, T-82) runs against a SeaweedFS
-# sidecar; QT_TEST_S3_REQUIRE=1 makes a missing or unreachable one a failure,
+# sidecar; CUTIE_TEST_S3_REQUIRE=1 makes a missing or unreachable one a failure,
 # not a skip. `weed mini` is one process with no config file: with no identity
 # configured its S3 API is open, so the key/secret below are placeholders,
 # not secrets. The alias resolves on both executors: the Docker executor puts
@@ -65,10 +65,10 @@ test:
       command: ["mini", "-dir=/data", "-ip=127.0.0.1", "-ip.bind=0.0.0.0", "-webdav=false", "-admin.ui=false",
                 "-s3.port.iceberg=0", "-s3.port.lance=0", "-master.telemetry=false"]
   variables:
-    QT_TEST_S3_ENDPOINT: http://seaweedfs:8333
-    QT_TEST_S3_KEY: qt-test
-    QT_TEST_S3_SECRET: qt-test
-    QT_TEST_S3_REQUIRE: "1"
+    CUTIE_TEST_S3_ENDPOINT: http://seaweedfs:8333
+    CUTIE_TEST_S3_KEY: qt-test
+    CUTIE_TEST_S3_SECRET: qt-test
+    CUTIE_TEST_S3_REQUIRE: "1"
   cache:
     key:
       files: [go.sum]
@@ -157,8 +157,8 @@ storybook:
 # latest of each, so client drift shows up there first.
 # CI variables (deliberately NOT protected, so MR pipelines from feature
 # branches see them; masked): ANTHROPIC_API_KEY (an API key, or a
-# claude setup-token OAuth token) and QT_E2E_CLAUDE_MODEL;
-# QT_E2E_OPENCODE_MODEL, QT_E2E_OPENCODE_KEY_VAR (the name of the variable
+# claude setup-token OAuth token) and CUTIE_E2E_CLAUDE_MODEL;
+# CUTIE_E2E_OPENCODE_MODEL, CUTIE_E2E_OPENCODE_KEY_VAR (the name of the variable
 # its provider reads its key from) and the provider key it names, which
 # the job passes to OpenCode under that name. A client missing any of its
 # variables is skipped with a message. Model ids and provider names live

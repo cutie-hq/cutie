@@ -39,15 +39,15 @@ qt:
   # Waits for no job, so a failed test, build or deploy never skips it.
   needs: []
   variables:
-    QT_URL: $[[ inputs.url ]]
+    CUTIE_URL: $[[ inputs.url ]]
     # The push's range and a merge's branch commits need the history.
     GIT_DEPTH: "0"
   id_tokens:
-    QT_ID_TOKEN:
+    CUTIE_ID_TOKEN:
       aud: $[[ inputs.url ]]
   script:
     - arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
-    - curl -sSL --fail-with-body --retry 3 -o /usr/local/bin/qt "${QT_URL%/}/v1/cli?os=linux&arch=$arch"
+    - curl -sSL --fail-with-body --retry 3 -o /usr/local/bin/qt "${CUTIE_URL%/}/v1/cli?os=linux&arch=$arch"
     - chmod +x /usr/local/bin/qt
     - $[[ inputs.command ]]
   rules:

@@ -47,8 +47,8 @@ func (h *hist) report(name string) {
 }
 
 func main() {
-	url := flag.String("url", envOr("QT_URL", "http://127.0.0.1:8080"), "server URL")
-	token := flag.String("token", os.Getenv("QT_TOKEN"), "ADMIN token for the target workspace (used to mint agent tokens)")
+	url := flag.String("url", envOr("CUTIE_URL", "http://127.0.0.1:8080"), "server URL")
+	token := flag.String("token", os.Getenv("CUTIE_TOKEN"), "ADMIN token for the target workspace (used to mint agent tokens)")
 	agents := flag.Int("agents", 32, "concurrent agents")
 	tickets := flag.Int("tickets", 5000, "tickets to create")
 	chain := flag.Int("chain", 5, "dependency chain length (1 = independent tickets)")
@@ -59,7 +59,7 @@ func main() {
 	project := flag.String("project", "LOAD", "project to create tickets on (created if missing)")
 	flag.Parse()
 	if *token == "" {
-		fatal(errors.New("need -token (admin) or QT_TOKEN"))
+		fatal(errors.New("need -token (admin) or CUTIE_TOKEN"))
 	}
 	ctx := context.Background()
 	admin := client.New(*url, *token)

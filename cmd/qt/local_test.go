@@ -29,10 +29,10 @@ import (
 func localEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	for _, k := range []string{"QT_URL", "QT_TOKEN", "QT_DB", "QT_AS", "QT_TEST_VERSION"} {
+	for _, k := range []string{"CUTIE_URL", "CUTIE_TOKEN", "CUTIE_DB", "CUTIE_AS", "CUTIE_TEST_VERSION"} {
 		t.Setenv(k, "")
 	}
-	t.Setenv("QT_DAEMON_IDLE", "1m")
+	t.Setenv("CUTIE_DAEMON_IDLE", "1m")
 }
 
 // initBoard runs qt init in a new repo and returns the repo and its db; the
@@ -158,7 +158,7 @@ func TestLocalConcurrentClaims(t *testing.T) {
 	}
 }
 
-// A linked worktree uses the main checkout's board; --global and QT_DB
+// A linked worktree uses the main checkout's board; --global and CUTIE_DB
 // override discovery.
 func TestLocalResolution(t *testing.T) {
 	repo, db := initBoard(t)
@@ -186,20 +186,20 @@ func TestLocalResolution(t *testing.T) {
 	if r := qtIn(t, repo, nil, "", "--global", "ls", "--as", "x"); r.code == 0 || !strings.Contains(r.err, "--as works only on a local board") {
 		t.Fatalf("--as on a server: %+v", r)
 	}
-	if r := qtIn(t, repo, []string{"QT_AS=Bad Name"}, "", "ls"); r.code == 0 || !strings.Contains(r.err, `actor "Bad Name"`) {
+	if r := qtIn(t, repo, []string{"CUTIE_AS=Bad Name"}, "", "ls"); r.code == 0 || !strings.Contains(r.err, `actor "Bad Name"`) {
 		t.Fatalf("bad actor: %+v", r)
 	}
 
-	// QT_DB names another board; with QT_URL too it is ambiguous.
+	// CUTIE_DB names another board; with CUTIE_URL too it is ambiguous.
 	other := newRepo(t, "")
 	qtIn(t, other, nil, "", "init", "--yes", "--prefix", "OPS").ok(t, "init other")
 	otherDB := boardDB(other)
 	t.Cleanup(func() { stopDaemon(otherDB) })
-	if r := qtIn(t, repo, []string{"QT_DB=" + otherDB}, "", "new", "x").ok(t, "QT_DB new"); r.out != "created OPS-1\n" {
-		t.Fatalf("QT_DB: %s", r.out)
+	if r := qtIn(t, repo, []string{"CUTIE_DB=" + otherDB}, "", "new", "x").ok(t, "CUTIE_DB new"); r.out != "created OPS-1\n" {
+		t.Fatalf("CUTIE_DB: %s", r.out)
 	}
-	if r := qtIn(t, repo, []string{"QT_DB=" + otherDB, "QT_URL=" + srvURL}, "", "ls"); r.code == 0 || !strings.Contains(r.err, "unset one") {
-		t.Fatalf("QT_DB and QT_URL: %+v", r)
+	if r := qtIn(t, repo, []string{"CUTIE_DB=" + otherDB, "CUTIE_URL=" + srvURL}, "", "ls"); r.code == 0 || !strings.Contains(r.err, "unset one") {
+		t.Fatalf("CUTIE_DB and CUTIE_URL: %+v", r)
 	}
 	// Outside any board and logged out: say how to get one.
 	qtIn(t, repo, nil, "", "auth", "logout").ok(t, "logout")
@@ -234,20 +234,20 @@ func TestLocalDaemonLifecycle(t *testing.T) {
 
 	// Another version replaces it.
 	old, _ := getInfo(sock)
-	qtIn(t, repo, []string{"QT_TEST_VERSION=v2"}, "", "ls").ok(t, "ls as v2")
+	qtIn(t, repo, []string{"CUTIE_TEST_VERSION=v2"}, "", "ls").ok(t, "ls as v2")
 	info, err := getInfo(sock)
 	if err != nil || info.Version != "v2" || info.PID == old.PID {
 		t.Fatalf("after v2: %+v %v (was %+v)", info, err, old)
 	}
 	// The same version reuses it.
-	qtIn(t, repo, []string{"QT_TEST_VERSION=v2"}, "", "ls").ok(t, "ls as v2 again")
+	qtIn(t, repo, []string{"CUTIE_TEST_VERSION=v2"}, "", "ls").ok(t, "ls as v2 again")
 	if again, _ := getInfo(sock); again == nil || again.PID != info.PID {
 		t.Fatalf("v2 again: %+v", again)
 	}
 
 	// Idle exit.
 	stopDaemon(db)
-	qtIn(t, repo, []string{"QT_DAEMON_IDLE=300ms"}, "", "ls").ok(t, "ls")
+	qtIn(t, repo, []string{"CUTIE_DAEMON_IDLE=300ms"}, "", "ls").ok(t, "ls")
 	deadline := time.Now().Add(10 * time.Second)
 	for lockHeld(t, db) && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
@@ -286,9 +286,9 @@ func TestLocalLongPathSocket(t *testing.T) {
 	if want := filepath.Join(run, fmt.Sprintf("qt-%d", os.Getuid())); filepath.Dir(sock) != want {
 		t.Fatalf("socket %s, want it in %s", sock, want)
 	}
-	qtIn(t, repo, []string{"QT_DAEMON_IDLE=300ms"}, "", "init", "--yes").ok(t, "init")
+	qtIn(t, repo, []string{"CUTIE_DAEMON_IDLE=300ms"}, "", "init", "--yes").ok(t, "init")
 	t.Cleanup(func() { stopDaemon(db) })
-	qtIn(t, repo, []string{"QT_DAEMON_IDLE=300ms"}, "", "new", "far away").ok(t, "new")
+	qtIn(t, repo, []string{"CUTIE_DAEMON_IDLE=300ms"}, "", "new", "far away").ok(t, "new")
 	if info, err := getInfo(sock); err != nil || info.DB != db {
 		t.Fatalf("daemon on %s: %+v %v", sock, info, err)
 	}

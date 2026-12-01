@@ -780,7 +780,7 @@ draft above. Where they conflict, this section wins.
     `.qt/db.log`); another version → `POST /local/shutdown`, then start its
     own. The socket client re-runs this on a failed dial and redials once,
     so streams and later calls survive the idle exit (15 min with nothing in
-    flight, `QT_DAEMON_IDLE`). Only dials are retried: a request that
+    flight, `CUTIE_DAEMON_IDLE`). Only dials are retried: a request that
     reached the daemon is never sent twice. `qt mcp` accepts any daemon
     version: a long-lived session on an old binary and a newer CLI would
     otherwise replace each other's daemon on every call. Two CLIs of
@@ -798,7 +798,7 @@ draft above. Where they conflict, this section wins.
     waits for its lock, and removes the board's files and the `.qt/` it
     made, so a retry starts over instead of finding a half-made board.
   - *Blobs:* the daemon opens `.qt/blobs/` (see "Blob store" below), which
-    the `.qt/` ignore line covers. A `--db`/`QT_DB` file with another name
+    the `.qt/` ignore line covers. A `--db`/`CUTIE_DB` file with another name
     than `db` keeps `<db>.blobs/`, so two boards in one directory never
     share a blob store.
   - *Files* (T-84): every local file lives in `.qt/` — `db`, `db-wal`,
@@ -813,7 +813,7 @@ draft above. Where they conflict, this section wins.
     `qt.db*` board is moved by hand and isn't detected.
   - *Identity:* no token; the socket's file mode is the boundary and every
     caller is an admin. The actor (lease holder, author, event actor) is
-    `X-QT-As`, from `--as`, `QT_AS` or `$USER`, so `qt mcp --as impl-7`
+    `X-QT-As`, from `--as`, `CUTIE_AS` or `$USER`, so `qt mcp --as impl-7`
     gives an agent session its own leases. `LocalHandler` reads the header
     and puts the actor in a context value that `authenticate` checks first;
     `Handler()`, which `qt serve` gives its TCP listener, never reads
@@ -825,7 +825,7 @@ draft above. Where they conflict, this section wins.
     over a shared file would need cross-process cache invalidation, and a
     socket round trip is noise next to process start-up.
 - **One resolution chain for the CLI and `qt mcp`** (T-69). First match:
-  `--global` (the login), `QT_URL`/`QT_TOKEN` or `QT_DB`, a `.qt/db` found
+  `--global` (the login), `CUTIE_URL`/`CUTIE_TOKEN` or `CUTIE_DB`, a `.qt/db` found
   upward from the working directory (a local file wins over the login), the
   login with the repo's project, the login with its default project; nothing
   → offer `qt init` in a terminal, else say to run it (`qt mcp` never
@@ -1074,7 +1074,7 @@ draft above. Where they conflict, this section wins.
     was considered and not taken.
 - **The build is visible in the UI.** `qt` and the web bundle are both
   stamped with the short git commit at build time (`-ldflags -X
-  main.version`, Vite `define __QT_VERSION__`; `dev` without git info).
+  main.version`, Vite `define __CUTIE_VERSION__`; `dev` without git info).
   `/v1/snapshot` carries the server's `version`, which the UI shows; a UI
   bundle from a different known build than the server is flagged so a
   stale tab gets reloaded.
@@ -1276,13 +1276,13 @@ draft above. Where they conflict, this section wins.
     `AWS_SECRET_ACCESS_KEY` are both set, and neither set means FS. Startup
     fails, with the message naming the setting, when:
     - only one of the two is set;
-    - S3 is selected with no `--blob-bucket`/`QT_BLOB_BUCKET`;
+    - S3 is selected with no `--blob-bucket`/`CUTIE_BLOB_BUCKET`;
     - the SDK resolves no region (common when only `AWS_ENDPOINT_URL` is
       set): set `AWS_REGION`, never a silent default;
     - `--blob-bucket` or `--s3-path-style` is given without the keys,
       because ignoring an S3 setting would be a trap.
   - *Endpoint:* `AWS_ENDPOINT_URL` is config, never the trigger, and is read
-    by the SDK like every other `AWS_*`. `--s3-path-style`/`QT_S3_PATH_STYLE=1`
+    by the SDK like every other `AWS_*`. `--s3-path-style`/`CUTIE_S3_PATH_STYLE=1`
     serves targets that need `<endpoint>/<bucket>`.
   - *Startup checks:* `HeadBucket` runs at startup, so a wrong bucket,
     endpoint or credential fails there and not on the first upload. The
@@ -1311,16 +1311,16 @@ draft above. Where they conflict, this section wins.
   - *Tests:* the backend-agnostic tests are one suite (`testStore` in
     `internal/blob/store_test.go`) that FS and S3 both run. FS keeps its
     file-level tests. The S3 run, plus its key-layout and spool checks,
-    needs `QT_TEST_S3_ENDPOINT` (with `QT_TEST_S3_KEY`/`_SECRET`/`_REGION`)
+    needs `CUTIE_TEST_S3_ENDPOINT` (with `CUTIE_TEST_S3_KEY`/`_SECRET`/`_REGION`)
     and skips without it, so `make test` needs no S3.
-    `QT_TEST_S3_REQUIRE=1` turns a missing or unreachable endpoint into a
+    `CUTIE_TEST_S3_REQUIRE=1` turns a missing or unreachable endpoint into a
     failure. The test vars are never `AWS_*`, which would switch every
     `qt serve` a test starts to S3. Each test makes its own bucket through
     the API, retrying while the server starts.
   - *CI:* the `test` job runs a `chrislusf/seaweedfs:4.52` service (`weed
     mini`, one process, no config file, which leaves its S3 API open, so the
     key and secret are placeholders) at `http://seaweedfs:8333`, with
-    `QT_TEST_S3_REQUIRE=1`. On the Kubernetes executor the service shares
+    `CUTIE_TEST_S3_REQUIRE=1`. On the Kubernetes executor the service shares
     the pod's localhost (S3 8333, filer 8888, master 9333, volume 9340,
     gRPC +10000). The Go tests bind only ephemeral ports, so nothing
     collides. Garage was rejected for CI because its FROM-scratch image
@@ -1610,7 +1610,7 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
 `internal/api/oidc.go`, `internal/control/{session,identity}.go`.
 
 - **Config.** `qt serve --oidc-issuer`, `--oidc-client-id`, env
-  `QT_OIDC_CLIENT_SECRET` (env only: argv is world-readable), optional
+  `CUTIE_OIDC_CLIENT_SECRET` (env only: argv is world-readable), optional
   `--oidc-name` for the button (a recognised name gets the provider's
   branded button, from its official assets, purely in the UI: T-127). All three or none; none changes nothing (the
   OIDC routes are 404 and `GET /v1/auth/methods` is `{}`). Nothing is
@@ -1988,8 +1988,8 @@ running `qt mcp`, at a scope that follows the board `qt mcp` would find
 here, and signs in first only when that is the login.
 
 - **A local board gets the repo's entry; anything else gets the user
-  entry.** The board is found the way `qt mcp` finds it (`QT_DB`, then
-  `QT_URL`+`QT_TOKEN`, then a `.qt/db` here or in the main checkout),
+  entry.** The board is found the way `qt mcp` finds it (`CUTIE_DB`, then
+  `CUTIE_URL`+`CUTIE_TOKEN`, then a `.qt/db` here or in the main checkout),
   with `-e` values over the environment.
   - *Local board:* no sign-in, and Claude Code's `local` scope. A user
     entry would start in every session on the machine and fail, with no
@@ -2003,7 +2003,7 @@ here, and signs in first only when that is the login.
     says so unless git tracks the file.
   - *No board:* `qt auth login` (device login, client `qt-cli`, so the CLI
     and MCP share one token; it asks for the URL on a terminal, and an
-    agent passes `--url`), unless `QT_URL`+`QT_TOKEN` or a login the
+    agent passes `--url`), unless `CUTIE_URL`+`CUTIE_TOKEN` or a login the
     server accepts (`/v1/me`) makes it unnecessary. Then the user entry:
     one serves every repo, including new worktrees, since `qt mcp`
     resolves the board per directory.
@@ -2078,7 +2078,7 @@ here, and signs in first only when that is the login.
   - *`TestMCPSetupMatrix`* (`make test`, fake clients) runs setup over
     board combinations and edge cases. Combinations: a hosted login, a
     login plus a `qt init` board, a repo mapped to a project (also from a
-    linked worktree), `QT_URL`/`QT_TOKEN`, and `--scope local` with no
+    linked worktree), `CUTIE_URL`/`CUTIE_TOKEN`, and `--scope local` with no
     board. Edge cases: a dead server, setup run twice, no client on PATH,
     an unknown client. Each row then starts the entry's command from the
     client's directory, as the client would, calls `create_ticket`, and
@@ -2120,8 +2120,8 @@ here, and signs in first only when that is the login.
     file-based MCP entries from the service's location-scoped lookups,
     so once the run's session ends no queryable location lists the
     skills (verified against faithful replicas of both boards).
-  - Models come from `QT_E2E_CLAUDE_MODEL` and `QT_E2E_OPENCODE_MODEL`.
-    OpenCode's key comes through `QT_E2E_OPENCODE_KEY_VAR`, the name of the
+  - Models come from `CUTIE_E2E_CLAUDE_MODEL` and `CUTIE_E2E_OPENCODE_MODEL`.
+    OpenCode's key comes through `CUTIE_E2E_OPENCODE_KEY_VAR`, the name of the
     variable its provider reads, plus the provider key it names. The test
     passes that one variable under its own name, so the repo names no
     provider. The CI variables are unprotected so MR pipelines see them,
@@ -2250,7 +2250,7 @@ approval runs under any browser session. Code: `internal/api/oauth.go`,
 
 CI jobs authenticate with the OIDC token their CI provider gives each job
 (GitLab `id_tokens:`, GitHub Actions `id-token: write`), not with a stored
-`QT_TOKEN` that a person minted, rotates by hand and loses when they are
+`CUTIE_TOKEN` that a person minted, rotates by hand and loses when they are
 removed. This is auth config, not a workflow rule: a policy says who gets
 which workspace scope, never what happens when. Code:
 `internal/control/ci.go`, `internal/api/ci.go`, `cmd/qt/ci.go`,
@@ -2275,7 +2275,7 @@ which workspace scope, never what happens when. Code:
   with go-oidc (audience is checked against each policy). The token matches
   when audience, subject and claims all do; the highest scope wins, then the
   oldest policy. A JWT names no workspace, so matches in several workspaces
-  need `workspace` (`QT_WORKSPACE`). A miss is 401 with a hint naming the
+  need `workspace` (`CUTIE_WORKSPACE`). A miss is 401 with a hint naming the
   furthest check that failed, in the token's own terms (its issuer, audience,
   subject, the claim's name), never a policy's contents.
 - **Tokens:** `kind='ci'`, a fixed 15 minutes (`expires_at`; the auth cache
@@ -2286,15 +2286,15 @@ which workspace scope, never what happens when. Code:
   and expired rows are pruned on each exchange.
 - **SSRF:** the issuer allowlist belongs to the operator:
   `https://gitlab.com` and `https://token.actions.githubusercontent.com` are
-  built in, and `qt serve --ci-issuer` (env `QT_CI_ISSUERS`) adds self-hosted
+  built in, and `qt serve --ci-issuer` (env `CUTIE_CI_ISSUERS`) adds self-hosted
   ones. A workspace admin can't make the server fetch arbitrary URLs, and an
   unauthenticated caller can only cause fetches for issuers a policy already
   names. One provider is discovered per issuer, lazily, and a failure isn't
   cached. go-oidc's key set caches the JWKS and refetches on an unknown key
   id, which covers rotation.
-- **CLI:** with `QT_URL` set and no `QT_TOKEN`, `qt` exchanges `QT_ID_TOKEN`
+- **CLI:** with `CUTIE_URL` set and no `CUTIE_TOKEN`, `qt` exchanges `CUTIE_ID_TOKEN`
   (GitLab), or fetches GitHub's token from `ACTIONS_ID_TOKEN_REQUEST_URL`
-  with audience `QT_AUDIENCE` or the server's origin. It exchanges once per
+  with audience `CUTIE_AUDIENCE` or the server's origin. It exchanges once per
   invocation; CI isn't the agent hot path, and caching a token on disk would
   bring back a stored secret.
 - **Install:** nothing published a `qt` binary (releases ship a distroless
@@ -2305,8 +2305,8 @@ which workspace scope, never what happens when. Code:
   (`actions/setup-qt`) and the GitLab component (`templates/qt.yml`, run
   in `.post` with `needs: []` on pushes to the default branch, T-137) live
   in this repo and download
-  from `$QT_URL`. This repo includes the component, inert until the
-  `QT_SERVER_URL` CI variable is set. The component also runs on `web`
+  from `$CUTIE_URL`. This repo includes the component, inert until the
+  `CUTIE_SERVER_URL` CI variable is set. The component also runs on `web`
   pipelines on the default branch (T-135), so "Run pipeline" retries
   completion; `qt done --merged` on a done ticket changes nothing.
 
@@ -2381,7 +2381,7 @@ changes: it uses the policy routes.
   file names it. A `.gitlab-ci.yml` that setup creates runs the job in
   `test`, not the component's `.post`: GitLab never starts a pipeline whose
   jobs are all in `.pre`/`.post`. No hostname goes in any file: the URL is
-  the `QT_SERVER_URL` CI variable, and the job is gated on it.
+  the `CUTIE_SERVER_URL` CI variable, and the job is gated on it.
 - **Print, never run** `glab`/`gh` (brendan's call): the variable isn't a
   secret, and provider CLIs and their auth stay out of qt.
 - **Templates, without `text/template`.** Every generated text with values
@@ -2490,9 +2490,9 @@ Now a merge completes the ticket.
   reads an unleased ticket in a stage status with a close-out comment and no
   worktree as waiting for its merge, not as a lapsed lease. With the rule off,
   close-out completes as before.
-- **Auth** is the existing `QT_URL` + `QT_TOKEN` (a masked CI variable).
+- **Auth** is the existing `CUTIE_URL` + `CUTIE_TOKEN` (a masked CI variable).
   Token-less CI auth is T-133, whose OIDC GitLab component is this repo's
-  post-merge path: a project-wide `QT_URL`/`QT_TOKEN` would also reach the
+  post-merge path: a project-wide `CUTIE_URL`/`CUTIE_TOKEN` would also reach the
   test jobs, so the repo runs no stored-token `ticket-done` job.
 
 ### Post-merge completion: every ticket, whatever the pipeline (T-137)
@@ -2655,7 +2655,7 @@ of each open workspace, started from the registry's `OnLoad`.
 loopback, private, link-local, CGNAT, unspecified or multicast addresses are
 refused at create time and again at dial time (`net.Dialer.Control` on the
 resolved address, so DNS rebinding can't get past it, and with no proxy).
-`qt serve --hooks-allow-private` / `QT_HOOKS_ALLOW_PRIVATE=1` lifts this for
+`qt serve --hooks-allow-private` / `CUTIE_HOOKS_ALLOW_PRIVATE=1` lifts this for
 LAN receivers. Local boards allow private addresses: they run on the user's
 own machine.
 

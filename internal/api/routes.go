@@ -457,7 +457,7 @@ func (s *Server) routes() []route {
 			Tag: "session", ID: "exchangeCIToken", Summary: "Exchange a CI job's OIDC token for a qt token",
 			Desc: "Verifies the JWT against its issuer's keys, expiry and audience, and matches it against the trust policies. " +
 				"The token lasts 15 minutes and can't be refreshed, mint tokens or sign in a browser. " +
-				"A mismatch is 401 with a hint naming what didn't match. `qt` does this itself in CI when QT_URL is set and QT_TOKEN isn't.",
+				"A mismatch is 401 with a hint naming what didn't match. `qt` does this itself in CI when CUTIE_URL is set and CUTIE_TOKEN isn't.",
 			Body: ciTokenReq{}, Resp: ciTokenResp{}, Status: http.StatusCreated,
 		},
 		{

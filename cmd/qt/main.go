@@ -91,7 +91,7 @@ func newRoot() *cobra.Command {
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error { return loadTarget(cmd) },
 	}
 	root.PersistentFlags().BoolVar(&globalFlag, "global", false, "use the global login (qt auth login) even where a local board is found")
-	root.PersistentFlags().StringVar(&asFlag, "as", "", "local board: act as this name (lease holder, comment author; env QT_AS, default $USER)")
+	root.PersistentFlags().StringVar(&asFlag, "as", "", "local board: act as this name (lease holder, comment author; env CUTIE_AS, default $USER)")
 	root.PersistentFlags().BoolVar(&asJSON, "json", false, "print the server's JSON instead of text")
 	root.AddGroup(
 		&cobra.Group{ID: grpWork, Title: "Ticket work:"},

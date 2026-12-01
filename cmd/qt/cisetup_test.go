@@ -89,7 +89,7 @@ func TestCISetupGitLabSelfHosted(t *testing.T) {
 			"GitLab project team/sub/app on git.example.com, branch main",
 			".gitlab/ci/qt.yml: created",
 			".gitlab-ci.yml: created",
-			"glab variable set QT_SERVER_URL " + srvURL + " --repo https://git.example.com/team/sub/app",
+			"glab variable set CUTIE_SERVER_URL " + srvURL + " --repo https://git.example.com/team/sub/app",
 			"git add .gitlab/ci/qt.yml .gitlab-ci.yml && git commit",
 		}
 		if i == 0 {
@@ -164,7 +164,7 @@ func TestCISetupGitHub(t *testing.T) {
 	qtIn(t, repo, nil, tok, "auth", "login", "--url", srvURL, "--token-stdin").ok(t, "login")
 	r := qtIn(t, repo, nil, "", "ci", "setup", "github").ok(t, "setup")
 	for _, w := range []string{".github/actions/setup-qt/action.yml: created", ".github/workflows/qt-done.yml: created",
-		"gh variable set QT_SERVER_URL --body " + srvURL + " --repo Owner/repo"} {
+		"gh variable set CUTIE_SERVER_URL --body " + srvURL + " --repo Owner/repo"} {
 		if !strings.Contains(r.out, w) {
 			t.Fatalf("setup lacks %q:\n%s", w, r.out)
 		}
@@ -199,7 +199,7 @@ func TestCISetupIssuerNotAllowed(t *testing.T) {
 	qtIn(t, repo, nil, tok, "auth", "login", "--url", srvURL, "--token-stdin").ok(t, "login")
 	r := qtIn(t, repo, nil, "", "ci", "setup", "gitlab")
 	if r.code == 0 || !strings.Contains(r.out, "Nothing written") ||
-		!strings.Contains(r.out, "`qt serve --ci-issuer https://git.example.com` or env `QT_CI_ISSUERS=https://git.example.com`") {
+		!strings.Contains(r.out, "`qt serve --ci-issuer https://git.example.com` or env `CUTIE_CI_ISSUERS=https://git.example.com`") {
 		t.Fatalf("issuer not allowed: %+v", r)
 	}
 	if len(snapshotFiles(t, repo)) != 0 || len(ciPolicies(t, srvURL, tok)) != 0 {
@@ -217,7 +217,7 @@ func TestCISetupNotAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := ciRepo(t, "https://gitlab.com/grp/app.git")
-	r := qtIn(t, repo, []string{"QT_URL=" + srvURL, "QT_TOKEN=" + w.Token}, "", "ci", "setup", "gitlab").ok(t, "setup")
+	r := qtIn(t, repo, []string{"CUTIE_URL=" + srvURL, "CUTIE_TOKEN=" + w.Token}, "", "ci", "setup", "gitlab").ok(t, "setup")
 	want := "qt ci policy add --issuer https://gitlab.com --audience " + srvURL + " --subject project_path:grp/app:ref_type:branch:ref:main --claim ref_protected=true --scope write --principal gitlab-ci"
 	if !strings.Contains(r.out, "Policy: skipped (registering one needs admin scope)") || !strings.Contains(r.out, want) || !strings.Contains(r.out, ".gitlab-ci.yml: created") {
 		t.Fatalf("non-admin:\n%s", r.out)

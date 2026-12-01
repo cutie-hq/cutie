@@ -32,8 +32,8 @@ import (
 func hostedEnv(t *testing.T, opts ...func(*api.Server)) (srvURL, tok string) {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("QT_URL", "")
-	t.Setenv("QT_TOKEN", "")
+	t.Setenv("CUTIE_URL", "")
+	t.Setenv("CUTIE_TOKEN", "")
 	dir := t.TempDir()
 	ctl, err := control.Open(filepath.Join(dir, "system.db"))
 	if err != nil {

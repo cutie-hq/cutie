@@ -144,8 +144,8 @@ func qtCommand() string {
 }
 
 // boardHere is what qt mcp would use here, with env (its -e variables)
-// over this process's: a local board's db, or hosted when QT_URL and
-// QT_TOKEN are both set. Neither means the global login.
+// over this process's: a local board's db, or hosted when CUTIE_URL and
+// CUTIE_TOKEN are both set. Neither means the global login.
 func boardHere(env map[string]string) (db string, hosted bool, err error) {
 	get := func(k string) string {
 		if v, ok := env[k]; ok {
@@ -154,9 +154,9 @@ func boardHere(env map[string]string) (db string, hosted bool, err error) {
 		return os.Getenv(k)
 	}
 	switch {
-	case get("QT_DB") != "":
-		return get("QT_DB"), false, nil
-	case get("QT_URL") != "" && get("QT_TOKEN") != "":
+	case get("CUTIE_DB") != "":
+		return get("CUTIE_DB"), false, nil
+	case get("CUTIE_URL") != "" && get("CUTIE_TOKEN") != "":
 		return "", true, nil
 	}
 	db, _, err = findLocalDB()

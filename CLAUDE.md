@@ -259,8 +259,8 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
     client versions; the human activates that schedule once this job and
     the deploy job's schedule guard have both merged.
   - CI variables: `ANTHROPIC_API_KEY` (an API key or a `claude setup-token`
-    token) with `QT_E2E_CLAUDE_MODEL`; `QT_E2E_OPENCODE_MODEL` with
-    `QT_E2E_OPENCODE_KEY_VAR` and the provider key it names. They are
+    token) with `CUTIE_E2E_CLAUDE_MODEL`; `CUTIE_E2E_OPENCODE_MODEL` with
+    `CUTIE_E2E_OPENCODE_KEY_VAR` and the provider key it names. They are
     deliberately **not protected**, so MR pipelines see them. A client
     missing any of its variables is skipped.
   - Locally: `make test-clients ENV_FILE=<path to a .env with those>`.

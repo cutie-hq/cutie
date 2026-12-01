@@ -288,19 +288,19 @@ mechanism, not just its name.
 
 You wait on **one** background job of your harness at a time, `watch.sh`
 (never `&`), run from the local copy of this skill's scripts in
-`$QT_SCRIPTS`. A harness's shell calls (background jobs above all) don't keep
+`$CUTIE_SCRIPTS`. A harness's shell calls (background jobs above all) don't keep
 variables between calls, so set it in the same command:
 
 ```bash
-QT_SCRIPTS="${XDG_DATA_HOME:-$HOME/.local/share}/quick-ticket/commander"
-bash "$QT_SCRIPTS/watch.sh" --ids <every ticket you hold, comma-separated: T-1,T-2> --since H [--exclude-actor me] \
+CUTIE_SCRIPTS="${XDG_DATA_HOME:-$HOME/.local/share}/quick-ticket/commander"
+bash "$CUTIE_SCRIPTS/watch.sh" --ids <every ticket you hold, comma-separated: T-1,T-2> --since H [--exclude-actor me] \
   [--backend <name> --worker <agent> <worktree> <START>...]
 ```
 
 **Check the scripts** once per session, before the first run: in
-`$QT_SCRIPTS`, run `sha256sum -c --quiet` (macOS: `shasum -a 256 -c --quiet`)
+`$CUTIE_SCRIPTS`, run `sha256sum -c --quiet` (macOS: `shasum -a 256 -c --quiet`)
 on the text of `scripts.sha256` beside this file, fed on stdin. Any failure, or
-no `$QT_SCRIPTS`: the copy is missing or stale. Tell the human to run the
+no `$CUTIE_SCRIPTS`: the copy is missing or stale. Tell the human to run the
 setup skill, which writes it, and stop.
 
 `--backend` is the one you chose (*Backends*); `watch.sh` itself knows no backend.
@@ -356,7 +356,7 @@ own comments and your workers', and keeps everyone else's. The team rule
   with no arguments. After every wake, `H` = the `next: --since N` it printed.
   Comments are only delivered after `H`, so re-arming never drops or repeats one.
 - **No `qt` CLI** (MCP only): `watch.sh` can't run. Fall back to the backend's
-  phase-done watcher in `$QT_SCRIPTS` per worker with `--max 840`, and on every wake
+  phase-done watcher in `$CUTIE_SCRIPTS` per worker with `--max 840`, and on every wake
   `heartbeat` each lease and call
   `wait_for_changes(since, types: ["comment.added"], ids, exclude_actors: ["me"], wait_seconds: 1)`
   (drop `exclude_actors` if the rule is none), keeping its cursor.

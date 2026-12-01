@@ -5,9 +5,9 @@ gitlab-stage for a file qt ci setup creates.
 {%define gitlab-item%}
 {%indent%}- local: {%local|yaml%}
 {%indent%}  inputs:
-{%indent%}    url: $QT_SERVER_URL
+{%indent%}    url: $CUTIE_SERVER_URL
 {%stage%}{%indent%}  rules:
-{%indent%}    - if: $QT_SERVER_URL
+{%indent%}    - if: $CUTIE_SERVER_URL
 {%end%}
 
 {%define gitlab-stage%}
@@ -20,7 +20,7 @@ gitlab-stage for a file qt ci setup creates.
 # Post-merge ticket completion (qt ci setup): the qt job completes the
 # ticket a merge to the default branch carries (qt done --merged), with
 # the job's OIDC identity and no stored secret. Inert until the
-# QT_SERVER_URL CI variable (the board's URL, not a secret) is set.
+# CUTIE_SERVER_URL CI variable (the board's URL, not a secret) is set.
 {%end%}
 
 {%define gitlab-block%}

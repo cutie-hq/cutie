@@ -19,7 +19,7 @@ import (
 )
 
 // errNotLoggedIn is qt auth status (and anything hosted) with no login.
-var errNotLoggedIn = errors.New("not logged in: run qt auth login (or set QT_URL and QT_TOKEN)")
+var errNotLoggedIn = errors.New("not logged in: run qt auth login (or set CUTIE_URL and CUTIE_TOKEN)")
 
 func authCmd() *cobra.Command {
 	return group(&cobra.Command{
@@ -374,8 +374,8 @@ func authLogoutCmd() *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Logged out of %s. The token still works until it is revoked (Settings -> Agent tokens, or qt admin token rm).\n", l.URL)
-			if os.Getenv("QT_TOKEN") != "" {
-				fmt.Fprintln(cmd.ErrOrStderr(), "(QT_TOKEN is still set in this environment)")
+			if os.Getenv("CUTIE_TOKEN") != "" {
+				fmt.Fprintln(cmd.ErrOrStderr(), "(CUTIE_TOKEN is still set in this environment)")
 			}
 			return nil
 		},
@@ -395,11 +395,11 @@ func authStatusCmd() *cobra.Command {
 				l = *s
 			}
 			var notes []string
-			if v := os.Getenv("QT_URL"); v != "" {
-				l.URL, notes = v, append(notes, "url from QT_URL")
+			if v := os.Getenv("CUTIE_URL"); v != "" {
+				l.URL, notes = v, append(notes, "url from CUTIE_URL")
 			}
-			if v := os.Getenv("QT_TOKEN"); v != "" {
-				l.Token, notes = v, append(notes, "token from QT_TOKEN")
+			if v := os.Getenv("CUTIE_TOKEN"); v != "" {
+				l.Token, notes = v, append(notes, "token from CUTIE_TOKEN")
 			}
 			if l.URL == "" || l.Token == "" {
 				return errNotLoggedIn

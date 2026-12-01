@@ -33,7 +33,7 @@ func (s *Server) LocalHandler(ws, fallback string) http.Handler {
 			name = fallback
 		}
 		if err := control.ValidPrincipal(name); err != nil {
-			writeErr(w, model.Invalid("%s %q: use 1-64 of a-z 0-9 - _ ., not me, - or system", AsHeader, name).WithHint("qt --as <name> or QT_AS"))
+			writeErr(w, model.Invalid("%s %q: use 1-64 of a-z 0-9 - _ ., not me, - or system", AsHeader, name).WithHint("qt --as <name> or CUTIE_AS"))
 			return
 		}
 		a := model.Actor{Workspace: ws, Name: name, Scope: model.ScopeAdmin}

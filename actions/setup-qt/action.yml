@@ -1,7 +1,7 @@
 # Installs qt from your quick-ticket server and points later steps at it.
 # qt authenticates with the job's own OIDC token (T-133): grant the job
 # `permissions: id-token: write` and register a CI trust policy for the
-# repository (qt ci policy add); no QT_TOKEN secret is needed.
+# repository (qt ci policy add); no CUTIE_TOKEN secret is needed.
 #
 #   permissions:
 #     id-token: write
@@ -18,17 +18,17 @@ name: Set up qt
 description: Install the quick-ticket CLI from your server; later steps run qt with the job's OIDC identity, no stored token.
 inputs:
   url:
-    description: The quick-ticket server URL, e.g. https://qt.example.com. qt asks GitHub for an ID token with this URL's origin as audience (override with QT_AUDIENCE).
+    description: The quick-ticket server URL, e.g. https://qt.example.com. qt asks GitHub for an ID token with this URL's origin as audience (override with CUTIE_AUDIENCE).
     required: true
 runs:
   using: composite
   steps:
     - shell: bash
       env:
-        QT_SETUP_URL: ${{ inputs.url }}
+        CUTIE_SETUP_URL: ${{ inputs.url }}
       run: |
         set -euo pipefail
-        url="${QT_SETUP_URL%/}"
+        url="${CUTIE_SETUP_URL%/}"
         os=$(uname -s | tr '[:upper:]' '[:lower:]')
         case "$(uname -m)" in
           x86_64) arch=amd64 ;;
@@ -40,5 +40,5 @@ runs:
         curl -sSL --fail-with-body --retry 3 -o "$dir/qt" "$url/v1/cli?os=$os&arch=$arch"
         chmod +x "$dir/qt"
         echo "$dir" >> "$GITHUB_PATH"
-        echo "QT_URL=$url" >> "$GITHUB_ENV"
+        echo "CUTIE_URL=$url" >> "$GITHUB_ENV"
         "$dir/qt" --version

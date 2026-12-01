@@ -208,7 +208,7 @@ class BoardStore {
 	scope = $state<Scope>('read');
 	/** The server's build (the version shown), and this UI bundle's. */
 	serverVersion = $state('dev');
-	readonly uiVersion = __QT_VERSION__;
+	readonly uiVersion = __CUTIE_VERSION__;
 	/** In id order. A new workspace has none until an admin creates one. */
 	projects = $state.raw<Project[]>([]);
 	/** Current members' principals, sorted (member.* keeps it live): who can be assigned. */

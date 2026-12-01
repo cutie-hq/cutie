@@ -81,10 +81,10 @@ export default async function globalSetup() {
 		stdio: ['ignore', out, out],
 		env: {
 			...process.env,
-			QT_OIDC_ISSUER: issuer.url,
-			QT_OIDC_CLIENT_ID: CLIENT_ID,
-			QT_OIDC_CLIENT_SECRET: CLIENT_SECRET,
-			QT_OIDC_NAME: 'Test IdP'
+			CUTIE_OIDC_ISSUER: issuer.url,
+			CUTIE_OIDC_CLIENT_ID: CLIENT_ID,
+			CUTIE_OIDC_CLIENT_SECRET: CLIENT_SECRET,
+			CUTIE_OIDC_NAME: 'Test IdP'
 		}
 	});
 	const teardown = async () => {
@@ -109,10 +109,10 @@ export default async function globalSetup() {
 		for (const t of seed) await api('POST', '/v1/tickets', t);
 		await api('POST', '/v1/identities', { email: ssoEmail, principal: 'e2e-sso', scope: 'write' });
 
-		process.env.QT_E2E_URL = url;
-		process.env.QT_E2E_ADMIN = admin;
-		process.env.QT_E2E_READ = read;
-		process.env.QT_E2E_FRESH = fresh;
+		process.env.CUTIE_E2E_URL = url;
+		process.env.CUTIE_E2E_ADMIN = admin;
+		process.env.CUTIE_E2E_READ = read;
+		process.env.CUTIE_E2E_FRESH = fresh;
 	} catch (e) {
 		await stop(child);
 		await issuer.close();

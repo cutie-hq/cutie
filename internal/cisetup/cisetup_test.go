@@ -59,13 +59,13 @@ func TestPolicies(t *testing.T) {
 	}{
 		{"gitlab", Repo{Host: "gitlab.com", Path: "grp/app", Branch: "main"},
 			"https://gitlab.com", "project_path:grp/app:ref_type:branch:ref:main", "gitlab-ci", map[string]string{"ref_protected": "true"},
-			"glab variable set QT_SERVER_URL https://qt.example.com --repo grp/app"},
+			"glab variable set CUTIE_SERVER_URL https://qt.example.com --repo grp/app"},
 		{"gitlab", Repo{Host: "git.example.com", Path: "team/sub/app", Branch: "trunk"},
 			"https://git.example.com", "project_path:team/sub/app:ref_type:branch:ref:trunk", "gitlab-ci", map[string]string{"ref_protected": "true"},
-			"glab variable set QT_SERVER_URL https://qt.example.com --repo https://git.example.com/team/sub/app"},
+			"glab variable set CUTIE_SERVER_URL https://qt.example.com --repo https://git.example.com/team/sub/app"},
 		{"github", Repo{Host: "github.com", Path: "owner/repo", Branch: "main"},
 			"https://token.actions.githubusercontent.com", "repo:owner/repo:ref:refs/heads/main", "github-ci", nil,
-			"gh variable set QT_SERVER_URL --body https://qt.example.com --repo owner/repo"},
+			"gh variable set CUTIE_SERVER_URL --body https://qt.example.com --repo owner/repo"},
 	} {
 		s := plan(t, c.name, c.r, t.TempDir(), Options{})
 		p := s.Policy
@@ -157,7 +157,7 @@ func TestCommandsQuoted(t *testing.T) {
 	if got := s.PolicyCommand(); got != want {
 		t.Fatalf("policy command:\n got %s\nwant %s", got, want)
 	}
-	if got := s.OperatorStep(); !strings.Contains(got, "qt serve --ci-issuer https://gitlab.com") || !strings.Contains(got, "QT_CI_ISSUERS=https://gitlab.com") {
+	if got := s.OperatorStep(); !strings.Contains(got, "qt serve --ci-issuer https://gitlab.com") || !strings.Contains(got, "CUTIE_CI_ISSUERS=https://gitlab.com") {
 		t.Fatalf("operator step: %s", got)
 	}
 	if got := s.CommitCommand(); got != "git add .gitlab/ci/qt.yml .gitlab-ci.yml && git commit -m 'ci: complete tickets on merge (qt ci setup)'" {
@@ -334,7 +334,7 @@ func checkInclude(t *testing.T, ci []byte, n int) map[string]any {
 	for _, i := range inc {
 		m, _ := i.(map[string]any)
 		if m["local"] == ".gitlab/ci/qt.yml" {
-			if m["inputs"].(map[string]any)["url"] != "$QT_SERVER_URL" || m["rules"].([]any)[0].(map[string]any)["if"] != "$QT_SERVER_URL" {
+			if m["inputs"].(map[string]any)["url"] != "$CUTIE_SERVER_URL" || m["rules"].([]any)[0].(map[string]any)["if"] != "$CUTIE_SERVER_URL" {
 				t.Fatalf("include: %v", m)
 			}
 			return v
@@ -376,10 +376,10 @@ func TestGitHubFiles(t *testing.T) {
 		t.Fatal("no workflow_dispatch")
 	}
 	job := v["jobs"].(map[string]any)["qt-done"].(map[string]any)
-	if job["if"] != "vars.QT_SERVER_URL != '' && github.ref == 'refs/heads/trunk'" {
+	if job["if"] != "vars.CUTIE_SERVER_URL != '' && github.ref == 'refs/heads/trunk'" {
 		t.Fatalf("if: %v", job["if"])
 	}
-	for _, want := range []string{"id-token: write", "fetch-depth: 0", "uses: ./.github/actions/setup-qt", "url: ${{ vars.QT_SERVER_URL }}", `run: qt done --merged="$BEFORE..$GITHUB_SHA"`, "BEFORE: ${{ github.event.before }}"} {
+	for _, want := range []string{"id-token: write", "fetch-depth: 0", "uses: ./.github/actions/setup-qt", "url: ${{ vars.CUTIE_SERVER_URL }}", `run: qt done --merged="$BEFORE..$GITHUB_SHA"`, "BEFORE: ${{ github.event.before }}"} {
 		if !strings.Contains(string(wf), want) {
 			t.Fatalf("workflow lacks %q:\n%s", want, wf)
 		}

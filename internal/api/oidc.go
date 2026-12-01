@@ -18,8 +18,8 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 
-	"github.com/brendanstennett/quick-ticket/internal/control"
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // OIDCConfig turns on sign-in through an OpenID Connect provider. The
@@ -38,7 +38,7 @@ const (
 	// oidcCookie holds one sign-in's state, nonce, PKCE verifier and
 	// return path between login and callback. SameSite=Lax: the return
 	// from the provider is a cross-site navigation.
-	oidcCookie    = "qt_oidc"
+	oidcCookie    = "cutie_oidc"
 	oidcCookieTTL = 10 * time.Minute
 )
 
@@ -79,7 +79,7 @@ func (o *oidcAuth) oauth(p *oidc.Provider, r *http.Request) *oauth2.Config {
 	}
 }
 
-// oidcState is the qt_oidc cookie's content.
+// oidcState is the cutie_oidc cookie's content.
 type oidcState struct {
 	State    string `json:"s"`
 	Nonce    string `json:"n"`
@@ -255,7 +255,7 @@ func bounce(w http.ResponseWriter, path string) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("Referrer-Policy", "no-referrer")
 	to := html.EscapeString(path)
-	fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=%s"><title>Signing in · quick-ticket</title><p><a href="%s">Continue</a></p>`+"\n", to, to)
+	fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=%s"><title>Signing in · cutie</title><p><a href="%s">Continue</a></p>`+"\n", to, to)
 }
 
 // authMethods tells the sign-in page what to offer.

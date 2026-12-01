@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Build:  make docker            (or: docker build --build-arg VERSION=$(git describe --always) -t quick-ticket .)
+# Build:  make docker            (or: docker build --build-arg VERSION=$(git describe --always) -t cutie .)
 # Run:    see docker-compose.yml and the README's "Docker" section.
 
 # Web UI: built first, then embedded into the qt binary.
@@ -10,7 +10,7 @@ RUN --mount=type=cache,target=/root/.npm npm ci
 COPY web/ ./
 # .git is not in the build context: the version comes in as a build arg.
 ARG VERSION=dev
-RUN QT_VERSION=${VERSION} npm run build
+RUN CUTIE_VERSION=${VERSION} npm run build
 
 # Build: CGO is required by mattn/go-sqlite3; FTS5 is enabled via build tag.
 FROM golang:1.26.11-bookworm AS build
@@ -28,19 +28,19 @@ RUN mkdir /out/data
 
 # Runtime: glibc (for the cgo build), no shell.
 #
-# All state lives in QT_DATA (/data): system.db plus one SQLite database
+# All state lives in CUTIE_DATA (/data): system.db plus one SQLite database
 # per workspace under tenants/ (each with -wal/-shm files), and attachment
 # bytes under blobs/. Mount a host directory or volume there; it must be on
 # a local filesystem (SQLite WAL does not work over NFS/SMB).
 #
 # Runs as 1000:1000, the first user on most Linux hosts, so a directory you
 # created is writable as-is (Docker Desktop on macOS ignores bind-mount
-# ownership). Otherwise run with --user (Compose: QT_UID/QT_GID) or chown the
+# ownership). Otherwise run with --user (Compose: CUTIE_UID/CUTIE_GID) or chown the
 # directory to 1000. /data is pre-owned by 1000 so a new named volume works.
 FROM gcr.io/distroless/base-debian12:nonroot
 COPY --from=build /out/qt /usr/local/bin/
 COPY --from=build --chown=1000:1000 /out/data /data
-ENV QT_DATA=/data QT_ADDR=:8080 QT_INTERNAL_ADDR=:9090
+ENV CUTIE_DATA=/data CUTIE_ADDR=:8080 CUTIE_INTERNAL_ADDR=:9090
 VOLUME /data
 EXPOSE 8080 9090
 USER 1000:1000

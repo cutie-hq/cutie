@@ -13,11 +13,11 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/brendanstennett/quick-ticket/internal/api"
-	"github.com/brendanstennett/quick-ticket/internal/control"
-	"github.com/brendanstennett/quick-ticket/internal/model"
-	"github.com/brendanstennett/quick-ticket/internal/tenant"
-	"github.com/brendanstennett/quick-ticket/internal/ui"
+	"github.com/cutie-hq/cutie/internal/api"
+	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/internal/model"
+	"github.com/cutie-hq/cutie/internal/tenant"
+	"github.com/cutie-hq/cutie/internal/ui"
 )
 
 func TestSnapshot(t *testing.T) {
@@ -121,7 +121,7 @@ func TestSessionCookie(t *testing.T) {
 	if r := e.do("", "POST", "/v1/session", map[string]any{"token": e.agent}); r.code != 403 {
 		t.Fatalf("cross-site sign-in: %d", r.code)
 	}
-	if r := e.do("", "POST", "/v1/session", map[string]any{"token": "qt_bogus"}, same...); r.code != 401 {
+	if r := e.do("", "POST", "/v1/session", map[string]any{"token": "cutie_bogus"}, same...); r.code != 401 {
 		t.Fatalf("bad token sign-in: %d", r.code)
 	}
 	r := e.do("", "POST", "/v1/session", map[string]any{"token": e.agent}, same...)

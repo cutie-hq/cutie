@@ -2,7 +2,7 @@
 # Written by qt ci setup: completes every ticket a push to {%branch%}
 # brings in (qt done --merged=<before>..<sha>: each merge's branch and the
 # ids in its commits' subjects), with the job's OIDC identity and no
-# stored secret. Inert until the QT_SERVER_URL repository variable (the
+# stored secret. Inert until the CUTIE_SERVER_URL repository variable (the
 # board's URL, not a secret) is set. Run workflow on {%branch%} retries
 # the tip (it has no before): a done ticket stays done.
 name: qt done
@@ -15,7 +15,7 @@ permissions:
   contents: read
 jobs:
   qt-done:
-    if: vars.QT_SERVER_URL != '' && github.ref == {%ref|ghs%}
+    if: vars.CUTIE_SERVER_URL != '' && github.ref == {%ref|ghs%}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,7 +23,7 @@ jobs:
           fetch-depth: 0
       - uses: ./{%action%}
         with:
-          url: ${{ vars.QT_SERVER_URL }}
+          url: ${{ vars.CUTIE_SERVER_URL }}
       - run: qt done --merged="$BEFORE..$GITHUB_SHA"
         env:
           BEFORE: ${{ github.event.before }}

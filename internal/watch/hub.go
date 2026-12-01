@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // Backfill reads committed events with seq > after from durable storage.

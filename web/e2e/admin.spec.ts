@@ -71,7 +71,7 @@ test('mint a token and revoke it; invite a person; remove a member; end another 
 	await tokens_.getByLabel("New token's name").fill(name);
 	await tokens_.getByRole('button', { name: 'Mint token' }).click();
 	const minted = await page.getByLabel('New token', { exact: true }).inputValue();
-	expect(minted).toMatch(/^qt_/);
+	expect(minted).toMatch(/^cutie_/);
 	expect((await me(minted)).status()).toBe(200);
 	await tokens_.getByRole('button', { name: 'Done', exact: true }).click();
 	await expect(page.getByLabel('New token', { exact: true })).toHaveCount(0);
@@ -100,7 +100,7 @@ test('mint a token and revoke it; invite a person; remove a member; end another 
 	const other = await playwright.request.newContext({ baseURL });
 	const res = await other.post('/v1/session', { data: { token: tokens.read }, headers: { Origin: baseURL! } });
 	expect(res.ok()).toBe(true);
-	const sess = (await other.storageState()).cookies.find((c) => c.name === 'qt_session')!.value;
+	const sess = (await other.storageState()).cookies.find((c) => c.name === 'cutie_session')!.value;
 	const id = createHash('sha256').update(sess).digest('hex').slice(0, 12);
 	await page.reload();
 	await page.getByRole('button', { name: `End session of e2e-reader (${id})` }).click();

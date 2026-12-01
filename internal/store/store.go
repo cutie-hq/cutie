@@ -22,9 +22,9 @@ import (
 	"github.com/RoaringBitmap/roaring/v2"
 	_ "github.com/mattn/go-sqlite3" // registers "sqlite3"
 
-	"github.com/brendanstennett/quick-ticket/internal/engine"
-	"github.com/brendanstennett/quick-ticket/internal/model"
-	"github.com/brendanstennett/quick-ticket/internal/sqlmigrate"
+	"github.com/cutie-hq/cutie/internal/engine"
+	"github.com/cutie-hq/cutie/internal/model"
+	"github.com/cutie-hq/cutie/internal/sqlmigrate"
 )
 
 //go:embed migrations/*.sql

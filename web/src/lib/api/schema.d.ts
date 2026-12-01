@@ -14,8 +14,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Exchange a CI job's OIDC token for a qt token
-         * @description Verifies the JWT against its issuer's keys, expiry and audience, and matches it against the trust policies. The token lasts 15 minutes and can't be refreshed, mint tokens or sign in a browser. A mismatch is 401 with a hint naming what didn't match. `qt` does this itself in CI when QT_URL is set and QT_TOKEN isn't.
+         * Exchange a CI job's OIDC token for a cutie token
+         * @description Verifies the JWT against its issuer's keys, expiry and audience, and matches it against the trust policies. The token lasts 15 minutes and can't be refreshed, mint tokens or sign in a browser. A mismatch is 401 with a hint naming what didn't match. `qt` does this itself in CI when CUTIE_URL is set and CUTIE_TOKEN isn't.
          */
         post: operations["exchangeCIToken"];
         delete?: never;
@@ -301,7 +301,7 @@ export interface paths {
         put?: never;
         /**
          * Register an outbound webhook
-         * @description The URL receives the board's events as they commit: POSTs of `{events, cursor}` (events as `/v1/changes` returns them), in order, one request in flight, matching events only. Delivery is at least once: dedupe on `seq`. Each request is signed: `X-QT-Signature: sha256=<hex HMAC-SHA256(secret, X-QT-Timestamp + "." + body)>`; reject stale timestamps. Starts at the log head unless `since` is given. Loopback, private and link-local addresses are refused unless the server allows them. The secret is returned here and on rotation only.
+         * @description The URL receives the board's events as they commit: POSTs of `{events, cursor}` (events as `/v1/changes` returns them), in order, one request in flight, matching events only. Delivery is at least once: dedupe on `seq`. Each request is signed: `X-Cutie-Signature: sha256=<hex HMAC-SHA256(secret, X-Cutie-Timestamp + "." + body)>`; reject stale timestamps. Starts at the log head unless `since` is given. Loopback, private and link-local addresses are refused unless the server allows them. The secret is returned here and on rotation only.
          *
          *     Requires `admin` scope.
          */
@@ -661,7 +661,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in with a token
-         * @description Creates a server-side session and sets its id (never the token) as the HttpOnly `qt_session` cookie the web UI uses. Revoking the token ends the session. Same-origin requests only.
+         * @description Creates a server-side session and sets its id (never the token) as the HttpOnly `cutie_session` cookie the web UI uses. Revoking the token ends the session. Same-origin requests only.
          */
         post: operations["createSession"];
         /** Sign out: end the session and clear its cookie */
@@ -1446,7 +1446,7 @@ export interface components {
             workspace?: string;
         };
         CiTokenResponse: {
-            /** @description a qt token for this job; it can't be refreshed, mint tokens or sign in a browser */
+            /** @description a cutie token for this job; it can't be refreshed, mint tokens or sign in a browser */
             token: string;
             principal: string;
             /** @enum {string} */
@@ -1828,7 +1828,7 @@ export interface components {
             current?: boolean;
         };
         SessionRequest: {
-            /** @description API token qt_... */
+            /** @description API token cutie_... */
             token: string;
         };
         SessionsResponse: {

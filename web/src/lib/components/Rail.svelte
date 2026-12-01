@@ -45,7 +45,7 @@
 </script>
 
 <nav class="hidden w-14 shrink-0 flex-col items-center gap-1 border-r border-hairline py-3 md:flex" aria-label="Projects">
-	<a href="/{board.lastView}" class="mb-3 flex size-9 shrink-0 items-center justify-center rounded-md bg-ink text-[13px] font-bold tracking-tight text-surface" title="quick-ticket">qt</a>
+	<a href="/{board.lastView}" class="mb-3 flex size-9 shrink-0 items-center justify-center rounded-md bg-ink text-[13px] font-bold tracking-tight text-surface" title="cutie">qt</a>
 	<div class="flex min-h-0 flex-col items-center gap-1 overflow-y-auto">
 		{#if board.projects.length > 1}
 			{@const on = board.currentProject === null && !onSettings}
@@ -106,7 +106,7 @@
 			class:!text-expiring={board.versionMismatch}
 			title={board.versionMismatch
 				? `UI build ${board.uiVersion} ≠ server ${board.serverVersion}: reload to update`
-				: `quick-ticket ${board.serverVersion}`}
+				: `cutie ${board.serverVersion}`}
 		>
 			{board.serverVersion}
 		</a>

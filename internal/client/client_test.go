@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/api"
-	"github.com/brendanstennett/quick-ticket/internal/client"
-	"github.com/brendanstennett/quick-ticket/internal/control"
-	"github.com/brendanstennett/quick-ticket/internal/engine"
-	"github.com/brendanstennett/quick-ticket/internal/model"
-	"github.com/brendanstennett/quick-ticket/internal/tenant"
+	"github.com/cutie-hq/cutie/internal/api"
+	"github.com/cutie-hq/cutie/internal/client"
+	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/internal/engine"
+	"github.com/cutie-hq/cutie/internal/model"
+	"github.com/cutie-hq/cutie/internal/tenant"
 )
 
 // newServer is a workspace with project T and member agent-1 (seq 3: root
@@ -149,21 +149,21 @@ func TestNewUnixRedials(t *testing.T) {
 		go srv.Serve(ln)
 		return nil
 	})
-	c.Header = http.Header{"X-Qt-As": {"impl-1"}}
+	c.Header = http.Header{"X-Cutie-As": {"impl-1"}}
 	var out struct{ Principal string }
 	if err := c.Do(context.Background(), "GET", "/v1/me", nil, &out); err != nil || out.Principal != "x" {
 		t.Fatalf("%v %+v", err, out)
 	}
-	if redials != 1 || got.Get("X-QT-As") != "impl-1" || got.Get("Authorization") != "" {
+	if redials != 1 || got.Get("X-Cutie-As") != "impl-1" || got.Get("Authorization") != "" {
 		t.Fatalf("redials %d, headers %v", redials, got)
 	}
 }
 
 func TestMaskToken(t *testing.T) {
 	for in, want := range map[string]string{
-		"qt_abcdefghijklmnopqrstuvwxyz": "qt_abcd…wxyz",
-		"qt_short":                      "qt_…",
-		"nope":                          "…",
+		"cutie_abcdefghijklmnopqrstuvwxyz": "cutie_abcd…wxyz",
+		"cutie_short":                      "cutie_…",
+		"nope":                             "…",
 	} {
 		if got := client.MaskToken(in); got != want {
 			t.Errorf("MaskToken(%q) = %q, want %q", in, got, want)

@@ -6,7 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"github.com/brendanstennett/quick-ticket/internal/engine"
+	"github.com/cutie-hq/cutie/internal/engine"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,12 +18,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/api"
-	"github.com/brendanstennett/quick-ticket/internal/blob"
-	"github.com/brendanstennett/quick-ticket/internal/control"
-	"github.com/brendanstennett/quick-ticket/internal/model"
-	"github.com/brendanstennett/quick-ticket/internal/store"
-	"github.com/brendanstennett/quick-ticket/internal/tenant"
+	"github.com/cutie-hq/cutie/internal/api"
+	"github.com/cutie-hq/cutie/internal/blob"
+	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/internal/model"
+	"github.com/cutie-hq/cutie/internal/store"
+	"github.com/cutie-hq/cutie/internal/tenant"
 )
 
 type env struct {
@@ -129,7 +129,7 @@ func TestHTTPFlow(t *testing.T) {
 	if r := e.do("", "GET", "/v1/me", nil); r.code != 401 {
 		t.Fatalf("no token: %d", r.code)
 	}
-	if r := e.do("qt_nope", "GET", "/v1/me", nil); r.code != 401 {
+	if r := e.do("cutie_nope", "GET", "/v1/me", nil); r.code != 401 {
 		t.Fatalf("bad token: %d", r.code)
 	}
 	if r := e.do(e.read, "POST", "/v1/tickets", map[string]any{"title": "x"}); r.code != 403 {

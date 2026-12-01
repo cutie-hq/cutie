@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // Replayer rebuilds state purely from the event log, starting from the

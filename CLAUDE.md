@@ -1,10 +1,16 @@
-# quick-ticket
+# cutie
 
 A headless ticketing service for teams of agents: atomic claims with leases,
 dependency-driven readiness, watch-with-cursor, batch transactions, and terse
 responses. **Simplicity and speed are the product.** One Go binary (`qt`) is
 the CLI, the server (`qt serve`) and the admin tool (`qt admin`); a SvelteKit
 admin UI is embedded in it.
+
+**The app is cutie; `qt` names only its binary.** The binaries, their
+commands and flags, and the `qt-cli` device label keep `qt`. Everything else
+that names the app says cutie: `CUTIE_*` env vars (the Qt toolkit owns
+`QT_*`), `X-Cutie-*` headers, `cutie_` tokens, `.cutie/`, `~/.config/cutie`,
+the `cutie` MCP server and its `cutie:*` skills. cutie is always lowercase.
 
 Read `docs/design.md` before changing semantics. §12 ("Decisions made during
 the build-out") overrides anything earlier in that file.
@@ -84,7 +90,7 @@ gofmt -l internal cmd
 make web          # build web/ into internal/ui/dist (embedded by qt)
 make release      # web + build: qt with the UI inside
 make dev          # qt serve + qtsim agents + Vite on :5180 (scripts/dev.sh)
-make run          # qt serve on a throwaway workspace (.qt/run); prints URL + admin token
+make run          # qt serve on a throwaway workspace (.cutie/run); prints URL + admin token
 make openapi      # regenerate docs/openapi.json + web/src/lib/api/schema.d.ts
 make openapi-check  # fail if either generated file is stale
 
@@ -154,11 +160,11 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 
 ## Auth
 
-- Bearer tokens `qt_...`, scopes `read` / `write` / `admin`. Auth is cached;
+- Bearer tokens `cutie_...`, scopes `read` / `write` / `admin`. Auth is cached;
   revoking a token clears the cache.
 - **Browser sessions:** OIDC sign-in (`/v1/auth/oidc/login`, when `qt serve`
   has `--oidc-*`) or `POST /v1/session {token}` creates a server-side session;
-  cookie `qt_session` holds its id, **never a token** (HttpOnly,
+  cookie `cutie_session` holds its id, **never a token** (HttpOnly,
   SameSite=Strict, Secure behind TLS). Sessions resolve through the same
   auth cache as tokens and end with their token or person. The cookie is
   accepted on `/v1/*` and `/v1/ws` only; **`/mcp` is bearer-only**.
@@ -177,12 +183,12 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   no `Sec-Fetch-Site` on WS handshakes, so **proxies must preserve `Host`**
   (the Vite proxy deliberately has no `changeOrigin`).
 - `/v1/ws` re-authenticates before each batch/ping; revocation closes with 4401.
-- **Local boards** (`qt init`, a `.qt/db` next to the repo) are served by a
+- **Local boards** (`qt init`, a `.cutie/db` next to the repo) are served by a
   `qt serve --db` daemon on a Unix socket only: no token, admin scope, actor
-  from `X-QT-As`. Only `api.Server.LocalHandler` reads that header; never
+  from `X-Cutie-As`. Only `api.Server.LocalHandler` reads that header; never
   give that handler to a TCP listener. One daemon per db (flock on
-  `.qt/db.lock`) keeps the single writer across processes.
-- MCP's `X-QT-Project` header (on every request) sets the client's default
+  `.cutie/db.lock`) keeps the single writer across processes.
+- MCP's `X-Cutie-Project` header (on every request) sets the client's default
   project; it grants nothing.
 
 ## Web UI (`web/`)
@@ -259,8 +265,8 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
     client versions; the human activates that schedule once this job and
     the deploy job's schedule guard have both merged.
   - CI variables: `ANTHROPIC_API_KEY` (an API key or a `claude setup-token`
-    token) with `QT_E2E_CLAUDE_MODEL`; `QT_E2E_OPENCODE_MODEL` with
-    `QT_E2E_OPENCODE_KEY_VAR` and the provider key it names. They are
+    token) with `CUTIE_E2E_CLAUDE_MODEL`; `CUTIE_E2E_OPENCODE_MODEL` with
+    `CUTIE_E2E_OPENCODE_KEY_VAR` and the provider key it names. They are
     deliberately **not protected**, so MR pipelines see them. A client
     missing any of its variables is skipped.
   - Locally: `make test-clients ENV_FILE=<path to a .env with those>`.
@@ -283,7 +289,7 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   Record a new baseline (`EVALFLAGS=-update`) only when the change is
   meant to move the numbers, in the same branch. See `docs/design.md` §12
   ("Search eval").
-- Keep scratch data out of the repo: `.qt/` (local boards, `make run`/`make dev`
+- Keep scratch data out of the repo: `.cutie/` (local boards, `make run`/`make dev`
   workspaces) and `bin/` are gitignored; put
   throwaway workspaces in a temp dir.
 

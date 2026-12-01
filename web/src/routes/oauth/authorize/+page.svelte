@@ -75,12 +75,12 @@
 	}
 </script>
 
-<svelte:head><title>Connect an app · quick-ticket</title></svelte:head>
+<svelte:head><title>Connect an app · cutie</title></svelte:head>
 
 {#snippet details(access: Snippet)}
 	{#if req && me}
 		<p class="mt-5 text-[13.5px]">
-			<b>{req.client}</b> wants to use quick-ticket as you ({me.principal}).
+			<b>{req.client}</b> wants to use cutie as you ({me.principal}).
 		</p>
 		<div class="mt-4 rounded-lg border border-hairline px-4 py-3 text-center">
 			<div class="text-[12.5px] text-muted-ink">Approving sends access to</div>
@@ -93,7 +93,7 @@
 			{@render access()}
 		</dl>
 		<p class="mt-3 text-[12.5px] text-muted-ink">
-			Approve only if you just chose to connect {req.client} to quick-ticket{req.local ? ' and started it yourself' : ''}. The app
+			Approve only if you just chose to connect {req.client} to cutie{req.local ? ' and started it yourself' : ''}. The app
 			names itself; the destination above is where the access really goes.
 		</p>
 	{/if}

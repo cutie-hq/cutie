@@ -3,7 +3,7 @@ package cisetup
 import (
 	"errors"
 
-	setupqt "github.com/brendanstennett/quick-ticket/actions/setup-qt"
+	setupqt "github.com/cutie-hq/cutie/actions/setup-qt"
 )
 
 // github vendors actions/setup-qt as .github/actions/setup-qt and writes a

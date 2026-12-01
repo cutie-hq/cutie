@@ -12,13 +12,13 @@ import type { ClientRequest, IncomingMessage } from "node:http";
  * browsers send no Sec-Fetch-Site on WebSocket handshakes. Put the same rule
  * in any production reverse proxy (nginx: proxy_set_header Host $host).
  *
- * QT_TOKEN, when set, is injected into the UI's own proxied requests, so local
+ * CUTIE_TOKEN, when set, is injected into the UI's own proxied requests, so local
  * development needs no sign-in (scripts/dev.sh sets it). Without it the UI
  * sends you to /signin and uses the session cookie, as in production.
  */
-const apiTarget = process.env.QT_API_PROXY_TARGET ?? "http://127.0.0.1:8080";
+const apiTarget = process.env.CUTIE_API_PROXY_TARGET ?? "http://127.0.0.1:8080";
 const webPort = Number(process.env.WEB_PORT ?? 5180);
-const token = process.env.QT_TOKEN;
+const token = process.env.CUTIE_TOKEN;
 
 /**
  * Add the dev token only to requests from the UI itself. Bearer requests skip
@@ -40,9 +40,9 @@ function inject(out: ClientRequest, req: IncomingMessage) {
 }
 
 export default defineConfig({
-  // The UI build's version (`make web` / the Dockerfile set QT_VERSION to
+  // The UI build's version (`make web` / the Dockerfile set CUTIE_VERSION to
   // the short git commit); compared with the server's in the UI.
-  define: { __QT_VERSION__: JSON.stringify(process.env.QT_VERSION || "dev") },
+  define: { __CUTIE_VERSION__: JSON.stringify(process.env.CUTIE_VERSION || "dev") },
   plugins: [tailwindcss(), sveltekit()],
   server: {
     host: true,

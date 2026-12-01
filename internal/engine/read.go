@@ -3,7 +3,7 @@ package engine
 import (
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // Get renders one ticket. Caller holds RLock (via Tenant.Read).

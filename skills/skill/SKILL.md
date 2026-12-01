@@ -1,15 +1,15 @@
 ---
-name: quick-ticket
-description: Work from the team's quick-ticket board - pick up, carry out and hand off tickets, and plan work as tickets with dependencies. Use when asked to work on a ticket (T-123), take the next task, file or plan work, or report progress.
+name: skill
+description: Work from the team's cutie board - pick up, carry out and hand off tickets, and plan work as tickets with dependencies. Use when asked to work on a ticket (T-123), take the next task, file or plan work, or report progress.
 ---
 
-# Working with quick-ticket
+# Working with cutie
 
-quick-ticket (`qt`) is the team's ticket board, built for agents. Talk to it
-through the `quick-ticket` MCP tools. With no MCP server configured, the `qt` CLI
+cutie (`qt`) is the team's ticket board, built for agents. Talk to it
+through the `cutie` MCP tools. With no MCP server configured, the `qt` CLI
 does the same (`qt --help`; `qt claim`, `qt get`, `qt advance --to`, `qt done`,
 `qt comment`, `qt batch -f`). It prints terse text; add `--json` for the
-server's JSON. It finds the board itself: a local `.qt/db` in the
+server's JSON. It finds the board itself: a local `.cutie/db` in the
 repo, else the user's login (`qt config show` says which). On a branch named
 after a ticket (`t-12-...`), `qt get`, `qt claim`, `qt done` and `qt comment`
 default to that ticket; `qt claim --next` takes the next one. On a local board,
@@ -111,7 +111,7 @@ hard-code a status name another team might not have.
 
 ## Labels
 
-If `.claude/quick-ticket.md` exists at the repo root (of the main checkout), read
+If `.claude/cutie.md` exists at the repo root (of the main checkout), read
 its *Labels* section first: the team's projects and label conventions, which add
 to these and win where they differ. The setup skill drafts it.
 

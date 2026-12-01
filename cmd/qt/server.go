@@ -22,26 +22,26 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/brendanstennett/quick-ticket/internal/api"
-	"github.com/brendanstennett/quick-ticket/internal/blob"
-	"github.com/brendanstennett/quick-ticket/internal/control"
-	"github.com/brendanstennett/quick-ticket/internal/engine"
-	"github.com/brendanstennett/quick-ticket/internal/hooks"
-	"github.com/brendanstennett/quick-ticket/internal/mcp"
-	"github.com/brendanstennett/quick-ticket/internal/metrics"
-	"github.com/brendanstennett/quick-ticket/internal/model"
-	"github.com/brendanstennett/quick-ticket/internal/store"
-	"github.com/brendanstennett/quick-ticket/internal/tenant"
-	"github.com/brendanstennett/quick-ticket/internal/ui"
+	"github.com/cutie-hq/cutie/internal/api"
+	"github.com/cutie-hq/cutie/internal/blob"
+	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/internal/engine"
+	"github.com/cutie-hq/cutie/internal/hooks"
+	"github.com/cutie-hq/cutie/internal/mcp"
+	"github.com/cutie-hq/cutie/internal/metrics"
+	"github.com/cutie-hq/cutie/internal/model"
+	"github.com/cutie-hq/cutie/internal/store"
+	"github.com/cutie-hq/cutie/internal/tenant"
+	"github.com/cutie-hq/cutie/internal/ui"
 )
 
 // serverCmds returns `serve` and `admin`. They work on a local data
-// directory, so they skip the client's QT_URL/QT_TOKEN config.
+// directory, so they skip the client's CUTIE_URL/CUTIE_TOKEN config.
 func serverCmds() []*cobra.Command {
 	dataDir := new(string)
 	var cmds []*cobra.Command
 	for _, c := range []*cobra.Command{serveCmd(dataDir), adminCmd(dataDir)} {
-		c.PersistentFlags().StringVar(dataDir, "data", envOr("QT_DATA", "./data"), "data directory (env QT_DATA)")
+		c.PersistentFlags().StringVar(dataDir, "data", envOr("CUTIE_DATA", "./data"), "data directory (env CUTIE_DATA)")
 		c.PersistentPreRunE = func(*cobra.Command, []string) error { return nil }
 		cmds = append(cmds, c)
 	}
@@ -74,7 +74,7 @@ func healthcheckCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&addr, "internal-addr", envOr("QT_INTERNAL_ADDR", "127.0.0.1:9090"), "the server's internal listen address (env QT_INTERNAL_ADDR)")
+	cmd.Flags().StringVar(&addr, "internal-addr", envOr("CUTIE_INTERNAL_ADDR", "127.0.0.1:9090"), "the server's internal listen address (env CUTIE_INTERNAL_ADDR)")
 	return cmd
 }
 
@@ -129,7 +129,7 @@ func ensureDataDir(dataDir string) error {
 			}
 		}
 		return fmt.Errorf("data directory %s%s is not writable by uid %d: %w\n"+
-			"hint: chown the directory to uid %d, or run qt as its owner (Compose: QT_UID/QT_GID)",
+			"hint: chown the directory to uid %d, or run qt as its owner (Compose: CUTIE_UID/CUTIE_GID)",
 			dataDir, owner, os.Getuid(), err, os.Getuid())
 	}
 	probe.Close()
@@ -144,7 +144,7 @@ func openControl(dataDir string) (*control.Control, error) {
 	path := filepath.Join(dataDir, "system.db")
 	if _, err := os.Stat(path); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("no quick-ticket data directory at %s (no system.db): run admin commands on the server host, with --data or QT_DATA pointing at its data directory", dataDir)
+			return nil, fmt.Errorf("no cutie data directory at %s (no system.db): run admin commands on the server host, with --data or CUTIE_DATA pointing at its data directory", dataDir)
 		}
 		return nil, err
 	}
@@ -195,7 +195,7 @@ func serveCmd(dataDir *string) *cobra.Command {
 				return fmt.Errorf("--sync must be full or normal, got %q", syncMode)
 			}
 
-			oidcCfg, err := oidcConfig(oidcIssuer, oidcClientID, os.Getenv("QT_OIDC_CLIENT_SECRET"), oidcName)
+			oidcCfg, err := oidcConfig(oidcIssuer, oidcClientID, os.Getenv("CUTIE_OIDC_CLIENT_SECRET"), oidcName)
 			if err != nil {
 				return err
 			}
@@ -356,31 +356,31 @@ func serveCmd(dataDir *string) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&addr, "addr", envOr("QT_ADDR", ":8080"), "public listen address (env QT_ADDR)")
-	cmd.Flags().StringVar(&internalAddr, "internal-addr", envOr("QT_INTERNAL_ADDR", "127.0.0.1:9090"), "metrics/pprof listen address; empty disables")
-	cmd.Flags().BoolVar(&noUI, "no-ui", os.Getenv("QT_NO_UI") == "1", "do not serve the web admin at / (env QT_NO_UI=1)")
-	cmd.Flags().BoolVar(&enablePprof, "pprof", os.Getenv("QT_PPROF") == "1", "serve /debug/pprof on the internal listener (unauthenticated; env QT_PPROF=1)")
-	cmd.Flags().StringVar(&level, "log-level", envOr("QT_LOG_LEVEL", "info"), "debug, info, warn, error")
-	cmd.Flags().BoolVar(&hooksAllowPrivate, "hooks-allow-private", os.Getenv("QT_HOOKS_ALLOW_PRIVATE") == "1",
-		"let outbound webhooks reach loopback, private and link-local addresses, e.g. a self-hosted GitLab on the LAN (env QT_HOOKS_ALLOW_PRIVATE=1)")
+	cmd.Flags().StringVar(&addr, "addr", envOr("CUTIE_ADDR", ":8080"), "public listen address (env CUTIE_ADDR)")
+	cmd.Flags().StringVar(&internalAddr, "internal-addr", envOr("CUTIE_INTERNAL_ADDR", "127.0.0.1:9090"), "metrics/pprof listen address; empty disables")
+	cmd.Flags().BoolVar(&noUI, "no-ui", os.Getenv("CUTIE_NO_UI") == "1", "do not serve the web admin at / (env CUTIE_NO_UI=1)")
+	cmd.Flags().BoolVar(&enablePprof, "pprof", os.Getenv("CUTIE_PPROF") == "1", "serve /debug/pprof on the internal listener (unauthenticated; env CUTIE_PPROF=1)")
+	cmd.Flags().StringVar(&level, "log-level", envOr("CUTIE_LOG_LEVEL", "info"), "debug, info, warn, error")
+	cmd.Flags().BoolVar(&hooksAllowPrivate, "hooks-allow-private", os.Getenv("CUTIE_HOOKS_ALLOW_PRIVATE") == "1",
+		"let outbound webhooks reach loopback, private and link-local addresses, e.g. a self-hosted GitLab on the LAN (env CUTIE_HOOKS_ALLOW_PRIVATE=1)")
 	cmd.Flags().DurationVar(&idle, "idle-evict", 30*time.Minute, "unload workspaces idle this long")
-	cmd.Flags().StringVar(&backupDir, "backup-dir", envOr("QT_BACKUP_DIR", ""), "write periodic consistent snapshots of active workspaces here (ship with rclone/aws s3 sync)")
+	cmd.Flags().StringVar(&backupDir, "backup-dir", envOr("CUTIE_BACKUP_DIR", ""), "write periodic consistent snapshots of active workspaces here (ship with rclone/aws s3 sync)")
 	cmd.Flags().DurationVar(&backupEvery, "backup-every", 15*time.Minute, "snapshot interval")
 	cmd.Flags().IntVar(&backupKeep, "backup-keep", 8, "snapshots to keep per workspace")
-	cmd.Flags().DurationVar(&handoffHold, "handoff-hold", envDuration("QT_HANDOFF_HOLD", 15*time.Second),
-		"while another server holds the data directory, hold requests this long for it to hand over (env QT_HANDOFF_HOLD)")
-	cmd.Flags().StringVar(&blobBucket, "blob-bucket", envOr("QT_BLOB_BUCKET", ""), "S3 bucket for attachment bytes; the S3 blob store is used when AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are set (env QT_BLOB_BUCKET)")
-	cmd.Flags().BoolVar(&s3PathStyle, "s3-path-style", os.Getenv("QT_S3_PATH_STYLE") == "1", "address the blob bucket path-style (<endpoint>/<bucket>), as most S3-compatible servers need (env QT_S3_PATH_STYLE=1)")
-	cmd.Flags().StringVar(&oidcIssuer, "oidc-issuer", envOr("QT_OIDC_ISSUER", ""), "OpenID Connect issuer URL for web sign-in; needs --oidc-client-id and env QT_OIDC_CLIENT_SECRET (env QT_OIDC_ISSUER)")
-	cmd.Flags().StringVar(&oidcClientID, "oidc-client-id", envOr("QT_OIDC_CLIENT_ID", ""), "OpenID Connect client id (env QT_OIDC_CLIENT_ID)")
-	cmd.Flags().StringSliceVar(&ciIssuers, "ci-issuer", splitList(os.Getenv("QT_CI_ISSUERS")),
-		"a self-hosted CI provider's OIDC issuer that CI trust policies may name, e.g. https://gitlab.example.com; repeatable (env QT_CI_ISSUERS, comma-separated). https://gitlab.com and GitHub Actions are always allowed")
-	cmd.Flags().StringVar(&oidcName, "oidc-name", envOr("QT_OIDC_NAME", ""), "the provider's name on the sign-in button, e.g. GitLab (env QT_OIDC_NAME)")
-	cmd.Flags().StringVar(&syncMode, "sync", envOr("QT_SYNC", "full"), "durability: full (fsync per commit; survives power loss) or normal (survives process crash only)")
+	cmd.Flags().DurationVar(&handoffHold, "handoff-hold", envDuration("CUTIE_HANDOFF_HOLD", 15*time.Second),
+		"while another server holds the data directory, hold requests this long for it to hand over (env CUTIE_HANDOFF_HOLD)")
+	cmd.Flags().StringVar(&blobBucket, "blob-bucket", envOr("CUTIE_BLOB_BUCKET", ""), "S3 bucket for attachment bytes; the S3 blob store is used when AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are set (env CUTIE_BLOB_BUCKET)")
+	cmd.Flags().BoolVar(&s3PathStyle, "s3-path-style", os.Getenv("CUTIE_S3_PATH_STYLE") == "1", "address the blob bucket path-style (<endpoint>/<bucket>), as most S3-compatible servers need (env CUTIE_S3_PATH_STYLE=1)")
+	cmd.Flags().StringVar(&oidcIssuer, "oidc-issuer", envOr("CUTIE_OIDC_ISSUER", ""), "OpenID Connect issuer URL for web sign-in; needs --oidc-client-id and env CUTIE_OIDC_CLIENT_SECRET (env CUTIE_OIDC_ISSUER)")
+	cmd.Flags().StringVar(&oidcClientID, "oidc-client-id", envOr("CUTIE_OIDC_CLIENT_ID", ""), "OpenID Connect client id (env CUTIE_OIDC_CLIENT_ID)")
+	cmd.Flags().StringSliceVar(&ciIssuers, "ci-issuer", splitList(os.Getenv("CUTIE_CI_ISSUERS")),
+		"a self-hosted CI provider's OIDC issuer that CI trust policies may name, e.g. https://gitlab.example.com; repeatable (env CUTIE_CI_ISSUERS, comma-separated). https://gitlab.com and GitHub Actions are always allowed")
+	cmd.Flags().StringVar(&oidcName, "oidc-name", envOr("CUTIE_OIDC_NAME", ""), "the provider's name on the sign-in button, e.g. GitLab (env CUTIE_OIDC_NAME)")
+	cmd.Flags().StringVar(&syncMode, "sync", envOr("CUTIE_SYNC", "full"), "durability: full (fsync per commit; survives power loss) or normal (survives process crash only)")
 	// The local daemon: qt starts it itself (see local.go).
-	cmd.Flags().StringVar(&localDB, "db", "", "serve this local board (a .qt/db) on the Unix socket next to it")
+	cmd.Flags().StringVar(&localDB, "db", "", "serve this local board (a .cutie/db) on the Unix socket next to it")
 	cmd.Flags().BoolVar(&create, "create", false, "with --db: create the board (qt init)")
-	cmd.Flags().DurationVar(&idleExit, "idle-exit", envDuration("QT_DAEMON_IDLE", defaultIdleExit), "with --db: exit after this long with no requests (env QT_DAEMON_IDLE)")
+	cmd.Flags().DurationVar(&idleExit, "idle-exit", envDuration("CUTIE_DAEMON_IDLE", defaultIdleExit), "with --db: exit after this long with no requests (env CUTIE_DAEMON_IDLE)")
 	for _, f := range []string{"db", "create", "idle-exit"} {
 		cmd.Flags().MarkHidden(f)
 	}
@@ -394,7 +394,7 @@ func oidcConfig(issuer, clientID, secret, name string) (*api.OIDCConfig, error) 
 		return nil, nil
 	}
 	if issuer == "" || clientID == "" || secret == "" {
-		return nil, errors.New("OIDC sign-in needs --oidc-issuer (QT_OIDC_ISSUER), --oidc-client-id (QT_OIDC_CLIENT_ID) and QT_OIDC_CLIENT_SECRET, or none of them")
+		return nil, errors.New("OIDC sign-in needs --oidc-issuer (CUTIE_OIDC_ISSUER), --oidc-client-id (CUTIE_OIDC_CLIENT_ID) and CUTIE_OIDC_CLIENT_SECRET, or none of them")
 	}
 	if u, err := url.Parse(issuer); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		return nil, fmt.Errorf("--oidc-issuer %q is not an http(s) URL", issuer)
@@ -424,7 +424,7 @@ func checkBlobs(ctx context.Context, dataDir, bucket string, pathStyle bool) (op
 		open = func() (blob.Store, error) { return blob.NewFS(dir) }
 		return open, []any{"backend", "fs", "dir", dir}, nil
 	case bucket == "":
-		return nil, nil, errors.New("the S3 blob store (AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are set) needs a bucket: --blob-bucket or QT_BLOB_BUCKET")
+		return nil, nil, errors.New("the S3 blob store (AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are set) needs a bucket: --blob-bucket or CUTIE_BLOB_BUCKET")
 	}
 	s, err := blob.NewS3(ctx, blob.S3Config{Bucket: bucket, PathStyle: pathStyle, SpoolDir: filepath.Join(dataDir, "blobs-spool")})
 	if err != nil {
@@ -458,13 +458,13 @@ func adminCmd(dataDir *string) *cobra.Command {
 		Use:   "verify [workspace]",
 		Short: "Replay the event log and check it reproduces the stored projections",
 		Long: "Safe to run against a live server's data directory (read-only use of the tenant DB).\n" +
-			"With no workspace it verifies a local board: --db, QT_DB, or the .qt/db found from here.",
+			"With no workspace it verifies a local board: --db, CUTIE_DB, or the .cutie/db found from here.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				db := verifyDB
 				if db == "" {
-					db = os.Getenv("QT_DB")
+					db = os.Getenv("CUTIE_DB")
 				}
 				if db == "" {
 					found, _, err := findLocalDB()
@@ -490,7 +490,7 @@ func adminCmd(dataDir *string) *cobra.Command {
 			return verify(filepath.Join(*dataDir, "tenants", w.ID+".db"))
 		},
 	}
-	verifyCmd.Flags().StringVar(&verifyDB, "db", "", "a local board's db (.qt/db)")
+	verifyCmd.Flags().StringVar(&verifyDB, "db", "", "a local board's db (.cutie/db)")
 	cmd.AddCommand(verifyCmd)
 
 	cmd.AddCommand(&cobra.Command{

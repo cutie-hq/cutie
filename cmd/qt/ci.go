@@ -18,28 +18,28 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/brendanstennett/quick-ticket/internal/cisetup"
-	"github.com/brendanstennett/quick-ticket/internal/client"
-	"github.com/brendanstennett/quick-ticket/internal/control"
+	"github.com/cutie-hq/cutie/internal/cisetup"
+	"github.com/cutie-hq/cutie/internal/client"
+	"github.com/cutie-hq/cutie/internal/control"
 )
 
-// CI identity (T-133): in a CI job with QT_URL set and no QT_TOKEN, qt
+// CI identity (T-133): in a CI job with CUTIE_URL set and no CUTIE_TOKEN, qt
 // exchanges the job's OIDC token for a short-lived qt token, so a pipeline
 // needs no stored secret.
 
 // ciIdentity is the CI job's OIDC token and where it came from, or "" when
-// this isn't a CI job that has one: QT_ID_TOKEN (GitLab id_tokens), else
+// this isn't a CI job that has one: CUTIE_ID_TOKEN (GitLab id_tokens), else
 // GitHub Actions' request endpoint (permissions: id-token: write), asked
-// for audience QT_AUDIENCE or the server's origin.
+// for audience CUTIE_AUDIENCE or the server's origin.
 func ciIdentity(server string) (jwt, from string, err error) {
-	if v := strings.TrimSpace(os.Getenv("QT_ID_TOKEN")); v != "" {
-		return v, "QT_ID_TOKEN", nil
+	if v := strings.TrimSpace(os.Getenv("CUTIE_ID_TOKEN")); v != "" {
+		return v, "CUTIE_ID_TOKEN", nil
 	}
 	reqURL, reqTok := os.Getenv("ACTIONS_ID_TOKEN_REQUEST_URL"), os.Getenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
 	if reqURL == "" || reqTok == "" {
 		return "", "", nil
 	}
-	aud := os.Getenv("QT_AUDIENCE")
+	aud := os.Getenv("CUTIE_AUDIENCE")
 	if aud == "" {
 		aud = serverOrigin(server)
 	}
@@ -83,10 +83,10 @@ func serverOrigin(server string) string {
 }
 
 // exchangeCIToken swaps a CI job's OIDC token for a qt token on server
-// (in workspace QT_WORKSPACE when set).
+// (in workspace CUTIE_WORKSPACE when set).
 func exchangeCIToken(server, jwt string) (string, error) {
 	in := map[string]string{"jwt": jwt}
-	if ws := os.Getenv("QT_WORKSPACE"); ws != "" {
+	if ws := os.Getenv("CUTIE_WORKSPACE"); ws != "" {
 		in["workspace"] = ws
 	}
 	var out struct {
@@ -104,9 +104,9 @@ func ciCmd() *cobra.Command {
 		claims                                      []string
 	}
 	add := &cobra.Command{Use: "add", Short: "Trust a CI provider's job tokens (admin): matching jobs act as --principal with no stored secret",
-		Example: `  qt ci policy add --issuer https://gitlab.com --audience https://qt.example.com \
+		Example: `  qt ci policy add --issuer https://gitlab.com --audience https://cutie.example.com \
     --subject 'project_path:group/repo:ref_type:branch:ref:main' --principal gitlab-ci
-  qt ci policy add --issuer https://token.actions.githubusercontent.com --audience https://qt.example.com \
+  qt ci policy add --issuer https://token.actions.githubusercontent.com --audience https://cutie.example.com \
     --subject 'repo:owner/repo:ref:refs/heads/main' --principal github-ci`,
 		Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
 			claims := map[string]string{}
@@ -127,7 +127,7 @@ func ciCmd() *cobra.Command {
 		}}
 	f := add.Flags()
 	f.StringVar(&p.issuer, "issuer", "", "the CI provider's OIDC issuer, e.g. https://gitlab.com or https://token.actions.githubusercontent.com")
-	f.StringVar(&p.audience, "audience", "", "the aud the job's token carries: this server's URL (default: QT_URL's origin, else the login's)")
+	f.StringVar(&p.audience, "audience", "", "the aud the job's token carries: this server's URL (default: CUTIE_URL's origin, else the login's)")
 	f.StringVar(&p.subject, "subject", "", "glob over the token's sub claim (* matches anything); the namespace (group or owner) must be literal, e.g. project_path:mygroup/*:... or repo:myorg/*:...")
 	f.StringArrayVar(&p.claims, "claim", nil, "another claim the token must match, name=glob (repeatable), e.g. ref_protected=true")
 	f.StringVar(&p.scope, "scope", "write", "read or write")
@@ -178,12 +178,12 @@ Then it:
      An identical policy is reused; a conflicting one is refused. Not an
      admin: it prints the qt ci policy add command for one to run.
   2. writes the CI config, naming no hostname (the URL comes from the
-     QT_SERVER_URL CI variable). GitLab: .gitlab/ci/qt.yml (a copy of
+     CUTIE_SERVER_URL CI variable). GitLab: .gitlab/ci/qt.yml (a copy of
      qt's component) and an include in .gitlab-ci.yml, appended without
      touching the rest. GitHub: .github/actions/setup-qt (a copy of qt's
      action) and .github/workflows/qt-done.yml. A copy that exists and
      differs is refused with a diff, unless --force.
-  3. prints what's left for you: the command that sets QT_SERVER_URL
+  3. prints what's left for you: the command that sets CUTIE_SERVER_URL
      (never run for you), and committing the changed files.
 
 If the server doesn't allow the issuer (a self-hosted GitLab its operator
@@ -209,7 +209,7 @@ operator must do. --dry-run shows all of it and changes nothing.`,
 // what's left for the user.
 func ciSetup(out io.Writer, provider, branch string, o cisetup.Options, dryRun bool) error {
 	if tgt.local {
-		return errors.New("this repo's board is local (qt init), which CI can't reach: qt ci setup needs a hosted server (qt auth login, or QT_URL and QT_TOKEN; --global for your login)")
+		return errors.New("this repo's board is local (qt init), which CI can't reach: qt ci setup needs a hosted server (qt auth login, or CUTIE_URL and CUTIE_TOKEN; --global for your login)")
 	}
 	wd, err := os.Getwd()
 	if err != nil {
@@ -237,7 +237,7 @@ func ciSetup(out io.Writer, provider, branch string, o cisetup.Options, dryRun b
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "%s project %s on %s, branch %s\nBoard %s (the policy audience and QT_SERVER_URL)\n",
+	fmt.Fprintf(out, "%s project %s on %s, branch %s\nBoard %s (the policy audience and CUTIE_SERVER_URL)\n",
 		s.Label(), path, host, branch, repo.Audience)
 	if bad := s.Refused(); len(bad) > 0 {
 		for _, f := range bad {
@@ -322,7 +322,7 @@ func ciSetup(out io.Writer, provider, branch string, o cisetup.Options, dryRun b
 		fmt.Fprintln(out, "(dry run: nothing changed)")
 	}
 
-	left = append(left, "set the CI variable QT_SERVER_URL (not a secret):\n     "+strings.Join(s.VariableLines(), "\n     "))
+	left = append(left, "set the CI variable CUTIE_SERVER_URL (not a secret):\n     "+strings.Join(s.VariableLines(), "\n     "))
 	if c := s.CommitCommand(); c != "" {
 		left = append(left, "commit the CI files:\n     "+c)
 	}

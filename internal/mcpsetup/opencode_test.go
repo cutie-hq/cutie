@@ -14,20 +14,20 @@ func TestOpenCodeUser(t *testing.T) {
 	home, dir, log := setupEnv(t)
 	cfgDir := filepath.Join(home, ".config", "opencode")
 	cfg := filepath.Join(cfgDir, "opencode.json")
-	writeFile(t, cfg, `{"mcp":{"servers":{"other":{"type":"remote","url":"https://o"},"quick-ticket":{"type":"remote","url":"https://qt.example/mcp"}}}}`)
+	writeFile(t, cfg, `{"mcp":{"servers":{"other":{"type":"remote","url":"https://o"},"cutie":{"type":"remote","url":"https://cutie.example/mcp"}}}}`)
 	writeFile(t, filepath.Join(cfgDir, "opencode.jsonc"), `{
-  // the comment says "quick-ticket": not a key
-  "mcp": {"servers": {"quick-ticket": {"type": "local", "command": ["old"],},},}, /* trailing */
+  // the comment says "cutie": not a key
+  "mcp": {"servers": {"cutie": {"type": "local", "command": ["old"],},},}, /* trailing */
 }`)
 
 	_, out, err := setup(t, opencodeClient{}, userSpot(dir))
 	if err != nil {
 		t.Fatalf("setup: %v\n%s", err, out)
 	}
-	if got, want := readLog(t, log), "opencode ["+dir+"] mcp add --global quick-ticket -- qt mcp\n"; got != want {
+	if got, want := readLog(t, log), "opencode ["+dir+"] mcp add --global cutie -- qt mcp\n"; got != want {
 		t.Fatalf("calls %q, want %q", got, want)
 	}
-	for _, s := range []string{"OpenCode (user, " + cfg + "): replaced quick-ticket", `-  "type": "remote"`, "Note: " + filepath.Join(cfgDir, "opencode.jsonc") + " also has a quick-ticket"} {
+	for _, s := range []string{"OpenCode (user, " + cfg + "): replaced cutie", `-  "type": "remote"`, "Note: " + filepath.Join(cfgDir, "opencode.jsonc") + " also has a cutie"} {
 		if !strings.Contains(out, s) {
 			t.Errorf("output lacks %q:\n%s", s, out)
 		}
@@ -37,16 +37,16 @@ func TestOpenCodeUser(t *testing.T) {
 	if strings.Contains(out, "mcp_skills") {
 		t.Errorf("user-scope setup mentions the skills flag:\n%s", out)
 	}
-	if b, _ := os.ReadFile(cfg); string(b) != `{"mcp":{"servers":{"other":{"type":"remote","url":"https://o"},"quick-ticket":{"type":"remote","url":"https://qt.example/mcp"}}}}` {
+	if b, _ := os.ReadFile(cfg); string(b) != `{"mcp":{"servers":{"other":{"type":"remote","url":"https://o"},"cutie":{"type":"remote","url":"https://cutie.example/mcp"}}}}` {
 		t.Errorf("config after setup:\n%s", b)
 	}
 
 	os.Remove(log)
 	os.Remove(filepath.Join(cfgDir, "opencode.jsonc"))
 	// A flag the user set themselves stays: set up again, nothing said.
-	before := `{"experimental":{"mcp_skills":true},"mcp":{"servers":{"quick-ticket":{"type":"local","command":["qt","mcp"]}}}}`
+	before := `{"experimental":{"mcp_skills":true},"mcp":{"servers":{"cutie":{"type":"local","command":["qt","mcp"]}}}}`
 	writeFile(t, cfg, before)
-	if _, out, err = setup(t, opencodeClient{}, userSpot(dir)); err != nil || !strings.Contains(out, "quick-ticket is already set up") || strings.Contains(out, "mcp_skills") || readLog(t, log) != "" {
+	if _, out, err = setup(t, opencodeClient{}, userSpot(dir)); err != nil || !strings.Contains(out, "cutie is already set up") || strings.Contains(out, "mcp_skills") || readLog(t, log) != "" {
 		t.Fatalf("set up again: %v %q %q", err, out, readLog(t, log))
 	}
 	if b, _ := os.ReadFile(cfg); string(b) != before {
@@ -80,7 +80,7 @@ func TestOpenCodeSkillsFlag(t *testing.T) {
 		if want := "{\n  \"experimental\": {\n    \"mcp_skills\": true\n  }\n}\n"; string(b) != want {
 			t.Errorf("config is %q, want %q", b, want)
 		}
-		if got, want := readLog(t, log), "opencode ["+dir+"] mcp add quick-ticket -- qt mcp\n"; got != want {
+		if got, want := readLog(t, log), "opencode ["+dir+"] mcp add cutie -- qt mcp\n"; got != want {
 			t.Errorf("calls %q, want %q", got, want)
 		}
 	})

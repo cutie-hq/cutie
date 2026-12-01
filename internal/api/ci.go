@@ -17,8 +17,8 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 
-	"github.com/brendanstennett/quick-ticket/internal/control"
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // CI trust (T-133): a CI job's OIDC token, from an issuer the operator
@@ -170,7 +170,7 @@ type ciTokenReq struct {
 }
 
 type ciTokenResp struct {
-	Token     string    `json:"token" jsonschema:"a qt token for this job; it can't be refreshed, mint tokens or sign in a browser"`
+	Token     string    `json:"token" jsonschema:"a cutie token for this job; it can't be refreshed, mint tokens or sign in a browser"`
 	Principal string    `json:"principal"`
 	Scope     string    `json:"scope" enum:"read,write"`
 	ExpiresAt time.Time `json:"expires_at"`
@@ -236,7 +236,7 @@ func (s *Server) ciToken(w http.ResponseWriter, r *http.Request) error {
 		}
 		ps = slices.DeleteFunc(ps, func(p control.CIPolicy) bool { return p.Workspace != keep })
 		if len(ps) == 0 {
-			return ciUnauth("no workspace %q trusts issuer %s", "check QT_WORKSPACE", in.Workspace, iss)
+			return ciUnauth("no workspace %q trusts issuer %s", "check CUTIE_WORKSPACE", in.Workspace, iss)
 		}
 	}
 	if len(ps) == 0 {
@@ -305,14 +305,14 @@ func matchPolicy(ps []control.CIPolicy, tok *oidc.IDToken, claims map[string]any
 	}
 	switch {
 	case !audOK:
-		return nil, ciUnauth("no policy for issuer %s trusts audience %s", "set the token's aud to this server's URL (GitLab id_tokens aud; GitHub's audience request parameter, QT_AUDIENCE)",
+		return nil, ciUnauth("no policy for issuer %s trusts audience %s", "set the token's aud to this server's URL (GitLab id_tokens aud; GitHub's audience request parameter, CUTIE_AUDIENCE)",
 			tok.Issuer, strings.Join(tok.Audience, ", "))
 	case !subOK:
 		return nil, ciUnauth("no policy matches subject %q", "the job's project or branch isn't trusted; an admin lists policies with qt ci policy ls", tok.Subject)
 	case best == nil:
 		return nil, ciUnauth("subject %q matched, but claim %s didn't", "an admin lists policies with qt ci policy ls", tok.Subject, failedClaim)
 	case len(spaces) > 1:
-		return nil, model.Invalid("the token is trusted by %d workspaces", len(spaces)).WithHint("name one: workspace in the body (QT_WORKSPACE for qt)")
+		return nil, model.Invalid("the token is trusted by %d workspaces", len(spaces)).WithHint("name one: workspace in the body (CUTIE_WORKSPACE for qt)")
 	}
 	return best, nil
 }
@@ -383,7 +383,7 @@ func (s *Server) cliBinary(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", `attachment; filename="qt"`)
 	if s.Version != "" {
-		w.Header().Set("X-QT-Version", s.Version)
+		w.Header().Set("X-Cutie-Version", s.Version)
 	}
 	http.ServeContent(w, r, "qt", st.ModTime(), f)
 	return nil

@@ -18,14 +18,14 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/extensions/skills"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/brendanstennett/quick-ticket/internal/api"
-	"github.com/brendanstennett/quick-ticket/internal/blob"
-	"github.com/brendanstennett/quick-ticket/internal/control"
-	"github.com/brendanstennett/quick-ticket/internal/engine"
-	"github.com/brendanstennett/quick-ticket/internal/mcp"
-	"github.com/brendanstennett/quick-ticket/internal/model"
-	"github.com/brendanstennett/quick-ticket/internal/store"
-	"github.com/brendanstennett/quick-ticket/internal/tenant"
+	"github.com/cutie-hq/cutie/internal/api"
+	"github.com/cutie-hq/cutie/internal/blob"
+	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/internal/engine"
+	"github.com/cutie-hq/cutie/internal/mcp"
+	"github.com/cutie-hq/cutie/internal/model"
+	"github.com/cutie-hq/cutie/internal/store"
+	"github.com/cutie-hq/cutie/internal/tenant"
 )
 
 type bearer struct {
@@ -720,6 +720,10 @@ func TestMCPSmoke(t *testing.T) {
 	if v := agent.InitializeResult().ProtocolVersion; v != "2026-07-28" {
 		t.Fatalf("negotiated %s", v)
 	}
+	// Hosts name the skills <server>:<skill>, so the server is cutie.
+	if n := agent.InitializeResult().ServerInfo.Name; n != "cutie" {
+		t.Fatalf("server name %q", n)
+	}
 	var names []string
 	for sk, err := range skills.List(ctx, agent, nil, nil) {
 		if err != nil {
@@ -745,7 +749,7 @@ func TestMCPSmoke(t *testing.T) {
 			}
 		}
 	}
-	if want := []string{"commander", "pair", "qa", "quick-ticket", "review-loop", "review", "setup"}; !slices.Equal(names, want) {
+	if want := []string{"commander", "pair", "qa", "review-loop", "review", "setup", "skill"}; !slices.Equal(names, want) {
 		t.Errorf("skills %v, want %v", names, want)
 	}
 	if caps := agent.InitializeResult().Capabilities; caps.Prompts != nil || caps.Tools.ListChanged {

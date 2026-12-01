@@ -1,6 +1,6 @@
 ---
 name: commander
-description: Drive quick-ticket tickets through the team's board with worker agents - one worktree per ticket, a fresh agent per stage (implement, review, QA), plan gates surfaced to the human, explicit hand-offs, then push and open the merge request. Use for "commander T-4 T-7", "commander auto", "run these tickets", "work the queue", or orchestrating several agents on the board. Runs workers through a pluggable backend (Herdr today).
+description: Drive cutie tickets through the team's board with worker agents - one worktree per ticket, a fresh agent per stage (implement, review, QA), plan gates surfaced to the human, explicit hand-offs, then push and open the merge request. Use for "commander T-4 T-7", "commander auto", "run these tickets", "work the queue", or orchestrating several agents on the board. Runs workers through a pluggable backend (Herdr today).
 ---
 
 # commander
@@ -12,18 +12,18 @@ the ready queue instead (*Auto mode*). You spawn, brief, watch and gate.
 **Workers do the work; you never do.** You judge plans against the code and run
 the terminal gate, so run this session on a strong model at high effort.
 
-The skills named here (quick-ticket, review-loop, qa, pair, setup)
-come from the quick-ticket MCP server, as this one does. A host may prefix them
+The skills named here (`skill`, review-loop, qa, pair, setup)
+come from the cutie MCP server, as this one does. A host may prefix them
 with the server's name, the same prefix as this skill's own name (Claude Code:
-`quick-ticket:review-loop`).
+`cutie:review-loop`).
 
 - **The board is the config.** The pipeline comes from `describe_workspace`; the
   team's choices are the *Team rules* below, as the repo's
-  `.claude/quick-ticket.md` overrides them.
+  `.claude/cutie.md` overrides them.
 - **All work goes through you, and you hold the leases.** You claim each ticket
   before anything is spawned for it, keep its lease alive, and make every status
   move. Workers never claim, advance or release: they do one stage and report.
-- **quick-ticket holds the state.** Your leases show what's in flight. Workers
+- **cutie holds the state.** Your leases show what's in flight. Workers
   comment their own decisions and outcomes; you comment only what they can't
   know (approved plans, gate answers, why a ticket was sent back, close-out).
   Nothing is written to disk.
@@ -35,7 +35,7 @@ with the server's name, the same prefix as this skill's own name (Claude Code:
 
 ## Team rules (defaults)
 
-If `.claude/quick-ticket.md` exists at the repo root (of the main checkout), read
+If `.claude/cutie.md` exists at the repo root (of the main checkout), read
 it first: each row in its *Team rules* table overrides the row of the same name
 here. The setup skill drafts it from the board and the repo.
 
@@ -157,7 +157,7 @@ Below, *the repo's instruction file* means the one your agents read
 
 ## 1. Intake
 
-- Load the quick-ticket skill before your first board action: it has the
+- Load the `skill` skill before your first board action: it has the
   board's conventions for writing, planning and overlapping tickets.
 - Check the scripts before the first `watch.sh` (*Waiting*).
 - `get_plan(id)` for each picked id (it takes one). Order them by `depends_on`. A dependency outside
@@ -232,11 +232,11 @@ ticket) and check its commits are on the branch. Then you decide:
 - **Stage failed** (review hit its cap with 🔴 open, QA found breakage it couldn't
   fix): send it back (*Leases*), **stop** the worker, tear down, and report.
 
-- Review brief: "Use the review-loop skill from the quick-ticket MCP server:
+- Review brief: "Use the review-loop skill from the cutie MCP server:
   review T-n against base `<START>`." Start the review worker
   (`rev-<id>`, `rev-t12`) at the Review setting. It is fresh against the implementation (it never saw it being
   built) and runs the whole loop, reviews and fixes, in its own session.
-- QA brief: "Use the qa skill from the quick-ticket MCP server: QA T-n,
+- QA brief: "Use the qa skill from the cutie MCP server: QA T-n,
   BASE `<START>`", to a worker named `qa-<id>`
   (`qa-t12`) at the QA setting. Provenance only; never your hunches
   about where bugs are. QA's own fixes are small and come with a test; your
@@ -254,13 +254,13 @@ A worker starts with zero context. Every brief carries:
   failed and why. (The approved plan is already on the ticket: I post it, so
   you don't.)"**;
 - "If your change overlaps another active ticket, comment on that ticket
-  yourself (the quick-ticket skill's step 4) and mention it in your report.";
+  yourself (the `skill` skill's step 4) and mention it in your report.";
 - the worktree path, the branch and **`START`** (literal SHA);
 - "follow the repo's instruction file; run its checks; commit with its
   conventions";
-- the stage skill and the quick-ticket skill by name, in words ("use the
-  quick-ticket skill from the quick-ticket MCP server"), as the adapter says;
-- when `.claude/quick-ticket.md` isn't committed, its absolute path in your
+- the stage skill and the `skill` skill by name, in words ("use the
+  `skill` skill from the cutie MCP server"), as the adapter says;
+- when `.claude/cutie.md` isn't committed, its absolute path in your
   checkout ("read it: it overrides the skills' defaults"), since a worktree
   lacks it;
 - "do not push, merge or open a merge request";
@@ -288,19 +288,19 @@ mechanism, not just its name.
 
 You wait on **one** background job of your harness at a time, `watch.sh`
 (never `&`), run from the local copy of this skill's scripts in
-`$QT_SCRIPTS`. A harness's shell calls (background jobs above all) don't keep
+`$CUTIE_SCRIPTS`. A harness's shell calls (background jobs above all) don't keep
 variables between calls, so set it in the same command:
 
 ```bash
-QT_SCRIPTS="${XDG_DATA_HOME:-$HOME/.local/share}/quick-ticket/commander"
-bash "$QT_SCRIPTS/watch.sh" --ids <every ticket you hold, comma-separated: T-1,T-2> --since H [--exclude-actor me] \
+CUTIE_SCRIPTS="${XDG_DATA_HOME:-$HOME/.local/share}/cutie/commander"
+bash "$CUTIE_SCRIPTS/watch.sh" --ids <every ticket you hold, comma-separated: T-1,T-2> --since H [--exclude-actor me] \
   [--backend <name> --worker <agent> <worktree> <START>...]
 ```
 
 **Check the scripts** once per session, before the first run: in
-`$QT_SCRIPTS`, run `sha256sum -c --quiet` (macOS: `shasum -a 256 -c --quiet`)
+`$CUTIE_SCRIPTS`, run `sha256sum -c --quiet` (macOS: `shasum -a 256 -c --quiet`)
 on the text of `scripts.sha256` beside this file, fed on stdin. Any failure, or
-no `$QT_SCRIPTS`: the copy is missing or stale. Tell the human to run the
+no `$CUTIE_SCRIPTS`: the copy is missing or stale. Tell the human to run the
 setup skill, which writes it, and stop.
 
 `--backend` is the one you chose (*Backends*); `watch.sh` itself knows no backend.
@@ -356,7 +356,7 @@ own comments and your workers', and keeps everyone else's. The team rule
   with no arguments. After every wake, `H` = the `next: --since N` it printed.
   Comments are only delivered after `H`, so re-arming never drops or repeats one.
 - **No `qt` CLI** (MCP only): `watch.sh` can't run. Fall back to the backend's
-  phase-done watcher in `$QT_SCRIPTS` per worker with `--max 840`, and on every wake
+  phase-done watcher in `$CUTIE_SCRIPTS` per worker with `--max 840`, and on every wake
   `heartbeat` each lease and call
   `wait_for_changes(since, types: ["comment.added"], ids, exclude_actors: ["me"], wait_seconds: 1)`
   (drop `exclude_actors` if the rule is none), keeping its cursor.
@@ -424,7 +424,7 @@ When the human takes it up:
    setting, in build (not plan) mode, in the ticket's worktree when one exists
    (after close-out, create one on the branch and run *Worktree setup* in it,
    as in step 2 of *Per ticket*). **send** it "Use the pair skill from the
-   quick-ticket MCP server: pair on T-n", focus it for the human, and drop the
+   cutie MCP server: pair on T-n", focus it for the human, and drop the
    ticket from `watch.sh` (re-arm without it).
 3. The pairing ends with the ticket in a review stage (built, `Review BASE` in
    its outcome comment) or back in the ready status (decided). Either way,

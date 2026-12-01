@@ -1,7 +1,7 @@
 package engine
 
 import (
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // pathTo returns a dependency path from → ... → to following depends_on

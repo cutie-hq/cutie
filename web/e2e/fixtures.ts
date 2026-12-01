@@ -9,14 +9,14 @@ const env = (k: string) => {
 
 export const tokens = {
 	get admin() {
-		return env('QT_E2E_ADMIN');
+		return env('CUTIE_E2E_ADMIN');
 	},
 	get read() {
-		return env('QT_E2E_READ');
+		return env('CUTIE_E2E_READ');
 	},
 	/** Admin of a second workspace with no projects (first-run onboarding). */
 	get fresh() {
-		return env('QT_E2E_FRESH');
+		return env('CUTIE_E2E_FRESH');
 	}
 };
 
@@ -52,19 +52,19 @@ export const card = (page: Page, id: string) => page.getByRole('button', { name:
 export const column = (page: Page, label: string) => page.getByRole('region', { name: label, exact: true });
 
 export const test = base.extend<{ api: APIRequestContext; signIn: (token: string) => Promise<void> }>({
-	baseURL: async ({}, use) => use(env('QT_E2E_URL')),
+	baseURL: async ({}, use) => use(env('CUTIE_E2E_URL')),
 
 	/** The API as the admin token (bearer, no cookie). */
 	api: async ({ playwright }, use) => {
 		const api = await playwright.request.newContext({
-			baseURL: env('QT_E2E_URL'),
+			baseURL: env('CUTIE_E2E_URL'),
 			extraHTTPHeaders: { Authorization: `Bearer ${tokens.admin}` }
 		});
 		await use(api);
 		await api.dispose();
 	},
 
-	/** Start a browser session (the qt_session cookie) without the form. */
+	/** Start a browser session (the cutie_session cookie) without the form. */
 	signIn: async ({ page, baseURL }, use) => {
 		await use(async (token) => {
 			// The browser's Origin: qt serve refuses cross-site session requests.

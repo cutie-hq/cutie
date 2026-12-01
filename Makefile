@@ -22,7 +22,7 @@ web:
 # web-build is web without `npm ci` (the smoke suite's global setup runs it,
 # from inside a running Playwright, whose node_modules npm ci would delete).
 web-build:
-	cd web && QT_VERSION=$(VERSION) npm run build
+	cd web && CUTIE_VERSION=$(VERSION) npm run build
 	find internal/ui/dist -mindepth 1 ! -name .keep -delete
 	cp -R web/build/. internal/ui/dist/
 
@@ -45,13 +45,13 @@ release: web
 
 # docker builds the deployable image (UI embedded), tagged with the git version.
 docker:
-	docker build --build-arg VERSION=$(VERSION) -t quick-ticket:$(VERSION) -t quick-ticket:latest .
+	docker build --build-arg VERSION=$(VERSION) -t cutie:$(VERSION) -t cutie:latest .
 
 # dev runs qt serve + simulated agents + the Vite dev server (see scripts/dev.sh).
 dev: build
 	scripts/dev.sh
 
-# run serves a throwaway workspace (.qt/run) and prints its URL and token
+# run serves a throwaway workspace (.cutie/run) and prints its URL and token
 # (see scripts/run.sh).
 run: build
 	scripts/run.sh
@@ -67,15 +67,15 @@ test-web:
 
 # test-clients runs the real Claude Code and OpenCode against qt mcp setup
 # (TestRealClients in cmd/qt): on demand and in its CI job only, since it
-# spends API money. It needs ANTHROPIC_API_KEY + QT_E2E_CLAUDE_MODEL, and
-# QT_E2E_OPENCODE_MODEL + QT_E2E_OPENCODE_KEY_VAR + the provider key that
+# spends API money. It needs ANTHROPIC_API_KEY + CUTIE_E2E_CLAUDE_MODEL, and
+# CUTIE_E2E_OPENCODE_MODEL + CUTIE_E2E_OPENCODE_KEY_VAR + the provider key that
 # names (a client missing any is skipped), read from ENV_FILE when that file
 # exists; nothing is echoed. -timeout covers the retries: 4 cases, each up
 # to two 4-minute model runs.
 ENV_FILE ?= .env
 test-clients: build
 	@set -a; [ ! -f "$(ENV_FILE)" ] || . "$(abspath $(ENV_FILE))"; set +a; \
-	QT_TEST_CLIENTS=1 QT_BIN="$(abspath $(BIN)/qt)" go test -count=1 -timeout 40m -v -run '^TestRealClients$$' ./cmd/qt
+	CUTIE_TEST_CLIENTS=1 CUTIE_BIN="$(abspath $(BIN)/qt)" go test -count=1 -timeout 40m -v -run '^TestRealClients$$' ./cmd/qt
 
 test-short:
 	go test -short ./...

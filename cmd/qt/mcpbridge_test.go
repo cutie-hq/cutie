@@ -20,12 +20,12 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/extensions/skills"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/brendanstennett/quick-ticket/internal/api"
-	"github.com/brendanstennett/quick-ticket/internal/control"
-	"github.com/brendanstennett/quick-ticket/internal/engine"
-	"github.com/brendanstennett/quick-ticket/internal/mcp"
-	"github.com/brendanstennett/quick-ticket/internal/model"
-	"github.com/brendanstennett/quick-ticket/internal/tenant"
+	"github.com/cutie-hq/cutie/internal/api"
+	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/internal/engine"
+	"github.com/cutie-hq/cutie/internal/mcp"
+	"github.com/cutie-hq/cutie/internal/model"
+	"github.com/cutie-hq/cutie/internal/tenant"
 )
 
 const (
@@ -100,7 +100,7 @@ func (p *mcpPeer) open() string {
 	p.t.Helper()
 	p.send(rpcInit)
 	line, _ := p.recv()
-	if !strings.Contains(line, `"serverInfo":{"name":"quick-ticket"`) {
+	if !strings.Contains(line, `"serverInfo":{"name":"cutie"`) {
 		p.t.Fatalf("initialize: %s", line)
 	}
 	p.send(rpcInitialized)
@@ -290,7 +290,7 @@ func startQT(t *testing.T, dir string, env []string, args ...string) (*mcpPeer, 
 	t.Helper()
 	cmd := exec.Command(os.Args[0], args...)
 	cmd.Dir = dir
-	cmd.Env = append(append(os.Environ(), "QT_TEST_MAIN=1", "GORACE=atexit_sleep_ms=0"), env...)
+	cmd.Env = append(append(os.Environ(), "CUTIE_TEST_MAIN=1", "GORACE=atexit_sleep_ms=0"), env...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	in, err := cmd.StdinPipe()
@@ -350,7 +350,7 @@ func TestBridgeLocal(t *testing.T) {
 	// The daemon goes away and another version takes over: the session
 	// carries on through it, and the bridge doesn't replace it.
 	stopDaemon(db)
-	qtIn(t, repo, []string{"QT_TEST_VERSION=other"}, "", "ls").ok(t, "ls as another version")
+	qtIn(t, repo, []string{"CUTIE_TEST_VERSION=other"}, "", "ls").ok(t, "ls as another version")
 	other, err := getInfo(sockPath(db))
 	if err != nil {
 		t.Fatal(err)
@@ -386,7 +386,7 @@ func TestBridgeAsOnServer(t *testing.T) {
 	dir := t.TempDir()
 	qtIn(t, dir, nil, tok, "auth", "login", "--url", srvURL, "--token-stdin").ok(t, "login")
 	r := qtIn(t, dir, nil, rpcInit+"\n", "mcp", "--as", "impl-1").ok(t, "mcp")
-	if !strings.Contains(r.out, `"serverInfo":{"name":"quick-ticket"`) || !strings.Contains(r.err, "--as impl-1 ignored") {
+	if !strings.Contains(r.out, `"serverInfo":{"name":"cutie"`) || !strings.Contains(r.err, "--as impl-1 ignored") {
 		t.Fatalf("%+v", r)
 	}
 	if r := qtIn(t, dir, nil, "", "ls", "--as", "impl-1"); r.code == 0 || !strings.Contains(r.err, "--as works only on a local board") {

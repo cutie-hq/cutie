@@ -23,15 +23,15 @@ fi
 printf '%s [%s] %s %s %s %s %s\njson %s\n' "$(basename "$0")" "$PWD" "$1" "$2" "$3" "$4" "$5" "$6" >> "$FAKE_LOG"
 if [ "$6" = "-" ]; then echo "Reading the JSON from stdin is refused inside a Claude Code session" >&2; exit 1; fi
 n=$(cat "$FAKE_LOG.adds" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FAKE_LOG.adds"
-if [ -n "$FAKE_FAIL_ADDS" ] && [ "$n" -le "$FAKE_FAIL_ADDS" ]; then echo "add failed for qt_failfailfailfail9999" >&2; exit 1; fi
+if [ -n "$FAKE_FAIL_ADDS" ] && [ "$n" -le "$FAKE_FAIL_ADDS" ]; then echo "add failed for cutie_failfailfailfail9999" >&2; exit 1; fi
 `
 
 // PastedToken is the token in PastedEntry.
-const PastedToken = "qt_pastedpastedpasted1234"
+const PastedToken = "cutie_pastedpastedpasted1234"
 
-// PastedEntry is a quick-ticket entry from before qt mcp setup: the
+// PastedEntry is a cutie entry from before qt mcp setup: the
 // server's URL with a pasted token.
-const PastedEntry = `{"type":"http","url":"https://qt.example/mcp","headers":{"Authorization":"Bearer ` + PastedToken + `"}}`
+const PastedEntry = `{"type":"http","url":"https://cutie.example/mcp","headers":{"Authorization":"Bearer ` + PastedToken + `"}}`
 
 // Sandbox sandboxes HOME and every client config dir and puts the fake
 // clients first on PATH. log is the file they log their calls to.

@@ -20,12 +20,12 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc/oidctest"
 
-	"github.com/brendanstennett/quick-ticket/internal/api"
-	"github.com/brendanstennett/quick-ticket/internal/control"
+	"github.com/cutie-hq/cutie/internal/api"
+	"github.com/cutie-hq/cutie/internal/control"
 )
 
 const (
-	testClientID     = "qt-test"
+	testClientID     = "cutie-test"
 	testClientSecret = "s3cret"
 )
 
@@ -358,7 +358,7 @@ func TestOIDCRejectsTampering(t *testing.T) {
 		}
 		res.Body.Close()
 		ck := res.Header.Get("Set-Cookie")
-		if res.StatusCode != 302 || !strings.Contains(ck, "qt_oidc=") || !strings.Contains(ck, "SameSite=Lax") || !strings.Contains(ck, "HttpOnly") {
+		if res.StatusCode != 302 || !strings.Contains(ck, "cutie_oidc=") || !strings.Contains(ck, "SameSite=Lax") || !strings.Contains(ck, "HttpOnly") {
 			t.Fatalf("login: %d %q", res.StatusCode, ck)
 		}
 		// Let the issuer approve, but stop before the callback.

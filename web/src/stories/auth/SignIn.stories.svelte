@@ -59,7 +59,7 @@
 	name="Busy"
 	parameters={{ msw: { handlers: [tokenOnly, http.post('/v1/session', pending)] } }}
 	play={async ({ canvas, userEvent }) => {
-		await userEvent.type(await canvas.findByLabelText('API token'), 'qt_example');
+		await userEvent.type(await canvas.findByLabelText('API token'), 'cutie_example');
 		await userEvent.click(canvas.getByRole('button', { name: 'Sign in' }));
 		await expect(await canvas.findByRole('button', { name: 'Signing in...' })).toBeDisabled();
 	}}

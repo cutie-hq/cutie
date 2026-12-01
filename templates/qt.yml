@@ -1,5 +1,5 @@
 # GitLab CI/CD component (T-133): a job that installs qt from your
-# quick-ticket server and runs a qt command with the job's OIDC identity,
+# cutie server and runs a qt command with the job's OIDC identity,
 # no stored token. By default it completes every ticket a push to the
 # default branch brings in: each merge's branch and the ids in its commits'
 # subjects (qt done --merged=<before>..<sha>). It runs as soon as the
@@ -9,20 +9,20 @@
 #   include:
 #     - component: $CI_SERVER_FQDN/<group>/<project>/qt@<ref>
 #       inputs:
-#         url: https://qt.example.com
+#         url: https://cutie.example.com
 #
 # `qt ci setup gitlab` does it all from inside a repo: it vendors this
 # file as .gitlab/ci/qt.yml (include: local), registers the policy below
 # and prints the CI variable to set.
 #
 # An admin first trusts the project's default branch:
-#   qt ci policy add --issuer $CI_SERVER_URL --audience https://qt.example.com \
+#   qt ci policy add --issuer $CI_SERVER_URL --audience https://cutie.example.com \
 #     --subject 'project_path:<group>/<project>:ref_type:branch:ref:main' --principal gitlab-ci
 # (a self-hosted GitLab's issuer must also be allowed: qt serve --ci-issuer).
 spec:
   inputs:
     url:
-      description: The quick-ticket server URL, no trailing slash. It is also the audience of the job's ID token, so the policy's --audience must equal it.
+      description: The cutie server URL, no trailing slash. It is also the audience of the job's ID token, so the policy's --audience must equal it.
     command:
       description: The qt command to run.
       default: qt done --merged="$CI_COMMIT_BEFORE_SHA..$CI_COMMIT_SHA"
@@ -39,15 +39,15 @@ qt:
   # Waits for no job, so a failed test, build or deploy never skips it.
   needs: []
   variables:
-    QT_URL: $[[ inputs.url ]]
+    CUTIE_URL: $[[ inputs.url ]]
     # The push's range and a merge's branch commits need the history.
     GIT_DEPTH: "0"
   id_tokens:
-    QT_ID_TOKEN:
+    CUTIE_ID_TOKEN:
       aud: $[[ inputs.url ]]
   script:
     - arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
-    - curl -sSL --fail-with-body --retry 3 -o /usr/local/bin/qt "${QT_URL%/}/v1/cli?os=linux&arch=$arch"
+    - curl -sSL --fail-with-body --retry 3 -o /usr/local/bin/qt "${CUTIE_URL%/}/v1/cli?os=linux&arch=$arch"
     - chmod +x /usr/local/bin/qt
     - $[[ inputs.command ]]
   rules:

@@ -5,5 +5,5 @@
 	board.rememberView('graph');
 </script>
 
-<svelte:head><title>Graph · quick-ticket</title></svelte:head>
+<svelte:head><title>Graph · cutie</title></svelte:head>
 <GraphView />

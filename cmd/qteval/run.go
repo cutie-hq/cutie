@@ -13,7 +13,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/brendanstennett/quick-ticket/internal/client"
+	"github.com/cutie-hq/cutie/internal/client"
 )
 
 // evalCase is one recollection of a target ticket and the queries a blind

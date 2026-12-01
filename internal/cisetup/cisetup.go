@@ -22,8 +22,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/brendanstennett/quick-ticket/internal/control"
-	"github.com/brendanstennett/quick-ticket/internal/textdiff"
+	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/internal/textdiff"
 )
 
 // The templates are filled by render, a strings.Replacer over named
@@ -154,7 +154,7 @@ type Repo struct {
 	Host     string // the remote's host, lowercased
 	Path     string // group/sub/project or owner/repo
 	Branch   string // the default branch
-	Audience string // the board's origin: the policy audience and QT_SERVER_URL
+	Audience string // the board's origin: the policy audience and CUTIE_SERVER_URL
 }
 
 // Policy is the trust policy setup registers.
@@ -183,7 +183,7 @@ type provider interface {
 	policy(r Repo) Policy
 	// files plans the CI files under root.
 	files(r Repo, root string, force bool) ([]*File, error)
-	// variable is the lines telling the user how to set QT_SERVER_URL.
+	// variable is the lines telling the user how to set CUTIE_SERVER_URL.
 	variable(r Repo) []string
 }
 
@@ -279,7 +279,7 @@ func (s *Setup) PolicyCommand() string {
 // OperatorStep is what the server's operator must do to allow the issuer.
 func (s *Setup) OperatorStep() string { return mustRender("operator", vals{"issuer": s.Policy.Issuer}) }
 
-// VariableLines tell the user how to set QT_SERVER_URL.
+// VariableLines tell the user how to set CUTIE_SERVER_URL.
 func (s *Setup) VariableLines() []string { return s.p.variable(s.Repo) }
 
 // CommitCommand commits the files setup changed.

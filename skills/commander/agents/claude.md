@@ -5,9 +5,9 @@ delivers keys and prompts; this file says what to send.
 
 - **Kind:** `claude`.
 - **Instruction file:** CLAUDE.md.
-- **Stage skills:** it loads them from the quick-ticket MCP server (Claude Code
+- **Stage skills:** it loads them from the cutie MCP server (Claude Code
   names them `<server>:<skill>`). Brief a stage skill in words ("Use the
-  review-loop skill from the quick-ticket MCP server: review T-12 against
+  review-loop skill from the cutie MCP server: review T-12 against
   base <START>"), not as a typed `/command`: a just-started session may not have
   listed the server's skills yet, and a typed command then fails as unknown.
 

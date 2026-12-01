@@ -65,12 +65,12 @@ func (c opencodeClient) plan(s Spot) (*Target, error) {
 	// OpenCode reads opencode.jsonc after opencode.json, so its keys win.
 	if jc := filepath.Join(dir, "opencode.jsonc"); jc != t.file {
 		if e, _ := readEntry(jc, "mcp", "servers", serverName); e != nil {
-			t.notes = append(t.notes, fmt.Sprintf("%s also has a quick-ticket and is read after %s, so it wins: remove it there", jc, filepath.Base(t.file)))
+			t.notes = append(t.notes, fmt.Sprintf("%s also has a cutie and is read after %s, so it wins: remove it there", jc, filepath.Base(t.file)))
 		}
 	}
 	if p := opencodeFile(s.Root); p != t.file {
 		if e, _ := readEntry(p, "mcp", "servers", serverName); e != nil {
-			t.notes = append(t.notes, fmt.Sprintf("%s has a project quick-ticket, which wins in this repo", p))
+			t.notes = append(t.notes, fmt.Sprintf("%s has a project cutie, which wins in this repo", p))
 		}
 	}
 	// No flag at user scope: the user's global config is never edited,

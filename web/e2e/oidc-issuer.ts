@@ -9,7 +9,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
  * cross-site, as with a real provider.
  */
 
-export const CLIENT_ID = 'qt-e2e';
+export const CLIENT_ID = 'cutie-e2e';
 export const CLIENT_SECRET = randomBytes(16).toString('hex');
 
 const b64 = (b: Buffer | string) => Buffer.from(b).toString('base64url');

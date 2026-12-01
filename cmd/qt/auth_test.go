@@ -17,13 +17,13 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/brendanstennett/quick-ticket/internal/api"
-	"github.com/brendanstennett/quick-ticket/internal/client"
-	"github.com/brendanstennett/quick-ticket/internal/control"
-	"github.com/brendanstennett/quick-ticket/internal/engine"
-	"github.com/brendanstennett/quick-ticket/internal/mcp"
-	"github.com/brendanstennett/quick-ticket/internal/model"
-	"github.com/brendanstennett/quick-ticket/internal/tenant"
+	"github.com/cutie-hq/cutie/internal/api"
+	"github.com/cutie-hq/cutie/internal/client"
+	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/internal/engine"
+	"github.com/cutie-hq/cutie/internal/mcp"
+	"github.com/cutie-hq/cutie/internal/model"
+	"github.com/cutie-hq/cutie/internal/tenant"
 )
 
 // hostedEnv is a server (API and MCP) with projects T and OPS and an admin
@@ -32,8 +32,8 @@ import (
 func hostedEnv(t *testing.T, opts ...func(*api.Server)) (srvURL, tok string) {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("QT_URL", "")
-	t.Setenv("QT_TOKEN", "")
+	t.Setenv("CUTIE_URL", "")
+	t.Setenv("CUTIE_TOKEN", "")
 	dir := t.TempDir()
 	ctl, err := control.Open(filepath.Join(dir, "system.db"))
 	if err != nil {
@@ -79,7 +79,7 @@ func run(cmd *cobra.Command, stdin string, args ...string) (string, string, erro
 func TestAuthLoginGetLogout(t *testing.T) {
 	srvURL, tok := hostedEnv(t)
 	// A bad token, or a project the server doesn't have, saves nothing.
-	if _, _, err := run(authCmd(), "qt_bogus", "login", "--url", srvURL, "--token-stdin"); err == nil || !strings.Contains(err.Error(), "unauthorized") {
+	if _, _, err := run(authCmd(), "cutie_bogus", "login", "--url", srvURL, "--token-stdin"); err == nil || !strings.Contains(err.Error(), "unauthorized") {
 		t.Fatalf("bad token: %v", err)
 	}
 	if _, _, err := run(authCmd(), tok, "login", "--url", srvURL, "--token-stdin", "--project", "nope"); err == nil || !strings.Contains(err.Error(), "projects: T, OPS") {
@@ -186,14 +186,14 @@ func TestConfigMigrates(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	path, _ := configPath()
 	os.MkdirAll(filepath.Dir(path), 0o700)
-	if err := os.WriteFile(path, []byte(`{"url":"https://qt.example","token":"qt_abc"}`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"url":"https://cutie.example","token":"cutie_abc"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	g, err := loadGlobal()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l := g.login(); l == nil || l.URL != "https://qt.example" || l.Token != "qt_abc" {
+	if l := g.login(); l == nil || l.URL != "https://cutie.example" || l.Token != "cutie_abc" {
 		t.Fatalf("login: %+v", l)
 	}
 	b, _ := os.ReadFile(path)
@@ -262,7 +262,7 @@ func TestAuthLoginDevice(t *testing.T) {
 		t.Fatalf("login output: %q", out)
 	}
 	g, err := loadGlobal()
-	if err != nil || g.login() == nil || g.login().Token == tok || !strings.HasPrefix(g.login().Token, "qt_") {
+	if err != nil || g.login() == nil || g.login().Token == tok || !strings.HasPrefix(g.login().Token, "cutie_") {
 		t.Fatalf("saved login: %+v %v", g.login(), err)
 	}
 	// The saved token is the device's own: listed by name, revocable.
@@ -322,13 +322,13 @@ func approveDevice(t *testing.T, srvURL, tok string, stderr *syncBuffer, opened 
 // The CLI opens only http(s) links on the server it signs in to.
 func TestOnServer(t *testing.T) {
 	for link, want := range map[string]bool{
-		"https://qt.example/device?code=BCDF-GHJK": true,
-		"http://qt.example/device":                 true, // behind a TLS proxy the scheme can differ
-		"https://evil.example/device":              false,
-		"file:///usr/bin/xterm":                    false,
-		"javascript:alert(1)":                      false,
+		"https://cutie.example/device?code=BCDF-GHJK": true,
+		"http://cutie.example/device":                 true, // behind a TLS proxy the scheme can differ
+		"https://evil.example/device":                 false,
+		"file:///usr/bin/xterm":                       false,
+		"javascript:alert(1)":                         false,
 	} {
-		if got := onServer(link, "https://qt.example"); got != want {
+		if got := onServer(link, "https://cutie.example"); got != want {
 			t.Errorf("%s: %v, want %v", link, got, want)
 		}
 	}
@@ -340,7 +340,7 @@ func TestDeviceLoginRidesOutOutage(t *testing.T) {
 	var polls int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/auth/device" {
-			w.Write([]byte(`{"device_code":"qd_x","user_code":"BCDF-GHJK","verification_uri":"x","verification_uri_complete":"x","interval":0,"expires_in":30}`))
+			w.Write([]byte(`{"device_code":"cd_x","user_code":"BCDF-GHJK","verification_uri":"x","verification_uri_complete":"x","interval":0,"expires_in":30}`))
 			return
 		}
 		switch polls++; polls {
@@ -350,13 +350,13 @@ func TestDeviceLoginRidesOutOutage(t *testing.T) {
 			c, _, _ := w.(http.Hijacker).Hijack()
 			c.Close()
 		default:
-			w.Write([]byte(`{"token":"qt_device"}`))
+			w.Write([]byte(`{"token":"cutie_device"}`))
 		}
 	}))
 	defer srv.Close()
 	var out bytes.Buffer
 	tok, err := deviceLogin(context.Background(), &out, srv.URL, "qt-cli", false)
-	if err != nil || tok != "qt_device" || polls != 3 || strings.Count(out.String(), "isn't answering") != 1 {
+	if err != nil || tok != "cutie_device" || polls != 3 || strings.Count(out.String(), "isn't answering") != 1 {
 		t.Fatalf("token %q, err %v, polls %d, output %q", tok, err, polls, out.String())
 	}
 }
@@ -377,19 +377,19 @@ func TestAuthLoginNoDeviceSignIn(t *testing.T) {
 
 func TestNormalizeURL(t *testing.T) {
 	for in, want := range map[string]string{
-		"https://qt.example.com":           "https://qt.example.com",
-		"https://qt.example.com/":          "https://qt.example.com",
-		"https://qt.example.com/board":     "https://qt.example.com",
-		"https://qt.example.com/board/":    "https://qt.example.com",
-		"https://qt.example.com/mcp?x=1#f": "https://qt.example.com",
-		"http://localhost:8080/board":      "http://localhost:8080",
-		"  https://qt.example.com/  ":      "https://qt.example.com",
+		"https://cutie.example.com":           "https://cutie.example.com",
+		"https://cutie.example.com/":          "https://cutie.example.com",
+		"https://cutie.example.com/board":     "https://cutie.example.com",
+		"https://cutie.example.com/board/":    "https://cutie.example.com",
+		"https://cutie.example.com/mcp?x=1#f": "https://cutie.example.com",
+		"http://localhost:8080/board":         "http://localhost:8080",
+		"  https://cutie.example.com/  ":      "https://cutie.example.com",
 	} {
 		if got, err := normalizeURL(in); err != nil || got != want {
 			t.Errorf("normalizeURL(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"qt.example.com", "ftp://qt.example.com", "https://", ""} {
+	for _, in := range []string{"cutie.example.com", "ftp://cutie.example.com", "https://", ""} {
 		if got, err := normalizeURL(in); err == nil {
 			t.Errorf("normalizeURL(%q) = %q; want an error", in, got)
 		}

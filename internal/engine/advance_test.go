@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 func advance(t *testing.T, tn *Tenant, a model.Actor, id, to string) (*WriteResult, error) {

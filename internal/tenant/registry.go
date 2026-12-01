@@ -11,10 +11,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/engine"
-	"github.com/brendanstennett/quick-ticket/internal/model"
-	"github.com/brendanstennett/quick-ticket/internal/store"
-	"github.com/brendanstennett/quick-ticket/internal/watch"
+	"github.com/cutie-hq/cutie/internal/engine"
+	"github.com/cutie-hq/cutie/internal/model"
+	"github.com/cutie-hq/cutie/internal/store"
+	"github.com/cutie-hq/cutie/internal/watch"
 )
 
 // Handle is an open workspace.
@@ -54,7 +54,7 @@ type Options struct {
 	Sync     store.Sync    // default full
 	// Path, when set, maps a workspace id to its database file instead of
 	// <data>/tenants/<id>.db; "" means no such workspace. A local daemon uses
-	// it to serve one local board (.qt/db) and nothing else.
+	// it to serve one local board (.cutie/db) and nothing else.
 	Path func(id string) string
 	// OnLoad runs once each time a workspace is opened (first use, or a
 	// reload after a poisoned commit), before the handle is handed out.

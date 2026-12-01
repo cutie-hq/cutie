@@ -23,8 +23,8 @@
 
 	onMount(async () => {
 		if (board.backend) return; // already running (client-side navigation)
-		// VITE_QT_BACKEND=mock runs the in-browser simulator instead of qt serve.
-		if (import.meta.env.VITE_QT_BACKEND === 'mock') {
+		// VITE_CUTIE_BACKEND=mock runs the in-browser simulator instead of qt serve.
+		if (import.meta.env.VITE_CUTIE_BACKEND === 'mock') {
 			const { MockBackend } = await import('$lib/backend/mock');
 			await board.init(new MockBackend(5000));
 			// Test hook for driving the simulator from Playwright.

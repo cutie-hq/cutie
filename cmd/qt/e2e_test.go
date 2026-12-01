@@ -10,12 +10,12 @@ import (
 )
 
 // The e2e tests run qt as separate processes: the test binary re-executes
-// itself with QT_TEST_MAIN=1 and runs main(), so a daemon it starts
-// (os.Executable) is this binary too. QT_TEST_VERSION stands in for the
+// itself with CUTIE_TEST_MAIN=1 and runs main(), so a daemon it starts
+// (os.Executable) is this binary too. CUTIE_TEST_VERSION stands in for the
 // build stamp.
 func TestMain(m *testing.M) {
-	if os.Getenv("QT_TEST_MAIN") == "1" {
-		if v := os.Getenv("QT_TEST_VERSION"); v != "" {
+	if os.Getenv("CUTIE_TEST_MAIN") == "1" {
+		if v := os.Getenv("CUTIE_TEST_VERSION"); v != "" {
 			version = v
 		}
 		main()
@@ -36,7 +36,7 @@ func qtIn(t *testing.T, dir string, env []string, stdin string, args ...string) 
 	cmd := exec.Command(os.Args[0], args...)
 	cmd.Dir = dir
 	// GORACE: a race-built binary otherwise sleeps a second at exit.
-	cmd.Env = append(append(os.Environ(), "QT_TEST_MAIN=1", "GORACE=atexit_sleep_ms=0"), env...)
+	cmd.Env = append(append(os.Environ(), "CUTIE_TEST_MAIN=1", "GORACE=atexit_sleep_ms=0"), env...)
 	cmd.Stdin = strings.NewReader(stdin)
 	var o, e bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &o, &e
@@ -142,9 +142,9 @@ func TestHostedRepoProject(t *testing.T) {
 	if r := qtIn(t, wt, nil, "", "claim", "T-1", "--label", "x"); r.code == 0 || !strings.Contains(r.err, "--label applies only to qt claim without ids") {
 		t.Fatalf("ids with a filter: %+v", r)
 	}
-	// QT_URL/QT_TOKEN still win, and a bad login says how to log in.
-	if r := qtIn(t, repo, []string{"QT_TOKEN=qt_bogus"}, "", "ls"); r.code == 0 || !strings.Contains(r.err, "unauthorized") {
-		t.Fatalf("QT_TOKEN override: %+v", r)
+	// CUTIE_URL/CUTIE_TOKEN still win, and a bad login says how to log in.
+	if r := qtIn(t, repo, []string{"CUTIE_TOKEN=cutie_bogus"}, "", "ls"); r.code == 0 || !strings.Contains(r.err, "unauthorized") {
+		t.Fatalf("CUTIE_TOKEN override: %+v", r)
 	}
 	qtIn(t, repo, nil, "", "auth", "logout").ok(t, "logout")
 	if r := qtIn(t, repo, nil, "", "ls"); r.code == 0 || !strings.Contains(r.err, "qt auth login") {

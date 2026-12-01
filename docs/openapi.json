@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "quick-ticket",
+    "title": "cutie",
     "version": "1",
-    "description": "Headless ticketing for teams of agents.\n\nAuthenticate with `Authorization: Bearer qt_...`. The web UI uses the `qt_session` cookie (a server-side session id) from POST /v1/session; cookie-authenticated writes must be same-origin. MCP (streamable HTTP, bearer only) is served at /mcp and is not described here; an `X-QT-Project: \u003cprefix\u003e` header on its initialize request gives the session a default project for creates, claim_next and query_tickets.\n\nA local board (`qt init`) is served on a Unix socket next to its `.qt/db`: no token, admin scope, and the `X-QT-As` header names the actor. Only that socket reads `X-QT-As`.\n\nResponses are terse: empty values are omitted, never sent as null, and ticket reads return a small default field set unless `fields=` asks for more. Request bodies are strict: unknown fields are rejected.\n\nErrors are `{\"error\":{\"code\",\"message\",\"hint\"}}`; codes include invalid, not_found, version_conflict, cycle, lease_held, in_use, unknown_label, too_broad, forbidden, unauthorized, unavailable and cursor_reset."
+    "description": "Headless ticketing for teams of agents.\n\nAuthenticate with `Authorization: Bearer cutie_...`. The web UI uses the `cutie_session` cookie (a server-side session id) from POST /v1/session; cookie-authenticated writes must be same-origin. MCP (streamable HTTP, bearer only) is served at /mcp and is not described here; an `X-Cutie-Project: \u003cprefix\u003e` header on its initialize request gives the session a default project for creates, claim_next and query_tickets.\n\nA local board (`qt init`) is served on a Unix socket next to its `.cutie/db`: no token, admin scope, and the `X-Cutie-As` header names the actor. Only that socket reads `X-Cutie-As`.\n\nResponses are terse: empty values are omitted, never sent as null, and ticket reads return a small default field set unless `fields=` asks for more. Request bodies are strict: unknown fields are rejected.\n\nErrors are `{\"error\":{\"code\",\"message\",\"hint\"}}`; codes include invalid, not_found, version_conflict, cycle, lease_held, in_use, unknown_label, too_broad, forbidden, unauthorized, unavailable and cursor_reset."
   },
   "servers": [
     {
@@ -52,8 +52,8 @@
     "/v1/auth/ci/token": {
       "post": {
         "operationId": "exchangeCIToken",
-        "summary": "Exchange a CI job's OIDC token for a qt token",
-        "description": "Verifies the JWT against its issuer's keys, expiry and audience, and matches it against the trust policies. The token lasts 15 minutes and can't be refreshed, mint tokens or sign in a browser. A mismatch is 401 with a hint naming what didn't match. `qt` does this itself in CI when QT_URL is set and QT_TOKEN isn't.",
+        "summary": "Exchange a CI job's OIDC token for a cutie token",
+        "description": "Verifies the JWT against its issuer's keys, expiry and audience, and matches it against the trust policies. The token lasts 15 minutes and can't be refreshed, mint tokens or sign in a browser. A mismatch is 401 with a hint naming what didn't match. `qt` does this itself in CI when CUTIE_URL is set and CUTIE_TOKEN isn't.",
         "tags": [
           "session"
         ],
@@ -672,7 +672,7 @@
       "post": {
         "operationId": "createHook",
         "summary": "Register an outbound webhook",
-        "description": "The URL receives the board's events as they commit: POSTs of `{events, cursor}` (events as `/v1/changes` returns them), in order, one request in flight, matching events only. Delivery is at least once: dedupe on `seq`. Each request is signed: `X-QT-Signature: sha256=\u003chex HMAC-SHA256(secret, X-QT-Timestamp + \".\" + body)\u003e`; reject stale timestamps. Starts at the log head unless `since` is given. Loopback, private and link-local addresses are refused unless the server allows them. The secret is returned here and on rotation only.\n\nRequires `admin` scope.",
+        "description": "The URL receives the board's events as they commit: POSTs of `{events, cursor}` (events as `/v1/changes` returns them), in order, one request in flight, matching events only. Delivery is at least once: dedupe on `seq`. Each request is signed: `X-Cutie-Signature: sha256=\u003chex HMAC-SHA256(secret, X-Cutie-Timestamp + \".\" + body)\u003e`; reject stale timestamps. Starts at the log head unless `since` is given. Loopback, private and link-local addresses are refused unless the server allows them. The secret is returned here and on rotation only.\n\nRequires `admin` scope.",
         "tags": [
           "hooks"
         ],
@@ -1581,7 +1581,7 @@
       "post": {
         "operationId": "createSession",
         "summary": "Sign in with a token",
-        "description": "Creates a server-side session and sets its id (never the token) as the HttpOnly `qt_session` cookie the web UI uses. Revoking the token ends the session. Same-origin requests only.",
+        "description": "Creates a server-side session and sets its id (never the token) as the HttpOnly `cutie_session` cookie the web UI uses. Revoking the token ends the session. Same-origin requests only.",
         "tags": [
           "session"
         ],
@@ -4004,7 +4004,7 @@
         "properties": {
           "token": {
             "type": "string",
-            "description": "a qt token for this job; it can't be refreshed, mint tokens or sign in a browser"
+            "description": "a cutie token for this job; it can't be refreshed, mint tokens or sign in a browser"
           },
           "principal": {
             "type": "string"
@@ -5362,7 +5362,7 @@
         "properties": {
           "token": {
             "type": "string",
-            "description": "API token qt_..."
+            "description": "API token cutie_..."
           }
         },
         "required": [
@@ -6096,12 +6096,12 @@
       "bearer": {
         "type": "http",
         "scheme": "bearer",
-        "description": "API token qt_..."
+        "description": "API token cutie_..."
       },
       "session": {
         "type": "apiKey",
         "in": "cookie",
-        "name": "qt_session",
+        "name": "cutie_session",
         "description": "Web UI session from POST /v1/session"
       }
     }

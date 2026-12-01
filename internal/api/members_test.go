@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brendanstennett/quick-ticket/internal/api"
-	"github.com/brendanstennett/quick-ticket/internal/control"
-	"github.com/brendanstennett/quick-ticket/internal/engine"
-	"github.com/brendanstennett/quick-ticket/internal/model"
-	"github.com/brendanstennett/quick-ticket/internal/store"
-	"github.com/brendanstennett/quick-ticket/internal/tenant"
+	"github.com/cutie-hq/cutie/internal/api"
+	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/internal/engine"
+	"github.com/cutie-hq/cutie/internal/model"
+	"github.com/cutie-hq/cutie/internal/store"
+	"github.com/cutie-hq/cutie/internal/tenant"
 )
 
 // people lists GET /v1/people as "principal" (current) and "principal~"
@@ -386,8 +386,8 @@ func newLocalEnvAt(t *testing.T, db string) *env {
 // A local board: the first write by an actor adds them; `qt member add/rm`
 // work without credentials; a removed actor is refused until re-added.
 func TestMembersLocalBoard(t *testing.T) {
-	e := newLocalEnvAt(t, filepath.Join(t.TempDir(), "qt.db"))
-	as := func(name string) []string { return []string{"X-QT-As", name} }
+	e := newLocalEnvAt(t, filepath.Join(t.TempDir(), "cutie.db"))
+	as := func(name string) []string { return []string{"X-Cutie-As", name} }
 	if r := e.do("", "POST", "/v1/projects", map[string]string{"prefix": "T", "name": "Main"}, as("brendan")...); r.code != 201 {
 		t.Fatalf("project: %d %s", r.code, r.raw)
 	}
@@ -418,7 +418,7 @@ func TestMembersLocalBoard(t *testing.T) {
 // A local board from before membership gets every principal that ever
 // wrote as a member when it loads, once.
 func TestMembersLocalBackfill(t *testing.T) {
-	db := filepath.Join(t.TempDir(), "qt.db")
+	db := filepath.Join(t.TempDir(), "cutie.db")
 	sdb, err := store.Open(db)
 	if err != nil {
 		t.Fatal(err)

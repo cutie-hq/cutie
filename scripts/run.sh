@@ -2,17 +2,17 @@
 # make run: qt serve on a throwaway workspace, for trying the API, MCP and
 # (after make web) the UI by hand.
 #
-# The first run creates a "run" workspace under .qt/run (gitignored) and an
-# admin token; later runs reuse them. rm -rf .qt/run starts over. For a
+# The first run creates a "run" workspace under .cutie/run (gitignored) and an
+# admin token; later runs reuse them. rm -rf .cutie/run starts over. For a
 # board with no server at all, use qt init in a repo instead.
 #
-#   QT_RUN_DATA   data directory   (default .qt/run)
-#   QT_RUN_PORT   listen port      (default 8080)
+#   CUTIE_RUN_DATA   data directory   (default .cutie/run)
+#   CUTIE_RUN_PORT   listen port      (default 8080)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-DATA=${QT_RUN_DATA:-$PWD/.qt/run}
-PORT=${QT_RUN_PORT:-8080}
+DATA=${CUTIE_RUN_DATA:-$PWD/.cutie/run}
+PORT=${CUTIE_RUN_PORT:-8080}
 URL="http://127.0.0.1:$PORT"
 
 mkdir -p "$DATA"
@@ -24,7 +24,7 @@ if [ ! -s "$TOKEN_FILE" ]; then
 		bin/qt admin --data "$DATA" workspace add run >/dev/null
 	fi
 	bin/qt admin --data "$DATA" token add run "${USER:-admin}" --scope admin |
-		sed -n 's/.*"token": "\(qt_[^"]*\)".*/\1/p' >"$TOKEN_FILE"
+		sed -n 's/.*"token": "\(cutie_[^"]*\)".*/\1/p' >"$TOKEN_FILE"
 	chmod 600 "$TOKEN_FILE"
 fi
 
@@ -32,7 +32,7 @@ echo
 echo "  qt serve   $URL   (data $DATA)"
 echo "  token      $(cat "$TOKEN_FILE")"
 echo "  log in     bin/qt auth login --url $URL --token-stdin < $TOKEN_FILE"
-echo "  or         export QT_URL=$URL QT_TOKEN=\$(cat $TOKEN_FILE)"
+echo "  or         export CUTIE_URL=$URL CUTIE_TOKEN=\$(cat $TOKEN_FILE)"
 if [ -z "$(find internal/ui/dist -mindepth 1 ! -name .keep -print -quit)" ]; then
 	echo "  web UI     not built in: make web, then make run again"
 else

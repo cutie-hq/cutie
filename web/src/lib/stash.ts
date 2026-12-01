@@ -6,7 +6,7 @@ import { blocked } from '$lib/storage-guard';
  * closed tab doesn't lose them. One key per draft, scoped to the workspace
  * and the signed-in principal:
  *
- *   qt.draft:<workspace>:<principal>:<form>
+ *   cutie.draft:<workspace>:<principal>:<form>
  *
  * where <form> is `new-ticket`, `comment:<id>`, `edit:<id>:title` or
  * `edit:<id>:body`, by the ticket's id (AUTH-12): the UI's ticket numbers
@@ -20,7 +20,7 @@ import { blocked } from '$lib/storage-guard';
 export type Stored = Record<string, unknown> & { at: number };
 type Data = Record<string, string | number | string[]>;
 
-const PREFIX = 'qt.draft:';
+const PREFIX = 'cutie.draft:';
 /** Characters of text per draft; a bigger draft is kept in memory only (localStorage is ~5 MB per origin). */
 export const CAP = 512 * 1024;
 const DELAY = 300;

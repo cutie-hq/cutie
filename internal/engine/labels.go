@@ -3,7 +3,7 @@ package engine
 import (
 	"strings"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // keyWildcard reports whether l (normalised) is a "key:*" pattern and

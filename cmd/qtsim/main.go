@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/client"
+	"github.com/cutie-hq/cutie/internal/client"
 )
 
 var areas = map[string][]string{
@@ -107,8 +107,8 @@ func newTicket(r *rand.Rand) map[string]any {
 }
 
 func main() {
-	url := flag.String("url", envOr("QT_URL", "http://127.0.0.1:8080"), "server URL")
-	token := flag.String("token", os.Getenv("QT_TOKEN"), "ADMIN token for the workspace (mints agent tokens)")
+	url := flag.String("url", envOr("CUTIE_URL", "http://127.0.0.1:8080"), "server URL")
+	token := flag.String("token", os.Getenv("CUTIE_TOKEN"), "ADMIN token for the workspace (mints agent tokens)")
 	tickets := flag.Int("tickets", 5000, "tickets to seed (0 = none)")
 	agents := flag.Int("agents", 6, "simulated agents (two thirds implement, one third review)")
 	speed := flag.Float64("speed", 1, "time multiplier for agent pacing")
@@ -116,7 +116,7 @@ func main() {
 	seed := flag.Uint64("seed", 20261106, "random seed for the generated data")
 	flag.Parse()
 	if *token == "" {
-		fatal(fmt.Errorf("an admin token is required (-token or QT_TOKEN)"))
+		fatal(fmt.Errorf("an admin token is required (-token or CUTIE_TOKEN)"))
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)

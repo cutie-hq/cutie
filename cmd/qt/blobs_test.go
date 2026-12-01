@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/blob"
+	"github.com/cutie-hq/cutie/internal/blob"
 )
 
 // blobEnv clears every AWS setting that could pick or configure the blob
@@ -40,7 +40,7 @@ func TestOpenBlobsStartupErrors(t *testing.T) {
 	}{
 		{"key only", []string{"AWS_ACCESS_KEY_ID", "k"}, "b", false, "must both be set"},
 		{"secret only", []string{"AWS_SECRET_ACCESS_KEY", "s"}, "b", false, "must both be set"},
-		{"no bucket", both, "", false, "needs a bucket: --blob-bucket or QT_BLOB_BUCKET"},
+		{"no bucket", both, "", false, "needs a bucket: --blob-bucket or CUTIE_BLOB_BUCKET"},
 		{"bucket without credentials", nil, "b", false, "needs AWS_ACCESS_KEY_ID"},
 		{"path style without credentials", nil, "", true, "needs AWS_ACCESS_KEY_ID"},
 		{"no region", append(both, "AWS_ENDPOINT_URL", "http://127.0.0.1:1"), "b", true, "set AWS_REGION"},
@@ -103,7 +103,7 @@ func TestServeChecksS3BeforeHandoff(t *testing.T) {
 		"AWS_ACCESS_KEY_ID=k", "AWS_SECRET_ACCESS_KEY=s", "AWS_REGION=us-east-1",
 		"AWS_ENDPOINT_URL=http://" + freeAddr(t), "AWS_ENDPOINT_URL_S3=", "AWS_MAX_ATTEMPTS=1",
 		"AWS_PROFILE=", "AWS_CONFIG_FILE=" + empty, "AWS_SHARED_CREDENTIALS_FILE=" + empty,
-	}, "--blob-bucket", "qt-blobs", "--s3-path-style")
+	}, "--blob-bucket", "cutie-blobs", "--s3-path-style")
 	select {
 	case <-next.exited:
 	case <-time.After(15 * time.Second):

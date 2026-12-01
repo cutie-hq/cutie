@@ -1,4 +1,4 @@
-# quick-ticket: single-node deployment in a Canadian AWS region.
+# cutie: single-node deployment in a Canadian AWS region.
 #
 # One EC2 instance runs `qt serve` (+ Caddy for TLS) with the data directory on a
 # dedicated EBS volume. The server writes periodic consistent snapshots, which a
@@ -47,7 +47,7 @@ data "aws_ami" "debian" {
 
 resource "aws_security_group" "qt" {
   name        = "${var.name}-sg"
-  description = "quick-ticket HTTPS"
+  description = "cutie HTTPS"
   vpc_id      = data.aws_vpc.default.id
 
   ingress {

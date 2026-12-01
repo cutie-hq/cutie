@@ -126,7 +126,7 @@ test('connect a URL-only MCP client after signing in with a token', async ({ pag
 	await page.getByRole('button', { name: 'Sign in' }).click();
 
 	await expect(page).toHaveURL(/\/oauth\/authorize\?/);
-	await expect(page.getByText(`${name} wants to use quick-ticket as you`)).toBeVisible();
+	await expect(page.getByText(`${name} wants to use cutie as you`)).toBeVisible();
 	await expect(page.getByLabel('Destination')).toHaveText('127.0.0.1');
 	// An admin is offered admin, but write is the default.
 	await expect(page.getByRole('combobox', { name: 'Access' })).toHaveValue('write');

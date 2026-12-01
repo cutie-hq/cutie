@@ -1,4 +1,4 @@
-// Command qt is quick-ticket: the CLI (talks to a server over HTTP), the
+// Command qt is cutie: the CLI (talks to a server over HTTP), the
 // server itself (`qt serve`) and its admin tools (`qt admin`).
 package main
 
@@ -18,9 +18,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/brendanstennett/quick-ticket/internal/client"
-	"github.com/brendanstennett/quick-ticket/internal/engine"
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/client"
+	"github.com/cutie-hq/cutie/internal/engine"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 var version = "dev"
@@ -87,11 +87,11 @@ const (
 // commands nest as noun, then verb.
 func newRoot() *cobra.Command {
 	root := &cobra.Command{
-		Use: "qt", Short: "quick-ticket CLI", Version: version, SilenceUsage: true,
+		Use: "qt", Short: "cutie CLI", Version: version, SilenceUsage: true,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error { return loadTarget(cmd) },
 	}
 	root.PersistentFlags().BoolVar(&globalFlag, "global", false, "use the global login (qt auth login) even where a local board is found")
-	root.PersistentFlags().StringVar(&asFlag, "as", "", "local board: act as this name (lease holder, comment author; env QT_AS, default $USER)")
+	root.PersistentFlags().StringVar(&asFlag, "as", "", "local board: act as this name (lease holder, comment author; env CUTIE_AS, default $USER)")
 	root.PersistentFlags().BoolVar(&asJSON, "json", false, "print the server's JSON instead of text")
 	root.AddGroup(
 		&cobra.Group{ID: grpWork, Title: "Ticket work:"},

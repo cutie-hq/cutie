@@ -185,7 +185,7 @@ func startServeEnv(t *testing.T, data string, env []string, extra ...string) *se
 	p := &serveProc{addr: freeAddr(t), internal: freeAddr(t), exited: make(chan struct{})}
 	args := append([]string{"serve", "--data", data, "--addr", p.addr, "--internal-addr", p.internal, "--no-ui"}, extra...)
 	p.cmd = exec.Command(os.Args[0], args...)
-	p.cmd.Env = append(append(os.Environ(), "QT_TEST_MAIN=1", "GORACE=atexit_sleep_ms=0"), env...)
+	p.cmd.Env = append(append(os.Environ(), "CUTIE_TEST_MAIN=1", "GORACE=atexit_sleep_ms=0"), env...)
 	p.cmd.Stderr = p
 	if err := p.cmd.Start(); err != nil {
 		t.Fatal(err)

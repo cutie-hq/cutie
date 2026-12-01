@@ -10,9 +10,9 @@ import (
 
 	"golang.org/x/oauth2"
 
-	"github.com/brendanstennett/quick-ticket/internal/api"
-	"github.com/brendanstennett/quick-ticket/internal/control"
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/api"
+	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 const appRedirect = "https://app.example/callback"
@@ -118,7 +118,7 @@ func TestOAuthMetadata(t *testing.T) {
 	if r := e.do("", "POST", "/mcp", "{}"); r.code != 401 || r.header.Get("WWW-Authenticate") != want {
 		t.Fatalf("no token: %d %v", r.code, r.header)
 	}
-	if r := e.do("qt_nope", "POST", "/mcp", "{}"); r.code != 401 || r.header.Get("WWW-Authenticate") != want+`, error="invalid_token"` {
+	if r := e.do("cutie_nope", "POST", "/mcp", "{}"); r.code != 401 || r.header.Get("WWW-Authenticate") != want+`, error="invalid_token"` {
 		t.Fatalf("bad token: %d %v", r.code, r.header)
 	}
 	if r := e.do(e.agent, "POST", "/mcp", "{}"); r.code != 200 || r.raw != "agent-1" {
@@ -136,7 +136,7 @@ func TestOAuthRegister(t *testing.T) {
 	// Unknown metadata is ignored; the reply says what qt grants.
 	r := e.do("", "POST", "/v1/oauth/register", `{"client_name":" Claude\u0007 ","redirect_uris":["https://claude.ai/api/mcp/auth_callback","http://localhost/callback"],
 		"token_endpoint_auth_method":"client_secret_post","grant_types":["authorization_code","refresh_token"],"logo_uri":"https://x","made_up":1}`)
-	if r.code != 201 || !strings.HasPrefix(r.body["client_id"].(string), "qc_") || r.body["client_name"] != "Claude" ||
+	if r.code != 201 || !strings.HasPrefix(r.body["client_id"].(string), "cc_") || r.body["client_name"] != "Claude" ||
 		r.body["token_endpoint_auth_method"] != "none" || !strings.Contains(r.raw, `"grant_types":["authorization_code"]`) ||
 		r.body["client_secret"] != nil || r.body["client_id_issued_at"] == nil || r.header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("register: %d %s", r.code, r.raw)
@@ -178,7 +178,7 @@ func TestOAuthAuthorizeRequest(t *testing.T) {
 	}
 	// What can't be trusted to redirect to is shown, not redirected.
 	for name, q := range map[string]string{
-		"unknown client":     first(authz("qc_nope", appRedirect)),
+		"unknown client":     first(authz("cc_nope", appRedirect)),
 		"another redirect":   first(authz(app, "https://evil.example/callback")),
 		"loopback, new path": first(authz(app, "http://127.0.0.1:5555/other")),
 		"no redirect":        first(authz(app, "")),
@@ -223,7 +223,7 @@ func TestOAuthAuthorizeRequest(t *testing.T) {
 		t.Fatalf("deny: %d %s", r.code, r.raw)
 	}
 	p := e.approved(t, sess, q)
-	if !strings.HasPrefix(p.Get("code"), "qo_") || p.Get("state") != "st" || p.Get("iss") != e.srv.URL {
+	if !strings.HasPrefix(p.Get("code"), "co_") || p.Get("state") != "st" || p.Get("iss") != e.srv.URL {
 		t.Fatalf("approve: %v", p)
 	}
 
@@ -259,7 +259,7 @@ func TestOAuthTokenWithoutOIDC(t *testing.T) {
 		"wrong grant":   e.do("", "POST", "/v1/oauth/token", "grant_type=password&client_id="+app, "Content-Type", "application/x-www-form-urlencoded"),
 		"JSON body":     e.do("", "POST", "/v1/oauth/token", map[string]any{"grant_type": "authorization_code"}, "Content-Type", "application/json"),
 		"no verifier":   e.exchange(app, c, appRedirect, ""),
-		"unknown":       e.exchange("qc_nope", c, appRedirect, v),
+		"unknown":       e.exchange("cc_nope", c, appRedirect, v),
 		"bad resource":  e.exchange(app, c, appRedirect, v, "resource", "https://other.example/mcp"),
 		"repeated code": e.do("", "POST", "/v1/oauth/token", "grant_type=authorization_code&code=a&code=b", "Content-Type", "application/x-www-form-urlencoded"),
 	} {
@@ -282,7 +282,7 @@ func TestOAuthTokenWithoutOIDC(t *testing.T) {
 	c, v = code()
 	r := e.exchange(app, c, appRedirect, v, "resource", e.srv.URL+"/mcp")
 	tok, _ := r.body["access_token"].(string)
-	if r.code != 200 || !strings.HasPrefix(tok, "qt_") || r.body["token_type"] != "Bearer" || r.body["scope"] != "write" ||
+	if r.code != 200 || !strings.HasPrefix(tok, "cutie_") || r.body["token_type"] != "Bearer" || r.body["scope"] != "write" ||
 		r.body["refresh_token"] != nil || r.body["expires_in"] != nil || r.header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("token: %d %s", r.code, r.raw)
 	}

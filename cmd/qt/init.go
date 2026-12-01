@@ -19,8 +19,8 @@ func initCmd() *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
 		Use:   "init",
-		Short: "Create a local board (.qt/) next to the repo: no server, no login",
-		Long: `Creates .qt/db with the default statuses and one project, and adds .qt/ to the
+		Short: "Create a local board (.cutie/) next to the repo: no server, no login",
+		Long: `Creates .cutie/db with the default statuses and one project, and adds .cutie/ to the
 .gitignore next to it. The default place is next to the main checkout's .git
 (a linked worktree uses its main checkout's board), else the current
 directory. qt then finds the board from anywhere in the repo and runs a small
@@ -46,7 +46,7 @@ daemon next to it that every qt process and qt mcp session shares.`,
 				if !isTTY(cmd.InOrStdin()) {
 					return fmt.Errorf("pass --yes to create %s without a terminal to confirm on", db)
 				}
-				if !newPrompter(cmd).yes("Create a quick-ticket board at " + db + "?") {
+				if !newPrompter(cmd).yes("Create a cutie board at " + db + "?") {
 					return errors.New("not created")
 				}
 			}
@@ -54,7 +54,7 @@ daemon next to it that every qt process and qt mcp session shares.`,
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&dir, "path", "", "directory for the board's .qt/ (default: next to the main checkout's .git, else here)")
+	f.StringVar(&dir, "path", "", "directory for the board's .cutie/ (default: next to the main checkout's .git, else here)")
 	f.StringVar(&name, "name", "Main", "the project's name")
 	f.StringVar(&prefix, "prefix", "T", "the project's ticket id prefix (T-1, T-2, ...)")
 	f.BoolVarP(&yes, "yes", "y", false, "don't ask to confirm")
@@ -72,7 +72,7 @@ func offerInit(cmd *cobra.Command) (*target, error) {
 	if err != nil {
 		return nil, err
 	}
-	fmt.Fprintln(cmd.ErrOrStderr(), "No quick-ticket board here (qt auth login uses a server instead).")
+	fmt.Fprintln(cmd.ErrOrStderr(), "No cutie board here (qt auth login uses a server instead).")
 	if !newPrompter(cmd).yes("Create a local board at " + db + "?") {
 		return nil, errNoBoard
 	}
@@ -87,7 +87,7 @@ func initActor() string {
 	if asFlag != "" {
 		return asFlag
 	}
-	if v := os.Getenv("QT_AS"); v != "" {
+	if v := os.Getenv("CUTIE_AS"); v != "" {
 		return v
 	}
 	return fallbackActor()
@@ -130,7 +130,7 @@ func createBoard(out io.Writer, db, name, prefix string) error {
 
 // removeBoard undoes a createBoard that failed: it stops the daemon (one
 // still starting holds the lock until then), removes the board's files,
-// its blobs dir if empty, and .qt/ itself if createBoard made it and it is
+// its blobs dir if empty, and .cutie/ itself if createBoard made it and it is
 // empty.
 func removeBoard(db string, made bool) {
 	stopDaemon(db)
@@ -164,11 +164,11 @@ func stopDaemon(db string) {
 	}
 }
 
-// boardFiles are the files a board keeps in .qt/: the db, its WAL (which
+// boardFiles are the files a board keeps in .cutie/: the db, its WAL (which
 // holds recent tickets), the daemon's files and the blobs.
 var boardFiles = []string{dbName, dbName + "-wal", dbName + "-shm", dbName + ".sock", dbName + ".lock", dbName + ".log", "blobs/x"}
 
-// ignoreBoard appends .qt/ (every board file) to the .gitignore in dir,
+// ignoreBoard appends .cutie/ (every board file) to the .gitignore in dir,
 // unless git already ignores every board file there or the line is
 // present. It returns the file it changed, or "".
 func ignoreBoard(dir string) (string, error) {

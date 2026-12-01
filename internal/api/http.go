@@ -18,11 +18,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/control"
-	"github.com/brendanstennett/quick-ticket/internal/engine"
-	"github.com/brendanstennett/quick-ticket/internal/model"
-	"github.com/brendanstennett/quick-ticket/internal/store"
-	"github.com/brendanstennett/quick-ticket/internal/watch"
+	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/internal/engine"
+	"github.com/cutie-hq/cutie/internal/model"
+	"github.com/cutie-hq/cutie/internal/store"
+	"github.com/cutie-hq/cutie/internal/watch"
 )
 
 const maxBodyBytes = 4 << 20
@@ -54,7 +54,7 @@ type Server struct {
 	// UI, when set, serves the web admin for every non-API GET.
 	UI http.Handler
 	// Version is the build (short git commit, or "dev"), reported by
-	// /v1/snapshot and as X-QT-Version.
+	// /v1/snapshot and as X-Cutie-Version.
 	Version string
 	// OIDC, when set, turns on sign-in through an OpenID Connect provider.
 	OIDC *OIDCConfig
@@ -170,7 +170,7 @@ func (s *Server) instrument(route string, next http.Handler) http.Handler {
 
 // SessionCookie carries a browser's session id (control.SessionPrefix),
 // never a token. It is HttpOnly so scripts never see it, and SameSite=Strict.
-const SessionCookie = "qt_session"
+const SessionCookie = "cutie_session"
 
 // setSessionCookie signs the browser in with a session id.
 func setSessionCookie(w http.ResponseWriter, r *http.Request, raw string) {
@@ -197,7 +197,7 @@ func (s *Server) authenticate(r *http.Request, allowCookie bool) (a model.Actor,
 	if h := r.Header.Get("Authorization"); h != "" {
 		tok, ok := strings.CutPrefix(h, "Bearer ")
 		if !ok || strings.TrimSpace(tok) == "" {
-			return model.Actor{}, false, model.Errf(model.CodeUnauthorized, "malformed Authorization header").WithHint("send Authorization: Bearer qt_...")
+			return model.Actor{}, false, model.Errf(model.CodeUnauthorized, "malformed Authorization header").WithHint("send Authorization: Bearer cutie_...")
 		}
 		a, err = s.Svc.Ctl.Authenticate(strings.TrimSpace(tok))
 		return a, false, err
@@ -208,7 +208,7 @@ func (s *Server) authenticate(r *http.Request, allowCookie bool) (a model.Actor,
 			return a, true, err
 		}
 	}
-	return model.Actor{}, false, model.Errf(model.CodeUnauthorized, "missing bearer token").WithHint("send Authorization: Bearer qt_...")
+	return model.Actor{}, false, model.Errf(model.CodeUnauthorized, "missing bearer token").WithHint("send Authorization: Bearer cutie_...")
 }
 
 // credential is the raw secret an authenticated request came with: the
@@ -243,7 +243,7 @@ func safeMethod(m string) bool {
 	return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
 }
 
-var errCrossSite = model.Forbidden("cross-site request refused").WithHint("cookie-authenticated writes must come from the quick-ticket web UI")
+var errCrossSite = model.Forbidden("cross-site request refused").WithHint("cookie-authenticated writes must come from the cutie web UI")
 
 // auth authenticates the request and checks the route's scope before the
 // handler runs.

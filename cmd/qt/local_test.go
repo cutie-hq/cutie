@@ -21,7 +21,7 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 
-	"github.com/brendanstennett/quick-ticket/internal/hooks"
+	"github.com/cutie-hq/cutie/internal/hooks"
 )
 
 // localEnv isolates qt from the user's config and environment, and makes
@@ -29,10 +29,10 @@ import (
 func localEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	for _, k := range []string{"QT_URL", "QT_TOKEN", "QT_DB", "QT_AS", "QT_TEST_VERSION"} {
+	for _, k := range []string{"CUTIE_URL", "CUTIE_TOKEN", "CUTIE_DB", "CUTIE_AS", "CUTIE_TEST_VERSION"} {
 		t.Setenv(k, "")
 	}
-	t.Setenv("QT_DAEMON_IDLE", "1m")
+	t.Setenv("CUTIE_DAEMON_IDLE", "1m")
 }
 
 // initBoard runs qt init in a new repo and returns the repo and its db; the
@@ -44,7 +44,7 @@ func initBoard(t *testing.T) (repo, db string) {
 	r := qtIn(t, repo, nil, "", "init", "--yes").ok(t, "init")
 	db = boardDB(repo)
 	t.Cleanup(func() { stopDaemon(db) })
-	if !strings.HasPrefix(r.out, "Created "+db+" (project Main, tickets T-1, T-2, ...)\nAdded .qt/ to ") {
+	if !strings.HasPrefix(r.out, "Created "+db+" (project Main, tickets T-1, T-2, ...)\nAdded .cutie/ to ") {
 		t.Fatalf("init: %q", r.out)
 	}
 	return repo, db
@@ -58,7 +58,7 @@ func lockHeld(t *testing.T, db string) bool { return !lockFree(db) }
 // each ticket to exactly one of them.
 func TestLocalConcurrentClaims(t *testing.T) {
 	repo, db := initBoard(t)
-	if b, _ := os.ReadFile(filepath.Join(repo, ".gitignore")); string(b) != ".qt/\n" {
+	if b, _ := os.ReadFile(filepath.Join(repo, ".gitignore")); string(b) != ".cutie/\n" {
 		t.Fatalf(".gitignore: %q", b)
 	}
 	if r := qtIn(t, repo, nil, "", "init", "--yes").ok(t, "init again"); r.out != db+" already exists\n" {
@@ -158,7 +158,7 @@ func TestLocalConcurrentClaims(t *testing.T) {
 	}
 }
 
-// A linked worktree uses the main checkout's board; --global and QT_DB
+// A linked worktree uses the main checkout's board; --global and CUTIE_DB
 // override discovery.
 func TestLocalResolution(t *testing.T) {
 	repo, db := initBoard(t)
@@ -186,20 +186,20 @@ func TestLocalResolution(t *testing.T) {
 	if r := qtIn(t, repo, nil, "", "--global", "ls", "--as", "x"); r.code == 0 || !strings.Contains(r.err, "--as works only on a local board") {
 		t.Fatalf("--as on a server: %+v", r)
 	}
-	if r := qtIn(t, repo, []string{"QT_AS=Bad Name"}, "", "ls"); r.code == 0 || !strings.Contains(r.err, `actor "Bad Name"`) {
+	if r := qtIn(t, repo, []string{"CUTIE_AS=Bad Name"}, "", "ls"); r.code == 0 || !strings.Contains(r.err, `actor "Bad Name"`) {
 		t.Fatalf("bad actor: %+v", r)
 	}
 
-	// QT_DB names another board; with QT_URL too it is ambiguous.
+	// CUTIE_DB names another board; with CUTIE_URL too it is ambiguous.
 	other := newRepo(t, "")
 	qtIn(t, other, nil, "", "init", "--yes", "--prefix", "OPS").ok(t, "init other")
 	otherDB := boardDB(other)
 	t.Cleanup(func() { stopDaemon(otherDB) })
-	if r := qtIn(t, repo, []string{"QT_DB=" + otherDB}, "", "new", "x").ok(t, "QT_DB new"); r.out != "created OPS-1\n" {
-		t.Fatalf("QT_DB: %s", r.out)
+	if r := qtIn(t, repo, []string{"CUTIE_DB=" + otherDB}, "", "new", "x").ok(t, "CUTIE_DB new"); r.out != "created OPS-1\n" {
+		t.Fatalf("CUTIE_DB: %s", r.out)
 	}
-	if r := qtIn(t, repo, []string{"QT_DB=" + otherDB, "QT_URL=" + srvURL}, "", "ls"); r.code == 0 || !strings.Contains(r.err, "unset one") {
-		t.Fatalf("QT_DB and QT_URL: %+v", r)
+	if r := qtIn(t, repo, []string{"CUTIE_DB=" + otherDB, "CUTIE_URL=" + srvURL}, "", "ls"); r.code == 0 || !strings.Contains(r.err, "unset one") {
+		t.Fatalf("CUTIE_DB and CUTIE_URL: %+v", r)
 	}
 	// Outside any board and logged out: say how to get one.
 	qtIn(t, repo, nil, "", "auth", "logout").ok(t, "logout")
@@ -224,30 +224,30 @@ func TestLocalDaemonLifecycle(t *testing.T) {
 	ln.Close()
 	os.WriteFile(db+".lock", []byte(`{"pid":1,"version":"old"}`), 0o600)
 	qtIn(t, repo, nil, "", "ls").ok(t, "ls over a stale socket")
-	// The daemon opens its blob store in .qt/, inside the .qt/ ignore.
-	if fi, err := os.Stat(filepath.Join(repo, ".qt", "blobs")); err != nil || !fi.IsDir() {
-		t.Fatalf(".qt/blobs: %v", err)
+	// The daemon opens its blob store in .cutie/, inside the .cutie/ ignore.
+	if fi, err := os.Stat(filepath.Join(repo, ".cutie", "blobs")); err != nil || !fi.IsDir() {
+		t.Fatalf(".cutie/blobs: %v", err)
 	}
-	if err := exec.Command("git", "-C", repo, "check-ignore", "-q", ".qt/blobs").Run(); err != nil {
-		t.Fatalf(".qt/blobs is not ignored: %v", err)
+	if err := exec.Command("git", "-C", repo, "check-ignore", "-q", ".cutie/blobs").Run(); err != nil {
+		t.Fatalf(".cutie/blobs is not ignored: %v", err)
 	}
 
 	// Another version replaces it.
 	old, _ := getInfo(sock)
-	qtIn(t, repo, []string{"QT_TEST_VERSION=v2"}, "", "ls").ok(t, "ls as v2")
+	qtIn(t, repo, []string{"CUTIE_TEST_VERSION=v2"}, "", "ls").ok(t, "ls as v2")
 	info, err := getInfo(sock)
 	if err != nil || info.Version != "v2" || info.PID == old.PID {
 		t.Fatalf("after v2: %+v %v (was %+v)", info, err, old)
 	}
 	// The same version reuses it.
-	qtIn(t, repo, []string{"QT_TEST_VERSION=v2"}, "", "ls").ok(t, "ls as v2 again")
+	qtIn(t, repo, []string{"CUTIE_TEST_VERSION=v2"}, "", "ls").ok(t, "ls as v2 again")
 	if again, _ := getInfo(sock); again == nil || again.PID != info.PID {
 		t.Fatalf("v2 again: %+v", again)
 	}
 
 	// Idle exit.
 	stopDaemon(db)
-	qtIn(t, repo, []string{"QT_DAEMON_IDLE=300ms"}, "", "ls").ok(t, "ls")
+	qtIn(t, repo, []string{"CUTIE_DAEMON_IDLE=300ms"}, "", "ls").ok(t, "ls")
 	deadline := time.Now().Add(10 * time.Second)
 	for lockHeld(t, db) && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
@@ -273,7 +273,7 @@ func TestLocalDaemonLifecycle(t *testing.T) {
 	}
 }
 
-// A board whose .qt/db.sock is too long for a Unix socket puts the socket
+// A board whose .cutie/db.sock is too long for a Unix socket puts the socket
 // in the per-user runtime dir instead; the daemon starts, serves, verifies
 // and exits when idle there as it does beside the db.
 func TestLocalLongPathSocket(t *testing.T) {
@@ -283,12 +283,12 @@ func TestLocalLongPathSocket(t *testing.T) {
 	repo := longRepo(t)
 	db := boardDB(repo)
 	sock := sockPath(db)
-	if want := filepath.Join(run, fmt.Sprintf("qt-%d", os.Getuid())); filepath.Dir(sock) != want {
+	if want := filepath.Join(run, fmt.Sprintf("cutie-%d", os.Getuid())); filepath.Dir(sock) != want {
 		t.Fatalf("socket %s, want it in %s", sock, want)
 	}
-	qtIn(t, repo, []string{"QT_DAEMON_IDLE=300ms"}, "", "init", "--yes").ok(t, "init")
+	qtIn(t, repo, []string{"CUTIE_DAEMON_IDLE=300ms"}, "", "init", "--yes").ok(t, "init")
 	t.Cleanup(func() { stopDaemon(db) })
-	qtIn(t, repo, []string{"QT_DAEMON_IDLE=300ms"}, "", "new", "far away").ok(t, "new")
+	qtIn(t, repo, []string{"CUTIE_DAEMON_IDLE=300ms"}, "", "new", "far away").ok(t, "new")
 	if info, err := getInfo(sock); err != nil || info.DB != db {
 		t.Fatalf("daemon on %s: %+v %v", sock, info, err)
 	}
@@ -311,7 +311,7 @@ func TestLocalLongPathSocket(t *testing.T) {
 	}
 }
 
-// longRepo is a new git repo whose .qt/db.sock is too long for a Unix
+// longRepo is a new git repo whose .cutie/db.sock is too long for a Unix
 // socket, so its daemon's socket goes in the runtime dir.
 func longRepo(t *testing.T) string {
 	t.Helper()
@@ -339,10 +339,10 @@ func waitExit(t *testing.T, pid int, what string) {
 	t.Fatalf("%s: daemon %d still running", what, pid)
 }
 
-// T-105: rm -rf .qt then qt init makes a fresh board instead of reaching
+// T-105: rm -rf .cutie then qt init makes a fresh board instead of reaching
 // the old daemon (a long path's socket in the runtime dir survives the rm),
 // and the old daemon's exit leaves the new daemon's socket alone (a short
-// path's new .qt/db.sock is bound while the old daemon still runs).
+// path's new .cutie/db.sock is bound while the old daemon still runs).
 func TestLocalReinit(t *testing.T) {
 	for _, long := range []bool{false, true} {
 		t.Run(fmt.Sprintf("long=%v", long), func(t *testing.T) {
@@ -410,7 +410,7 @@ func TestLocalDaemonExitsWhenBoardGone(t *testing.T) {
 					t.Fatalf("getInfo after rm: %v", err)
 				}
 			}
-			waitExit(t, info.PID, "after rm -rf .qt")
+			waitExit(t, info.PID, "after rm -rf .cutie")
 			if _, err := os.Lstat(sock); !os.IsNotExist(err) {
 				t.Fatalf("socket left behind: %v", err)
 			}
@@ -419,7 +419,7 @@ func TestLocalDaemonExitsWhenBoardGone(t *testing.T) {
 }
 
 // T-105, T-98: a qt init that fails, whether creating the project or
-// starting the daemon, leaves no .qt/ behind, so a retry starts over
+// starting the daemon, leaves no .cutie/ behind, so a retry starts over
 // instead of finding a half-made board.
 func TestLocalFailedInitCleansUp(t *testing.T) {
 	localEnv(t)
@@ -428,7 +428,7 @@ func TestLocalFailedInitCleansUp(t *testing.T) {
 		t.Fatalf("init with a bad prefix: %+v", r)
 	}
 	if _, err := os.Lstat(filepath.Join(repo, boardDir)); !os.IsNotExist(err) {
-		t.Fatalf(".qt/ left behind after a failed project: %v", err)
+		t.Fatalf(".cutie/ left behind after a failed project: %v", err)
 	}
 
 	// The daemon can't bind: its runtime-dir socket path is too long too.
@@ -440,14 +440,14 @@ func TestLocalFailedInitCleansUp(t *testing.T) {
 			t.Fatalf("%s: %+v", try, r)
 		}
 		if _, err := os.Lstat(filepath.Join(long, boardDir)); !os.IsNotExist(err) {
-			t.Fatalf("%s: .qt/ left behind after a daemon failure: %v", try, err)
+			t.Fatalf("%s: .cutie/ left behind after a daemon failure: %v", try, err)
 		}
 	}
 }
 
-// T-105: a .qt/ with a board's files but no db is an error, not a silent
-// fallback to the login; an empty .qt/, or one holding only other things
-// (make run's .qt/run), is no board, and --global still reaches the login.
+// T-105: a .cutie/ with a board's files but no db is an error, not a silent
+// fallback to the login; an empty .cutie/, or one holding only other things
+// (make run's .cutie/run), is no board, and --global still reaches the login.
 func TestLocalHalfBoard(t *testing.T) {
 	localEnv(t)
 	srvURL, tok := hostedEnv(t)
@@ -458,11 +458,11 @@ func TestLocalHalfBoard(t *testing.T) {
 	if err := os.Mkdir(qt, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	qtIn(t, repo, nil, "", "ls").ok(t, "ls with an empty .qt/")
+	qtIn(t, repo, nil, "", "ls").ok(t, "ls with an empty .cutie/")
 	if err := os.Mkdir(filepath.Join(qt, "run"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	qtIn(t, repo, nil, "", "ls").ok(t, "ls with only .qt/run")
+	qtIn(t, repo, nil, "", "ls").ok(t, "ls with only .cutie/run")
 
 	if err := os.WriteFile(filepath.Join(qt, "db.log"), nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -473,8 +473,8 @@ func TestLocalHalfBoard(t *testing.T) {
 	qtIn(t, repo, nil, "", "--global", "ls").ok(t, "--global ls")
 }
 
-// canonDB resolves a symlinked board dir before qt init has made .qt/, so
-// the CLI and the daemon (which canonicalizes once .qt/ exists) agree on
+// canonDB resolves a symlinked board dir before qt init has made .cutie/, so
+// the CLI and the daemon (which canonicalizes once .cutie/ exists) agree on
 // the db, and on the socket hashed from it.
 func TestCanonDBBeforeBoardDir(t *testing.T) {
 	real, err := filepath.EvalSymlinks(t.TempDir())
@@ -501,14 +501,14 @@ func TestIgnoreBoard(t *testing.T) {
 	if p, err := ignoreBoard(dir); err != nil || p != "" {
 		t.Fatalf("second: %q %v", p, err)
 	}
-	if b, _ := os.ReadFile(filepath.Join(dir, ".gitignore")); string(b) != "bin/\n.qt/\n" {
+	if b, _ := os.ReadFile(filepath.Join(dir, ".gitignore")); string(b) != "bin/\n.cutie/\n" {
 		t.Fatalf(".gitignore: %q", b)
 	}
 	other := newRepo(t, "")
 	os.WriteFile(filepath.Join(other, ".gitignore"), []byte("db\ndb-wal\n"), 0o644)
 	for _, f := range boardFiles {
-		os.MkdirAll(filepath.Dir(filepath.Join(other, ".qt", f)), 0o700)
-		os.WriteFile(filepath.Join(other, ".qt", f), nil, 0o600)
+		os.MkdirAll(filepath.Dir(filepath.Join(other, ".cutie", f)), 0o700)
+		os.WriteFile(filepath.Join(other, ".cutie", f), nil, 0o600)
 	}
 	if p, err := ignoreBoard(other); err != nil || p == "" {
 		t.Fatalf("partial rules: %q %v", p, err)
@@ -517,7 +517,7 @@ func TestIgnoreBoard(t *testing.T) {
 		t.Fatalf("after partial rules: %q", out)
 	}
 	all := newRepo(t, "")
-	os.WriteFile(filepath.Join(all, ".gitignore"), []byte(".q*\n"), 0o644)
+	os.WriteFile(filepath.Join(all, ".gitignore"), []byte(".c*\n"), 0o644)
 	if p, err := ignoreBoard(all); err != nil || p != "" {
 		t.Fatalf("already ignored: %q %v", p, err)
 	}
@@ -529,7 +529,7 @@ func TestIgnoreBoard(t *testing.T) {
 func TestLocalIgnoresRepoMapping(t *testing.T) {
 	localEnv(t)
 	const remote = "git@git.example.com:team/crm.git"
-	cfg := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "qt", "config.json")
+	cfg := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "cutie", "config.json")
 	if err := os.MkdirAll(filepath.Dir(cfg), 0o700); err != nil {
 		t.Fatal(err)
 	}

@@ -15,17 +15,17 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
-	"github.com/brendanstennett/quick-ticket/internal/client"
+	"github.com/cutie-hq/cutie/internal/client"
 )
 
 // errNotLoggedIn is qt auth status (and anything hosted) with no login.
-var errNotLoggedIn = errors.New("not logged in: run qt auth login (or set QT_URL and QT_TOKEN)")
+var errNotLoggedIn = errors.New("not logged in: run qt auth login (or set CUTIE_URL and CUTIE_TOKEN)")
 
 func authCmd() *cobra.Command {
 	return group(&cobra.Command{
 		Use:        "auth",
 		SuggestFor: []string{"me"},
-		Short:      "Log in to a quick-ticket server (the global login used outside local boards)",
+		Short:      "Log in to a cutie server (the global login used outside local boards)",
 		// These manage the login itself, so they need no resolved board.
 		PersistentPreRunE: func(*cobra.Command, []string) error { return nil },
 	}, authLoginCmd(), authLogoutCmd(), authStatusCmd())
@@ -261,7 +261,7 @@ working after 90 days unused, or when revoked in Settings -> Agent tokens.
 With --token or --token-stdin, or when the server has no browser sign-in
 (no OIDC), it uses a token you paste instead.
 
-Saves the login in the user's qt config (~/.config/qt/config.json, mode 0600)
+Saves the login in the user's cutie config (~/.config/cutie/config.json, mode 0600)
 after checking the token against the server and the project against its
 projects. Prompts for what the flags leave out when run in a terminal.
 
@@ -300,7 +300,7 @@ unless --project is given; --project '' clears it.`,
 				switch {
 				case errors.Is(err, errNoDeviceLogin) && !device && tty:
 					fmt.Fprintln(p.out, "This server has no browser sign-in (it needs OIDC): paste a token instead.")
-					if token, err = p.secret("Token (qt_...)"); err != nil {
+					if token, err = p.secret("Token (cutie_...)"); err != nil {
 						return err
 					}
 				case errors.Is(err, errNoDeviceLogin) && !device:
@@ -347,7 +347,7 @@ unless --project is given; --project '' clears it.`,
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&srvURL, "url", "", "server URL, e.g. https://qt.example.com")
+	f.StringVar(&srvURL, "url", "", "server URL, e.g. https://cutie.example.com")
 	f.StringVar(&token, "token", "", "API token (prefer --token-stdin: flags show up in ps and shell history)")
 	f.BoolVar(&tokenStdin, "token-stdin", false, "read the token from stdin")
 	f.StringVar(&project, "project", "", "default project prefix for repos with no mapping (kept on signing in again to the same URL; '' clears it)")
@@ -374,8 +374,8 @@ func authLogoutCmd() *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Logged out of %s. The token still works until it is revoked (Settings -> Agent tokens, or qt admin token rm).\n", l.URL)
-			if os.Getenv("QT_TOKEN") != "" {
-				fmt.Fprintln(cmd.ErrOrStderr(), "(QT_TOKEN is still set in this environment)")
+			if os.Getenv("CUTIE_TOKEN") != "" {
+				fmt.Fprintln(cmd.ErrOrStderr(), "(CUTIE_TOKEN is still set in this environment)")
 			}
 			return nil
 		},
@@ -395,11 +395,11 @@ func authStatusCmd() *cobra.Command {
 				l = *s
 			}
 			var notes []string
-			if v := os.Getenv("QT_URL"); v != "" {
-				l.URL, notes = v, append(notes, "url from QT_URL")
+			if v := os.Getenv("CUTIE_URL"); v != "" {
+				l.URL, notes = v, append(notes, "url from CUTIE_URL")
 			}
-			if v := os.Getenv("QT_TOKEN"); v != "" {
-				l.Token, notes = v, append(notes, "token from QT_TOKEN")
+			if v := os.Getenv("CUTIE_TOKEN"); v != "" {
+				l.Token, notes = v, append(notes, "token from CUTIE_TOKEN")
 			}
 			if l.URL == "" || l.Token == "" {
 				return errNotLoggedIn

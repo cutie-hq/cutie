@@ -1,4 +1,4 @@
-# quick-ticket — design draft
+# cutie — design draft
 
 Status: **implemented (v1)** · 2026-11-05 — see §12 for decisions made during the build-out
 
@@ -545,11 +545,11 @@ hot-path regressions in "Benchmarks".
 - Principals are humans and agents; both can be assignees and lease holders.
 - Token format, identity provider, and agent-identity model: TBD (§11).
 - **Local boards** (`qt init`) take no token: the daemon's Unix socket
-  (0600) is the boundary, every caller is an admin, and the `X-QT-As`
+  (0600) is the boundary, every caller is an admin, and the `X-Cutie-As`
   header names the actor. Only the socket's handler reads it (§12).
 - **Browser sessions.** A browser signs in through an OIDC provider or
   with a token (`POST /v1/session {token}`); either way the server creates
-  a session in the control DB and the `qt_session` cookie (HttpOnly,
+  a session in the control DB and the `cutie_session` cookie (HttpOnly,
   SameSite=Strict, Secure over TLS) holds its id, never a token (§12, "Web
   sign-in"). Revoking the session, the token it came from, or the person
   ends it. The cookie is accepted on `/v1` routes and `/v1/ws`, never on
@@ -560,7 +560,7 @@ hot-path regressions in "Benchmarks".
   requests are unaffected.
 - **CLI sign-in.** On a server with OIDC, `qt auth login` runs a device
   sign-in (RFC 8628 shape): the CLI shows a code, a signed-in browser
-  approves it at `/device`, and the CLI gets an ordinary `qt_` token owned
+  approves it at `/device`, and the CLI gets an ordinary `cutie_` token owned
   by that person (§12, "CLI device login").
 
 ---
@@ -617,7 +617,7 @@ draft above. Where they conflict, this section wins.
 | 5 | Comments | First-class records (`comments` table), also emitted as `comment.added` events. Read with `fields=+comments`. Immutable; the author (write scope) or an admin can delete one (`comment.deleted`, see below). |
 | 6 | Body edits | Full replace. |
 | 7 | Leases | Claim TTL default 5 min, min 5 s, max 1 h; a heartbeat takes no TTL and renews by the lease's own length. Only the holder (or an admin) may heartbeat/release. Any writer may complete/advance; a status change releases the lease, except the holder's own `advance(hold: true)`. |
-| 8 | Auth | Per-principal workspace API tokens (`qt_...`), sha256-hashed at rest, scopes read/write/admin. 30 s auth cache, so revocation takes up to 30 s. IdP later. **Since T-114:** humans sign in to the web UI through an OIDC provider (explicit invites), browsers hold server-side sessions, and tokens are owned by the person who minted them (§12, "Web sign-in"). |
+| 8 | Auth | Per-principal workspace API tokens (`cutie_...`), sha256-hashed at rest, scopes read/write/admin. 30 s auth cache, so revocation takes up to 30 s. IdP later. **Since T-114:** humans sign in to the web UI through an OIDC provider (explicit invites), browsers hold server-side sessions, and tokens are owned by the person who minted them (§12, "Web sign-in"). |
 | 9 | Search | SQLite FTS5 (porter stemming), terms quoted so user input can't inject FTS syntax; `word*` for prefix. Indexes title, body and comments as **one row per ticket** in `tickets_fts` (rowid = ticket `n`; columns title, body and comments, the comments joined in id order; migration 0006, which replaced 0005's separate `comments_fts` and backfills on the first start). The table is contentless with `contentless_delete=1`: it holds postings only, no copy of the text, and a row is deleted by rowid without its old values. Triggers rebuild a ticket's row (delete, then re-insert from the `ticket_text` view) on ticket insert, title/body update and delete, and on comment insert and delete, so a deleted comment or ticket leaves the index. Words AND across the whole ticket inside one FTS5 `MATCH`: each must appear in its title, body or any comment, and a hit returns the ticket. **Prefixes past the stem** (T-44, migration 0007): FTS5 stems a prefix query's text and a prefix only matches a stem, so `searchi*` (stem `search`) found nothing. A second, small index, `search_words`, holds the workspace's unstemmed vocabulary: contentless (`contentless_delete=1`), `detail='none'`, `unicode61`, one row per text unit (rowid `-n` is a ticket's title and body, rowid = comment id is one comment), so a comment add tokenizes only that comment, never the thread. For each prefix term of 3+ ASCII letters/digits, `Search` lists up to 64 words starting with it (`fts5vocab` range scan), stems them with SQLite's own porter (a pool of at most 4 private in-memory databases, `store.stemPool`, so it always agrees with the index and needs no Go stemmer), and ORs into the term the words whose stem the stem prefix misses: `("searchi"* OR "searching")`, still one `MATCH`, terms joined with an explicit `AND`. The hit set is the stem family of those words (§6.6). Chosen in the T-44 spike over a second full unstemmed index (literal prefixes broke finished words in the search box, `connections*` → "connection"; it doubled the FTS bytes and added ~2 ms p99 to a comment on a long thread) and over sending finished words whole from the UI (a web change, and two half-typed words found nothing): +7% database bytes at 20k tickets / 60k comments; comment add on a 50 × 2 KB thread unchanged within noise (a plain ticket's +0.06 ms p50); a search with a prefix term +0.1–0.5 ms p99 for the vocabulary lookup and stemming, whole-word searches unchanged (see "Benchmarks"). Over 64 words, under 3 letters, non-ASCII or multi-token, a prefix matches stems only, as before. There are no per-word ticket sets to intersect (0005 built one per word, looking each comment hit up to its ticket) and no limit on the number of words. A whole word's postings are skipped through to the next candidate ticket, but a prefix term (`word*`) still reads the postings of every word it expands to, so a prefix costs what its own matches cost, not what the answer costs; only the output stops at the cap. On 20k tickets / 60k comments a search takes 1–2 ms p50 in memory (two-word prefix 1.1 ms, broad prefix 2.2 ms: 9× and 3× faster than 0005's two indexes). **Accepted trade-off** (Brendan, 2026-11-14): adding or deleting a comment re-tokenizes that ticket's whole comment thread, about 11 µs per KB of thread, so a comment on a ticket with 50 × 2 KB comments takes ~1.3 ms p50 / 2.1 ms p99 in memory instead of ~0.12 / 0.21 ms. In absolute terms that is noise next to the search win; if it ever matters, the route is a debounced background re-index outside the commit (see "Benchmarks": CommentAdd). A hit doesn't say where it matched (that would cost a lookup per hit; read the ticket with `+comments`). The index derives from the `comments` table, not the log, so `qt admin verify` compares comment rows, not the index. No semantic search. Capped at 10,000 matches (`store.SearchCap`, a constant): over the cap a search is refused with `too_broad` (422, hint: add words or a longer prefix), never answered with an arbitrary subset, so results and `total` are complete whenever they are returned. Status/label filters apply in memory after FTS, so a broad term with a narrow filter can still be refused; accepted, and filters are not pushed into SQL. **Relevance and the any-word fallback** (T-71, from the T-70 eval: agents search from memory with four or five words, and 48–60% of their first searches matched nothing): with `q` and no `order`, hits come best first, `order=relevance`, BM25 with a title match weighted as five body or comment matches (`bm25(tickets_fts, 5.0, 1.0, 1.0)`), paging by position in the ranked list. `order=n|-n|priority` still page as before and skip the ranking, which costs ~1.5 µs per hit (a one-word search matching 3k tickets: 1.9 → 6.3 ms). When no ticket has every word of a search of two or more, the same search runs with the words ORed, best first, and the response carries `"match":"any"` (omitted otherwise): `match=` is `all` (never fall back; the web box sends it) or `any` (always OR); absent means every word, then any word. The OR leaves out words in no ticket and words in more than max(a tenth of the tickets, 1,000) (`fallbackCommon`, `fallbackFloor`; counts from migration 0008's `tickets_fts_v`, an `fts5vocab` over `tickets_fts`), keeping the rarest if all are that common: on the eval, dropping them loses no relevance and halves the fallback's tail (a twentieth would save another ~1.8 ms p99 for 2–3 points of first-search success; not worth it). A ranked fallback keeps its best 10,000 rather than refusing as `too_broad`; the every-word path still refuses over the cap. Measured: first search finds the ticket (page 1) 46% → 84% (haiku) and 39% → 95% (sonnet), within three searches 74% → 97% and 64% → 100%; first-search zero hits 48–60% → 0%; the search box is unchanged. Cost: every-word searches p50 0.72 / p99 2.0 ms, fallbacks p50 3.2 / p99 7.5 ms (SQLite scoring every OR match is ~85% of it), against 0.42 / 1.2 ms before; a fallback's page is a full one (~7 KB at the default 50) where a miss used to be 22 bytes and a wasted turn. **Partial matches under every-word ones** (T-131): common words ("who", "what", "show") give a search every-word hits that leave out the better ticket missing one word ("show who is building what" missed T-26, which says "working"). So a ranked search (no `order`, or `order=relevance`; default `match`) of two or more words that fewer than 50 tickets match in full (`store.partialBelow`, the default page) gets the 10 best tickets of that same OR (`partialMax`, BM25, the common words left out as above) appended below them. The response then carries `"match":"any"` and `"every_word":N`, the number of hits (after filters) that lead with every word; `every_word` is omitted when none do, so a fallback reads as before, and both are omitted when the filters keep only every-word hits. The partials are picked before status/label filters, like every search hit. With `order=n`, `-n` or `priority` nothing is appended, because those orders would mix the two kinds. Stop words that don't count toward "every word" were the other candidate: on the eval they moved no case, and they wouldn't find T-26, which lacks "building". Measured (§12 "Search eval"): first search finds the ticket 84% → 86% (haiku) and 95% (sonnet, 341 → 343), and haiku within three 97% → 98%. No found ticket lost or moved. Appending every partial match would have found 13 haiku first searches rather than 9, for about five times the added page. Cost: such searches take p50 2.0 / p99 4.8 ms (a second, ranked `MATCH` that reads 10 rows past the every-word hits), and the median haiku first page grows by 0.9 KB. |
 | 10 | UI | None in v1; a web admin (board + list, live over WebSocket) was added afterwards — see §6.6. |
 
@@ -758,17 +758,17 @@ draft above. Where they conflict, this section wins.
   with a date. A `qt claim <ids>` that can't lease them all leases none,
   prints why for each, and still exits 0, as before.
 - **A local board is the server behind a Unix socket** (T-69). `qt init`
-  puts a board in `.qt/` next to the main checkout's `.git` (gitignored with
-  one `.qt/` line), so a repo needs no server, login or token. Several
+  puts a board in `.cutie/` next to the main checkout's `.git` (gitignored with
+  one `.cutie/` line), so a repo needs no server, login or token. Several
   processes share it (concurrent `qt` calls, one `qt mcp` per agent
   session), and opening the engine in each would break the single writer:
   atomic `claim_next`, `seq` and `version` would collide. So the first `qt`
   call starts `qt serve --db`, which serves the unchanged `api.Service`,
-  `/v1`, `/mcp` and watch hub on `.qt/db.sock` (0600) and nothing on TCP;
+  `/v1`, `/mcp` and watch hub on `.cutie/db.sock` (0600) and nothing on TCP;
   every later call and `qt mcp` goes through it, and the engine has no local
   mode. The only server hooks are a registry path option (one id → one
   file; any other id is not_found) and `api.Server.LocalHandler`.
-  - *Election:* an flock on `.qt/db.lock`. A daemon that can't take it waits
+  - *Election:* an flock on `.cutie/db.lock`. A daemon that can't take it waits
     while the holder starts or stops, and exits 0 once the socket answers.
     The winner removes a stale socket and opens the db at once, so
     migrations run once per daemon start, under the lock. A db newer than
@@ -777,10 +777,10 @@ draft above. Where they conflict, this section wins.
     workspace instead of running on it.
   - *Lifecycle:* the CLI asks `GET /local/info` (one ~0.1 ms socket round
     trip); no daemon → start one detached (`Setsid`, logging to
-    `.qt/db.log`); another version → `POST /local/shutdown`, then start its
+    `.cutie/db.log`); another version → `POST /local/shutdown`, then start its
     own. The socket client re-runs this on a failed dial and redials once,
     so streams and later calls survive the idle exit (15 min with nothing in
-    flight, `QT_DAEMON_IDLE`). Only dials are retried: a request that
+    flight, `CUTIE_DAEMON_IDLE`). Only dials are retried: a request that
     reached the daemon is never sent twice. `qt mcp` accepts any daemon
     version: a long-lived session on an old binary and a newer CLI would
     otherwise replace each other's daemon on every call. Two CLIs of
@@ -788,36 +788,35 @@ draft above. Where they conflict, this section wins.
   - *A daemon follows its file* (T-105): it records the db's device and
     inode when it opens it, and checks with one `stat` on each request and
     on its tick (at most every 2 s). When the file is missing or another one
-    (`rm -rf .qt`, a re-init), it answers `410 board_gone` and exits; the
+    (`rm -rf .cutie`, a re-init), it answers `410 board_gone` and exits; the
     CLI waits for it to leave the socket and starts a fresh daemon. Without
-    this, a long-path board's runtime-dir socket outlived `rm -rf .qt` and a
+    this, a long-path board's runtime-dir socket outlived `rm -rf .cutie` and a
     re-init reached the old daemon. The daemon removes its socket only if
     the path is still its own, so it never unlinks its successor's.
   - *A failed init leaves nothing* (T-105, T-98): if the daemon doesn't
     start or the project can't be created, `qt init` stops the daemon,
-    waits for its lock, and removes the board's files and the `.qt/` it
+    waits for its lock, and removes the board's files and the `.cutie/` it
     made, so a retry starts over instead of finding a half-made board.
-  - *Blobs:* the daemon opens `.qt/blobs/` (see "Blob store" below), which
-    the `.qt/` ignore line covers. A `--db`/`QT_DB` file with another name
+  - *Blobs:* the daemon opens `.cutie/blobs/` (see "Blob store" below), which
+    the `.cutie/` ignore line covers. A `--db`/`CUTIE_DB` file with another name
     than `db` keeps `<db>.blobs/`, so two boards in one directory never
     share a blob store.
-  - *Files* (T-84): every local file lives in `.qt/` — `db`, `db-wal`,
+  - *Files* (T-84): every local file lives in `.cutie/` — `db`, `db-wal`,
     `db-shm`, `db.sock`, `db.lock`, `db.log`, `blobs/`, and `make run`'s
     and `make dev`'s workspaces (`run/`, `dev/`). The `qt.` prefix is gone
-    because the directory names the owner. When `.qt/db.sock` is too long
+    because the directory names the owner. When `.cutie/db.sock` is too long
     for a Unix socket (about 104 bytes), the socket goes in
-    `$XDG_RUNTIME_DIR/qt-<uid>/` (else the user cache dir) under a name
+    `$XDG_RUNTIME_DIR/cutie-<uid>/` (else the user cache dir) under a name
     hashed from the db path, and never the shared temp dir while the user
     has a home (world-writable, and a socket orphaned there isn't tied to
-    its board). There is no migration code: a pre-`.qt/`
-    `qt.db*` board is moved by hand and isn't detected.
+    its board).
   - *Identity:* no token; the socket's file mode is the boundary and every
     caller is an admin. The actor (lease holder, author, event actor) is
-    `X-QT-As`, from `--as`, `QT_AS` or `$USER`, so `qt mcp --as impl-7`
+    `X-Cutie-As`, from `--as`, `CUTIE_AS` or `$USER`, so `qt mcp --as impl-7`
     gives an agent session its own leases. `LocalHandler` reads the header
     and puts the actor in a context value that `authenticate` checks first;
     `Handler()`, which `qt serve` gives its TCP listener, never reads
-    `X-QT-As`, and no request can set a context value, so the header can't
+    `X-Cutie-As`, and no request can set a context value, so the header can't
     be spoofed over TCP. A local board has no tokens, sessions or web UI
     (those routes answer `invalid`); the UI is a follow-up.
   - *Why a daemon, not SQLite locking:* the engine's speed and semantics
@@ -825,15 +824,15 @@ draft above. Where they conflict, this section wins.
     over a shared file would need cross-process cache invalidation, and a
     socket round trip is noise next to process start-up.
 - **One resolution chain for the CLI and `qt mcp`** (T-69). First match:
-  `--global` (the login), `QT_URL`/`QT_TOKEN` or `QT_DB`, a `.qt/db` found
+  `--global` (the login), `CUTIE_URL`/`CUTIE_TOKEN` or `CUTIE_DB`, a `.cutie/db` found
   upward from the working directory (a local file wins over the login), the
   login with the repo's project, the login with its default project; nothing
   → offer `qt init` in a terminal, else say to run it (`qt mcp` never
-  creates a board). A `.qt/` with a board's other files but no `db` is an
-  error, not a fallback to the login (T-105); an empty `.qt/`, or one with
+  creates a board). A `.cutie/` with a board's other files but no `db` is an
+  error, not a fallback to the login (T-105); an empty `.cutie/`, or one with
   only `make run`'s or `make dev`'s workspaces, is no board. The walk stops at the work tree's top and then tries the
   main checkout (parent of `git rev-parse --git-common-dir`), so a linked
-  worktree uses the main checkout's board and a stray `~/.qt/db` can't
+  worktree uses the main checkout's board and a stray `~/.cutie/db` can't
   capture every repo. The login and repo mappings live in the user config
   (`logins` keyed by name with a default, `repos` keyed by identity; shaped
   for several logins, one used today), never in the repo. A repo's identity
@@ -856,7 +855,7 @@ draft above. Where they conflict, this section wins.
   server has forgotten the session (daemon idle exit or replacement, server
   restart, the SDK's 30-minute timeout) it opens a new one and retries the
   call once, invisibly to the agent. The repo's project travels as
-  `X-QT-Project` on the initialize request: the MCP layer resolves it once
+  `X-Cutie-Project` on the initialize request: the MCP layer resolves it once
   per session and fills it into `create_ticket`, `batch` creates,
   `claim_next` and `query_tickets` when they leave `project` out (`"*"`
   means every project), and says so in the instructions. Rewriting tool
@@ -963,10 +962,10 @@ draft above. Where they conflict, this section wins.
   selection (`board.open` plus `board.view`). Opened in the app, the full
   view is a SvelteKit shallow route (`pushState`): the board or list stays
   mounted behind it and Back closes it. Loaded fresh, `/tickets/[id]` is a
-  real route that draws the last board/list view (`qt.lastView` in
+  real route that draws the last board/list view (`cutie.lastView` in
   `localStorage`) behind it, and closing goes to that view. The side panel
   has no URL; its width is a viewport fraction in `localStorage`
-  (`qt.panelWidth`).
+  (`cutie.panelWidth`).
 - **Title and description edits save only on Save** (T-59). Blur neither
   saves nor discards; Esc cancels, ⌘/Ctrl+Enter saves (Enter too for the
   title). The draft lives in memory per ticket and field for the browser
@@ -981,7 +980,7 @@ draft above. Where they conflict, this section wins.
 - **Drafts survive a reload** (T-67). Title and description edits, the
   comment being written (per ticket) and the Create ticket form are kept in
   `localStorage` (`web/src/lib/stash.ts`), one key per draft:
-  `qt.draft:<workspace>:<principal>:<form>`, with forms `new-ticket`,
+  `cutie.draft:<workspace>:<principal>:<form>`, with forms `new-ticket`,
   `comment:<id>` and `edit:<id>:title|body`. They're keyed by ticket id,
   because the UI's ticket numbers are interned per page load. Writes are
   debounced 300 ms and flushed on `pagehide`. An edit draft stores its
@@ -1052,7 +1051,7 @@ draft above. Where they conflict, this section wins.
   (T-65). The label list is just the distinct label names, with no label
   entity to carry a flag, and a pin is view state like the graph options, so
   the server never sees it. That means no API, MCP or schema change.
-  - **Storage:** `localStorage['qt.pinnedLabels']` holds
+  - **Storage:** `localStorage['cutie.pinnedLabels']` holds
     `{workspace: [names]}`, in pin order. It is keyed by workspace because
     labels belong to one, and by name because the UI's label ids are
     interned per page load. Tabs sync through the `storage` event.
@@ -1074,7 +1073,7 @@ draft above. Where they conflict, this section wins.
     was considered and not taken.
 - **The build is visible in the UI.** `qt` and the web bundle are both
   stamped with the short git commit at build time (`-ldflags -X
-  main.version`, Vite `define __QT_VERSION__`; `dev` without git info).
+  main.version`, Vite `define __CUTIE_VERSION__`; `dev` without git info).
   `/v1/snapshot` carries the server's `version`, which the UI shows; a UI
   bundle from a different known build than the server is flagged so a
   stale tab gets reloaded.
@@ -1263,7 +1262,7 @@ draft above. Where they conflict, this section wins.
   `<data>/blobs/<ws>/<object[:2]>/<object[2:]>` (the fan-out keeps
   directories small), opened by `qt serve` at startup (nothing to
   configure, no extra process or port). For a local board it is
-  `.qt/blobs/`, which the `.qt/` ignore line already covers. A Put streams into `<ws>/.tmp-*`, fsyncs it, renames it
+  `.cutie/blobs/`, which the `.cutie/` ignore line already covers. A Put streams into `<ws>/.tmp-*`, fsyncs it, renames it
   to its object path and fsyncs the directory (always, whatever `--sync`
   says, because the referencing event commits after it), so an object path
   only ever holds complete bytes; a crash leaves only a `.tmp-*` file.
@@ -1276,13 +1275,13 @@ draft above. Where they conflict, this section wins.
     `AWS_SECRET_ACCESS_KEY` are both set, and neither set means FS. Startup
     fails, with the message naming the setting, when:
     - only one of the two is set;
-    - S3 is selected with no `--blob-bucket`/`QT_BLOB_BUCKET`;
+    - S3 is selected with no `--blob-bucket`/`CUTIE_BLOB_BUCKET`;
     - the SDK resolves no region (common when only `AWS_ENDPOINT_URL` is
       set): set `AWS_REGION`, never a silent default;
     - `--blob-bucket` or `--s3-path-style` is given without the keys,
       because ignoring an S3 setting would be a trap.
   - *Endpoint:* `AWS_ENDPOINT_URL` is config, never the trigger, and is read
-    by the SDK like every other `AWS_*`. `--s3-path-style`/`QT_S3_PATH_STYLE=1`
+    by the SDK like every other `AWS_*`. `--s3-path-style`/`CUTIE_S3_PATH_STYLE=1`
     serves targets that need `<endpoint>/<bucket>`.
   - *Startup checks:* `HeadBucket` runs at startup, so a wrong bucket,
     endpoint or credential fails there and not on the first upload. The
@@ -1311,16 +1310,16 @@ draft above. Where they conflict, this section wins.
   - *Tests:* the backend-agnostic tests are one suite (`testStore` in
     `internal/blob/store_test.go`) that FS and S3 both run. FS keeps its
     file-level tests. The S3 run, plus its key-layout and spool checks,
-    needs `QT_TEST_S3_ENDPOINT` (with `QT_TEST_S3_KEY`/`_SECRET`/`_REGION`)
+    needs `CUTIE_TEST_S3_ENDPOINT` (with `CUTIE_TEST_S3_KEY`/`_SECRET`/`_REGION`)
     and skips without it, so `make test` needs no S3.
-    `QT_TEST_S3_REQUIRE=1` turns a missing or unreachable endpoint into a
+    `CUTIE_TEST_S3_REQUIRE=1` turns a missing or unreachable endpoint into a
     failure. The test vars are never `AWS_*`, which would switch every
     `qt serve` a test starts to S3. Each test makes its own bucket through
     the API, retrying while the server starts.
   - *CI:* the `test` job runs a `chrislusf/seaweedfs:4.52` service (`weed
     mini`, one process, no config file, which leaves its S3 API open, so the
     key and secret are placeholders) at `http://seaweedfs:8333`, with
-    `QT_TEST_S3_REQUIRE=1`. On the Kubernetes executor the service shares
+    `CUTIE_TEST_S3_REQUIRE=1`. On the Kubernetes executor the service shares
     the pod's localhost (S3 8333, filer 8888, master 9333, volume 9340,
     gRPC +10000). The Go tests bind only ephemeral ports, so nothing
     collides. Garage was rejected for CI because its FROM-scratch image
@@ -1610,7 +1609,7 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
 `internal/api/oidc.go`, `internal/control/{session,identity}.go`.
 
 - **Config.** `qt serve --oidc-issuer`, `--oidc-client-id`, env
-  `QT_OIDC_CLIENT_SECRET` (env only: argv is world-readable), optional
+  `CUTIE_OIDC_CLIENT_SECRET` (env only: argv is world-readable), optional
   `--oidc-name` for the button (a recognised name gets the provider's
   branded button, from its official assets, purely in the UI: T-127). All three or none; none changes nothing (the
   OIDC routes are 404 and `GET /v1/auth/methods` is `{}`). Nothing is
@@ -1622,7 +1621,7 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
   URI is what pins it.
 - **Flow.** `GET /v1/auth/oidc/login?next=` → provider →
   `GET /v1/auth/oidc/callback`, with state, nonce and PKCE (S256). The three
-  values and `next` sit in a `qt_oidc` cookie: HttpOnly, `Path=/v1/auth/oidc/`,
+  values and `next` sit in a `cutie_oidc` cookie: HttpOnly, `Path=/v1/auth/oidc/`,
   10 minutes, single use, and **SameSite=Lax** because the return from the
   provider is a cross-site navigation. The callback checks state (constant
   time), exchanges the code with the verifier, verifies the ID token
@@ -1669,7 +1668,7 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
   as the web does; `invite rm` has no last-admin guard, since the operator
   on the server is the recovery path. Output is JSON like the other admin
   nouns.
-- **Sessions** (control table `sessions`). The cookie holds `qs_<random>`;
+- **Sessions** (control table `sessions`). The cookie holds `cs_<random>`;
   only its sha256 is stored, like tokens. A session records its method
   (`oidc` or `token`), its source (`identity_id` or `token_hash`),
   principal, scope, created, last seen (written at most every 5 min) and
@@ -1828,7 +1827,7 @@ control DB, so for them the log is the only place membership can live.
 Reporter, assignee and `me` all key off the **principal**
 (`model.Actor.Name`) in every auth mode: an admin or service token's
 principal (`root`, `ci-bot`), a person's own principal for the tokens they
-mint and their browser session, and `X-QT-As` / `--as` on a local board.
+mint and their browser session, and `X-Cutie-As` / `--as` on a local board.
 Token-only servers need no OIDC: `root` reports what it creates, is a
 member (it has a token), and is assignable.
 
@@ -1983,13 +1982,13 @@ through `qt auth login`), and
 
 `qt mcp setup [claude|opencode]...` (the command in `cmd/qt/mcpsetup.go`;
 the clients in `internal/mcpsetup`) connects an
-agent harness that runs a command. It registers a `quick-ticket` server
+agent harness that runs a command. It registers a `cutie` server
 running `qt mcp`, at a scope that follows the board `qt mcp` would find
 here, and signs in first only when that is the login.
 
 - **A local board gets the repo's entry; anything else gets the user
-  entry.** The board is found the way `qt mcp` finds it (`QT_DB`, then
-  `QT_URL`+`QT_TOKEN`, then a `.qt/db` here or in the main checkout),
+  entry.** The board is found the way `qt mcp` finds it (`CUTIE_DB`, then
+  `CUTIE_URL`+`CUTIE_TOKEN`, then a `.cutie/db` here or in the main checkout),
   with `-e` values over the environment.
   - *Local board:* no sign-in, and Claude Code's `local` scope. A user
     entry would start in every session on the machine and fail, with no
@@ -2003,7 +2002,7 @@ here, and signs in first only when that is the login.
     says so unless git tracks the file.
   - *No board:* `qt auth login` (device login, client `qt-cli`, so the CLI
     and MCP share one token; it asks for the URL on a terminal, and an
-    agent passes `--url`), unless `QT_URL`+`QT_TOKEN` or a login the
+    agent passes `--url`), unless `CUTIE_URL`+`CUTIE_TOKEN` or a login the
     server accepts (`/v1/me`) makes it unnecessary. Then the user entry:
     one serves every repo, including new worktrees, since `qt mcp`
     resolves the board per directory.
@@ -2015,7 +2014,7 @@ here, and signs in first only when that is the login.
   one, since a different name would load both and duplicate every tool.
   Claude Code's precedence is local > project > user, and OpenCode's
   project config overrides the global one. Verified with Claude Code
-  2.1.330 and OpenCode 2.3.2: one `quick-ticket`, the repo's. Claude's
+  2.1.330 and OpenCode 2.3.2: one `cutie`, the repo's. Claude's
   `mcp list` adds a "conflicting scopes" diagnostic (aimed at OAuth
   endpoints), and qt's output says that's expected. A same-named entry
   elsewhere that wins here (Claude's local scope, a project file,
@@ -2023,7 +2022,7 @@ here, and signs in first only when that is the login.
   note and left alone.
 - **Writes go through each client's own CLI; qt only reads their files**
   (to show the diff and for `--dry-run`).
-  - Claude Code: `claude mcp add-json --scope local|project|user quick-ticket
+  - Claude Code: `claude mcp add-json --scope local|project|user cutie
     '<json>'`. The JSON is an argument because `add-json` refuses stdin
     inside a Claude Code session (2.1.330), where agents run this. The
     entry holds no token unless `-e` adds one; only putting back a
@@ -2049,7 +2048,7 @@ here, and signs in first only when that is the login.
     goes GA, writing it is redundant but harmless; a follow-up drops it.
 - **Shown, then replaced.** An existing entry (e.g. a URL with a pasted
   token) is replaced without a prompt, since agents run this too. The
-  change is printed as a diff with `qt_` tokens masked. `--dry-run` signs
+  change is printed as a diff with `cutie_` tokens masked. `--dry-run` signs
   nobody in and runs no client. The old entry's `/mcp` URL is the default
   server to sign in to.
 - The entry runs plain `qt` when that finds this binary on `PATH`, else its
@@ -2078,7 +2077,7 @@ here, and signs in first only when that is the login.
   - *`TestMCPSetupMatrix`* (`make test`, fake clients) runs setup over
     board combinations and edge cases. Combinations: a hosted login, a
     login plus a `qt init` board, a repo mapped to a project (also from a
-    linked worktree), `QT_URL`/`QT_TOKEN`, and `--scope local` with no
+    linked worktree), `CUTIE_URL`/`CUTIE_TOKEN`, and `--scope local` with no
     board. Edge cases: a dead server, setup run twice, no client on PATH,
     an unknown client. Each row then starts the entry's command from the
     client's directory, as the client would, calls `create_ticket`, and
@@ -2093,15 +2092,15 @@ here, and signs in first only when that is the login.
     title, and the test asserts on the board, never the model's text,
     retrying the model step once.
   - Claude Code runs `-p` with `--tools ""`, only
-    `mcp__quick-ticket__create_ticket` allowed, `--max-turns 4`, a
+    `mcp__cutie__create_ticket` allowed, `--max-turns 4`, a
     `--max-budget-usd` cap and thinking off. An `sk-ant-oat` value in
     `ANTHROPIC_API_KEY` (a `claude setup-token` token) is passed as
     `CLAUDE_CODE_OAUTH_TOKEN`.
   - OpenCode runs `run` on the sandbox's own service (its HOME and its
     port are the sandbox's, so never the user's real one) with
     `OPENCODE_CONFIG_CONTENT` denying every permission but
-    `quick-ticket_*` and the board's skills (`skill` on
-    `quick-ticket:*`) and setting `experimental.mcp_skills: true` — the
+    `cutie_*` and the board's skills (`skill` on
+    `cutie:*`) and setting `experimental.mcp_skills: true` — the
     test's own config, since a user-scope setup no longer writes the
     flag (T-141) — capping the agent at 6 steps. The sandbox gets its
     own service port for setup's `opencode mcp add`. The run loads one
@@ -2111,7 +2110,7 @@ here, and signs in first only when that is the login.
     gain it at user scope (hosted). After a passing run,
     `opencode api` asserts that the session's messages hold the skill's
     SKILL.md body — the native skill tool resolving
-    `quick-ticket:quick-ticket` by name is what pins registration — and
+    `cutie:skill` by name is what pins registration — and
     that the server's instructions are gone from the session, logged
     rather than asserted when the API shows nothing to check. The skill
     registry itself is recorded, not asserted (T-141's assert-or-log):
@@ -2120,8 +2119,8 @@ here, and signs in first only when that is the login.
     file-based MCP entries from the service's location-scoped lookups,
     so once the run's session ends no queryable location lists the
     skills (verified against faithful replicas of both boards).
-  - Models come from `QT_E2E_CLAUDE_MODEL` and `QT_E2E_OPENCODE_MODEL`.
-    OpenCode's key comes through `QT_E2E_OPENCODE_KEY_VAR`, the name of the
+  - Models come from `CUTIE_E2E_CLAUDE_MODEL` and `CUTIE_E2E_OPENCODE_MODEL`.
+    OpenCode's key comes through `CUTIE_E2E_OPENCODE_KEY_VAR`, the name of the
     variable its provider reads, plus the provider key it names. The test
     passes that one variable under its own name, so the repo names no
     provider. The CI variables are unprotected so MR pipelines see them,
@@ -2138,7 +2137,7 @@ Clients that take only a URL (claude.ai custom connectors) can't run
 `qt mcp` or send a header we hand them: they follow the MCP authorization
 spec (2026-07-28 at build time). qt is its own minimal authorization server
 for them: one grant (authorization code + PKCE S256), public clients, no
-refresh tokens, no JWTs. The access token is an ordinary owned `qt_` token,
+refresh tokens, no JWTs. The access token is an ordinary owned `cutie_` token,
 so `/mcp`'s bearer check is unchanged. It works with or without OIDC:
 approval runs under any browser session. Code: `internal/api/oauth.go`,
 `internal/control/oauth.go`, `web/src/routes/oauth/authorize`.
@@ -2250,7 +2249,7 @@ approval runs under any browser session. Code: `internal/api/oauth.go`,
 
 CI jobs authenticate with the OIDC token their CI provider gives each job
 (GitLab `id_tokens:`, GitHub Actions `id-token: write`), not with a stored
-`QT_TOKEN` that a person minted, rotates by hand and loses when they are
+`CUTIE_TOKEN` that a person minted, rotates by hand and loses when they are
 removed. This is auth config, not a workflow rule: a policy says who gets
 which workspace scope, never what happens when. Code:
 `internal/control/ci.go`, `internal/api/ci.go`, `cmd/qt/ci.go`,
@@ -2275,7 +2274,7 @@ which workspace scope, never what happens when. Code:
   with go-oidc (audience is checked against each policy). The token matches
   when audience, subject and claims all do; the highest scope wins, then the
   oldest policy. A JWT names no workspace, so matches in several workspaces
-  need `workspace` (`QT_WORKSPACE`). A miss is 401 with a hint naming the
+  need `workspace` (`CUTIE_WORKSPACE`). A miss is 401 with a hint naming the
   furthest check that failed, in the token's own terms (its issuer, audience,
   subject, the claim's name), never a policy's contents.
 - **Tokens:** `kind='ci'`, a fixed 15 minutes (`expires_at`; the auth cache
@@ -2286,15 +2285,15 @@ which workspace scope, never what happens when. Code:
   and expired rows are pruned on each exchange.
 - **SSRF:** the issuer allowlist belongs to the operator:
   `https://gitlab.com` and `https://token.actions.githubusercontent.com` are
-  built in, and `qt serve --ci-issuer` (env `QT_CI_ISSUERS`) adds self-hosted
+  built in, and `qt serve --ci-issuer` (env `CUTIE_CI_ISSUERS`) adds self-hosted
   ones. A workspace admin can't make the server fetch arbitrary URLs, and an
   unauthenticated caller can only cause fetches for issuers a policy already
   names. One provider is discovered per issuer, lazily, and a failure isn't
   cached. go-oidc's key set caches the JWKS and refetches on an unknown key
   id, which covers rotation.
-- **CLI:** with `QT_URL` set and no `QT_TOKEN`, `qt` exchanges `QT_ID_TOKEN`
+- **CLI:** with `CUTIE_URL` set and no `CUTIE_TOKEN`, `qt` exchanges `CUTIE_ID_TOKEN`
   (GitLab), or fetches GitHub's token from `ACTIONS_ID_TOKEN_REQUEST_URL`
-  with audience `QT_AUDIENCE` or the server's origin. It exchanges once per
+  with audience `CUTIE_AUDIENCE` or the server's origin. It exchanges once per
   invocation; CI isn't the agent hot path, and caching a token on disk would
   bring back a stored secret.
 - **Install:** nothing published a `qt` binary (releases ship a distroless
@@ -2305,8 +2304,8 @@ which workspace scope, never what happens when. Code:
   (`actions/setup-qt`) and the GitLab component (`templates/qt.yml`, run
   in `.post` with `needs: []` on pushes to the default branch, T-137) live
   in this repo and download
-  from `$QT_URL`. This repo includes the component, inert until the
-  `QT_SERVER_URL` CI variable is set. The component also runs on `web`
+  from `$CUTIE_URL`. This repo includes the component, inert until the
+  `CUTIE_SERVER_URL` CI variable is set. The component also runs on `web`
   pipelines on the default branch (T-135), so "Run pipeline" retries
   completion; `qt done --merged` on a done ticket changes nothing.
 
@@ -2381,7 +2380,7 @@ changes: it uses the policy routes.
   file names it. A `.gitlab-ci.yml` that setup creates runs the job in
   `test`, not the component's `.post`: GitLab never starts a pipeline whose
   jobs are all in `.pre`/`.post`. No hostname goes in any file: the URL is
-  the `QT_SERVER_URL` CI variable, and the job is gated on it.
+  the `CUTIE_SERVER_URL` CI variable, and the job is gated on it.
 - **Print, never run** `glab`/`gh` (brendan's call): the variable isn't a
   secret, and provider CLIs and their auth stay out of qt.
 - **Templates, without `text/template`.** Every generated text with values
@@ -2490,9 +2489,9 @@ Now a merge completes the ticket.
   reads an unleased ticket in a stage status with a close-out comment and no
   worktree as waiting for its merge, not as a lapsed lease. With the rule off,
   close-out completes as before.
-- **Auth** is the existing `QT_URL` + `QT_TOKEN` (a masked CI variable).
+- **Auth** is the existing `CUTIE_URL` + `CUTIE_TOKEN` (a masked CI variable).
   Token-less CI auth is T-133, whose OIDC GitLab component is this repo's
-  post-merge path: a project-wide `QT_URL`/`QT_TOKEN` would also reach the
+  post-merge path: a project-wide `CUTIE_URL`/`CUTIE_TOKEN` would also reach the
   test jobs, so the repo runs no stored-token `ticket-done` job.
 
 ### Post-merge completion: every ticket, whatever the pipeline (T-137)
@@ -2597,7 +2596,7 @@ watch-style check (`since_ts` against the log) passes, even though the
 receiver has already seen the seqs the restored log will reuse. A receiver
 deduping on seq would drop the new events silently.
 - So each workspace with hooks has a sidecar file, `<db>.hooks`
-  (`tenants/<id>.db.hooks`, `.qt/db.hooks`). It records each hook's
+  (`tenants/<id>.db.hooks`, `.cutie/db.hooks`). It records each hook's
   high-water mark, `{seq, ts}` of the last persisted cursor, and is written
   atomically after every cursor flush.
 - On every hub open, the deliverer runs `watch.CheckCursor` (the check watch
@@ -2639,10 +2638,10 @@ of each open workspace, started from the registry's `OnLoad`.
 **Wire:**
 - Body `{"events":[…],"cursor":N}`, with events serialised as watch
   serialises them. Up to 100 events per request.
-- `X-QT-Timestamp` (unix seconds) and
-  `X-QT-Signature: sha256=hex(HMAC-SHA256(secret, ts + "." + body))`. The
+- `X-Cutie-Timestamp` (unix seconds) and
+  `X-Cutie-Signature: sha256=hex(HMAC-SHA256(secret, ts + "." + body))`. The
   timestamp is inside the MAC so receivers can trust it to reject replays.
-  `X-QT-Hook` names the hook.
+  `X-Cutie-Hook` names the hook.
 - Any 2xx is success. Redirects are not followed, the timeout is 10 s, and
   at most 64 KiB of a response is read.
 - Failures retry with jittered exponential backoff from 1 s to 2 min, from
@@ -2655,7 +2654,7 @@ of each open workspace, started from the registry's `OnLoad`.
 loopback, private, link-local, CGNAT, unspecified or multicast addresses are
 refused at create time and again at dial time (`net.Dialer.Control` on the
 resolved address, so DNS rebinding can't get past it, and with no proxy).
-`qt serve --hooks-allow-private` / `QT_HOOKS_ALLOW_PRIVATE=1` lifts this for
+`qt serve --hooks-allow-private` / `CUTIE_HOOKS_ALLOW_PRIVATE=1` lifts this for
 LAN receivers. Local boards allow private addresses: they run on the user's
 own machine.
 
@@ -2694,7 +2693,7 @@ skill`, `GET /v1/skills`, the `qt_skill_*` stamps, the upgrade and merge flow
   only from servers on 2026-07-28 or later, and go-sdk serves that revision
   over streamable HTTP only with `Stateless: true`. Every request is
   authenticated on its own, so the session-to-token binding is gone: a client
-  that switches tokens acts as the new one. `X-QT-Project` is read on every
+  that switches tokens acts as the new one. `X-Cutie-Project` is read on every
   request, which clients already send. Older clients still negotiate
   ≤2025-11-25 through `initialize`, served per request.
 - **Built servers are cached.** A stateless handler builds a server per
@@ -2717,26 +2716,25 @@ skill`, `GET /v1/skills`, the `qt_skill_*` stamps, the upgrade and merge flow
   `extensions/skills` (`48c1dd0`) yet. Move to the first release that does. It
   requires Go 1.26 (go.mod, CI, Dockerfile).
 - **Names.** A host prefixes served skills with its name for the server
-  (Claude Code: `quick-ticket:review-loop`), so the skill text names
-  siblings by bare name, "from the quick-ticket MCP server". Worker briefs
+  (Claude Code: `cutie:review-loop`), so the skill text names
+  siblings by bare name, "from the cutie MCP server". Worker briefs
   name a stage skill in words, not as a typed `/server:skill` command, which
   fails as unknown until a freshly started session has listed the server's
   skills. The skills dropped their `qt-` prefix (`qt-qa` became `qa`): the
   host's server prefix already says whose they are, so `quick-ticket:qt-qa`
   said it twice.
-- **Team settings live in the repo, not the skills.** `.claude/quick-ticket.md`
+- **Team settings live in the repo, not the skills.** `.claude/cutie.md`
   at the root of the main checkout. Its *Team rules* table overrides
-  commander's rows by name, and its *Labels* section adds to
-  quick-ticket's, winning where they differ. Editing it never changes a served
+  commander's rows by name, and its *Labels* section adds to the `skill`
+  skill's, winning where they differ. Editing it never changes a served
   digest. The `setup` skill, not an MCP prompt, is the one entry point,
   because every MCP-skills host reaches a skill. It drafts the file with the
-  old install prompt's tailoring, and moves team edits out of old local
-  copies. When `.claude/quick-ticket.md` isn't committed, commander passes
-  its path to workers.
+  old install prompt's tailoring. When `.claude/cutie.md` isn't committed,
+  commander passes its path to workers.
 - **Scripts.** A served skill has no files on disk, but commander runs
   `watch.sh` and the backend watchers. `setup` reads them over
   `resources/read` and writes them, verbatim, to
-  `${XDG_DATA_HOME:-~/.local/share}/quick-ticket/commander/`. It verifies
+  `${XDG_DATA_HOME:-~/.local/share}/cutie/commander/`. It verifies
   them against `skills/commander/scripts.sha256`, which is served beside
   them and kept exact by `TestScriptsManifest`. The copy is per user, not per
   repo, because the scripts are machine tooling tied to the server's version:
@@ -2776,7 +2774,7 @@ started at every scope; a user's global config is never edited now.
   skills stay off.
 - **The flag replaces the instructions.** With it on, OpenCode drops the
   server's `<mcp_instructions>` block from the system prompt, so the
-  `quick-ticket` skill (not a new mechanism) carries what the instructions
+  `skill` skill (not a new mechanism) carries what the instructions
   taught; Claude Code is unaffected, it keeps both.
 - **The test sandbox sets the flag itself.** `TestRealClients`' OpenCode
   run needs the flag on for its skills assertions, and a user-scope setup
@@ -2807,6 +2805,43 @@ the change feed with its own in-memory follower (stopped and restarted at
 random during chaos, compared with the server at the end, and used by
 `-scenario restore` and `-scenario evict`).
 
+### Renamed to cutie (T-97)
+
+The product was quick-ticket; it is **cutie** (always lowercase, cutie.sh,
+GitHub `cutie-hq`, module `github.com/cutie-hq/cutie`). It was renamed before
+publication, so it ships with no legacy.
+
+- **The rule: the app is cutie, and `qt` is only its binary's short name.**
+  The binaries (`qt`, `qtload`, `qtchaos`, `qtsim`, `qteval`), every command
+  and flag, and the `qt-cli` device-login label keep `qt`. Everything else
+  that names the app says cutie: env vars, headers (`X-Cutie-*`), cookies
+  (`cutie_session`, `cutie_oidc`), `.cutie/`, `~/.config/cutie`, the MCP
+  server (`cutie`, so `mcp__cutie__*` and `cutie:<skill>`), the rules file
+  (`.claude/cutie.md`), commander's scripts dir, metric names (`cutie_*`)
+  and the web UI's storage keys (`cutie.*`). The rail's `qt` badge stays: it
+  is the wordmark.
+- **Env vars left `QT_*` for `CUTIE_*`.** The Qt toolkit owns `QT_*`: it
+  reads dozens of those vars, Linux desktops set them, and `QT_VERSION`
+  already clashed. Qt ships no `qt` binary, so the command clashes with
+  nothing.
+- **Prefixes.** Secrets that can leak carry the full name so scanners can
+  match them: API tokens `cutie_`, webhook secrets `cutiewh_`. Opaque ids
+  carry `c` where they carried `q`: sessions `cs_`, device codes `cd_`, OAuth
+  clients `cc_` and codes `co_`. `ws_`, `idn_` and `cp_` name their type and
+  stay.
+- **No residual.** The code keeps no trace of the old names: no fallbacks, no
+  dual-prefix checks, no migration or cleanup code. Old `qt_` tokens and
+  `qs_` sessions fail the prefix checks; `qt mcp setup` adds a `cutie` entry
+  and leaves a `quick-ticket` one alone; `setup` no longer knows the old
+  skill names. Existing setups were migrated by hand (CI variables, tokens
+  re-minted with `qt admin token`, client configs). There is **no data
+  migration**: nothing stored holds the product name (tokens and sessions
+  are hashes), and rows minted earlier keep their old prefixes as data
+  (`qc_...` clients, `qtwh_...` secrets), which nothing parses. Applied
+  migrations keep their SQL comments.
+- **The board skill is `skill`** (`skills/skill`, `cutie:skill`,
+  `skill://skill/SKILL.md`), not `cutie:cutie`, which would repeat itself.
+
 ### Deploy hand-off (writer lock)
 
 A deploy should be invisible to connected agents. This is not the multi-node
@@ -2821,7 +2856,7 @@ new one without dropping requests.
   holder writes `pid N host H` into the file, and a waiting server logs it.
   Two servers on one data directory therefore never write at the same time,
   whatever the orchestrator does. This is the same election local boards
-  use (`.qt/db.lock`).
+  use (`.cutie/db.lock`).
 - **Listen first, hold requests.** The newcomer binds its listeners at once
   and waits for the lock; a gate (`cmd/qt/handoff.go`) holds each request
   until the server has opened the data, then serves it. A request still held

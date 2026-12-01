@@ -3,7 +3,7 @@
 
 // The view options (not focus, scope or per-epic overrides: those are
 // navigation) are remembered across reloads.
-const KEY = 'qt.graphView';
+const KEY = 'cutie.graphView';
 type Options = { depth: number; showDone: boolean; showBacklog: boolean; critical: boolean };
 const DEFAULTS: Options = { depth: 2, showDone: false, showBacklog: true, critical: false };
 

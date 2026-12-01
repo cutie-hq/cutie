@@ -13,7 +13,7 @@
 
 	/** Where an identity-provider sign-in came back with no session. */
 	const returned: Record<string, string> = {
-		not_invited: 'You’re not invited to this quick-ticket. Ask an admin to invite the email your identity provider uses.',
+		not_invited: 'You’re not invited to this cutie server. Ask an admin to invite the email your identity provider uses.',
 		denied: 'Sign-in was cancelled.',
 		failed: 'Sign-in failed. Try again, or use an API token.'
 	};
@@ -52,9 +52,9 @@
 	 */
 	function cookiesBlocked(): boolean {
 		if (!navigator.cookieEnabled) return true;
-		document.cookie = 'qt_cookie_probe=1; path=/; SameSite=Strict';
-		const kept = document.cookie.includes('qt_cookie_probe=1');
-		document.cookie = 'qt_cookie_probe=; path=/; max-age=0; SameSite=Strict';
+		document.cookie = 'cutie_cookie_probe=1; path=/; SameSite=Strict';
+		const kept = document.cookie.includes('cutie_cookie_probe=1');
+		document.cookie = 'cutie_cookie_probe=; path=/; max-age=0; SameSite=Strict';
 		return !kept;
 	}
 
@@ -89,13 +89,13 @@
 	}
 </script>
 
-<svelte:head><title>Sign in · quick-ticket</title></svelte:head>
+<svelte:head><title>Sign in · cutie</title></svelte:head>
 
 <div class="flex min-h-dvh items-center justify-center px-4">
 	<form onsubmit={submit} class="w-full max-w-[400px] rounded-xl border border-hairline bg-surface p-6">
 		<div class="flex items-center gap-3">
 			<span class="flex size-9 items-center justify-center rounded-md bg-ink text-[13px] font-bold tracking-tight text-surface">qt</span>
-			<h1 class="text-[17px] font-semibold">Sign in to quick-ticket</h1>
+			<h1 class="text-[17px] font-semibold">Sign in to cutie</h1>
 		</div>
 		{#if reason === 'not_invited'}
 			<h2 class="mt-5 text-[15px] font-semibold">Not invited</h2>
@@ -118,7 +118,7 @@
 				type="password"
 				autocomplete="current-password"
 				bind:value={token}
-				placeholder="qt_..."
+				placeholder="cutie_..."
 				class="mt-1.5 h-9 w-full rounded-md border border-hairline bg-transparent px-3 text-[13.5px] focus:border-signal focus:outline-none"
 			/>
 			<p class="mt-2 text-[12.5px] text-muted-ink">

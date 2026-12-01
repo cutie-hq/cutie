@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/brendanstennett/quick-ticket/internal/engine"
+	"github.com/cutie-hq/cutie/internal/engine"
 )
 
 // With a tiny in-memory cap, keys evicted from memory still replay from

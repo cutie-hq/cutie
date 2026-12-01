@@ -8,7 +8,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // Device sign-in (T-115): the RFC 8628 device authorization grant, run by
@@ -120,7 +120,7 @@ func (c *Control) StartDevice(device, client, ip string) (*DeviceStart, error) {
 	if _, err := c.db.Exec(`DELETE FROM device_grants WHERE expires_at <= ?`, now.Add(-time.Hour).UnixNano()); err != nil {
 		return nil, err
 	}
-	st := &DeviceStart{DeviceCode: randID("qd_", 32), Interval: DevicePollInterval, ExpiresIn: DeviceCodeTTL}
+	st := &DeviceStart{DeviceCode: randID("cd_", 32), Interval: DevicePollInterval, ExpiresIn: DeviceCodeTTL}
 	for range 5 {
 		st.UserCode = newUserCode()
 		_, err = c.db.Exec(`INSERT INTO device_grants(hash, user_hash, device, client, ip, created_at, expires_at, interval_ns, state)

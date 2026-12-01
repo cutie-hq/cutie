@@ -29,8 +29,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/brendanstennett/quick-ticket/internal/engine"
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/engine"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 const (
@@ -209,13 +209,13 @@ func (s *Server) serveOpenAPI(w http.ResponseWriter, _ *http.Request) {
 }
 
 const specDescription = "Headless ticketing for teams of agents.\n\n" +
-	"Authenticate with `Authorization: Bearer qt_...`. The web UI uses the `qt_session` cookie (a server-side session id) " +
+	"Authenticate with `Authorization: Bearer cutie_...`. The web UI uses the `cutie_session` cookie (a server-side session id) " +
 	"from POST /v1/session; cookie-authenticated writes must be same-origin. MCP " +
 	"(streamable HTTP, bearer only) is served at /mcp and is not described here; an " +
-	"`X-QT-Project: <prefix>` header on its initialize request gives the session a default " +
+	"`X-Cutie-Project: <prefix>` header on its initialize request gives the session a default " +
 	"project for creates, claim_next and query_tickets.\n\n" +
-	"A local board (`qt init`) is served on a Unix socket next to its `.qt/db`: no token, admin " +
-	"scope, and the `X-QT-As` header names the actor. Only that socket reads `X-QT-As`.\n\n" +
+	"A local board (`qt init`) is served on a Unix socket next to its `.cutie/db`: no token, admin " +
+	"scope, and the `X-Cutie-As` header names the actor. Only that socket reads `X-Cutie-As`.\n\n" +
 	"Responses are terse: empty values are omitted, never sent as null, and ticket " +
 	"reads return a small default field set unless `fields=` asks for more. " +
 	"Request bodies are strict: unknown fields are rejected.\n\n" +
@@ -232,7 +232,7 @@ func buildDocument(routes []route) *document {
 	g := newGen()
 	doc := &document{
 		OpenAPI: "3.1.0",
-		Info:    info{Title: "quick-ticket", Version: "1", Description: specDescription},
+		Info:    info{Title: "cutie", Version: "1", Description: specDescription},
 		Servers: []server{{URL: "/"}},
 		Tags: []tag{
 			{"session", "Identity and browser sessions"},
@@ -276,7 +276,7 @@ func buildDocument(routes []route) *document {
 			},
 		},
 		SecuritySchemes: map[string]securityScheme{
-			"bearer":  {Type: "http", Scheme: "bearer", Description: "API token qt_..."},
+			"bearer":  {Type: "http", Scheme: "bearer", Description: "API token cutie_..."},
 			"session": {Type: "apiKey", In: "cookie", Name: SessionCookie, Description: "Web UI session from POST /v1/session"},
 		},
 		Schemas: g.schemas,

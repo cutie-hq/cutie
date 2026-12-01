@@ -20,7 +20,7 @@ func Built() bool {
 	return err == nil
 }
 
-const notBuilt = `<!doctype html><meta charset="utf-8"><title>quick-ticket</title>
+const notBuilt = `<!doctype html><meta charset="utf-8"><title>cutie</title>
 <p style="font:14px system-ui;margin:2rem">The web UI is not part of this build. Run <code>make web</code>, then rebuild <code>qt</code>.</p>`
 
 // Handler serves the single-page app. Unknown paths get index.html so

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/brendanstennett/quick-ticket/internal/mcpsetup/mcpsetuptest"
+	"github.com/cutie-hq/cutie/internal/mcpsetup/mcpsetuptest"
 )
 
 // The fake-client harness is mcpsetuptest's, shared with cmd/qt's tests.

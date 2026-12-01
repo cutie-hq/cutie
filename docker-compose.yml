@@ -1,15 +1,15 @@
-# Single-node quick-ticket. Configure with environment variables or a .env
+# Single-node cutie. Configure with environment variables or a .env
 # file next to this one:
 #
-#   QT_DATA_DIR  host directory for the SQLite files (required; must exist
-#                and be on a local filesystem, not NFS/SMB).
-#   QT_UID/GID   user the server runs as (default 1000, the first user on
-#                most Linux hosts). Only needed if QT_DATA_DIR is owned by
-#                someone else; Docker Desktop on macOS doesn't care.
-#   QT_PORT      host port for the API, MCP and web UI (default 8080).
-#   QT_BIND      host address to publish on (default 127.0.0.1; put a TLS
-#                proxy in front rather than exposing it directly).
-#   QT_SYNC      full (fsync per commit) or normal (default full).
+#   CUTIE_DATA_DIR  host directory for the SQLite files (required; must exist
+#                   and be on a local filesystem, not NFS/SMB).
+#   CUTIE_UID/GID   user the server runs as (default 1000, the first user on
+#                   most Linux hosts). Only needed if CUTIE_DATA_DIR is owned by
+#                   someone else; Docker Desktop on macOS doesn't care.
+#   CUTIE_PORT      host port for the API, MCP and web UI (default 8080).
+#   CUTIE_BIND      host address to publish on (default 127.0.0.1; put a TLS
+#                   proxy in front rather than exposing it directly).
+#   CUTIE_SYNC      full (fsync per commit) or normal (default full).
 #
 #   docker compose up -d --build
 #   docker compose run --rm qt admin workspace add acme
@@ -19,22 +19,22 @@ services:
     build:
       context: .
       args:
-        VERSION: ${QT_VERSION:-dev}
-    image: quick-ticket:${QT_VERSION:-dev}
+        VERSION: ${CUTIE_VERSION:-dev}
+    image: cutie:${CUTIE_VERSION:-dev}
     restart: unless-stopped
-    user: "${QT_UID:-1000}:${QT_GID:-1000}"
+    user: "${CUTIE_UID:-1000}:${CUTIE_GID:-1000}"
     environment:
-      QT_SYNC: ${QT_SYNC:-full}
-      QT_BACKUP_DIR: /data/backups
+      CUTIE_SYNC: ${CUTIE_SYNC:-full}
+      CUTIE_BACKUP_DIR: /data/backups
     volumes:
       - type: bind
-        source: ${QT_DATA_DIR:?set QT_DATA_DIR to the host directory for the SQLite files}
+        source: ${CUTIE_DATA_DIR:?set CUTIE_DATA_DIR to the host directory for the SQLite files}
         target: /data
         # A typo'd path should fail, not start an empty install.
         bind:
           create_host_path: false
     ports:
-      - "${QT_BIND:-127.0.0.1}:${QT_PORT:-8080}:8080"
+      - "${CUTIE_BIND:-127.0.0.1}:${CUTIE_PORT:-8080}:8080"
       # 9090 (metrics, /healthz) is unauthenticated and deliberately not published.
     # Shutdown drains requests for up to 10s, then closes workspaces.
     stop_grace_period: 15s

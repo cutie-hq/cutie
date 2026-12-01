@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/client"
-	"github.com/brendanstennett/quick-ticket/internal/control"
-	"github.com/brendanstennett/quick-ticket/internal/mcpsetup/mcpsetuptest"
+	"github.com/cutie-hq/cutie/internal/client"
+	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/internal/mcpsetup/mcpsetuptest"
 )
 
 // The fake-client harness is mcpsetuptest's, shared with internal/mcpsetup's
@@ -28,14 +28,14 @@ var (
 const pastedEntry = mcpsetuptest.PastedEntry
 
 // setupEnv sandboxes the clients' configs with fake clients on PATH (see
-// mcpsetuptest.Sandbox) and works in a new repo with no board. The QT_URL
-// and QT_TOKEN pair counts as signed in; tests that sign in clear it.
+// mcpsetuptest.Sandbox) and works in a new repo with no board. The CUTIE_URL
+// and CUTIE_TOKEN pair counts as signed in; tests that sign in clear it.
 func setupEnv(t *testing.T) (home, repo, log string) {
 	t.Helper()
 	localEnv(t)
 	home, log = mcpsetuptest.Sandbox(t)
-	t.Setenv("QT_URL", "http://qt.invalid")
-	t.Setenv("QT_TOKEN", "qt_envenvenvenv")
+	t.Setenv("CUTIE_URL", "http://qt.invalid")
+	t.Setenv("CUTIE_TOKEN", "cutie_envenvenvenv")
 	repo = newRepo(t, "")
 	t.Chdir(repo)
 	return home, repo, log
@@ -56,17 +56,17 @@ func mustJSON(v any) string {
 // nobody in; the old entry's server is the one it would sign in to.
 func TestMCPSetupDryRun(t *testing.T) {
 	home, repo, log := setupEnv(t)
-	t.Setenv("QT_URL", "")
-	t.Setenv("QT_TOKEN", "")
+	t.Setenv("CUTIE_URL", "")
+	t.Setenv("CUTIE_TOKEN", "")
 	cfg := filepath.Join(home, ".claude", ".claude.json")
-	body := `{"mcpServers":{"quick-ticket":` + pastedEntry + `}}`
+	body := `{"mcpServers":{"cutie":` + pastedEntry + `}}`
 	writeFile(t, cfg, body)
 
 	out, _, err := run(newRoot(), "", "mcp", "setup", "claude", "opencode", "--dry-run")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{"Would sign in to https://qt.example\n", "): would have replaced quick-ticket", "OpenCode (user, " + filepath.Join(home, ".config", "opencode", "opencode.json") + "): would have added quick-ticket"} {
+	for _, s := range []string{"Would sign in to https://cutie.example\n", "): would have replaced cutie", "OpenCode (user, " + filepath.Join(home, ".config", "opencode", "opencode.json") + "): would have added cutie"} {
 		if !strings.Contains(out, s) {
 			t.Errorf("output lacks %q:\n%s", s, out)
 		}
@@ -85,7 +85,7 @@ func TestMCPSetupDryRun(t *testing.T) {
 	if b, _ := os.ReadFile(cfg); string(b) != body {
 		t.Errorf("config changed: %s", b)
 	}
-	if _, err := os.Stat(filepath.Join(home, ".config", "qt", "config.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(home, ".config", "cutie", "config.json")); !os.IsNotExist(err) {
 		t.Errorf("a login was saved: %v", err)
 	}
 
@@ -94,7 +94,7 @@ func TestMCPSetupDryRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{"OpenCode (project, " + filepath.Join(repo, "opencode.json") + "): would have added quick-ticket", "would set experimental.mcp_skills: true (loads the board's skills)"} {
+	for _, s := range []string{"OpenCode (project, " + filepath.Join(repo, "opencode.json") + "): would have added cutie", "would set experimental.mcp_skills: true (loads the board's skills)"} {
 		if !strings.Contains(out, s) {
 			t.Errorf("project dry-run output lacks %q:\n%s", s, out)
 		}
@@ -121,13 +121,13 @@ func TestMCPSetupProject(t *testing.T) {
 		t.Fatalf("setup: %v\n%s", err, out)
 	}
 	entry := mustJSON(map[string]any{"type": "stdio", "command": qtCommand(), "args": []string{"mcp", "--as", "w1"}, "env": map[string]string{"K": "V"}})
-	want := "claude [" + repo + "] mcp add-json --scope project quick-ticket\n" +
+	want := "claude [" + repo + "] mcp add-json --scope project cutie\n" +
 		"json " + entry + "\n" +
-		"opencode [" + repo + "] mcp add quick-ticket --env K=V -- " + qtCommand() + " mcp --as w1\n"
+		"opencode [" + repo + "] mcp add cutie --env K=V -- " + qtCommand() + " mcp --as w1\n"
 	if got := readLog(t, log); !sameCalls(got, want) {
 		t.Fatalf("calls:\n%s\nwant:\n%s", got, want)
 	}
-	for _, s := range []string{"Claude Code (project, " + filepath.Join(repo, ".mcp.json") + "): added quick-ticket", "approve quick-ticket when the next session starts", "OpenCode (project, " + filepath.Join(repo, "opencode.json") + "): added quick-ticket", "set experimental.mcp_skills: true (loads the board's skills)"} {
+	for _, s := range []string{"Claude Code (project, " + filepath.Join(repo, ".mcp.json") + "): added cutie", "approve cutie when the next session starts", "OpenCode (project, " + filepath.Join(repo, "opencode.json") + "): added cutie", "set experimental.mcp_skills: true (loads the board's skills)"} {
 		if !strings.Contains(out, s) {
 			t.Errorf("output lacks %q:\n%s", s, out)
 		}
@@ -156,25 +156,25 @@ func TestMCPSetupProject(t *testing.T) {
 // one on PATH is set up.
 func TestMCPSetupLocalBoard(t *testing.T) {
 	home, repo, log := setupEnv(t)
-	t.Setenv("QT_URL", "")
-	t.Setenv("QT_TOKEN", "")
+	t.Setenv("CUTIE_URL", "")
+	t.Setenv("CUTIE_TOKEN", "")
 	writeFile(t, boardDB(repo), "")
 	key, _ := filepath.EvalSymlinks(repo)
 	cfg := filepath.Join(home, ".claude", ".claude.json")
-	writeFile(t, cfg, `{"projects":{`+mustJSON(key)+`:{"mcpServers":{"quick-ticket":`+pastedEntry+`}}}}`)
+	writeFile(t, cfg, `{"projects":{`+mustJSON(key)+`:{"mcpServers":{"cutie":`+pastedEntry+`}}}}`)
 
 	out, _, err := run(newRoot(), "", "mcp", "setup")
 	if err != nil {
 		t.Fatalf("setup: %v\n%s", err, out)
 	}
-	want := "claude [" + repo + "] mcp remove --scope local quick-ticket\n" +
-		"claude [" + repo + "] mcp add-json --scope local quick-ticket\n" +
+	want := "claude [" + repo + "] mcp remove --scope local cutie\n" +
+		"claude [" + repo + "] mcp add-json --scope local cutie\n" +
 		"json " + claudeWant() + "\n" +
-		"opencode [" + repo + "] mcp add quick-ticket -- " + qtCommand() + " mcp\n"
+		"opencode [" + repo + "] mcp add cutie -- " + qtCommand() + " mcp\n"
 	if got := readLog(t, log); !sameCalls(got, want) {
 		t.Fatalf("calls:\n%s\nwant:\n%s", got, want)
 	}
-	for _, s := range []string{"Local board " + boardDB(repo) + ": no sign-in needed\n", "Claude Code (local, " + cfg + "): replaced quick-ticket", "the local entry wins in this repo", "OpenCode (project, " + filepath.Join(repo, "opencode.json") + "): added quick-ticket", "new worktrees get it once it's committed"} {
+	for _, s := range []string{"Local board " + boardDB(repo) + ": no sign-in needed\n", "Claude Code (local, " + cfg + "): replaced cutie", "the local entry wins in this repo", "OpenCode (project, " + filepath.Join(repo, "opencode.json") + "): added cutie", "new worktrees get it once it's committed"} {
 		if !strings.Contains(out, s) {
 			t.Errorf("output lacks %q:\n%s", s, out)
 		}
@@ -194,14 +194,14 @@ func TestMCPSetupLocalBoard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("setup in a worktree: %v\n%s", err, out)
 	}
-	want = "claude [" + wt + "] mcp remove --scope local quick-ticket\n" +
-		"claude [" + wt + "] mcp add-json --scope local quick-ticket\n" +
+	want = "claude [" + wt + "] mcp remove --scope local cutie\n" +
+		"claude [" + wt + "] mcp add-json --scope local cutie\n" +
 		"json " + claudeWant() + "\n" +
-		"opencode [" + wt + "] mcp add quick-ticket -- " + qtCommand() + " mcp\n"
+		"opencode [" + wt + "] mcp add cutie -- " + qtCommand() + " mcp\n"
 	if got := readLog(t, log); !sameCalls(got, want) {
 		t.Fatalf("calls in a worktree:\n%s\nwant:\n%s", got, want)
 	}
-	if !strings.Contains(out, "OpenCode (project, "+filepath.Join(wt, "opencode.jsonc")+"): added quick-ticket") || strings.Contains(out, "once it's committed") {
+	if !strings.Contains(out, "OpenCode (project, "+filepath.Join(wt, "opencode.jsonc")+"): added cutie") || strings.Contains(out, "once it's committed") {
 		t.Errorf("worktree output:\n%s", out)
 	}
 	if b, _ := os.ReadFile(filepath.Join(wt, "opencode.jsonc")); string(b) != "{\"experimental\": {\"mcp_skills\": true}}\n" {
@@ -211,7 +211,7 @@ func TestMCPSetupLocalBoard(t *testing.T) {
 
 	// --scope user still writes the user entry; --as and --env don't go in it.
 	os.Remove(log)
-	if _, _, err := run(newRoot(), "", "mcp", "setup", "claude", "--scope", "user"); err != nil || !strings.Contains(readLog(t, log), "add-json --scope user quick-ticket") {
+	if _, _, err := run(newRoot(), "", "mcp", "setup", "claude", "--scope", "user"); err != nil || !strings.Contains(readLog(t, log), "add-json --scope user cutie") {
 		t.Fatalf("--scope user: %v %q", err, readLog(t, log))
 	}
 	if _, _, err := run(newRoot(), "", "mcp", "setup", "--scope", "user", "--as", "w1"); err == nil || !strings.Contains(err.Error(), "--as and --env go in a repo's entry") {
@@ -224,13 +224,13 @@ func TestMCPSetupLocalBoard(t *testing.T) {
 func TestMCPSetupLoginFails(t *testing.T) {
 	srvURL, _ := hostedEnv(t)
 	home, _, log := setupEnv(t)
-	t.Setenv("QT_URL", "")
-	t.Setenv("QT_TOKEN", "")
+	t.Setenv("CUTIE_URL", "")
+	t.Setenv("CUTIE_TOKEN", "")
 
 	if _, _, err := run(newRoot(), "", "mcp", "setup", "claude", "--url", srvURL); err == nil || !strings.Contains(err.Error(), "pass --token-stdin") || !strings.Contains(err.Error(), "sign in with qt auth login, then run qt mcp setup again") {
 		t.Fatalf("no login, no OIDC, no terminal: %v", err)
 	}
-	writeFile(t, filepath.Join(home, ".config", "qt", "config.json"), `{"url":"`+srvURL+`","token":"qt_revokedrevokedrevoked"}`)
+	writeFile(t, filepath.Join(home, ".config", "cutie", "config.json"), `{"url":"`+srvURL+`","token":"cutie_revokedrevokedrevoked"}`)
 	_, stderr, err := run(newRoot(), "", "mcp", "setup", "claude")
 	if err == nil || !strings.Contains(err.Error(), "pass --token-stdin") || !strings.Contains(stderr, "The saved login for "+srvURL+" no longer works") {
 		t.Fatalf("rejected login: %v %q", err, stderr)
@@ -246,8 +246,8 @@ func TestMCPSetupLoginFails(t *testing.T) {
 func TestMCPSetupDeviceLogin(t *testing.T) {
 	srvURL, tok := hostedEnv(t, withOIDC)
 	_, repo, log := setupEnv(t)
-	t.Setenv("QT_URL", "")
-	t.Setenv("QT_TOKEN", "")
+	t.Setenv("CUTIE_URL", "")
+	t.Setenv("CUTIE_TOKEN", "")
 	defer func(d time.Duration) { control.DevicePollInterval = d }(control.DevicePollInterval)
 	control.DevicePollInterval = time.Second
 	opened := ""
@@ -276,10 +276,10 @@ func TestMCPSetupDeviceLogin(t *testing.T) {
 	if g, err := loadGlobal(); err != nil || g.login() == nil || g.login().URL != srvURL {
 		t.Fatalf("saved login: %v", err)
 	}
-	if out := stdout.String(); !strings.HasPrefix(out, "Logged in to "+srvURL) || !strings.Contains(out, "added quick-ticket") {
+	if out := stdout.String(); !strings.HasPrefix(out, "Logged in to "+srvURL) || !strings.Contains(out, "added cutie") {
 		t.Errorf("output: %s", out)
 	}
-	if calls := readLog(t, log); !sameCalls(calls, "claude ["+repo+"] mcp add-json --scope user quick-ticket\njson "+claudeWant()+"\n") {
+	if calls := readLog(t, log); !sameCalls(calls, "claude ["+repo+"] mcp add-json --scope user cutie\njson "+claudeWant()+"\n") {
 		t.Errorf("calls:\n%s", readLog(t, log))
 	}
 	e := &matrixEnv{t: t, repo: repo, srvURL: srvURL, tok: tok}
@@ -330,7 +330,7 @@ func claudeEntry(t *testing.T, log, scope string) []string {
 	calls := readLog(t, log)
 	lines := strings.Split(calls, "\n")
 	for i := len(lines) - 1; i > 0; i-- {
-		if !strings.HasPrefix(lines[i], "json ") || !strings.HasSuffix(lines[i-1], " mcp add-json --scope "+scope+" quick-ticket") {
+		if !strings.HasPrefix(lines[i], "json ") || !strings.HasSuffix(lines[i-1], " mcp add-json --scope "+scope+" cutie") {
 			continue
 		}
 		var e struct {
@@ -433,7 +433,7 @@ func TestMCPSetupMatrix(t *testing.T) {
 			{scope: "user", dir: elsewhere, board: "server", project: "T", send: "T"},
 		},
 	}, {
-		// A repo mapped to a project sends it (X-QT-Project), and creates
+		// A repo mapped to a project sends it (X-Cutie-Project), and creates
 		// default to it.
 		name: "repo mapped to a project",
 		prep: func(e *matrixEnv) {
@@ -456,12 +456,12 @@ func TestMCPSetupMatrix(t *testing.T) {
 		args:   []string{"claude"},
 		launch: []launchCheck{{scope: "user", dir: func(e *matrixEnv) string { return e.dir }, board: "server", project: "OPS"}},
 	}, {
-		// QT_URL and QT_TOKEN are a board: no sign-in, nothing saved, and
+		// CUTIE_URL and CUTIE_TOKEN are a board: no sign-in, nothing saved, and
 		// the entry (started with them) reaches that server.
-		name: "hosted board from QT_URL and QT_TOKEN",
+		name: "hosted board from CUTIE_URL and CUTIE_TOKEN",
 		prep: func(e *matrixEnv) {
-			e.t.Setenv("QT_URL", e.srvURL)
-			e.t.Setenv("QT_TOKEN", e.tok)
+			e.t.Setenv("CUTIE_URL", e.srvURL)
+			e.t.Setenv("CUTIE_TOKEN", e.tok)
 		},
 		args:   []string{"claude"},
 		notOut: []string{"Signed in", "Logged in"},
@@ -470,7 +470,7 @@ func TestMCPSetupMatrix(t *testing.T) {
 		// A saved login whose server doesn't answer: set up anyway.
 		name: "unreachable server",
 		prep: func(e *matrixEnv) {
-			writeFile(e.t, filepath.Join(e.home, ".config", "qt", "config.json"), `{"url":"http://`+freeAddr(e.t)+`","token":"qt_unreachableunreachable"}`)
+			writeFile(e.t, filepath.Join(e.home, ".config", "cutie", "config.json"), `{"url":"http://`+freeAddr(e.t)+`","token":"cutie_unreachableunreachable"}`)
 		},
 		args:   []string{"claude"},
 		stderr: "; setting up anyway\n",
@@ -483,11 +483,11 @@ func TestMCPSetupMatrix(t *testing.T) {
 			e.setup(e.repo, "claude")
 			entry := readLog(e.t, e.log)
 			entry = entry[strings.Index(entry, "\njson ")+6:]
-			writeFile(e.t, filepath.Join(e.home, ".claude", ".claude.json"), `{"mcpServers":{"quick-ticket":`+strings.TrimSpace(entry)+`}}`)
+			writeFile(e.t, filepath.Join(e.home, ".claude", ".claude.json"), `{"mcpServers":{"cutie":`+strings.TrimSpace(entry)+`}}`)
 			os.Remove(e.log)
 		},
 		args:    []string{"claude"},
-		out:     []string{"Claude Code (user, " + "{home}" + "/.claude/.claude.json): quick-ticket is already set up\n"},
+		out:     []string{"Claude Code (user, " + "{home}" + "/.claude/.claude.json): cutie is already set up\n"},
 		noCalls: true,
 	}, {
 		name: "no client on PATH",
@@ -521,8 +521,8 @@ func TestMCPSetupMatrix(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			srvURL, tok := hostedEnv(t)
 			home, repo, log := setupEnv(t)
-			t.Setenv("QT_URL", "")
-			t.Setenv("QT_TOKEN", "")
+			t.Setenv("CUTIE_URL", "")
+			t.Setenv("CUTIE_TOKEN", "")
 			e := &matrixEnv{t: t, home: home, repo: repo, log: log, dir: repo, srvURL: srvURL, tok: tok}
 			if row.prep != nil {
 				row.prep(e)

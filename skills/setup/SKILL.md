@@ -1,30 +1,30 @@
 ---
 name: setup
-description: Set up quick-ticket's skills for this repo and this machine - draft or update the repo's .claude/quick-ticket.md (the team's rules for commander and label conventions for quick-ticket) from the board and the repo, and install the scripts commander runs. Use after connecting the quick-ticket MCP server, for "set up quick-ticket", "tailor the quick-ticket skills", or when commander says its scripts are missing or stale.
+description: Set up cutie's skills for this repo and this machine - draft or update the repo's .claude/cutie.md (the team's rules for commander and label conventions for cutie) from the board and the repo, and install the scripts commander runs. Use after connecting the cutie MCP server, for "set up cutie", "tailor the cutie skills", or when commander says its scripts are missing or stale.
 ---
 
 # setup
 
-quick-ticket's skills (quick-ticket, commander, review-loop, review,
-qa, pair and this one) come from the quick-ticket MCP server, the same for
+cutie's skills (`skill`, commander, review-loop, review,
+qa, pair and this one) come from the cutie MCP server, the same for
 every team. Two things make them work here, and you can do either one alone:
 
-1. **Team settings**: the repo's `.claude/quick-ticket.md`, which the skills read
+1. **Team settings**: the repo's `.claude/cutie.md`, which the skills read
    over their defaults. Once per repo, and again when the team's choices change.
 2. **commander's scripts**: a local copy of the scripts it runs. Once per
    machine, and again when commander says the copy is missing or stale.
 
 Asked for one ("the scripts are stale"), do that one. Otherwise do both.
 
-## 1. Team settings: `.claude/quick-ticket.md`
+## 1. Team settings: `.claude/cutie.md`
 
 The file sits at the root of the main checkout (from a worktree: the parent of
 `git rev-parse --path-format=absolute --git-common-dir`). Its shape:
 
 ```markdown
-# quick-ticket
+# cutie
 
-Team settings read by the quick-ticket MCP server's skills; they override those
+Team settings read by the cutie MCP server's skills; they override those
 skills' defaults. Edit by hand or rerun the setup skill.
 
 ## Team rules
@@ -41,15 +41,13 @@ This repo's tickets go in project `T` (Main). ...
 - **Team rules** holds rows of commander's *Team rules* table, with the same
   Rule names. A row here replaces that default. Leave out any row the team keeps
   as the default.
-- **Labels** is prose that adds to quick-ticket's *Labels* section and wins where
-  the two differ: which project this repo uses, and the team's own labels and
-  what they route.
+- **Labels** is prose that adds to the `skill` skill's *Labels* section and
+  wins where the two differ: which project this repo uses, and the team's own
+  labels and what they route.
 
 **Draft it from what you can read.** Read `describe_workspace` (statuses,
 labels, projects), the repo's instruction file (CLAUDE.md, AGENTS.md) and README,
-commander's *Team rules* defaults, and any existing `.claude/quick-ticket.md`.
-The skills were once named with a `qt-` prefix (`qt-review-loop`, `qt-qa`): in
-an existing file, rename them to today's names.
+commander's *Team rules* defaults, and any existing `.claude/cutie.md`.
 Then decide each of these, stating a row only where the team differs from the
 default:
 
@@ -89,19 +87,6 @@ committing it so every teammate and every worktree gets it. A team that
 gitignores `.claude` keeps it local; commander then passes its path to
 workers, whose worktrees lack it.
 
-**Local copies of the skills.** Earlier quick-ticket versions installed the
-skills as files, which now duplicate the served ones. Look for directories named
-after any of these skills, or after their old names (`qt-commander`,
-`qt-review-loop`, `qt-review`, `qt-qa`, `qt-pair`), in `.claude/skills/` and
-`.opencode/skills/` in the repo, and in `~/.claude/skills/` and
-`~/.config/opencode/skills/`. For each copy found:
-
-- carry its team edits into the file: Team rules rows that differ from the
-  defaults, and Labels additions;
-- point out any other local edits, such as changed workflow text, rather than
-  dropping them silently: they belong upstream or nowhere;
-- then offer to delete the copy.
-
 ## 2. commander's scripts
 
 commander runs `watch.sh` and each backend's watcher (e.g.
@@ -109,10 +94,10 @@ commander runs `watch.sh` and each backend's watcher (e.g.
 scripts run from a local copy in one fixed place per user:
 
 ```bash
-${XDG_DATA_HOME:-$HOME/.local/share}/quick-ticket/commander/
+${XDG_DATA_HOME:-$HOME/.local/share}/cutie/commander/
 ```
 
-1. Read `skill://commander/scripts.sha256` from the quick-ticket MCP server.
+1. Read `skill://commander/scripts.sha256` from the cutie MCP server.
    It lists each script's path within the skill and its sha256.
 2. Read each listed script (`skill://commander/<path>`). Write it to the same
    relative path under that directory, byte for byte: no reformatting, and no
@@ -121,14 +106,12 @@ ${XDG_DATA_HOME:-$HOME/.local/share}/quick-ticket/commander/
 3. Verify in that directory: `sha256sum -c scripts.sha256` (macOS:
    `shasum -a 256 -c scripts.sha256`). Rewrite any file that fails, once. If it
    still fails, report it and stop.
-4. An older copy may sit beside it in `quick-ticket/qt-commander/`. Nothing
-   reads it any more: offer to delete it.
 
 The scripts are product code, not settings: don't edit the local copies. A
 changed copy reads as stale, and this skill overwrites it. Changes go upstream
-into quick-ticket's `skills/commander/`.
+into cutie's `skills/commander/`.
 
 ## Finish
 
-Report what you wrote, which rows differ from the defaults, any local copies you
-found and what happened to each, and whether the scripts verified.
+Report what you wrote, which rows differ from the defaults, and whether the
+scripts verified.

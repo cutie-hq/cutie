@@ -11,9 +11,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/brendanstennett/quick-ticket/internal/client"
-	"github.com/brendanstennett/quick-ticket/internal/control"
-	"github.com/brendanstennett/quick-ticket/internal/mcpsetup"
+	"github.com/cutie-hq/cutie/internal/client"
+	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/internal/mcpsetup"
 )
 
 func mcpSetupCmd() *cobra.Command {
@@ -22,8 +22,8 @@ func mcpSetupCmd() *cobra.Command {
 	var envs []string
 	cmd := &cobra.Command{
 		Use:   "setup [" + strings.Join(mcpsetup.Names(), "|") + "]...",
-		Short: "Register qt mcp as the quick-ticket MCP server in Claude Code or OpenCode, signing in first if needed",
-		Long: `Registers a quick-ticket MCP server that runs qt mcp, in each client named
+		Short: "Register qt mcp as the cutie MCP server in Claude Code or OpenCode, signing in first if needed",
+		Long: `Registers a cutie MCP server that runs qt mcp, in each client named
 (default: every supported client on PATH).
 
 In a repo with a local board (qt init) it writes this repo's entry: Claude
@@ -41,7 +41,7 @@ as the user one, so it overrides it there; --as and --env set what this
 repo needs.
 
 Claude Code is configured through claude mcp, OpenCode through opencode mcp
-add. An existing quick-ticket entry (e.g. a URL with a pasted token) is
+add. An existing cutie entry (e.g. a URL with a pasted token) is
 replaced, and the change shown with tokens masked; --dry-run only shows it.
 Entries with other names are never touched. For OpenCode, a repo's setup
 also turns on the mcp_skills experiment (experimental.mcp_skills: true in
@@ -120,7 +120,7 @@ experimental.mcp_skills yourself to load the board's skills.`,
 	f.StringVar(&scope, "scope", "", "the entry to write: local (this repo, private), project (.mcp.json / opencode.json) or user (every repo); default local with a local board here, else user")
 	f.StringArrayVarP(&envs, "env", "e", nil, "in a repo's entry: an environment variable for qt mcp, KEY=VALUE (repeatable)")
 	f.BoolVar(&dryRun, "dry-run", false, "show the change without signing in or writing anything")
-	f.StringVar(&srvURL, "url", "", "server to sign in to when there is no login, e.g. https://qt.example.com")
+	f.StringVar(&srvURL, "url", "", "server to sign in to when there is no login, e.g. https://cutie.example.com")
 	f.BoolVar(&noBrowser, "no-browser", false, "print the sign-in link without opening a browser")
 	return cmd
 }
@@ -144,8 +144,8 @@ func qtCommand() string {
 }
 
 // boardHere is what qt mcp would use here, with env (its -e variables)
-// over this process's: a local board's db, or hosted when QT_URL and
-// QT_TOKEN are both set. Neither means the global login.
+// over this process's: a local board's db, or hosted when CUTIE_URL and
+// CUTIE_TOKEN are both set. Neither means the global login.
 func boardHere(env map[string]string) (db string, hosted bool, err error) {
 	get := func(k string) string {
 		if v, ok := env[k]; ok {
@@ -154,9 +154,9 @@ func boardHere(env map[string]string) (db string, hosted bool, err error) {
 		return os.Getenv(k)
 	}
 	switch {
-	case get("QT_DB") != "":
-		return get("QT_DB"), false, nil
-	case get("QT_URL") != "" && get("QT_TOKEN") != "":
+	case get("CUTIE_DB") != "":
+		return get("CUTIE_DB"), false, nil
+	case get("CUTIE_URL") != "" && get("CUTIE_TOKEN") != "":
 		return "", true, nil
 	}
 	db, _, err = findLocalDB()

@@ -19,21 +19,21 @@ import (
 )
 
 // The S3 suite runs against a real S3-compatible server named by
-// QT_TEST_S3_ENDPOINT (with QT_TEST_S3_KEY, QT_TEST_S3_SECRET and an
-// optional QT_TEST_S3_REGION), and is skipped without one. QT_TEST_S3_REQUIRE=1
+// CUTIE_TEST_S3_ENDPOINT (with CUTIE_TEST_S3_KEY, CUTIE_TEST_S3_SECRET and an
+// optional CUTIE_TEST_S3_REGION), and is skipped without one. CUTIE_TEST_S3_REQUIRE=1
 // (CI) turns a missing or unreachable endpoint into a failure. The test
 // vars are never AWS_*: those would switch every qt serve a test starts to S3.
 
 func s3TestConfig(t *testing.T) aws.Config {
 	t.Helper()
-	ep := os.Getenv("QT_TEST_S3_ENDPOINT")
+	ep := os.Getenv("CUTIE_TEST_S3_ENDPOINT")
 	if ep == "" {
-		if os.Getenv("QT_TEST_S3_REQUIRE") == "1" {
-			t.Fatal("QT_TEST_S3_REQUIRE=1 but QT_TEST_S3_ENDPOINT is not set")
+		if os.Getenv("CUTIE_TEST_S3_REQUIRE") == "1" {
+			t.Fatal("CUTIE_TEST_S3_REQUIRE=1 but CUTIE_TEST_S3_ENDPOINT is not set")
 		}
-		t.Skip("QT_TEST_S3_ENDPOINT not set")
+		t.Skip("CUTIE_TEST_S3_ENDPOINT not set")
 	}
-	region := os.Getenv("QT_TEST_S3_REGION")
+	region := os.Getenv("CUTIE_TEST_S3_REGION")
 	if region == "" {
 		region = "us-east-1"
 	}
@@ -41,7 +41,7 @@ func s3TestConfig(t *testing.T) aws.Config {
 		Region:       region,
 		BaseEndpoint: aws.String(ep),
 		Credentials: credentials.NewStaticCredentialsProvider(
-			os.Getenv("QT_TEST_S3_KEY"), os.Getenv("QT_TEST_S3_SECRET"), ""),
+			os.Getenv("CUTIE_TEST_S3_KEY"), os.Getenv("CUTIE_TEST_S3_SECRET"), ""),
 	}
 }
 
@@ -52,7 +52,7 @@ func newTestBucket(t *testing.T, cfg aws.Config) string {
 	c := s3.NewFromConfig(cfg, func(o *s3.Options) { o.UsePathStyle = true })
 	b := make([]byte, 6)
 	rand.Read(b)
-	bucket := "qt-test-" + hex.EncodeToString(b)
+	bucket := "cutie-test-" + hex.EncodeToString(b)
 	ctx := context.Background()
 	deadline := time.Now().Add(15 * time.Second)
 	for {

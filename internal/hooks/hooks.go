@@ -28,17 +28,17 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/engine"
-	"github.com/brendanstennett/quick-ticket/internal/model"
-	"github.com/brendanstennett/quick-ticket/internal/tenant"
-	"github.com/brendanstennett/quick-ticket/internal/watch"
+	"github.com/cutie-hq/cutie/internal/engine"
+	"github.com/cutie-hq/cutie/internal/model"
+	"github.com/cutie-hq/cutie/internal/tenant"
+	"github.com/cutie-hq/cutie/internal/watch"
 )
 
 // Headers on every delivery.
 const (
-	HeaderSignature = "X-QT-Signature"
-	HeaderTimestamp = "X-QT-Timestamp"
-	HeaderHook      = "X-QT-Hook"
+	HeaderSignature = "X-Cutie-Signature"
+	HeaderTimestamp = "X-Cutie-Timestamp"
+	HeaderHook      = "X-Cutie-Hook"
 )
 
 // Delivery is the body of one POST: the matching events, in order, and
@@ -48,7 +48,7 @@ type Delivery struct {
 	Cursor uint64        `json:"cursor"`
 }
 
-// Sign is the X-QT-Signature value for a delivery: HMAC-SHA256 over the
+// Sign is the X-Cutie-Signature value for a delivery: HMAC-SHA256 over the
 // timestamp header, a dot, and the body, so a receiver can trust the
 // timestamp it uses to reject replays.
 func Sign(secret, ts string, body []byte) string {
@@ -63,7 +63,7 @@ func Sign(secret, ts string, body []byte) string {
 func NewID() string { return "h_" + randHex(8) }
 
 // NewSecret returns a fresh signing secret.
-func NewSecret() string { return "qtwh_" + randHex(24) }
+func NewSecret() string { return "cutiewh_" + randHex(24) }
 
 func randHex(n int) string {
 	b := make([]byte, n)

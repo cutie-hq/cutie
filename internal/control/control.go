@@ -16,12 +16,12 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
-// TokenPrefix marks quick-ticket API tokens (and makes them greppable by
+// TokenPrefix marks cutie API tokens (and makes them greppable by
 // secret scanners).
-const TokenPrefix = "qt_"
+const TokenPrefix = "cutie_"
 
 type Workspace struct {
 	ID        string    `json:"id"`

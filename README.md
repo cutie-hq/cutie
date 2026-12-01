@@ -1,9 +1,14 @@
-# quick-ticket
+# cutie
 
 A hosted, headless ticketing service for teams of agents. Small schema,
 dependency-driven scheduling, atomic claims with leases, and very low
 latency. It also runs with no server at all, as a local board next to a
 repo. Design: [`docs/design.md`](docs/design.md).
+
+The app is called cutie; `qt` is only the short name of its binary, so the
+commands you type are `qt ...` and everything else (env vars, headers,
+directories, the MCP server) says cutie. Env vars are `CUTIE_*`: the Qt
+toolkit owns `QT_*`.
 
 ## Build & test
 
@@ -17,50 +22,48 @@ make build     # bin/qt (CLI + server + admin), bin/qtload, bin/qtchaos, bin/qts
 make test      # go test -race ./...
 make test-web  # Playwright smoke suite for the web UI (web/e2e; needs Node 22, and once: cd web && npx playwright install chromium)
 make release   # make web + make build: a qt binary with the web UI inside (needs Node 22)
-make run       # build, then serve a throwaway workspace (.qt/run) and print its URL and an admin token
+make run       # build, then serve a throwaway workspace (.cutie/run) and print its URL and an admin token
 ```
 
-`make test` skips the S3 blob store suite unless `QT_TEST_S3_ENDPOINT` names
+`make test` skips the S3 blob store suite unless `CUTIE_TEST_S3_ENDPOINT` names
 an S3-compatible server (CI runs it against a SeaweedFS sidecar). To run it
 locally, with no config (SeaweedFS's S3 API is open then, so any key works):
 
 ```sh
-podman run -d --rm --name qt-seaweed -p 127.0.0.1:8333:8333 chrislusf/seaweedfs:4.52 mini -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0 -master.telemetry=false
-export QT_TEST_S3_ENDPOINT=http://127.0.0.1:8333 QT_TEST_S3_KEY=qt-test QT_TEST_S3_SECRET=qt-test
-make test   # QT_TEST_S3_REQUIRE=1 makes an unreachable endpoint fail instead of skip
+podman run -d --rm --name cutie-seaweed -p 127.0.0.1:8333:8333 chrislusf/seaweedfs:4.52 mini -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0 -master.telemetry=false
+export CUTIE_TEST_S3_ENDPOINT=http://127.0.0.1:8333 CUTIE_TEST_S3_KEY=cutie-test CUTIE_TEST_S3_SECRET=cutie-test
+make test   # CUTIE_TEST_S3_REQUIRE=1 makes an unreachable endpoint fail instead of skip
 ```
 
 ## Local board (no server, no login)
 
 ```sh
-qt init                  # .qt/ next to the repo's .git (asks first; --yes, --path, --name, --prefix for scripts)
+qt init                  # .cutie/ next to the repo's .git (asks first; --yes, --path, --name, --prefix for scripts)
 qt new "Token store"     # T-1
-qt claim                 # leases the next ready ticket, as $USER (--as / QT_AS for agents)
+qt claim                 # leases the next ready ticket, as $USER (--as / CUTIE_AS for agents)
 qt mcp setup             # agents: registers `qt mcp` (MCP over stdio, same board) in Claude Code / OpenCode
 ```
 
-`qt init` creates `.qt/db` with the default statuses and one project (Main,
-prefix T), and adds `.qt/` to the `.gitignore` next to it unless git
+`qt init` creates `.cutie/db` with the default statuses and one project (Main,
+prefix T), and adds `.cutie/` to the `.gitignore` next to it unless git
 already ignores all of its files. Every
 `qt` command run anywhere in the repo, or in any of
-its linked worktrees, finds the main checkout's `.qt/db`. Every local file
-quick-ticket keeps lives in `.qt/`. A board from before `.qt/` is moved by
-hand: `mkdir .qt && mv qt.db .qt/db`, the same for `qt.db-wal` and
-`qt.db-shm` (`.qt/db-wal`, `.qt/db-shm`), with no daemon running.
+its linked worktrees, finds the main checkout's `.cutie/db`. Every local file
+cutie keeps lives in `.cutie/`.
 
 The first command starts a small daemon (`qt serve --db`) that serves the
-board on a Unix socket next to it (`.qt/db.sock`, mode 0600; its lock is
-`.qt/db.lock`, its log `.qt/db.log`, and attachment bytes go in
-`.qt/blobs/`). When that socket path is too long for a Unix socket, the
-socket goes in `$XDG_RUNTIME_DIR/qt-<uid>/` (else the user cache dir) instead.
+board on a Unix socket next to it (`.cutie/db.sock`, mode 0600; its lock is
+`.cutie/db.lock`, its log `.cutie/db.log`, and attachment bytes go in
+`.cutie/blobs/`). When that socket path is too long for a Unix socket, the
+socket goes in `$XDG_RUNTIME_DIR/cutie-<uid>/` (else the user cache dir) instead.
 Every `qt` process and `qt mcp`
 session goes through it, so claims stay atomic across processes. It needs no
 token: the socket's file mode is the boundary, every caller is an admin, and
-`--as` / `QT_AS` (default `$USER`) names who holds a lease or writes a
-comment. It exits after 15 idle minutes (`QT_DAEMON_IDLE`) and the next
+`--as` / `CUTIE_AS` (default `$USER`) names who holds a lease or writes a
+comment. It exits after 15 idle minutes (`CUTIE_DAEMON_IDLE`) and the next
 command starts it again; a `qt` of another version replaces it, so keep one
 `qt` on your PATH. It also exits within about 2 s when its board is deleted
-or replaced (`rm -rf .qt`, a new `qt init`), so it never serves a stale
+or replaced (`rm -rf .cutie`, a new `qt init`), so it never serves a stale
 board. A `qt init` that fails removes what it created, so it can be retried.
 `qt admin verify` (no workspace) checks the local board.
 
@@ -68,9 +71,9 @@ board. A `qt init` that fails removes what it created, so it can be retried.
 
 First match wins:
 
-1. `--global`: the server login (`qt auth login`), even inside a repo with a `.qt/db`;
-2. `QT_URL`/`QT_TOKEN` (a server) or `QT_DB` (a local board);
-3. a `.qt/db` found from the working directory up to the repo's top, then in the main checkout (a `.qt/` that holds a board's other files, such as `db.lock` or `blobs/`, but no `db` is an error: run `qt init` or remove it);
+1. `--global`: the server login (`qt auth login`), even inside a repo with a `.cutie/db`;
+2. `CUTIE_URL`/`CUTIE_TOKEN` (a server) or `CUTIE_DB` (a local board);
+3. a `.cutie/db` found from the working directory up to the repo's top, then in the main checkout (a `.cutie/` that holds a board's other files, such as `db.lock` or `blobs/`, but no `db` is an error: run `qt init` or remove it);
 4. the login, with the repo's project (`qt config set project`) or the login's default project (a local board ignores both: they are for the login's server);
 5. nothing: in a terminal qt offers to create a local board; otherwise it says to run `qt init`.
 
@@ -92,17 +95,17 @@ bin/qt admin token add acme root --scope admin         # prints the token once
 bin/qt serve --addr :8080                               # metrics on 127.0.0.1:9090 (--pprof adds /debug/pprof)
 ```
 
-Log the CLI in once (`~/.config/qt/config.json`, mode 0600; `QT_URL` and
-`QT_TOKEN` still override it), and map a repo to a project if you like. The
+Log the CLI in once (`~/.config/cutie/config.json`, mode 0600; `CUTIE_URL` and
+`CUTIE_TOKEN` still override it), and map a repo to a project if you like. The
 mapping lives in your config, not the repo, and every clone and worktree of
 the repo (same origin) shares it:
 
 ```sh
 qt auth login            # prompts for the URL, then signs in through the browser: approve the code it shows
-qt auth login --url https://qt.example.com --project AUTH --no-browser   # print the link instead of opening it
-qt auth login --url https://qt.example.com --token-stdin --project AUTH < token-file   # a token instead (CI, servers without OIDC)
-qt auth login --url https://qt.example.com --project ''   # signing in again keeps the default project; '' clears it
-qt auth status           # URL, principal, workspace, scope, project, token masked (qt_abcd…wxyz)
+qt auth login --url https://cutie.example.com --project AUTH --no-browser   # print the link instead of opening it
+qt auth login --url https://cutie.example.com --token-stdin --project AUTH < token-file   # a token instead (CI, servers without OIDC)
+qt auth login --url https://cutie.example.com --project ''   # signing in again keeps the default project; '' clears it
+qt auth status           # URL, principal, workspace, scope, project, token masked (cutie_abcd…wxyz)
 qt config set project AUTH   # this repo's default project
 qt auth logout           # forgets the login (doesn't revoke the token)
 ```
@@ -169,7 +172,7 @@ qt attachment add AUTH-2 crash.log    # → "attached crash.log to AUTH-2 (attac
 qt attachment ls AUTH-2               # lists them: #1 crash.log (5.2 KiB, text/x-log) agent-1 ... (qt get -f +attachments too)
 qt attachment get AUTH-2 1 | tail     # download to stdout, or -o FILE
 qt attachment rm AUTH-2 1             # remove it and delete its file (write; prompts, -y skips)
-curl -T shot.png -H "Authorization: Bearer $QT_TOKEN" "$QT_URL/v1/tickets/AUTH-2/attachments?name=shot.png"
+curl -T shot.png -H "Authorization: Bearer $CUTIE_TOKEN" "$CUTIE_URL/v1/tickets/AUTH-2/attachments?name=shot.png"
 ```
 
 Over MCP, `attach_file` returns a signed URL that `curl -T <file> <url>`
@@ -199,7 +202,7 @@ qt mcp setup --as w1     # in a local-board repo: its own lease identity
 qt mcp setup --dry-run   # show the change only
 ```
 
-`qt mcp setup` registers a `quick-ticket` server running `qt mcp`. Where
+`qt mcp setup` registers a `cutie` server running `qt mcp`. Where
 it goes depends on where you run it:
 
 - **In a repo with a local board** (`qt init`), it writes that repo's entry,
@@ -233,7 +236,7 @@ setup loads the board's tools but not its skills; set
 turn them on. Claude Code asks once to approve
 a project's `.mcp.json`
 servers. An existing
-`quick-ticket` entry, such as a URL with a pasted token, is replaced, with
+`cutie` entry, such as a URL with a pasted token, is replaced, with
 the change shown and tokens masked. Entries with other names are never
 touched. If `qt mcp` starts without a board or login it exits with one line
 on stderr saying to run `qt auth login` (or `qt init`).
@@ -241,11 +244,11 @@ on stderr saying to run `qt auth login` (or `qt init`).
 Without qt, point a client at `/mcp` directly:
 
 ```sh
-claude mcp add --transport http quick-ticket http://localhost:8080/mcp \
-  --header "Authorization: Bearer $QT_TOKEN"
+claude mcp add --transport http cutie http://localhost:8080/mcp \
+  --header "Authorization: Bearer $CUTIE_TOKEN"
 ```
 
-An `X-QT-Project: <prefix>` header on every MCP request (`/mcp` is stateless)
+An `X-Cutie-Project: <prefix>` header on every MCP request (`/mcp` is stateless)
 makes that project the default for `create_ticket`, `batch` creates, `claim_next`
 and `query_tickets` (`project: "*"` means every project); `qt mcp` sends the
 repo's project.
@@ -253,9 +256,9 @@ repo's project.
 #### Connect a URL-only client (claude.ai)
 
 Clients that take only a URL, such as claude.ai custom connectors, connect
-through the MCP authorization flow, with qt as the authorization server. Add
-`https://qt.example.com/mcp` as the connector's URL and leave the OAuth client
-fields empty, then click Connect. The browser opens qt's approve page (signed
+through the MCP authorization flow, with cutie as the authorization server. Add
+`https://cutie.example.com/mcp` as the connector's URL and leave the OAuth client
+fields empty, then click Connect. The browser opens cutie's approve page (signed
 out, it goes through sign-in first: the identity provider, or a token on a
 server without OIDC). It shows the app's name and where approving sends the
 access; choose the access (write by default) and Approve. Nothing is pasted
@@ -317,7 +320,7 @@ builds or deploys do on main. A merge no pipeline ran for (`[skip ci]`, a
 cancelled pipeline) isn't caught. Retrying the pipeline on main completes
 the tip, and `qt done --merged=<from>..<to>` by hand covers the rest.
 
-The job authenticates with `QT_URL` and `QT_TOKEN` (a `write` token, kept as
+The job authenticates with `CUTIE_URL` and `CUTIE_TOKEN` (a `write` token, kept as
 a masked CI secret), and needs `qt` on its `PATH` (build it as in *Build &
 test*):
 
@@ -345,12 +348,12 @@ jobs:
       - run: qt done --merged="$BEFORE..$GITHUB_SHA"
         env:
           BEFORE: ${{ github.event.before }}
-          QT_URL: ${{ vars.QT_URL }}
-          QT_TOKEN: ${{ secrets.QT_TOKEN }}
+          CUTIE_URL: ${{ vars.CUTIE_URL }}
+          CUTIE_TOKEN: ${{ secrets.CUTIE_TOKEN }}
 ```
 
 The `commander` skill pairs with this: turn on its *Complete on merge* team
-rule (in `.claude/quick-ticket.md`, see *Agent skills*) and close-out leaves each ticket in the status of its last stage,
+rule (in `.claude/cutie.md`, see *Agent skills*) and close-out leaves each ticket in the status of its last stage,
 unleased, instead of completing it, for this job to complete on merge.
 
 ### Outbound webhooks
@@ -362,9 +365,9 @@ another transport: it carries facts, never rules. Any "when X happens, do
 Y" logic lives in the receiver.
 
 ```sh
-curl -s -X POST "$QT_URL/v1/hooks" -H "Authorization: Bearer $QT_TOKEN" \
+curl -s -X POST "$CUTIE_URL/v1/hooks" -H "Authorization: Bearer $CUTIE_TOKEN" \
   -d '{"url":"https://ci.example.com/qt","filter":{"types":["ticket"],"project":"T"}}'
-# → {"id":"h_…","dest":"https://ci.example.com","state":"enabled","cursor":42,…,"secret":"qtwh_…"}
+# → {"id":"h_…","dest":"https://ci.example.com","state":"enabled","cursor":42,…,"secret":"cutiewh_…"}
 ```
 
 - **Body:** `{"events":[…],"cursor":N}`, with events as `/v1/changes`
@@ -377,13 +380,13 @@ curl -s -X POST "$QT_URL/v1/hooks" -H "Authorization: Bearer $QT_TOKEN" \
 - **Delivery is at least once.** The cursor advances after a 2xx and is
   saved about once a second, so a crash re-sends at most the last second of
   batches. Dedupe on `seq`.
-- **Signature:** `X-QT-Signature: sha256=<hex HMAC-SHA256(secret,
-  X-QT-Timestamp + "." + body)>`. `X-QT-Timestamp` is unix seconds; reject
-  old ones to stop replays. `X-QT-Hook` names the hook.
+- **Signature:** `X-Cutie-Signature: sha256=<hex HMAC-SHA256(secret,
+  X-Cutie-Timestamp + "." + body)>`. `X-Cutie-Timestamp` is unix seconds; reject
+  old ones to stop replays. `X-Cutie-Hook` names the hook.
 
   ```python
   expected = "sha256=" + hmac.new(secret, ts.encode() + b"." + body, hashlib.sha256).hexdigest()
-  ok = hmac.compare_digest(expected, request.headers["X-QT-Signature"])
+  ok = hmac.compare_digest(expected, request.headers["X-Cutie-Signature"])
   ```
 - **Failures** (non-2xx, timeout after 10 s, a redirect) retry with backoff
   from the same cursor. After 15 minutes of failure the hook goes `failing`
@@ -393,7 +396,7 @@ curl -s -X POST "$QT_URL/v1/hooks" -H "Authorization: Bearer $QT_TOKEN" \
   range.
 - **Hook URLs are refused** if they resolve to loopback, private,
   link-local or CGNAT addresses, checked again on every connection. Start
-  the server with `--hooks-allow-private` (`QT_HOOKS_ALLOW_PRIVATE=1`) to
+  the server with `--hooks-allow-private` (`CUTIE_HOOKS_ALLOW_PRIVATE=1`) to
   reach a receiver on your LAN, such as a self-hosted GitLab. Local boards
   (`qt init`) deliver too, from their daemon, and allow localhost.
 - **The URL and secret are never in the event log.** The log records who
@@ -413,13 +416,13 @@ curl -s -X POST "$QT_URL/v1/hooks" -H "Authorization: Bearer $QT_TOKEN" \
 
 ### Agent skills
 
-quick-ticket ships agent skills (Agent Skills format: a `SKILL.md` plus
-helper files) that teach agents how your team uses quick-ticket. The MCP
+cutie ships agent skills (Agent Skills format: a `SKILL.md` plus
+helper files) that teach agents how your team uses cutie. The MCP
 server serves them (the MCP Skills extension, protocol 2026-07-28), so a host
 that supports it loads them straight from `/mcp` or `qt mcp`, with nothing to
 install or upgrade. A host names each one `<server>:<skill>`: with the server
-added as `quick-ticket`, Claude Code shows `quick-ticket:commander`, which
-you can run as `/quick-ticket:commander T-4` or ask for in words.
+added as `cutie`, Claude Code shows `cutie:commander`, which
+you can run as `/cutie:commander T-4` or ask for in words.
 
 **Where they load.** Claude Code 2.1.332+ in an interactive terminal (incl.
 JetBrains) and in the Desktop app's Code tab, claude.ai, and VS Code Copilot
@@ -435,13 +438,13 @@ the variable.
 
 | Skill | What it does |
 |---|---|
-| `quick-ticket` | Day-to-day use: claim, work, hand off, plan work as tickets. |
+| `skill` | Day-to-day use: claim, work, hand off, plan work as tickets. |
 | `commander` | Drives hand-picked tickets through the board's stages with worker agents (one worktree per ticket, plan gates, explicit hand-offs, merge requests). Workers are Claude Code or OpenCode agents, run through a pluggable backend: [Herdr](https://herdr.dev) today, more to come. |
 | `review` | One read-only review pass over a diff, findings ranked 🔴🟠🟡🔵. |
 | `review-loop` | Review → fix → re-review until clean, then files pre-existing defects as linked tickets and hands the ticket on. |
 | `qa` | Adversarial QA: probes the running app, fixes what the change broke, hands the ticket on. |
 | `pair` | Pairs with a human on a ticket in the live app: they steer, the agent makes the changes, then hands the ticket on built (to review) or decided (back to the queue). |
-| `setup` | Sets the skills up for a repo and a machine: drafts `.claude/quick-ticket.md`, installs `commander`'s scripts. |
+| `setup` | Sets the skills up for a repo and a machine: drafts `.claude/cutie.md`, installs `commander`'s scripts. |
 
 The stage skills work on their own or under `commander`. Commander reads
 its pipeline from the board (`describe_workspace`), so a board with other
@@ -451,20 +454,18 @@ ones.
 
 **Setting up.** Run the `setup` skill once per repo and once per machine.
 
-- **`.claude/quick-ticket.md`** holds the team's choices, read by the skills
+- **`.claude/cutie.md`** holds the team's choices, read by the skills
   over their defaults. It sits at the repo root, and you commit it. Its *Team
   rules* table overrides `commander`'s rows of the same name: which status
   runs which skill, when QA runs, the Active column, complete on merge, the
   worktree setup command, the merge request convention, and the models per
-  worker. Its *Labels* section adds to `quick-ticket`'s label conventions
+  worker. Its *Labels* section adds to the `skill` skill's label conventions
   (e.g. which project this repo uses). `setup` drafts the file from your
-  board and the repo's CLAUDE.md, confirms it with you, and moves team edits
-  out of any skill copies an older quick-ticket installed into
-  `.claude/skills`. Edit the file by hand any time; that never changes what
-  the server serves.
+  board and the repo's CLAUDE.md and confirms it with you. Edit the file by
+  hand any time; that never changes what the server serves.
 - **`commander`'s scripts** (`watch.sh`, `backends/herdr-phase-done.sh`)
   have to be on disk to run, so `setup` writes them to
-  `${XDG_DATA_HOME:-~/.local/share}/quick-ticket/commander/` and verifies
+  `${XDG_DATA_HOME:-~/.local/share}/cutie/commander/` and verifies
   each against the skill's `scripts.sha256`. Commander checks that copy once
   per session and asks you to rerun `setup` when it is missing or stale,
   for example after a server upgrade. The scripts are product code, not
@@ -551,9 +552,9 @@ Give `qt serve` an OpenID Connect provider and people sign in with it
 instead of pasting tokens. Without these settings nothing changes.
 
 ```sh
-export QT_OIDC_CLIENT_SECRET=...          # environment only, never a flag
+export CUTIE_OIDC_CLIENT_SECRET=...          # environment only, never a flag
 bin/qt serve --oidc-issuer https://gitlab.example.com --oidc-client-id <application id> --oidc-name GitLab
-# or QT_OIDC_ISSUER / QT_OIDC_CLIENT_ID / QT_OIDC_NAME
+# or CUTIE_OIDC_ISSUER / CUTIE_OIDC_CLIENT_ID / CUTIE_OIDC_NAME
 ```
 
 - **The button** reads "Sign in with <oidc-name>". A name the sign-in page
@@ -601,7 +602,7 @@ Development, with hot reload against a real server:
 
 ```sh
 make dev          # qt serve + bin/qtsim (5,000 tickets on projects PLAT and OPS, six paced agents) + Vite on :5180
-                  # QT_DEV_SPEED=5 speeds the agents up; data lives in .qt/dev
+                  # CUTIE_DEV_SPEED=5 speeds the agents up; data lives in .cutie/dev
 cd web && npm run dev:mock   # the UI alone, on an in-browser simulator (no server)
 cd web && npm run storybook  # Storybook on :6006: components and every auth-screen state, network mocked (msw); dev-only
 ```
@@ -613,10 +614,10 @@ on `/v1/ws`.
 ## CI without stored secrets
 
 A CI job can call qt (for example `qt done --merged` after a merge to the
-default branch) with no `QT_TOKEN` secret. GitLab (`id_tokens:`) and GitHub
+default branch) with no `CUTIE_TOKEN` secret. GitLab (`id_tokens:`) and GitHub
 Actions (`permissions: id-token: write`) give every job a signed OIDC token
-naming its project and branch. An admin registers a **trust policy**, and qt
-exchanges a matching job's token for a qt token that lasts 15 minutes and
+naming its project and branch. An admin registers a **trust policy**, and cutie
+exchanges a matching job's token for a cutie token that lasts 15 minutes and
 acts as the policy's principal (a non-person member such as `gitlab-ci`,
 shown as the actor on the events it writes).
 
@@ -638,7 +639,7 @@ from the host, and the audience from the board `qt` uses here. Then it:
    identical policy is reused and a conflicting one refused. Without admin
    scope it prints the `qt ci policy add` command for an admin.
 2. writes the CI config, with no hostname in it: the URL comes from the
-   `QT_SERVER_URL` CI variable, and the job stays inert until it's set.
+   `CUTIE_SERVER_URL` CI variable, and the job stays inert until it's set.
    GitLab: a copy of qt's component as `.gitlab/ci/qt.yml`, included from
    `.gitlab-ci.yml` (appended; the rest of the file is untouched). GitHub:
    a copy of the setup-qt action in `.github/actions/setup-qt` and
@@ -647,7 +648,7 @@ from the host, and the audience from the board `qt` uses here. Then it:
    pick up a newer copy: in a repo with an older copy it shows the diff,
    and `--force` writes the new one.
 3. prints what's left: the `glab variable set` / `gh variable set` command
-   for `QT_SERVER_URL` (it never runs them), and committing the files.
+   for `CUTIE_SERVER_URL` (it never runs them), and committing the files.
 
 On a self-hosted GitLab the server's operator must allow the issuer first
 (below); until then `qt ci setup` stops before writing anything and says so.
@@ -666,11 +667,11 @@ stages>` to the include's `inputs`.
 The manual steps it automates, for reference:
 
 ```sh
-# GitLab: trust main of group/repo. The audience is your qt server's URL.
-qt ci policy add --issuer https://gitlab.com --audience https://qt.example.com \
+# GitLab: trust main of group/repo. The audience is your cutie server's URL.
+qt ci policy add --issuer https://gitlab.com --audience https://cutie.example.com \
   --subject 'project_path:group/repo:ref_type:branch:ref:main' --principal gitlab-ci
 # GitHub Actions
-qt ci policy add --issuer https://token.actions.githubusercontent.com --audience https://qt.example.com \
+qt ci policy add --issuer https://token.actions.githubusercontent.com --audience https://cutie.example.com \
   --subject 'repo:owner/repo:ref:refs/heads/main' --principal github-ci
 qt ci policy ls
 qt ci policy rm cp_...          # also revokes the tokens exchanged under it
@@ -693,14 +694,14 @@ qt ci policy rm cp_...          # also revokes the tokens exchanged under it
 - **Issuers:** `https://gitlab.com` and GitHub Actions are always allowed. A
   self-hosted GitLab must be allowed by whoever runs the server:
   `qt serve --ci-issuer https://gitlab.example.com` (repeatable; env
-  `QT_CI_ISSUERS`, comma-separated). The server fetches only the keys of
+  `CUTIE_CI_ISSUERS`, comma-separated). The server fetches only the keys of
   issuers that are both allowed and named by a policy.
-- **In the job,** `qt` exchanges by itself when `QT_URL` is set and
-  `QT_TOKEN` isn't: it uses `QT_ID_TOKEN` (GitLab), or asks GitHub's runner
-  for a token with the server's URL as audience (`QT_AUDIENCE` overrides it).
-  If one token matches policies in several workspaces, set `QT_WORKSPACE`.
+- **In the job,** `qt` exchanges by itself when `CUTIE_URL` is set and
+  `CUTIE_TOKEN` isn't: it uses `CUTIE_ID_TOKEN` (GitLab), or asks GitHub's runner
+  for a token with the server's URL as audience (`CUTIE_AUDIENCE` overrides it).
+  If one token matches policies in several workspaces, set `CUTIE_WORKSPACE`.
   A refused exchange fails with what didn't match (issuer, audience, subject,
-  a claim, expiry). `QT_TOKEN`, when set, still wins.
+  a claim, expiry). `CUTIE_TOKEN`, when set, still wins.
 - CI tokens can't mint tokens or sign in a browser, and aren't listed by
   `GET /v1/tokens`. Removing the principal (`qt member rm gitlab-ci`) removes its
   policies and revokes its tokens.
@@ -715,14 +716,14 @@ pipelines run from the UI there:
 
 ```yaml
 include:
-  - component: $CI_SERVER_FQDN/<group>/quick-ticket/qt@<ref>
+  - component: $CI_SERVER_FQDN/<group>/cutie/qt@<ref>
     inputs:
-      url: https://qt.example.com       # also the job token's audience
+      url: https://cutie.example.com       # also the job token's audience
       # command: qt advance --merged="$CI_COMMIT_BEFORE_SHA..$CI_COMMIT_SHA" --to merging
 ```
 
 **GitHub Actions:** the `actions/setup-qt` action installs qt and sets
-`QT_URL`, and later steps run `qt`:
+`CUTIE_URL`, and later steps run `qt`:
 
 ```yaml
 on:
@@ -737,15 +738,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - uses: <owner>/quick-ticket/actions/setup-qt@<ref>
+      - uses: <owner>/cutie/actions/setup-qt@<ref>
         with:
-          url: https://qt.example.com
+          url: https://cutie.example.com
       - run: qt done --merged="$BEFORE..$GITHUB_SHA"
         env:
           BEFORE: ${{ github.event.before }}
 ```
 
-Without a policy, the same jobs work with a masked `QT_TOKEN` CI variable: a
+Without a policy, the same jobs work with a masked `CUTIE_TOKEN` CI variable: a
 service token an admin mints (`POST /v1/tokens` with a `principal`, or
 `qt admin token add` on the server).
 
@@ -773,7 +774,7 @@ make eval-search                           # EVALFLAGS=-update records a new bas
 
 ### Docker
 
-`make docker` builds `quick-ticket:<git version>`: a distroless, non-root
+`make docker` builds `cutie:<git version>`: a distroless, non-root
 image with the web UI embedded. The build stamps the short git commit
 (`VERSION`, from `git describe --always --dirty`; pass `--build-arg
 VERSION=...` when building without make, since `.git` is not in the build
@@ -795,12 +796,12 @@ SeaweedFS, R2, ...) instead. `qt serve` uses S3 only when
 `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` are both set (only one set
 is a startup error), and then needs:
 
-- a bucket: `--blob-bucket` / `QT_BLOB_BUCKET`, which must already exist
+- a bucket: `--blob-bucket` / `CUTIE_BLOB_BUCKET`, which must already exist
   (checked at startup);
 - a region: `AWS_REGION`. S3-compatible servers usually accept any, such as
   `us-east-1`, but one must be set;
 - for a non-AWS target, `AWS_ENDPOINT_URL` (for example `http://minio:9000`),
-  and usually `--s3-path-style` / `QT_S3_PATH_STYLE=1`.
+  and usually `--s3-path-style` / `CUTIE_S3_PATH_STYLE=1`.
 
 Other `AWS_*` settings follow the AWS SDK's usual rules. Keys mirror the
 directory layout (`<workspace id>/<object[:2]>/<rest>`). An upload is
@@ -808,23 +809,23 @@ spooled under `<data>/blobs-spool/` while it is hashed, then sent to the
 bucket. The server logs which store it chose at startup. The container runs as uid/gid 1000, the first user on most
 Linux hosts, so a directory you created works as-is (on macOS, Docker
 Desktop ignores bind-mount ownership). If the directory belongs to someone
-else, set `QT_UID`/`QT_GID` (Compose) or `--user`, or `chown 1000:1000` it.
+else, set `CUTIE_UID`/`CUTIE_GID` (Compose) or `--user`, or `chown 1000:1000` it.
 
-With Compose, point `QT_DATA_DIR` at the host directory (env or `.env`):
+With Compose, point `CUTIE_DATA_DIR` at the host directory (env or `.env`):
 
 ```sh
-mkdir -p data && cp .env.example .env    # QT_DATA_DIR=data/
+mkdir -p data && cp .env.example .env    # CUTIE_DATA_DIR=data/
 docker compose up -d --build
 docker compose run --rm qt admin workspace add acme
 docker compose run --rm qt admin token add acme root --scope admin
-QT_URL=http://localhost:8080 QT_TOKEN=qt_... qt project add AUTH "Auth service"   # or in Settings
+CUTIE_URL=http://localhost:8080 CUTIE_TOKEN=cutie_... qt project add AUTH "Auth service"   # or in Settings
 ```
 
-Compose publishes the API, MCP and UI on `127.0.0.1:8080` (`QT_BIND`,
-`QT_PORT`); put a TLS proxy in front for anything beyond localhost. Metrics
+Compose publishes the API, MCP and UI on `127.0.0.1:8080` (`CUTIE_BIND`,
+`CUTIE_PORT`); put a TLS proxy in front for anything beyond localhost. Metrics
 and `/healthz` stay on the unpublished internal port 9090, and the image's
 `HEALTHCHECK` probes it with `qt admin healthcheck`. Snapshots land in
-`$QT_DATA_DIR/backups`; ship them off the host. `run --rm` starts a one-off
+`$CUTIE_DATA_DIR/backups`; ship them off the host. `run --rm` starts a one-off
 container on the image's `qt` entrypoint against the same data directory
 (about 0.3 s). It is a separate process from the server, so a
 `qt admin token rm` takes effect within the server's 30 s auth cache TTL rather
@@ -833,8 +834,8 @@ than immediately.
 Without Compose:
 
 ```sh
-docker run -d --name quick-ticket -p 127.0.0.1:8080:8080 \
-  -v "$PWD/data:/data" quick-ticket:latest
+docker run -d --name cutie -p 127.0.0.1:8080:8080 \
+  -v "$PWD/data:/data" cutie:latest
 ```
 
 ### Kubernetes

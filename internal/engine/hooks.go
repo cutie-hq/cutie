@@ -10,7 +10,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // Outbound webhooks (T-101). A hook's configuration is event-sourced

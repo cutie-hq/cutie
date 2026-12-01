@@ -1,4 +1,4 @@
-// Package mcp exposes quick-ticket as an MCP server over streamable HTTP.
+// Package mcp exposes cutie as an MCP server over streamable HTTP.
 // Each session gets its own server bound to the authenticated principal,
 // with tool descriptions rendered from the workspace's live vocabulary
 // (statuses, known labels) to keep agents from inventing new ones.
@@ -19,9 +19,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/extensions/skills"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/brendanstennett/quick-ticket/internal/api"
-	"github.com/brendanstennett/quick-ticket/internal/engine"
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/api"
+	"github.com/cutie-hq/cutie/internal/engine"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // Version is reported to MCP clients.
@@ -31,7 +31,7 @@ var Version = "dev"
 // stateless, so a client sends it on every request, e.g. `qt mcp` from the
 // repo's mapped project; tools that take a project use it when the call
 // leaves project out. It only fills in an argument the caller could pass itself.
-const ProjectHeader = "X-QT-Project"
+const ProjectHeader = "X-Cutie-Project"
 
 // Handler returns the streamable-HTTP MCP handler. It must be mounted
 // behind api.Server's auth (which puts the actor in the request context).
@@ -124,7 +124,7 @@ func baseURL(r *http.Request) string {
 	return scheme + "://" + r.Host
 }
 
-const instructions = `quick-ticket: an agent-native ticketing system.
+const instructions = `cutie: an agent-native ticketing system.
 
 Workflow for doing work:
 1. claim_next — atomically leases the most urgent ready ticket (deps done, not leased). Returns the full spec (body). To take specific tickets, claim(ids) leases all of them or none.
@@ -135,7 +135,7 @@ Planning: use batch to create an epic, its children and their depends_on edges a
 Dependencies drive scheduling: a ticket is only claimable once everything it depends_on is done.
 "Blocked" is derived, never a status. Tickets with open children are containers and are not claimable.
 Responses are terse; absent fields are empty or false. Ask for more with fields (e.g. "+body" or "all").
-Agent skills for working this board are served by this server (quick-ticket, commander, review-loop, review, qa, pair); start with skill://quick-ticket/SKILL.md. The setup skill tailors them to a repo (.claude/quick-ticket.md) and installs the scripts commander runs.`
+Agent skills for working this board are served by this server (skill, commander, review-loop, review, qa, pair); start with skill://skill/SKILL.md. The setup skill tailors them to a repo (.claude/cutie.md) and installs the scripts commander runs.`
 
 type srv struct {
 	svc   *api.Service
@@ -163,7 +163,7 @@ func (s *srv) proj(p string) string {
 // into its instructions and tool descriptions.
 func newServer(s *srv, vocab string) *sdk.Server {
 	a := s.actor
-	server := sdk.NewServer(&sdk.Implementation{Name: "quick-ticket", Version: Version},
+	server := sdk.NewServer(&sdk.Implementation{Name: "cutie", Version: Version},
 		&sdk.ServerOptions{Instructions: instructions + vocab, SchemaCache: schemas, Capabilities: capabilities()})
 
 	ro := &sdk.ToolAnnotations{ReadOnlyHint: true}

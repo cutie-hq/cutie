@@ -1,4 +1,4 @@
-// Package client is a small Go client for the quick-ticket HTTP API.
+// Package client is a small Go client for the cutie HTTP API.
 // It deliberately does not import server packages, so the CLI builds
 // without CGO.
 package client
@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 type Client struct {
@@ -25,7 +25,7 @@ type Client struct {
 	Token   string
 	HTTP    *http.Client
 	// Header is sent with every request, the watch stream included (a
-	// local board's X-QT-As, for one).
+	// local board's X-Cutie-As, for one).
 	Header http.Header
 }
 

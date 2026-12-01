@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/brendanstennett/quick-ticket/internal/control"
-	"github.com/brendanstennett/quick-ticket/internal/engine"
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/internal/engine"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // route is one entry in the API table. The same table registers the
@@ -63,7 +63,7 @@ func (s *Server) routes() []route {
 		{
 			Method: "POST", Path: "/v1/session", Handler: s.createSession, Public: true,
 			Tag: "session", ID: "createSession", Summary: "Sign in with a token",
-			Desc: "Creates a server-side session and sets its id (never the token) as the HttpOnly `qt_session` cookie the web UI uses. Revoking the token ends the session. Same-origin requests only.",
+			Desc: "Creates a server-side session and sets its id (never the token) as the HttpOnly `cutie_session` cookie the web UI uses. Revoking the token ends the session. Same-origin requests only.",
 			Body: sessionReq{}, Resp: Me{},
 		},
 		{
@@ -454,10 +454,10 @@ func (s *Server) routes() []route {
 		},
 		{
 			Method: "POST", Path: "/v1/auth/ci/token", Handler: s.ciToken, Public: true,
-			Tag: "session", ID: "exchangeCIToken", Summary: "Exchange a CI job's OIDC token for a qt token",
+			Tag: "session", ID: "exchangeCIToken", Summary: "Exchange a CI job's OIDC token for a cutie token",
 			Desc: "Verifies the JWT against its issuer's keys, expiry and audience, and matches it against the trust policies. " +
 				"The token lasts 15 minutes and can't be refreshed, mint tokens or sign in a browser. " +
-				"A mismatch is 401 with a hint naming what didn't match. `qt` does this itself in CI when QT_URL is set and QT_TOKEN isn't.",
+				"A mismatch is 401 with a hint naming what didn't match. `qt` does this itself in CI when CUTIE_URL is set and CUTIE_TOKEN isn't.",
 			Body: ciTokenReq{}, Resp: ciTokenResp{}, Status: http.StatusCreated,
 		},
 		{
@@ -482,7 +482,7 @@ func (s *Server) routes() []route {
 			Tag: "hooks", ID: "createHook", Summary: "Register an outbound webhook",
 			Desc: "The URL receives the board's events as they commit: POSTs of `{events, cursor}` (events as `/v1/changes` returns them), " +
 				"in order, one request in flight, matching events only. Delivery is at least once: dedupe on `seq`. " +
-				"Each request is signed: `X-QT-Signature: sha256=<hex HMAC-SHA256(secret, X-QT-Timestamp + \".\" + body)>`; reject stale timestamps. " +
+				"Each request is signed: `X-Cutie-Signature: sha256=<hex HMAC-SHA256(secret, X-Cutie-Timestamp + \".\" + body)>`; reject stale timestamps. " +
 				"Starts at the log head unless `since` is given. Loopback, private and link-local addresses are refused unless the server allows them. " +
 				"The secret is returned here and on rotation only.",
 			Body: hookCreateReq{}, Resp: HookCreated{}, Status: http.StatusCreated,
@@ -540,7 +540,7 @@ func (s *Server) routes() []route {
 // --- request and response bodies --------------------------------------------
 
 type sessionReq struct {
-	Token string `json:"token" jsonschema:"API token qt_..."`
+	Token string `json:"token" jsonschema:"API token cutie_..."`
 }
 
 type claimReq struct {

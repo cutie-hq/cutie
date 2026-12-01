@@ -244,7 +244,7 @@ export class MockBackend implements Backend {
 		await this.latency();
 		const info: TokenInfo = { id: this.hex(12), principal: req.principal || this.me, scope: req.scope, owner: this.me, name: req.name || undefined, created_at: new Date().toISOString() };
 		this.accessTokens.push(info);
-		return { token: 'qt_mock' + this.hex(40), info: { ...info } };
+		return { token: 'cutie_mock' + this.hex(40), info: { ...info } };
 	}
 
 	async revokeToken(id: string) {

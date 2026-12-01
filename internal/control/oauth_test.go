@@ -6,7 +6,7 @@ import (
 
 	"golang.org/x/oauth2"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 const testRedirect = "https://app.example/callback"

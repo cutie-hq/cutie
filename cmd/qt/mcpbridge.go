@@ -19,9 +19,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/brendanstennett/quick-ticket/internal/api"
-	"github.com/brendanstennett/quick-ticket/internal/client"
-	"github.com/brendanstennett/quick-ticket/internal/mcp"
+	"github.com/cutie-hq/cutie/internal/api"
+	"github.com/cutie-hq/cutie/internal/client"
+	"github.com/cutie-hq/cutie/internal/mcp"
 )
 
 func mcpCmd() *cobra.Command {

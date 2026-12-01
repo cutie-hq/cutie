@@ -20,12 +20,12 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/extensions/skills"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/brendanstennett/quick-ticket/internal/api"
-	"github.com/brendanstennett/quick-ticket/internal/control"
-	"github.com/brendanstennett/quick-ticket/internal/engine"
-	"github.com/brendanstennett/quick-ticket/internal/mcp"
-	"github.com/brendanstennett/quick-ticket/internal/model"
-	"github.com/brendanstennett/quick-ticket/internal/tenant"
+	"github.com/cutie-hq/cutie/internal/api"
+	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/internal/engine"
+	"github.com/cutie-hq/cutie/internal/mcp"
+	"github.com/cutie-hq/cutie/internal/model"
+	"github.com/cutie-hq/cutie/internal/tenant"
 )
 
 const (

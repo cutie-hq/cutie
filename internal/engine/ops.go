@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // Limits.

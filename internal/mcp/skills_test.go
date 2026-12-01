@@ -16,7 +16,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	embedded "github.com/brendanstennett/quick-ticket/skills"
+	embedded "github.com/cutie-hq/cutie/skills"
 )
 
 // The catalog is a pure function of the embedded bytes: every file of every

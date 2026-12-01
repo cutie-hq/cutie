@@ -32,12 +32,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/api"
-	"github.com/brendanstennett/quick-ticket/internal/blob"
-	"github.com/brendanstennett/quick-ticket/internal/client"
-	"github.com/brendanstennett/quick-ticket/internal/hooks"
-	"github.com/brendanstennett/quick-ticket/internal/mcp"
-	"github.com/brendanstennett/quick-ticket/internal/tenant"
+	"github.com/cutie-hq/cutie/internal/api"
+	"github.com/cutie-hq/cutie/internal/blob"
+	"github.com/cutie-hq/cutie/internal/client"
+	"github.com/cutie-hq/cutie/internal/hooks"
+	"github.com/cutie-hq/cutie/internal/mcp"
+	"github.com/cutie-hq/cutie/internal/tenant"
 )
 
 // localWorkspace is the workspace id of every local board.

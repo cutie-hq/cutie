@@ -17,8 +17,8 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 
-	"github.com/brendanstennett/quick-ticket/internal/control"
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // CI trust (T-133): a CI job's OIDC token, from an issuer the operator

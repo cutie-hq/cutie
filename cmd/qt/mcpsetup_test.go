@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/client"
-	"github.com/brendanstennett/quick-ticket/internal/control"
-	"github.com/brendanstennett/quick-ticket/internal/mcpsetup/mcpsetuptest"
+	"github.com/cutie-hq/cutie/internal/client"
+	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/internal/mcpsetup/mcpsetuptest"
 )
 
 // The fake-client harness is mcpsetuptest's, shared with internal/mcpsetup's

@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
-	"github.com/brendanstennett/quick-ticket/internal/sqlmigrate"
+	"github.com/cutie-hq/cutie/internal/model"
+	"github.com/cutie-hq/cutie/internal/sqlmigrate"
 )
 
 func open(t *testing.T) *Control {

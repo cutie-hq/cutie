@@ -12,7 +12,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/brendanstennett/quick-ticket/internal/client"
+	"github.com/cutie-hq/cutie/internal/client"
 )
 
 // readEntry is the value at path in a JSON (or JSONC) file; nil when the

@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/brendanstennett/quick-ticket/internal/control"
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // AsHeader names the actor of a request on a local daemon's socket (the

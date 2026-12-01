@@ -7,8 +7,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/brendanstennett/quick-ticket/internal/textdiff"
-	"github.com/brendanstennett/quick-ticket/templates"
+	"github.com/cutie-hq/cutie/internal/textdiff"
+	"github.com/cutie-hq/cutie/templates"
 )
 
 // gitlab vendors templates/qt.yml as .gitlab/ci/qt.yml and includes it

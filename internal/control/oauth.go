@@ -9,7 +9,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // MCP OAuth (T-117): qt is the authorization server for URL-only MCP

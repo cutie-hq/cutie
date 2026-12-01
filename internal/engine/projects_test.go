@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // newProjects is a tenant with the given projects and no default.

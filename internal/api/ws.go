@@ -11,9 +11,9 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/brendanstennett/quick-ticket/internal/engine"
-	"github.com/brendanstennett/quick-ticket/internal/model"
-	"github.com/brendanstennett/quick-ticket/internal/watch"
+	"github.com/cutie-hq/cutie/internal/engine"
+	"github.com/cutie-hq/cutie/internal/model"
+	"github.com/cutie-hq/cutie/internal/watch"
 )
 
 // snapshot returns the whole board at one cursor, for clients that keep it in

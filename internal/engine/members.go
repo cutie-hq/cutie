@@ -4,7 +4,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // Member is a principal that has joined the workspace. Current is false for

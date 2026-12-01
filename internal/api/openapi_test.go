@@ -14,8 +14,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brendanstennett/quick-ticket/internal/api"
-	"github.com/brendanstennett/quick-ticket/internal/control"
+	"github.com/cutie-hq/cutie/internal/api"
+	"github.com/cutie-hq/cutie/internal/control"
 )
 
 var update = flag.Bool("update", false, "rewrite docs/openapi.json from the route table")

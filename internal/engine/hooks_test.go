@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // Hook configuration is event-sourced and replays to the live state; the

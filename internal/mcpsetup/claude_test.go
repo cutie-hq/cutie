@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brendanstennett/quick-ticket/internal/client"
+	"github.com/cutie-hq/cutie/internal/client"
 )
 
 // The user entry replaces a pasted-token one through claude mcp (remove,

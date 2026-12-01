@@ -8,7 +8,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // Device sign-in (T-115): the RFC 8628 device authorization grant, run by

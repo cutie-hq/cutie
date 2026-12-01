@@ -3,7 +3,7 @@ package api_test
 import (
 	"testing"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // Tokens are owned by the person who minted them (T-114): anyone mints and

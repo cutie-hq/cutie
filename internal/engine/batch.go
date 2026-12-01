@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // BatchOp is one operation in an atomic batch. Fields are flattened so a

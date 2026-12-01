@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brendanstennett/quick-ticket/internal/api"
-	"github.com/brendanstennett/quick-ticket/internal/client"
-	"github.com/brendanstennett/quick-ticket/internal/control"
+	"github.com/cutie-hq/cutie/internal/api"
+	"github.com/cutie-hq/cutie/internal/client"
+	"github.com/cutie-hq/cutie/internal/control"
 )
 
 // ciRepo is a repo whose origin is remote, with origin/HEAD → main as a

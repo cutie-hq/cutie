@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/brendanstennett/quick-ticket/internal/client"
+	"github.com/cutie-hq/cutie/internal/client"
 )
 
 // ticket is one corpus ticket (eval/search/corpus/*.json, noise.json.gz).

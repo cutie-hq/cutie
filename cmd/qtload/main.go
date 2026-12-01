@@ -23,7 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/client"
+	"github.com/cutie-hq/cutie/internal/client"
 )
 
 type hist struct {

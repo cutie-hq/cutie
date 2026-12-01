@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // TestBodyLimit: a body over MaxBody is refused on create and update, with

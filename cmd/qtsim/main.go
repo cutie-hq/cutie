@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/client"
+	"github.com/cutie-hq/cutie/internal/client"
 )
 
 var areas = map[string][]string{

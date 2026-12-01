@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brendanstennett/quick-ticket/internal/engine"
+	"github.com/cutie-hq/cutie/internal/engine"
 )
 
 // The members projection survives a reopen and equals a replay of the log,

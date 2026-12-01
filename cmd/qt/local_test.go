@@ -21,7 +21,7 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 
-	"github.com/brendanstennett/quick-ticket/internal/hooks"
+	"github.com/cutie-hq/cutie/internal/hooks"
 )
 
 // localEnv isolates qt from the user's config and environment, and makes

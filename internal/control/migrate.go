@@ -9,7 +9,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/brendanstennett/quick-ticket/internal/sqlmigrate"
+	"github.com/cutie-hq/cutie/internal/sqlmigrate"
 )
 
 //go:embed migrations/*.sql

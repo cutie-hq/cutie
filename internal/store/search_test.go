@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/brendanstennett/quick-ticket/internal/engine"
+	"github.com/cutie-hq/cutie/internal/engine"
 )
 
 // searchFixture is a workspace with one ticket per title, the n of each.

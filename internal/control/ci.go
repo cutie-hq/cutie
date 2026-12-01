@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // CI trust (T-133): an admin registers a policy trusting a CI provider's

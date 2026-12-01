@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 func update(t *testing.T, tn *Tenant, id string, in UpdateInput) (*WriteResult, error) {

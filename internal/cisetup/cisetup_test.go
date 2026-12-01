@@ -10,9 +10,9 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	setupqt "github.com/brendanstennett/quick-ticket/actions/setup-qt"
-	"github.com/brendanstennett/quick-ticket/internal/control"
-	"github.com/brendanstennett/quick-ticket/templates"
+	setupqt "github.com/cutie-hq/cutie/actions/setup-qt"
+	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/templates"
 )
 
 const aud = "https://qt.example.com"

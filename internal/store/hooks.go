@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/engine"
+	"github.com/cutie-hq/cutie/internal/engine"
 )
 
 // commitHooks writes a batch's hook projection rows and side-table rows

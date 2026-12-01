@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // SessionPrefix marks a browser session id, the value of the qt_session

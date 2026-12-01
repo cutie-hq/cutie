@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/brendanstennett/quick-ticket/internal/textdiff"
+	"github.com/cutie-hq/cutie/internal/textdiff"
 )
 
 // serverName is the one name qt's MCP server goes by in every client config.

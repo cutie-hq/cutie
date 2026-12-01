@@ -14,7 +14,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.yaml.in/yaml/v3"
 
-	embedded "github.com/brendanstennett/quick-ticket/skills"
+	embedded "github.com/cutie-hq/cutie/skills"
 )
 
 // The agent skills are served from the binary's embedded copy over the MCP

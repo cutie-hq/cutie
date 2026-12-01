@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/blob"
+	"github.com/cutie-hq/cutie/internal/blob"
 )
 
 // blobEnv clears every AWS setting that could pick or configure the blob

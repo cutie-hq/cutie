@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 func TestCheckSubject(t *testing.T) {

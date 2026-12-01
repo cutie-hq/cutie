@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/brendanstennett/quick-ticket/internal/api"
+	"github.com/cutie-hq/cutie/internal/api"
 )
 
 // withOIDC serves e with OIDC sign-in configured. The provider is never

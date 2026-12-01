@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 func members(tn *Tenant, all bool) []Member {

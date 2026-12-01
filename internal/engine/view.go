@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // View is the external, token-cheap representation of a ticket. Absent

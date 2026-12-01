@@ -28,10 +28,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/engine"
-	"github.com/brendanstennett/quick-ticket/internal/model"
-	"github.com/brendanstennett/quick-ticket/internal/tenant"
-	"github.com/brendanstennett/quick-ticket/internal/watch"
+	"github.com/cutie-hq/cutie/internal/engine"
+	"github.com/cutie-hq/cutie/internal/model"
+	"github.com/cutie-hq/cutie/internal/tenant"
+	"github.com/cutie-hq/cutie/internal/watch"
 )
 
 // Headers on every delivery.

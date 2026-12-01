@@ -22,8 +22,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/brendanstennett/quick-ticket/internal/control"
-	"github.com/brendanstennett/quick-ticket/internal/textdiff"
+	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/internal/textdiff"
 )
 
 // The templates are filled by render, a strings.Replacer over named

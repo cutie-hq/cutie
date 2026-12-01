@@ -1,4 +1,4 @@
-module github.com/brendanstennett/quick-ticket
+module github.com/cutie-hq/cutie
 
 go 1.26.0
 

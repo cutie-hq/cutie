@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/brendanstennett/quick-ticket/internal/model"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // Device sign-in (T-115): the CLI starts a grant and polls; the person

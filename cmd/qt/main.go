@@ -806,6 +806,7 @@ func batchCmd() *cobra.Command {
 		if strings.HasPrefix(body, "[") {
 			body = `{"ops":` + body + `}`
 		}
+		body = withDefaultProject(body, tgt.project)
 		// The op kinds, in order, say how to print each result.
 		var req struct {
 			Ops []struct {
@@ -821,6 +822,31 @@ func batchCmd() *cobra.Command {
 	}}
 	cmd.Flags().StringVarP(&file, "file", "f", "-", "batch JSON file (- for stdin)")
 	return cmd
+}
+
+// withDefaultProject fills the default project into each create op that
+// names none, as qt new does. With no default, or a body that isn't a batch
+// of objects, the body goes out unchanged for the server to judge.
+func withDefaultProject(body, project string) string {
+	if project == "" {
+		return body
+	}
+	var req map[string]json.RawMessage
+	var ops []map[string]json.RawMessage
+	if json.Unmarshal([]byte(body), &req) != nil || json.Unmarshal(req["ops"], &ops) != nil {
+		return body
+	}
+	p, _ := json.Marshal(project)
+	for _, o := range ops {
+		var kind string
+		_ = json.Unmarshal(o["op"], &kind)
+		if _, named := o["project"]; kind == "create" && !named {
+			o["project"] = p
+		}
+	}
+	req["ops"], _ = json.Marshal(ops)
+	b, _ := json.Marshal(req)
+	return string(b)
 }
 
 func historyCmd() *cobra.Command {

@@ -142,6 +142,12 @@ func TestHostedRepoProject(t *testing.T) {
 	if r := qtIn(t, wt, nil, "", "claim", "T-1", "--label", "x"); r.code == 0 || !strings.Contains(r.err, "--label applies only to qt claim without ids") {
 		t.Fatalf("ids with a filter: %+v", r)
 	}
+	// qt batch fills the default project into a create op that names none,
+	// and keeps the one an op names.
+	batch := `[{"op":"create","title":"batched"},{"op":"create","project":"T","title":"batched T"}]`
+	if r := qtIn(t, repo, nil, batch, "batch").ok(t, "batch"); r.out != "created OPS-2\ncreated T-2\n" {
+		t.Fatalf("batch: %q", r.out)
+	}
 	// CUTIE_URL/CUTIE_TOKEN still win, and a bad login says how to log in.
 	if r := qtIn(t, repo, []string{"CUTIE_TOKEN=cutie_bogus"}, "", "ls"); r.code == 0 || !strings.Contains(r.err, "unauthorized") {
 		t.Fatalf("CUTIE_TOKEN override: %+v", r)

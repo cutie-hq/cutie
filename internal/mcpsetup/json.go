@@ -97,7 +97,7 @@ func stripJSONC(b []byte) []byte {
 	})
 }
 
-var tokenRE = regexp.MustCompile(`qt_[A-Za-z0-9_-]+`)
+var tokenRE = regexp.MustCompile(`cutie_[A-Za-z0-9_-]+`)
 
 // maskTokens masks every qt token in s.
 func maskTokens(s string) string { return tokenRE.ReplaceAllStringFunc(s, client.MaskToken) }

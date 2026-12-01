@@ -197,7 +197,7 @@ func (s *Server) authenticate(r *http.Request, allowCookie bool) (a model.Actor,
 	if h := r.Header.Get("Authorization"); h != "" {
 		tok, ok := strings.CutPrefix(h, "Bearer ")
 		if !ok || strings.TrimSpace(tok) == "" {
-			return model.Actor{}, false, model.Errf(model.CodeUnauthorized, "malformed Authorization header").WithHint("send Authorization: Bearer qt_...")
+			return model.Actor{}, false, model.Errf(model.CodeUnauthorized, "malformed Authorization header").WithHint("send Authorization: Bearer cutie_...")
 		}
 		a, err = s.Svc.Ctl.Authenticate(strings.TrimSpace(tok))
 		return a, false, err
@@ -208,7 +208,7 @@ func (s *Server) authenticate(r *http.Request, allowCookie bool) (a model.Actor,
 			return a, true, err
 		}
 	}
-	return model.Actor{}, false, model.Errf(model.CodeUnauthorized, "missing bearer token").WithHint("send Authorization: Bearer qt_...")
+	return model.Actor{}, false, model.Errf(model.CodeUnauthorized, "missing bearer token").WithHint("send Authorization: Bearer cutie_...")
 }
 
 // credential is the raw secret an authenticated request came with: the

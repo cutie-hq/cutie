@@ -128,7 +128,7 @@ func TestOAuthCodeChecks(t *testing.T) {
 	if _, _, err := c.ExchangeOAuthCode(code, cl.ID, testRedirect, v); code0(err) != OAuthInvalidGrant {
 		t.Fatalf("ended session: %v", err)
 	}
-	if _, _, err := c.ExchangeOAuthCode("qo_nope", cl.ID, testRedirect, v); code0(err) != OAuthInvalidGrant {
+	if _, _, err := c.ExchangeOAuthCode("co_nope", cl.ID, testRedirect, v); code0(err) != OAuthInvalidGrant {
 		t.Fatalf("unknown code: %v", err)
 	}
 }

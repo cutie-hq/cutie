@@ -27,7 +27,7 @@ import (
 // registration (RFC 7591), and the authorization code grant with PKCE
 // S256 only. The authorization endpoint is the web UI's approve page,
 // which works signed in through OIDC or a token. The token is an ordinary
-// owned qt_ token, so /mcp's bearer check is unchanged. control/oauth.go
+// owned cutie_ token, so /mcp's bearer check is unchanged. control/oauth.go
 // keeps the state.
 //
 // The metadata, registration and token endpoints speak OAuth (form bodies,

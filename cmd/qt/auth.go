@@ -300,7 +300,7 @@ unless --project is given; --project '' clears it.`,
 				switch {
 				case errors.Is(err, errNoDeviceLogin) && !device && tty:
 					fmt.Fprintln(p.out, "This server has no browser sign-in (it needs OIDC): paste a token instead.")
-					if token, err = p.secret("Token (qt_...)"); err != nil {
+					if token, err = p.secret("Token (cutie_...)"); err != nil {
 						return err
 					}
 				case errors.Is(err, errNoDeviceLogin) && !device:

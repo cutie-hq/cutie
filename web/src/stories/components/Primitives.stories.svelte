@@ -24,7 +24,7 @@
 
 <Story name="Input" asChild>
 	<div class="flex flex-col gap-2" style="width: 320px">
-		<Input placeholder="qt_..." />
+		<Input placeholder="cutie_..." />
 		<Input value="T-72" />
 		<Input placeholder="Disabled" disabled />
 	</div>

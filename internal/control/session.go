@@ -11,7 +11,7 @@ import (
 
 // SessionPrefix marks a browser session id, the value of the cutie_session
 // cookie. It is never a token: a token sign-in gets a session too.
-const SessionPrefix = "qs_"
+const SessionPrefix = "cs_"
 
 // SessionTTL is a session's absolute lifetime.
 const SessionTTL = 30 * 24 * time.Hour

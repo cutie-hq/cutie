@@ -129,7 +129,7 @@ func TestHTTPFlow(t *testing.T) {
 	if r := e.do("", "GET", "/v1/me", nil); r.code != 401 {
 		t.Fatalf("no token: %d", r.code)
 	}
-	if r := e.do("qt_nope", "GET", "/v1/me", nil); r.code != 401 {
+	if r := e.do("cutie_nope", "GET", "/v1/me", nil); r.code != 401 {
 		t.Fatalf("bad token: %d", r.code)
 	}
 	if r := e.do(e.read, "POST", "/v1/tickets", map[string]any{"title": "x"}); r.code != 403 {

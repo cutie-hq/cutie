@@ -35,7 +35,7 @@ func setupEnv(t *testing.T) (home, repo, log string) {
 	localEnv(t)
 	home, log = mcpsetuptest.Sandbox(t)
 	t.Setenv("CUTIE_URL", "http://qt.invalid")
-	t.Setenv("CUTIE_TOKEN", "qt_envenvenvenv")
+	t.Setenv("CUTIE_TOKEN", "cutie_envenvenvenv")
 	repo = newRepo(t, "")
 	t.Chdir(repo)
 	return home, repo, log
@@ -230,7 +230,7 @@ func TestMCPSetupLoginFails(t *testing.T) {
 	if _, _, err := run(newRoot(), "", "mcp", "setup", "claude", "--url", srvURL); err == nil || !strings.Contains(err.Error(), "pass --token-stdin") || !strings.Contains(err.Error(), "sign in with qt auth login, then run qt mcp setup again") {
 		t.Fatalf("no login, no OIDC, no terminal: %v", err)
 	}
-	writeFile(t, filepath.Join(home, ".config", "qt", "config.json"), `{"url":"`+srvURL+`","token":"qt_revokedrevokedrevoked"}`)
+	writeFile(t, filepath.Join(home, ".config", "qt", "config.json"), `{"url":"`+srvURL+`","token":"cutie_revokedrevokedrevoked"}`)
 	_, stderr, err := run(newRoot(), "", "mcp", "setup", "claude")
 	if err == nil || !strings.Contains(err.Error(), "pass --token-stdin") || !strings.Contains(stderr, "The saved login for "+srvURL+" no longer works") {
 		t.Fatalf("rejected login: %v %q", err, stderr)
@@ -470,7 +470,7 @@ func TestMCPSetupMatrix(t *testing.T) {
 		// A saved login whose server doesn't answer: set up anyway.
 		name: "unreachable server",
 		prep: func(e *matrixEnv) {
-			writeFile(e.t, filepath.Join(e.home, ".config", "qt", "config.json"), `{"url":"http://`+freeAddr(e.t)+`","token":"qt_unreachableunreachable"}`)
+			writeFile(e.t, filepath.Join(e.home, ".config", "qt", "config.json"), `{"url":"http://`+freeAddr(e.t)+`","token":"cutie_unreachableunreachable"}`)
 		},
 		args:   []string{"claude"},
 		stderr: "; setting up anyway\n",

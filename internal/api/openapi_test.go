@@ -376,7 +376,7 @@ func TestOpenAPIConformance(t *testing.T) {
 	}
 	q, _ := authz(cl.ID, appRedirect)
 	call("GET /v1/oauth/authorize", "", "/v1/oauth/authorize?"+q, "", 200, cookie...)
-	call("GET /v1/oauth/authorize", "", "/v1/oauth/authorize?"+first(authz("qc_nope", appRedirect)), "", 400, cookie...)
+	call("GET /v1/oauth/authorize", "", "/v1/oauth/authorize?"+first(authz("cc_nope", appRedirect)), "", 400, cookie...)
 	call("POST /v1/oauth/authorize", "", "/v1/oauth/authorize", fmt.Sprintf(`{"request":%q,"approve":true,"access":"read"}`, q), 200, append(cookie, same...)...)
 
 	// Projects. A second one makes project required on create.

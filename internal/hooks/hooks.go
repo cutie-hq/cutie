@@ -63,7 +63,7 @@ func Sign(secret, ts string, body []byte) string {
 func NewID() string { return "h_" + randHex(8) }
 
 // NewSecret returns a fresh signing secret.
-func NewSecret() string { return "qtwh_" + randHex(24) }
+func NewSecret() string { return "cutiewh_" + randHex(24) }
 
 func randHex(n int) string {
 	b := make([]byte, n)

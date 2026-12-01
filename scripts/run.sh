@@ -24,7 +24,7 @@ if [ ! -s "$TOKEN_FILE" ]; then
 		bin/qt admin --data "$DATA" workspace add run >/dev/null
 	fi
 	bin/qt admin --data "$DATA" token add run "${USER:-admin}" --scope admin |
-		sed -n 's/.*"token": "\(qt_[^"]*\)".*/\1/p' >"$TOKEN_FILE"
+		sed -n 's/.*"token": "\(cutie_[^"]*\)".*/\1/p' >"$TOKEN_FILE"
 	chmod 600 "$TOKEN_FILE"
 fi
 

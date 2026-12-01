@@ -32,7 +32,7 @@ if [ ! -s "$TOKEN_FILE" ]; then
 		seed=$TICKETS
 	fi
 	bin/qt admin --data "$DATA" token add dev "${USER:-dispatcher}" --scope admin --json |
-		sed -n 's/.*"token": "\(qt_[^"]*\)".*/\1/p' >"$TOKEN_FILE"
+		sed -n 's/.*"token": "\(cutie_[^"]*\)".*/\1/p' >"$TOKEN_FILE"
 	chmod 600 "$TOKEN_FILE"
 fi
 TOKEN=$(cat "$TOKEN_FILE")

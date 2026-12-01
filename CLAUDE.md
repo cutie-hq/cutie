@@ -154,7 +154,7 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 
 ## Auth
 
-- Bearer tokens `qt_...`, scopes `read` / `write` / `admin`. Auth is cached;
+- Bearer tokens `cutie_...`, scopes `read` / `write` / `admin`. Auth is cached;
   revoking a token clears the cache.
 - **Browser sessions:** OIDC sign-in (`/v1/auth/oidc/login`, when `qt serve`
   has `--oidc-*`) or `POST /v1/session {token}` creates a server-side session;

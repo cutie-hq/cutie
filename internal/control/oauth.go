@@ -60,7 +60,7 @@ func (c *Control) RegisterOAuthClient(name string, redirectURIs []string) (*OAut
 	if err != nil {
 		return nil, err
 	}
-	cl := &OAuthClient{ID: randID("qc_", 18), Name: name, RedirectURIs: redirectURIs, CreatedAt: now.UTC()}
+	cl := &OAuthClient{ID: randID("cc_", 18), Name: name, RedirectURIs: redirectURIs, CreatedAt: now.UTC()}
 	if _, err := c.db.Exec(`INSERT INTO oauth_clients(id, name, redirect_uris, created_at) VALUES (?, ?, ?, ?)`,
 		cl.ID, name, string(uris), now.UnixNano()); err != nil {
 		return nil, err
@@ -107,7 +107,7 @@ func (c *Control) IssueOAuthCode(g OAuthGrant, sessionRaw string) (string, error
 	if _, err := c.db.Exec(`DELETE FROM oauth_codes WHERE expires_at <= ?`, now.Add(-time.Hour).UnixNano()); err != nil {
 		return "", err
 	}
-	code := randID("qo_", 32)
+	code := randID("co_", 32)
 	if _, err := c.db.Exec(`INSERT INTO oauth_codes(hash, client_id, redirect_uri, challenge, scope, name, session_hash, expires_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		hashToken(code), g.ClientID, g.RedirectURI, g.Challenge, g.Scope, g.Name, hashToken(sessionRaw), now.Add(OAuthCodeTTL).UnixNano()); err != nil {

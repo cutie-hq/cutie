@@ -1828,7 +1828,7 @@ export interface components {
             current?: boolean;
         };
         SessionRequest: {
-            /** @description API token qt_... */
+            /** @description API token cutie_... */
             token: string;
         };
         SessionsResponse: {

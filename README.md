@@ -102,7 +102,7 @@ qt auth login            # prompts for the URL, then signs in through the browse
 qt auth login --url https://qt.example.com --project AUTH --no-browser   # print the link instead of opening it
 qt auth login --url https://qt.example.com --token-stdin --project AUTH < token-file   # a token instead (CI, servers without OIDC)
 qt auth login --url https://qt.example.com --project ''   # signing in again keeps the default project; '' clears it
-qt auth status           # URL, principal, workspace, scope, project, token masked (qt_abcd…wxyz)
+qt auth status           # URL, principal, workspace, scope, project, token masked (cutie_abcd…wxyz)
 qt config set project AUTH   # this repo's default project
 qt auth logout           # forgets the login (doesn't revoke the token)
 ```
@@ -364,7 +364,7 @@ Y" logic lives in the receiver.
 ```sh
 curl -s -X POST "$CUTIE_URL/v1/hooks" -H "Authorization: Bearer $CUTIE_TOKEN" \
   -d '{"url":"https://ci.example.com/qt","filter":{"types":["ticket"],"project":"T"}}'
-# → {"id":"h_…","dest":"https://ci.example.com","state":"enabled","cursor":42,…,"secret":"qtwh_…"}
+# → {"id":"h_…","dest":"https://ci.example.com","state":"enabled","cursor":42,…,"secret":"cutiewh_…"}
 ```
 
 - **Body:** `{"events":[…],"cursor":N}`, with events as `/v1/changes`
@@ -817,7 +817,7 @@ mkdir -p data && cp .env.example .env    # CUTIE_DATA_DIR=data/
 docker compose up -d --build
 docker compose run --rm qt admin workspace add acme
 docker compose run --rm qt admin token add acme root --scope admin
-CUTIE_URL=http://localhost:8080 CUTIE_TOKEN=qt_... qt project add AUTH "Auth service"   # or in Settings
+CUTIE_URL=http://localhost:8080 CUTIE_TOKEN=cutie_... qt project add AUTH "Auth service"   # or in Settings
 ```
 
 Compose publishes the API, MCP and UI on `127.0.0.1:8080` (`CUTIE_BIND`,

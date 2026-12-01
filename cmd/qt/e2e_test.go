@@ -143,7 +143,7 @@ func TestHostedRepoProject(t *testing.T) {
 		t.Fatalf("ids with a filter: %+v", r)
 	}
 	// CUTIE_URL/CUTIE_TOKEN still win, and a bad login says how to log in.
-	if r := qtIn(t, repo, []string{"CUTIE_TOKEN=qt_bogus"}, "", "ls"); r.code == 0 || !strings.Contains(r.err, "unauthorized") {
+	if r := qtIn(t, repo, []string{"CUTIE_TOKEN=cutie_bogus"}, "", "ls"); r.code == 0 || !strings.Contains(r.err, "unauthorized") {
 		t.Fatalf("CUTIE_TOKEN override: %+v", r)
 	}
 	qtIn(t, repo, nil, "", "auth", "logout").ok(t, "logout")

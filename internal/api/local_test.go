@@ -59,7 +59,7 @@ func TestLocalActor(t *testing.T) {
 	if r := e.do("", "GET", "/v1/tokens", nil); r.code != 400 || r.errCode() != "invalid" {
 		t.Fatalf("tokens: %d %s", r.code, r.raw)
 	}
-	if r := e.do("", "POST", "/v1/session", map[string]string{"token": "qt_x"}, "Sec-Fetch-Site", "same-origin"); r.code != 400 || r.errCode() != "invalid" {
+	if r := e.do("", "POST", "/v1/session", map[string]string{"token": "cutie_x"}, "Sec-Fetch-Site", "same-origin"); r.code != 400 || r.errCode() != "invalid" {
 		t.Fatalf("session: %d %s", r.code, r.raw)
 	}
 }

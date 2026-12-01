@@ -89,7 +89,7 @@ func TestDeviceSignIn(t *testing.T) {
 	p := e.pollDevice(dev)
 	tok, _ := p.body["token"].(string)
 	info, _ := p.body["info"].(map[string]any)
-	if p.code != 200 || !strings.HasPrefix(tok, "qt_") || info["name"] != "ann@laptop qt-cli" || info["owner"] != "agent-1" || info["scope"] != "write" || info["expires_at"] == nil {
+	if p.code != 200 || !strings.HasPrefix(tok, "cutie_") || info["name"] != "ann@laptop qt-cli" || info["owner"] != "agent-1" || info["scope"] != "write" || info["expires_at"] == nil {
 		t.Fatalf("token: %d %s", p.code, p.raw)
 	}
 	if me := e.do(tok, "GET", "/v1/me", nil); me.code != 200 || me.body["principal"] != "agent-1" || me.body["scope"] != "write" {

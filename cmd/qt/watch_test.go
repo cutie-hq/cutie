@@ -143,7 +143,7 @@ func TestWatchUnreachable(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close()
 	prev := tgt
-	tgt = &target{url: srv.URL, token: "qt_x"}
+	tgt = &target{url: srv.URL, token: "cutie_x"}
 	t.Cleanup(func() { tgt = prev })
 	_, errOut, err := runWatch("--since", "5", "--once", "--timeout", "500ms")
 	if err == nil || strings.Contains(errOut, "next:") {

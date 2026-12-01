@@ -49,7 +49,7 @@ func TestClaudeRestore(t *testing.T) {
 
 	t.Setenv("FAKE_FAIL_ADDS", "1")
 	_, _, err := setup(t, claudeClient{}, userSpot(dir))
-	if err == nil || !strings.Contains(err.Error(), "the old entry is back as it was") || strings.Contains(err.Error(), "qt_failfail") {
+	if err == nil || !strings.Contains(err.Error(), "the old entry is back as it was") || strings.Contains(err.Error(), "cutie_failfail") {
 		t.Fatalf("add fails: %v", err)
 	}
 	calls := readLog(t, log)

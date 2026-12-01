@@ -21,7 +21,7 @@ import (
 
 // TokenPrefix marks quick-ticket API tokens (and makes them greppable by
 // secret scanners).
-const TokenPrefix = "qt_"
+const TokenPrefix = "cutie_"
 
 type Workspace struct {
 	ID        string    `json:"id"`

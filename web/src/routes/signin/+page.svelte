@@ -118,7 +118,7 @@
 				type="password"
 				autocomplete="current-password"
 				bind:value={token}
-				placeholder="qt_..."
+				placeholder="cutie_..."
 				class="mt-1.5 h-9 w-full rounded-md border border-hairline bg-transparent px-3 text-[13.5px] focus:border-signal focus:outline-none"
 			/>
 			<p class="mt-2 text-[12.5px] text-muted-ink">

@@ -20,7 +20,7 @@ func fakeExchange(t *testing.T, jwt, ws string) *httptest.Server {
 			return
 		}
 		w.WriteHeader(201)
-		w.Write([]byte(`{"token":"qt_fromci","principal":"gitlab-ci","scope":"write","expires_at":"2030-01-01T00:00:00Z"}`))
+		w.Write([]byte(`{"token":"cutie_fromci","principal":"gitlab-ci","scope":"write","expires_at":"2030-01-01T00:00:00Z"}`))
 	}))
 	t.Cleanup(srv.Close)
 	return srv
@@ -44,7 +44,7 @@ func TestCIExchangeGitLab(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tg.token != "qt_fromci" || !strings.Contains(tg.via, "CI identity (CUTIE_ID_TOKEN)") {
+	if tg.token != "cutie_fromci" || !strings.Contains(tg.via, "CI identity (CUTIE_ID_TOKEN)") {
 		t.Fatalf("target: token %q via %q", tg.token, tg.via)
 	}
 	// A refused exchange is an error naming it, not "not logged in".
@@ -53,8 +53,8 @@ func TestCIExchangeGitLab(t *testing.T) {
 		t.Fatalf("refused exchange: %v", err)
 	}
 	// CUTIE_TOKEN wins: no exchange.
-	t.Setenv("CUTIE_TOKEN", "qt_stored")
-	if tg, err := resolveTarget(); err != nil || tg.token != "qt_stored" {
+	t.Setenv("CUTIE_TOKEN", "cutie_stored")
+	if tg, err := resolveTarget(); err != nil || tg.token != "cutie_stored" {
 		t.Fatalf("CUTIE_TOKEN: %+v %v", tg, err)
 	}
 }
@@ -81,7 +81,7 @@ func TestCIExchangeGitHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tg.token != "qt_fromci" || gotAud != srv.URL || gotAuth != "Bearer runner-secret" {
+	if tg.token != "cutie_fromci" || gotAud != srv.URL || gotAuth != "Bearer runner-secret" {
 		t.Fatalf("token %q, audience %q, auth %q", tg.token, gotAud, gotAuth)
 	}
 	t.Setenv("CUTIE_AUDIENCE", "https://custom.test")

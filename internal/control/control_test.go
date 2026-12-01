@@ -63,6 +63,27 @@ func TestAuthenticateAndRevoke(t *testing.T) {
 	}
 }
 
+// A token under the old qt_ prefix is refused even when its hash is stored
+// and live: only cutie_ tokens authenticate (T-97, no fallback).
+func TestOldPrefixTokenRejected(t *testing.T) {
+	c := open(t)
+	w, err := c.CreateWorkspace("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _, err := c.CreateToken(w.ID, "agent-1", model.ScopeWrite)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := "qt_" + strings.TrimPrefix(raw, TokenPrefix)
+	if _, err := c.db.Exec(`UPDATE tokens SET hash = ? WHERE hash = ?`, hashToken(old), hashToken(raw)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Authenticate(old); code(err) != model.CodeUnauthorized {
+		t.Fatalf("qt_ token: %v", err)
+	}
+}
+
 func TestRevokeTokenRejectsPatterns(t *testing.T) {
 	c := open(t)
 	w, _ := c.CreateWorkspace("acme")
@@ -129,7 +150,7 @@ func TestOldSchemaGainsTokenColumns(t *testing.T) {
 		`CREATE TABLE workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL)`,
 		`CREATE TABLE tokens (hash TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id), principal TEXT NOT NULL, scope INTEGER NOT NULL, created_at INTEGER NOT NULL, revoked_at INTEGER)`,
 		`INSERT INTO workspaces VALUES ('ws_old', 'old', 1)`,
-		`INSERT INTO tokens VALUES ('` + hashToken("qt_old") + `', 'ws_old', 'legacy', 3, 1, NULL)`,
+		`INSERT INTO tokens VALUES ('` + hashToken("cutie_old") + `', 'ws_old', 'legacy', 3, 1, NULL)`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
@@ -141,7 +162,7 @@ func TestOldSchemaGainsTokenColumns(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if a, err := c.Authenticate("qt_old"); err != nil || a.Name != "legacy" {
+		if a, err := c.Authenticate("cutie_old"); err != nil || a.Name != "legacy" {
 			t.Fatalf("old token: %+v %v", a, err)
 		}
 		ts, err := c.Tokens("ws_old")

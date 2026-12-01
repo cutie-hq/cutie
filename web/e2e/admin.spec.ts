@@ -71,7 +71,7 @@ test('mint a token and revoke it; invite a person; remove a member; end another 
 	await tokens_.getByLabel("New token's name").fill(name);
 	await tokens_.getByRole('button', { name: 'Mint token' }).click();
 	const minted = await page.getByLabel('New token', { exact: true }).inputValue();
-	expect(minted).toMatch(/^qt_/);
+	expect(minted).toMatch(/^cutie_/);
 	expect((await me(minted)).status()).toBe(200);
 	await tokens_.getByRole('button', { name: 'Done', exact: true }).click();
 	await expect(page.getByLabel('New token', { exact: true })).toHaveCount(0);

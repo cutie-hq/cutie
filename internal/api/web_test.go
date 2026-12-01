@@ -121,7 +121,7 @@ func TestSessionCookie(t *testing.T) {
 	if r := e.do("", "POST", "/v1/session", map[string]any{"token": e.agent}); r.code != 403 {
 		t.Fatalf("cross-site sign-in: %d", r.code)
 	}
-	if r := e.do("", "POST", "/v1/session", map[string]any{"token": "qt_bogus"}, same...); r.code != 401 {
+	if r := e.do("", "POST", "/v1/session", map[string]any{"token": "cutie_bogus"}, same...); r.code != 401 {
 		t.Fatalf("bad token sign-in: %d", r.code)
 	}
 	r := e.do("", "POST", "/v1/session", map[string]any{"token": e.agent}, same...)

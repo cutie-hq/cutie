@@ -14,7 +14,7 @@ import (
 // the secret; a status-only command commits with no event.
 func TestHookEventsReplayWithoutSecrets(t *testing.T) {
 	tn, p, _ := newTenant(t)
-	const url, secret = "https://hooks.example.com/services/T0/B0/token123", "qtwh_s3cret"
+	const url, secret = "https://hooks.example.com/services/T0/B0/token123", "cutiewh_s3cret"
 	f := HookFilter{Types: []string{"ticket"}, Project: "T"}
 	h := must(do(t, tn, admin, func(tx *Tx) (Hook, error) { return tx.CreateHook("h_1", url, secret, f, 3, time.Time{}) }))
 	if h.Dest != "https://hooks.example.com" || !h.Enabled || h.CreatedBy != "root" {
@@ -30,7 +30,7 @@ func TestHookEventsReplayWithoutSecrets(t *testing.T) {
 			t.Fatalf("a no-op update emitted %v", b.Events)
 		}
 	}
-	must(do(t, tn, admin, func(tx *Tx) (bool, error) { return true, tx.RotateHookSecret("h_1", "qtwh_new") }))
+	must(do(t, tn, admin, func(tx *Tx) (bool, error) { return true, tx.RotateHookSecret("h_1", "cutiewh_new") }))
 	url2 := "https://other.example.org/x"
 	must(do(t, tn, admin, func(tx *Tx) (Hook, error) { return tx.UpdateHook("h_1", HookUpdate{URL: &url2}) }))
 	must(do(t, tn, admin, func(tx *Tx) (Hook, error) { return tx.CreateHook("h_2", url, secret, HookFilter{}, 0, time.Time{}) }))
@@ -49,7 +49,7 @@ func TestHookEventsReplayWithoutSecrets(t *testing.T) {
 	for _, b := range p.batches {
 		for _, e := range b.Events {
 			if strings.Contains(string(e.Payload), "token123") || strings.Contains(string(e.Payload), "s3cret") ||
-				strings.Contains(string(e.Payload), "qtwh_new") || strings.Contains(string(e.Payload), "/x") {
+				strings.Contains(string(e.Payload), "cutiewh_new") || strings.Contains(string(e.Payload), "/x") {
 				t.Fatalf("%s leaks the URL or secret: %s", e.Type, e.Payload)
 			}
 			if strings.HasPrefix(e.Type, "hook.") {
@@ -74,7 +74,7 @@ func TestHookEventsReplayWithoutSecrets(t *testing.T) {
 	}
 	_ = tn.Read(func(s *State) error {
 		hk, sec, st, ok := s.Hook("h_1")
-		if !ok || hk.Dest != "https://other.example.org" || sec.URL != url2 || sec.Secret != "qtwh_new" || st.Cursor != 9 {
+		if !ok || hk.Dest != "https://other.example.org" || sec.URL != url2 || sec.Secret != "cutiewh_new" || st.Cursor != 9 {
 			t.Errorf("h_1 = %+v %+v %+v", hk, sec, st)
 		}
 		if _, _, _, ok := s.Hook("h_2"); ok {

@@ -256,9 +256,9 @@ repo's project.
 #### Connect a URL-only client (claude.ai)
 
 Clients that take only a URL, such as claude.ai custom connectors, connect
-through the MCP authorization flow, with qt as the authorization server. Add
+through the MCP authorization flow, with cutie as the authorization server. Add
 `https://cutie.example.com/mcp` as the connector's URL and leave the OAuth client
-fields empty, then click Connect. The browser opens qt's approve page (signed
+fields empty, then click Connect. The browser opens cutie's approve page (signed
 out, it goes through sign-in first: the identity provider, or a token on a
 server without OIDC). It shows the app's name and where approving sends the
 access; choose the access (write by default) and Approve. Nothing is pasted
@@ -616,8 +616,8 @@ on `/v1/ws`.
 A CI job can call qt (for example `qt done --merged` after a merge to the
 default branch) with no `CUTIE_TOKEN` secret. GitLab (`id_tokens:`) and GitHub
 Actions (`permissions: id-token: write`) give every job a signed OIDC token
-naming its project and branch. An admin registers a **trust policy**, and qt
-exchanges a matching job's token for a qt token that lasts 15 minutes and
+naming its project and branch. An admin registers a **trust policy**, and cutie
+exchanges a matching job's token for a cutie token that lasts 15 minutes and
 acts as the policy's principal (a non-person member such as `gitlab-ci`,
 shown as the actor on the events it writes).
 
@@ -667,7 +667,7 @@ stages>` to the include's `inputs`.
 The manual steps it automates, for reference:
 
 ```sh
-# GitLab: trust main of group/repo. The audience is your qt server's URL.
+# GitLab: trust main of group/repo. The audience is your cutie server's URL.
 qt ci policy add --issuer https://gitlab.com --audience https://cutie.example.com \
   --subject 'project_path:group/repo:ref_type:branch:ref:main' --principal gitlab-ci
 # GitHub Actions

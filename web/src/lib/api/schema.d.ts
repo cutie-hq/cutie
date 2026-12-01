@@ -14,7 +14,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Exchange a CI job's OIDC token for a qt token
+         * Exchange a CI job's OIDC token for a cutie token
          * @description Verifies the JWT against its issuer's keys, expiry and audience, and matches it against the trust policies. The token lasts 15 minutes and can't be refreshed, mint tokens or sign in a browser. A mismatch is 401 with a hint naming what didn't match. `qt` does this itself in CI when CUTIE_URL is set and CUTIE_TOKEN isn't.
          */
         post: operations["exchangeCIToken"];
@@ -1446,7 +1446,7 @@ export interface components {
             workspace?: string;
         };
         CiTokenResponse: {
-            /** @description a qt token for this job; it can't be refreshed, mint tokens or sign in a browser */
+            /** @description a cutie token for this job; it can't be refreshed, mint tokens or sign in a browser */
             token: string;
             principal: string;
             /** @enum {string} */

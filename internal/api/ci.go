@@ -170,7 +170,7 @@ type ciTokenReq struct {
 }
 
 type ciTokenResp struct {
-	Token     string    `json:"token" jsonschema:"a qt token for this job; it can't be refreshed, mint tokens or sign in a browser"`
+	Token     string    `json:"token" jsonschema:"a cutie token for this job; it can't be refreshed, mint tokens or sign in a browser"`
 	Principal string    `json:"principal"`
 	Scope     string    `json:"scope" enum:"read,write"`
 	ExpiresAt time.Time `json:"expires_at"`

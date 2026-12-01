@@ -37,7 +37,7 @@ runs the same loop with no board steps.
 ## Each pass (n = 1..5)
 
 1. **Review in this session**: follow the review skill yourself (from the
-   quick-ticket MCP server, as this one is), against
+   cutie MCP server, as this one is), against
    BASE, for pass <n>. This session is fresh against the implementation; keep it
    fresh against your own fixes too:
    - Re-read `git diff BASE` in full each pass and judge the code as it stands,

@@ -17,7 +17,7 @@ import (
 // serverName is the one name qt's MCP server goes by in every client config.
 // A repo's entry uses it too, so it overrides the user one: under two
 // names both would load and every tool would appear twice.
-const serverName = "quick-ticket"
+const serverName = "cutie"
 
 // adapter is an agent harness setup can register with.
 type adapter interface {
@@ -131,7 +131,7 @@ type flagEdit struct {
 	want bool
 }
 
-// PreviousURL is the server an existing quick-ticket entry points at
+// PreviousURL is the server an existing cutie entry points at
 // (https://host/mcp → https://host), the default when signing in.
 func PreviousURL(ts []*Target) string {
 	for _, t := range ts {
@@ -151,7 +151,7 @@ func (t *Target) Apply(out io.Writer, dryRun bool) error {
 	var verb, change string
 	switch {
 	case t.old != nil && sameJSON(t.old, t.want):
-		fmt.Fprintf(out, "%s: quick-ticket is already set up\n", where)
+		fmt.Fprintf(out, "%s: cutie is already set up\n", where)
 		if err := t.applyFlag(out, dryRun); err != nil {
 			return err
 		}
@@ -167,7 +167,7 @@ func (t *Target) Apply(out io.Writer, dryRun bool) error {
 	} else if err := t.client.write(t); err != nil {
 		return fmt.Errorf("%s (%s): %w", t.client.label(), t.scope, err)
 	}
-	fmt.Fprintf(out, "%s: %s quick-ticket\n%s", where, verb, change)
+	fmt.Fprintf(out, "%s: %s cutie\n%s", where, verb, change)
 	if err := t.applyFlag(out, dryRun); err != nil {
 		return err
 	}

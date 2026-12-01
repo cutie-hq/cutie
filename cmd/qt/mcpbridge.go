@@ -29,7 +29,7 @@ func mcpCmd() *cobra.Command {
 		Use:   "mcp",
 		Short: "Serve MCP over stdio for the board qt resolves here (local or hosted)",
 		Long: `qt mcp is an MCP server on stdin/stdout for agents (e.g. claude mcp add
-quick-ticket -- qt mcp). It finds the board the way every qt command does:
+cutie -- qt mcp). It finds the board the way every qt command does:
 a local board through its daemon (no token; --as names this session's agent),
 else the global login's server with its token and the repo's project as the
 session's default project. It never creates a board: run qt init first.
@@ -41,7 +41,7 @@ qt mcp setup registers it with Claude Code or OpenCode in one command.`,
 			asOnlyLocal = true
 			t, err := resolveTarget()
 			if errors.Is(err, errNoBoard) {
-				return errors.New("no quick-ticket board here: run qt init (or qt auth login for a server); qt mcp never creates one")
+				return errors.New("no cutie board here: run qt init (or qt auth login for a server); qt mcp never creates one")
 			}
 			if err != nil {
 				return err

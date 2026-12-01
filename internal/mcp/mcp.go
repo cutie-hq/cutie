@@ -1,4 +1,4 @@
-// Package mcp exposes quick-ticket as an MCP server over streamable HTTP.
+// Package mcp exposes cutie as an MCP server over streamable HTTP.
 // Each session gets its own server bound to the authenticated principal,
 // with tool descriptions rendered from the workspace's live vocabulary
 // (statuses, known labels) to keep agents from inventing new ones.
@@ -124,7 +124,7 @@ func baseURL(r *http.Request) string {
 	return scheme + "://" + r.Host
 }
 
-const instructions = `quick-ticket: an agent-native ticketing system.
+const instructions = `cutie: an agent-native ticketing system.
 
 Workflow for doing work:
 1. claim_next — atomically leases the most urgent ready ticket (deps done, not leased). Returns the full spec (body). To take specific tickets, claim(ids) leases all of them or none.
@@ -135,7 +135,7 @@ Planning: use batch to create an epic, its children and their depends_on edges a
 Dependencies drive scheduling: a ticket is only claimable once everything it depends_on is done.
 "Blocked" is derived, never a status. Tickets with open children are containers and are not claimable.
 Responses are terse; absent fields are empty or false. Ask for more with fields (e.g. "+body" or "all").
-Agent skills for working this board are served by this server (quick-ticket, commander, review-loop, review, qa, pair); start with skill://quick-ticket/SKILL.md. The setup skill tailors them to a repo (.claude/quick-ticket.md) and installs the scripts commander runs.`
+Agent skills for working this board are served by this server (skill, commander, review-loop, review, qa, pair); start with skill://skill/SKILL.md. The setup skill tailors them to a repo (.claude/cutie.md) and installs the scripts commander runs.`
 
 type srv struct {
 	svc   *api.Service
@@ -163,7 +163,7 @@ func (s *srv) proj(p string) string {
 // into its instructions and tool descriptions.
 func newServer(s *srv, vocab string) *sdk.Server {
 	a := s.actor
-	server := sdk.NewServer(&sdk.Implementation{Name: "quick-ticket", Version: Version},
+	server := sdk.NewServer(&sdk.Implementation{Name: "cutie", Version: Version},
 		&sdk.ServerOptions{Instructions: instructions + vocab, SchemaCache: schemas, Capabilities: capabilities()})
 
 	ro := &sdk.ToolAnnotations{ReadOnlyHint: true}

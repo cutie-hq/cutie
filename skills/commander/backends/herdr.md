@@ -81,7 +81,7 @@ anyone" reads as creating an unsupervised agent and gets refused.
 ## watch
 
 ```bash
-CUTIE_SCRIPTS="${XDG_DATA_HOME:-$HOME/.local/share}/quick-ticket/commander"
+CUTIE_SCRIPTS="${XDG_DATA_HOME:-$HOME/.local/share}/cutie/commander"
 bash "$CUTIE_SCRIPTS/backends/herdr-phase-done.sh" <agent> --worktree <path> --base <START> --max <S>
 ```
 

@@ -100,7 +100,7 @@ func (p *mcpPeer) open() string {
 	p.t.Helper()
 	p.send(rpcInit)
 	line, _ := p.recv()
-	if !strings.Contains(line, `"serverInfo":{"name":"quick-ticket"`) {
+	if !strings.Contains(line, `"serverInfo":{"name":"cutie"`) {
 		p.t.Fatalf("initialize: %s", line)
 	}
 	p.send(rpcInitialized)
@@ -386,7 +386,7 @@ func TestBridgeAsOnServer(t *testing.T) {
 	dir := t.TempDir()
 	qtIn(t, dir, nil, tok, "auth", "login", "--url", srvURL, "--token-stdin").ok(t, "login")
 	r := qtIn(t, dir, nil, rpcInit+"\n", "mcp", "--as", "impl-1").ok(t, "mcp")
-	if !strings.Contains(r.out, `"serverInfo":{"name":"quick-ticket"`) || !strings.Contains(r.err, "--as impl-1 ignored") {
+	if !strings.Contains(r.out, `"serverInfo":{"name":"cutie"`) || !strings.Contains(r.err, "--as impl-1 ignored") {
 		t.Fatalf("%+v", r)
 	}
 	if r := qtIn(t, dir, nil, "", "ls", "--as", "impl-1"); r.code == 0 || !strings.Contains(r.err, "--as works only on a local board") {

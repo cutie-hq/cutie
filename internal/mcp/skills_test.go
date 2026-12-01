@@ -94,8 +94,8 @@ func TestSkillReadsConcurrently(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			res, err := cs.ReadResource(ctx, &sdk.ReadResourceParams{URI: "skill://quick-ticket/SKILL.md"})
-			if err != nil || len(res.Contents) != 1 || !strings.HasPrefix(res.Contents[0].Text, "---\nname: quick-ticket\n") {
+			res, err := cs.ReadResource(ctx, &sdk.ReadResourceParams{URI: "skill://skill/SKILL.md"})
+			if err != nil || len(res.Contents) != 1 || !strings.HasPrefix(res.Contents[0].Text, "---\nname: skill\n") {
 				t.Errorf("read: %v %v", res, err)
 			}
 		})

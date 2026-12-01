@@ -18,7 +18,7 @@ import (
 // realClient is an MCP client TestRealClients drives for real: the
 // variables it needs (an API key and a model id, never written in the repo)
 // and how to run one prompt non-interactively, locked down to the
-// quick-ticket tools with a capped number of turns.
+// cutie tools with a capped number of turns.
 type realClient struct {
 	name string
 	key  string // its API key variable
@@ -53,7 +53,7 @@ var realClients = []realClient{{
 	// -p denies).
 	args: func(model, prompt string) []string {
 		return []string{"-p", prompt, "--model", model, "--output-format", "json",
-			"--tools", "", "--allowedTools", "mcp__quick-ticket__create_ticket",
+			"--tools", "", "--allowedTools", "mcp__cutie__create_ticket",
 			"--max-turns", "4", "--max-budget-usd", "0.25", "--no-session-persistence"}
 	},
 }, {
@@ -62,14 +62,14 @@ var realClients = []realClient{{
 	// by CUTIE_E2E_OPENCODE_KEY_VAR.
 	keyVar: "CUTIE_E2E_OPENCODE_KEY_VAR",
 	mdl:    "CUTIE_E2E_OPENCODE_MODEL",
-	// Deny every permission but the quick-ticket tools and the board's
+	// Deny every permission but the cutie tools and the board's
 	// skills (the skill rule keeps the run non-interactive once OpenCode
 	// starts asking before loading one), turn on the mcp_skills flag (the
 	// test's own config — a user-scope setup no longer writes it), and
 	// cap the agent's steps.
 	env: func(name, key string) []string {
 		return []string{name + "=" + key, "OPENCODE_DISABLE_AUTOUPDATE=1", "OPENCODE_DISABLE_CLAUDE_CODE=1",
-			`OPENCODE_CONFIG_CONTENT={"experimental":{"mcp_skills":true},"permissions":[{"action":"*","resource":"*","effect":"deny"},{"action":"quick-ticket_*","resource":"*","effect":"allow"},{"action":"skill","resource":"quick-ticket:*","effect":"allow"}],"agent":{"build":{"steps":6}}}`}
+			`OPENCODE_CONFIG_CONTENT={"experimental":{"mcp_skills":true},"permissions":[{"action":"*","resource":"*","effect":"deny"},{"action":"cutie_*","resource":"*","effect":"allow"},{"action":"skill","resource":"cutie:*","effect":"allow"}],"agent":{"build":{"steps":6}}}`}
 	},
 	// No --standalone: the run's session must land on the sandbox's own
 	// service (its HOME and port are the sandbox's, so never the user's
@@ -221,10 +221,10 @@ func runRealClient(t *testing.T, s *clientSandbox, c realClient, board, model st
 
 	// Setup twice: the second run reads back the entry the real client wrote.
 	first := s.qtOK(repo, "", "mcp", "setup", c.name)
-	if !strings.Contains(first, "added quick-ticket") {
+	if !strings.Contains(first, "added cutie") {
 		t.Fatalf("setup:\n%s", first)
 	}
-	if out := s.qtOK(repo, "", "mcp", "setup", c.name); !strings.Contains(out, "quick-ticket is already set up") {
+	if out := s.qtOK(repo, "", "mcp", "setup", c.name); !strings.Contains(out, "cutie is already set up") {
 		t.Fatalf("setup again didn't find the entry %s wrote:\n%s", c.name, out)
 	}
 	if c.name == "opencode" {
@@ -238,11 +238,11 @@ func runRealClient(t *testing.T, s *clientSandbox, c realClient, board, model st
 	b := make([]byte, 6)
 	rand.Read(b)
 	nonce := "e2e-" + c.name + "-" + board + "-" + hex.EncodeToString(b)
-	prompt := "Use the quick-ticket MCP server's create_ticket tool to create one ticket titled exactly " + nonce + " (leave the project out). Do nothing else."
+	prompt := "Use the cutie MCP server's create_ticket tool to create one ticket titled exactly " + nonce + " (leave the project out). Do nothing else."
 	if c.name == "opencode" {
 		// The run also loads one board skill through the native skill
 		// tool, so checkOpenCodeSkills has something to find (T-141).
-		prompt = "Use the skill tool to load the skill named quick-ticket:quick-ticket. Then use the quick-ticket MCP server's create_ticket tool to create one ticket titled exactly " + nonce + " (leave the project out). Do nothing else."
+		prompt = "Use the skill tool to load the skill named cutie:skill. Then use the cutie MCP server's create_ticket tool to create one ticket titled exactly " + nonce + " (leave the project out). Do nothing else."
 	}
 	for attempt := 1; ; attempt++ {
 		out, err := s.run(repo, "", 4*time.Minute, c.name, c.args(model, prompt)...)
@@ -337,8 +337,8 @@ func checkOpenCodeFlag(t *testing.T, setupOut string, wantFlag bool) {
 // checkOpenCodeSkills is T-141's pinned behaviour, read back through the
 // sandbox's own OpenCode service (recorded facts, never the model's text):
 // the native skill tool put the entry file's content into the session —
-// resolving quick-ticket:quick-ticket by name, which is what pins that
-// the board's skills register under quick-ticket:<name> — and, with the
+// resolving cutie:skill by name, which is what pins that
+// the board's skills register under cutie:<name> — and, with the
 // flag on, the server's instructions stayed out of it. The skill registry
 // itself is recorded, not asserted (the ticket's assert-or-log): the
 // sandbox's OPENCODE_CONFIG_CONTENT — which the run's permissions need,
@@ -368,9 +368,9 @@ func checkOpenCodeSkills(t *testing.T, s *clientSandbox, repo string) {
 	// default location without its skills listing there (both verified
 	// against faithful replicas of the sandbox). The load assertion below
 	// is the pin that matters: the session resolved
-	// quick-ticket:quick-ticket by name through the native skill tool.
+	// cutie:skill by name through the native skill tool.
 	// These calls stay so an upstream change shows up in the log.
-	out, cerr := s.run(repo, "", time.Minute, "opencode", "api", "experimental.mcp.connect", "--param", "server=quick-ticket", "--param", locParam)
+	out, cerr := s.run(repo, "", time.Minute, "opencode", "api", "experimental.mcp.connect", "--param", "server=cutie", "--param", locParam)
 	t.Logf("registry connect at %s (recorded, not asserted): %v\n%s", repo, cerr, out)
 	out, lerr := s.run(repo, "", time.Minute, "opencode", "api", "skill.list", "--param", locParam)
 	var reg struct {
@@ -401,17 +401,17 @@ func checkOpenCodeSkills(t *testing.T, s *clientSandbox, repo string) {
 		if strings.Contains(body, "Claim, don't read-then-claim") {
 			loaded++
 		}
-		if strings.Contains(body, "quick-ticket: an agent-native ticketing system") {
+		if strings.Contains(body, "cutie: an agent-native ticketing system") {
 			t.Errorf("session %s has the server's instructions in it; with mcp_skills on they must be gone:\n%s", id, body)
 		}
 	}
 	switch {
 	case loaded > 0:
-		t.Logf("%d of %d sessions show the quick-ticket skill's content loaded", loaded, len(ids))
+		t.Logf("%d of %d sessions show cutie:skill's content loaded", loaded, len(ids))
 	case len(ids) == 0:
 		t.Logf("no sessions listed; the skill-load and instructions checks are inconclusive (an upstream change?)")
 	default:
-		t.Errorf("no session shows the quick-ticket skill's content loaded through the skill tool (T-141)")
+		t.Errorf("no session shows cutie:skill's content loaded through the skill tool (T-141)")
 	}
 	// (No flag-state log: v2.4.2 has no /api/experimental/flag —
 	// checkOpenCodeFlag pins the flag where setup writes it, and the

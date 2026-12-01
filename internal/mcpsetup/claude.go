@@ -31,7 +31,7 @@ func (c claudeClient) plan(s Spot) (*Target, error) {
 	// Claude Code's precedence is local > project > user.
 	localWins := func() {
 		if e, _ := readEntry(t.file, "projects", key, "mcpServers", serverName); e != nil {
-			t.notes = append(t.notes, fmt.Sprintf("a local-scope quick-ticket wins in this repo (claude mcp remove --scope local %s, run here, drops it)", serverName))
+			t.notes = append(t.notes, fmt.Sprintf("a local-scope cutie wins in this repo (claude mcp remove --scope local %s, run here, drops it)", serverName))
 		}
 	}
 	switch t.scope {
@@ -47,7 +47,7 @@ func (c claudeClient) plan(s Spot) (*Target, error) {
 		}
 		localWins()
 		if e, _ := readEntry(projFile, "mcpServers", serverName); e != nil {
-			t.notes = append(t.notes, fmt.Sprintf("%s has a project quick-ticket, which wins in this repo", projFile))
+			t.notes = append(t.notes, fmt.Sprintf("%s has a project cutie, which wins in this repo", projFile))
 		}
 	}
 	return t, err
@@ -95,9 +95,9 @@ func (claudeClient) afterWrite(t *Target) []string {
 	}
 	var lines []string
 	if t.scope == "project" {
-		lines = append(lines, "Claude Code asks once to approve the project servers in .mcp.json: approve quick-ticket when the next session starts.")
+		lines = append(lines, "Claude Code asks once to approve the project servers in .mcp.json: approve cutie when the next session starts.")
 	}
-	return append(lines, fmt.Sprintf("claude mcp list may warn that quick-ticket is defined in more than one scope: expected, the %s entry wins in this repo.", t.scope))
+	return append(lines, fmt.Sprintf("claude mcp list may warn that cutie is defined in more than one scope: expected, the %s entry wins in this repo.", t.scope))
 }
 
 // claudeProjectKey is the directory Claude Code files a local-scope entry

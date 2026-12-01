@@ -30,10 +30,10 @@ changes; they look at the running app and decide. Two common entries:
    existing branch, or a new branch from
    `origin/<default branch>`. When `HERDR_ENV` is `1`, create it the way the
    Herdr backend's *workspace* operation does (`backends/herdr.md` in the
-   commander skill, which the quick-ticket MCP server serves with this one)
+   commander skill, which the cutie MCP server serves with this one)
    and use the path it returns, never a guessed one; otherwise use plain
    `git worktree add`. A new worktree gets the commander skill's *Worktree
-   setup* rule (or its row in the repo's `.claude/quick-ticket.md`), run before
+   setup* rule (or its row in the repo's `.claude/cutie.md`), run before
    anything else in it; with `none`
    (or no rule), bootstrap it as the repo's instruction file (CLAUDE.md,
    AGENTS.md) or README says.

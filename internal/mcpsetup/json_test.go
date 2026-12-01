@@ -29,10 +29,10 @@ func TestStripJSONC(t *testing.T) {
 func TestReadEntry(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "c.json")
-	if err := os.WriteFile(file, []byte(`{"mcp":{"servers":{"quick-ticket":null}},"list":[1]}`), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte(`{"mcp":{"servers":{"cutie":null}},"list":[1]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range [][]string{{"mcp", "servers", "quick-ticket"}, {"mcp", "nope"}} {
+	for _, path := range [][]string{{"mcp", "servers", "cutie"}, {"mcp", "nope"}} {
 		if e, err := readEntry(file, path...); e != nil || err != nil {
 			t.Errorf("readEntry %v = %s, %v; want nil", path, e, err)
 		}

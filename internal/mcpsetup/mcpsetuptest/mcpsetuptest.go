@@ -29,7 +29,7 @@ if [ -n "$FAKE_FAIL_ADDS" ] && [ "$n" -le "$FAKE_FAIL_ADDS" ]; then echo "add fa
 // PastedToken is the token in PastedEntry.
 const PastedToken = "cutie_pastedpastedpasted1234"
 
-// PastedEntry is a quick-ticket entry from before qt mcp setup: the
+// PastedEntry is a cutie entry from before qt mcp setup: the
 // server's URL with a pasted token.
 const PastedEntry = `{"type":"http","url":"https://qt.example/mcp","headers":{"Authorization":"Bearer ` + PastedToken + `"}}`
 

@@ -22,8 +22,8 @@ func mcpSetupCmd() *cobra.Command {
 	var envs []string
 	cmd := &cobra.Command{
 		Use:   "setup [" + strings.Join(mcpsetup.Names(), "|") + "]...",
-		Short: "Register qt mcp as the quick-ticket MCP server in Claude Code or OpenCode, signing in first if needed",
-		Long: `Registers a quick-ticket MCP server that runs qt mcp, in each client named
+		Short: "Register qt mcp as the cutie MCP server in Claude Code or OpenCode, signing in first if needed",
+		Long: `Registers a cutie MCP server that runs qt mcp, in each client named
 (default: every supported client on PATH).
 
 In a repo with a local board (qt init) it writes this repo's entry: Claude
@@ -41,7 +41,7 @@ as the user one, so it overrides it there; --as and --env set what this
 repo needs.
 
 Claude Code is configured through claude mcp, OpenCode through opencode mcp
-add. An existing quick-ticket entry (e.g. a URL with a pasted token) is
+add. An existing cutie entry (e.g. a URL with a pasted token) is
 replaced, and the change shown with tokens masked; --dry-run only shows it.
 Entries with other names are never touched. For OpenCode, a repo's setup
 also turns on the mcp_skills experiment (experimental.mcp_skills: true in

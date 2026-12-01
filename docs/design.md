@@ -839,7 +839,7 @@ draft above. Where they conflict, this section wins.
   is its origin (or only) remote normalized to `host/path`, so every clone
   and worktree shares a mapping; with no remote, its git common dir.
   Projects are chosen by prefix and never required: the repo's (or login's)
-  project is the default for `new` and the filter for `claim`, `ls` and
+  project is the default for `new` and `batch` creates (T-149) and the filter for `claim`, `ls` and
   `watch`, and `--all-projects` widens it. A local board reads nothing from
   the global config (T-99): the `repos` mapping and the login's default
   project name projects on the login's server, so a local board has no

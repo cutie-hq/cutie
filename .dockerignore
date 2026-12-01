@@ -1,6 +1,6 @@
 bin/
 data/
-.qt/
+.cutie/
 deploy/
 *.db*
 .git

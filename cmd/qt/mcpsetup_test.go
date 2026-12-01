@@ -85,7 +85,7 @@ func TestMCPSetupDryRun(t *testing.T) {
 	if b, _ := os.ReadFile(cfg); string(b) != body {
 		t.Errorf("config changed: %s", b)
 	}
-	if _, err := os.Stat(filepath.Join(home, ".config", "qt", "config.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(home, ".config", "cutie", "config.json")); !os.IsNotExist(err) {
 		t.Errorf("a login was saved: %v", err)
 	}
 
@@ -230,7 +230,7 @@ func TestMCPSetupLoginFails(t *testing.T) {
 	if _, _, err := run(newRoot(), "", "mcp", "setup", "claude", "--url", srvURL); err == nil || !strings.Contains(err.Error(), "pass --token-stdin") || !strings.Contains(err.Error(), "sign in with qt auth login, then run qt mcp setup again") {
 		t.Fatalf("no login, no OIDC, no terminal: %v", err)
 	}
-	writeFile(t, filepath.Join(home, ".config", "qt", "config.json"), `{"url":"`+srvURL+`","token":"cutie_revokedrevokedrevoked"}`)
+	writeFile(t, filepath.Join(home, ".config", "cutie", "config.json"), `{"url":"`+srvURL+`","token":"cutie_revokedrevokedrevoked"}`)
 	_, stderr, err := run(newRoot(), "", "mcp", "setup", "claude")
 	if err == nil || !strings.Contains(err.Error(), "pass --token-stdin") || !strings.Contains(stderr, "The saved login for "+srvURL+" no longer works") {
 		t.Fatalf("rejected login: %v %q", err, stderr)
@@ -470,7 +470,7 @@ func TestMCPSetupMatrix(t *testing.T) {
 		// A saved login whose server doesn't answer: set up anyway.
 		name: "unreachable server",
 		prep: func(e *matrixEnv) {
-			writeFile(e.t, filepath.Join(e.home, ".config", "qt", "config.json"), `{"url":"http://`+freeAddr(e.t)+`","token":"cutie_unreachableunreachable"}`)
+			writeFile(e.t, filepath.Join(e.home, ".config", "cutie", "config.json"), `{"url":"http://`+freeAddr(e.t)+`","token":"cutie_unreachableunreachable"}`)
 		},
 		args:   []string{"claude"},
 		stderr: "; setting up anyway\n",

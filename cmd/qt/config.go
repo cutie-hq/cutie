@@ -9,7 +9,7 @@ import (
 )
 
 // globalConfig is the user's qt config (os.UserConfigDir()/qt/config.json,
-// ~/.config/qt on Linux): server logins and repo → project mappings. It is
+// ~/.config/cutie on Linux): server logins and repo → project mappings. It is
 // shaped for several logins (keyed by name, one default) and for repo
 // entries that name a login, but qt uses one login today.
 type globalConfig struct {
@@ -42,7 +42,7 @@ func configPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "qt", "config.json"), nil
+	return filepath.Join(dir, "cutie", "config.json"), nil
 }
 
 // loadGlobal reads the config; a missing file is an empty config. The

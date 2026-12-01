@@ -261,7 +261,7 @@ working after 90 days unused, or when revoked in Settings -> Agent tokens.
 With --token or --token-stdin, or when the server has no browser sign-in
 (no OIDC), it uses a token you paste instead.
 
-Saves the login in the user's qt config (~/.config/qt/config.json, mode 0600)
+Saves the login in the user's qt config (~/.config/cutie/config.json, mode 0600)
 after checking the token against the server and the project against its
 projects. Prompts for what the flags leave out when run in a terminal.
 

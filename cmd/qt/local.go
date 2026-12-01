@@ -1,12 +1,12 @@
 package main
 
-// Local mode: a board in .qt/ next to the repo, served by one `qt serve --db`
+// Local mode: a board in .cutie/ next to the repo, served by one `qt serve --db`
 // daemon per database on a Unix socket next to it. Every qt process and
 // every `qt mcp` session talks to that daemon, so the single-writer rule
 // holds across processes: the engine, the API and the watch hub are the
 // same as on a server.
 //
-// Files in .qt/: db (with db-wal and db-shm), db.sock (the socket, 0600),
+// Files in .cutie/: db (with db-wal and db-shm), db.sock (the socket, 0600),
 // db.lock (an flock elects the daemon; it also holds the daemon's pid and
 // version, for people), db.log (the daemon's log), blobs/ (attachment
 // bytes, see internal/blob).
@@ -46,15 +46,15 @@ const localWorkspace = "local"
 // boardDir is the directory that holds a local board's files, and dbName
 // the db's name in it.
 const (
-	boardDir = ".qt"
+	boardDir = ".cutie"
 	dbName   = "db"
 )
 
-// boardDB is the db of the board kept in dir: dir/.qt/db.
+// boardDB is the db of the board kept in dir: dir/.cutie/db.
 func boardDB(dir string) string { return filepath.Join(dir, boardDir, dbName) }
 
 // blobDir is where db's daemon keeps attachment bytes: blobs/ beside a
-// .qt/db, or <db>.blobs for a db with any other name (--db, CUTIE_DB), so two
+// .cutie/db, or <db>.blobs for a db with any other name (--db, CUTIE_DB), so two
 // boards in one directory never share a blob store.
 func blobDir(db string) string {
 	if filepath.Base(db) == dbName {
@@ -70,7 +70,7 @@ const defaultIdleExit = 15 * time.Minute
 // sockPath is the daemon's socket for db: next to it, or, when that path is
 // too long for a Unix socket (about 104 bytes), in a per-user runtime dir
 // under a name derived from db. Never the shared temp dir while the user
-// has a home: another user could create qt-<uid> there first and swap in
+// has a home: another user could create cutie-<uid> there first and swap in
 // their own socket.
 func sockPath(db string) string {
 	if p := db + ".sock"; len(p) < 100 {
@@ -83,14 +83,14 @@ func sockPath(db string) string {
 			base = os.TempDir()
 		}
 	}
-	dir := filepath.Join(base, fmt.Sprintf("qt-%d", os.Getuid()))
+	dir := filepath.Join(base, fmt.Sprintf("cutie-%d", os.Getuid()))
 	_ = os.MkdirAll(dir, 0o700)
 	h := sha256.Sum256([]byte(db))
 	return filepath.Join(dir, hex.EncodeToString(h[:8])+".sock")
 }
 
 // canonDB is db as an absolute path with symlinks resolved in its deepest
-// existing directory (qt init names a .qt/ that doesn't exist yet), so
+// existing directory (qt init names a .cutie/ that doesn't exist yet), so
 // every process names one board (and its socket) the same.
 func canonDB(db string) (string, error) {
 	abs, err := filepath.Abs(db)
@@ -338,7 +338,7 @@ func serveLocal(ctx context.Context, db string, create bool, idle time.Duration)
 	if _, err := reg.Get(ctx, localWorkspace); err != nil {
 		return err
 	}
-	// The file this daemon serves: when db is deleted (rm -rf .qt) or
+	// The file this daemon serves: when db is deleted (rm -rf .cutie) or
 	// replaced (a new qt init), the daemon exits, so the next client starts
 	// one for the board now at db.
 	served, err := os.Stat(db)

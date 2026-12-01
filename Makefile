@@ -51,7 +51,7 @@ docker:
 dev: build
 	scripts/dev.sh
 
-# run serves a throwaway workspace (.qt/run) and prints its URL and token
+# run serves a throwaway workspace (.cutie/run) and prints its URL and token
 # (see scripts/run.sh).
 run: build
 	scripts/run.sh

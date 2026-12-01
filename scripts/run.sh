@@ -2,16 +2,16 @@
 # make run: qt serve on a throwaway workspace, for trying the API, MCP and
 # (after make web) the UI by hand.
 #
-# The first run creates a "run" workspace under .qt/run (gitignored) and an
-# admin token; later runs reuse them. rm -rf .qt/run starts over. For a
+# The first run creates a "run" workspace under .cutie/run (gitignored) and an
+# admin token; later runs reuse them. rm -rf .cutie/run starts over. For a
 # board with no server at all, use qt init in a repo instead.
 #
-#   CUTIE_RUN_DATA   data directory   (default .qt/run)
+#   CUTIE_RUN_DATA   data directory   (default .cutie/run)
 #   CUTIE_RUN_PORT   listen port      (default 8080)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-DATA=${CUTIE_RUN_DATA:-$PWD/.qt/run}
+DATA=${CUTIE_RUN_DATA:-$PWD/.cutie/run}
 PORT=${CUTIE_RUN_PORT:-8080}
 URL="http://127.0.0.1:$PORT"
 

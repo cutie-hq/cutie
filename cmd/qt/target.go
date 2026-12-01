@@ -18,7 +18,7 @@ import (
 // target is the board a command talks to, resolved once per run.
 type target struct {
 	local      bool
-	db         string // local: the board's .qt/db
+	db         string // local: the board's .cutie/db
 	as         string // local: the actor (X-Cutie-As)
 	url, token string // hosted
 	via        string // how the board was found, for qt config show
@@ -49,7 +49,7 @@ var errNoBoard = errors.New("no quick-ticket board here: run qt init to create o
 //  1. --global: the global login (CUTIE_URL / CUTIE_TOKEN override its fields);
 //  2. CUTIE_URL / CUTIE_TOKEN (a server) or CUTIE_DB (a local board); in a CI job,
 //     CUTIE_URL with no CUTIE_TOKEN exchanges the job's OIDC token (ciIdentity);
-//  3. a .qt/db found from the working directory (findLocalDB): a local file
+//  3. a .cutie/db found from the working directory (findLocalDB): a local file
 //     wins over the login;
 //  4. the repo's project mapping plus the global login;
 //  5. the global login with its default project.
@@ -184,11 +184,11 @@ func (t *target) client() *client.Client {
 	return client.New(t.url, t.token)
 }
 
-// findLocalDB looks for a .qt/db from the working directory up. Inside a
+// findLocalDB looks for a .cutie/db from the working directory up. Inside a
 // git repo the walk stops at the work tree's top and then tries the main
 // checkout, so a linked worktree uses the main checkout's board and a
-// stray .qt/db above the repo never captures it. Outside git it walks to /.
-// db is "" when none is found. A .qt/ that holds board files but no db is
+// stray .cutie/db above the repo never captures it. Outside git it walks to /.
+// db is "" when none is found. A .cutie/ that holds board files but no db is
 // an error (halfBoard), not a reason to fall back to the login.
 func findLocalDB() (db, how string, err error) {
 	wd, err := os.Getwd()
@@ -223,9 +223,9 @@ func findLocalDB() (db, how string, err error) {
 	return "", "", nil
 }
 
-// halfBoard is an error when dir's .qt/ has no db but holds a board's
-// other files (a deleted or half-made board). A .qt/ that is empty or
-// holds only other things (make run's .qt/run) is not a board.
+// halfBoard is an error when dir's .cutie/ has no db but holds a board's
+// other files (a deleted or half-made board). A .cutie/ that is empty or
+// holds only other things (make run's .cutie/run) is not a board.
 func halfBoard(dir string) error {
 	qt := filepath.Join(dir, boardDir)
 	for _, f := range boardFiles[1:] {

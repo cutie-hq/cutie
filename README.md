@@ -17,7 +17,7 @@ make build     # bin/qt (CLI + server + admin), bin/qtload, bin/qtchaos, bin/qts
 make test      # go test -race ./...
 make test-web  # Playwright smoke suite for the web UI (web/e2e; needs Node 22, and once: cd web && npx playwright install chromium)
 make release   # make web + make build: a qt binary with the web UI inside (needs Node 22)
-make run       # build, then serve a throwaway workspace (.qt/run) and print its URL and an admin token
+make run       # build, then serve a throwaway workspace (.cutie/run) and print its URL and an admin token
 ```
 
 `make test` skips the S3 blob store suite unless `CUTIE_TEST_S3_ENDPOINT` names
@@ -33,26 +33,24 @@ make test   # CUTIE_TEST_S3_REQUIRE=1 makes an unreachable endpoint fail instead
 ## Local board (no server, no login)
 
 ```sh
-qt init                  # .qt/ next to the repo's .git (asks first; --yes, --path, --name, --prefix for scripts)
+qt init                  # .cutie/ next to the repo's .git (asks first; --yes, --path, --name, --prefix for scripts)
 qt new "Token store"     # T-1
 qt claim                 # leases the next ready ticket, as $USER (--as / CUTIE_AS for agents)
 qt mcp setup             # agents: registers `qt mcp` (MCP over stdio, same board) in Claude Code / OpenCode
 ```
 
-`qt init` creates `.qt/db` with the default statuses and one project (Main,
-prefix T), and adds `.qt/` to the `.gitignore` next to it unless git
+`qt init` creates `.cutie/db` with the default statuses and one project (Main,
+prefix T), and adds `.cutie/` to the `.gitignore` next to it unless git
 already ignores all of its files. Every
 `qt` command run anywhere in the repo, or in any of
-its linked worktrees, finds the main checkout's `.qt/db`. Every local file
-quick-ticket keeps lives in `.qt/`. A board from before `.qt/` is moved by
-hand: `mkdir .qt && mv qt.db .qt/db`, the same for `qt.db-wal` and
-`qt.db-shm` (`.qt/db-wal`, `.qt/db-shm`), with no daemon running.
+its linked worktrees, finds the main checkout's `.cutie/db`. Every local file
+quick-ticket keeps lives in `.cutie/`.
 
 The first command starts a small daemon (`qt serve --db`) that serves the
-board on a Unix socket next to it (`.qt/db.sock`, mode 0600; its lock is
-`.qt/db.lock`, its log `.qt/db.log`, and attachment bytes go in
-`.qt/blobs/`). When that socket path is too long for a Unix socket, the
-socket goes in `$XDG_RUNTIME_DIR/qt-<uid>/` (else the user cache dir) instead.
+board on a Unix socket next to it (`.cutie/db.sock`, mode 0600; its lock is
+`.cutie/db.lock`, its log `.cutie/db.log`, and attachment bytes go in
+`.cutie/blobs/`). When that socket path is too long for a Unix socket, the
+socket goes in `$XDG_RUNTIME_DIR/cutie-<uid>/` (else the user cache dir) instead.
 Every `qt` process and `qt mcp`
 session goes through it, so claims stay atomic across processes. It needs no
 token: the socket's file mode is the boundary, every caller is an admin, and
@@ -60,7 +58,7 @@ token: the socket's file mode is the boundary, every caller is an admin, and
 comment. It exits after 15 idle minutes (`CUTIE_DAEMON_IDLE`) and the next
 command starts it again; a `qt` of another version replaces it, so keep one
 `qt` on your PATH. It also exits within about 2 s when its board is deleted
-or replaced (`rm -rf .qt`, a new `qt init`), so it never serves a stale
+or replaced (`rm -rf .cutie`, a new `qt init`), so it never serves a stale
 board. A `qt init` that fails removes what it created, so it can be retried.
 `qt admin verify` (no workspace) checks the local board.
 
@@ -68,9 +66,9 @@ board. A `qt init` that fails removes what it created, so it can be retried.
 
 First match wins:
 
-1. `--global`: the server login (`qt auth login`), even inside a repo with a `.qt/db`;
+1. `--global`: the server login (`qt auth login`), even inside a repo with a `.cutie/db`;
 2. `CUTIE_URL`/`CUTIE_TOKEN` (a server) or `CUTIE_DB` (a local board);
-3. a `.qt/db` found from the working directory up to the repo's top, then in the main checkout (a `.qt/` that holds a board's other files, such as `db.lock` or `blobs/`, but no `db` is an error: run `qt init` or remove it);
+3. a `.cutie/db` found from the working directory up to the repo's top, then in the main checkout (a `.cutie/` that holds a board's other files, such as `db.lock` or `blobs/`, but no `db` is an error: run `qt init` or remove it);
 4. the login, with the repo's project (`qt config set project`) or the login's default project (a local board ignores both: they are for the login's server);
 5. nothing: in a terminal qt offers to create a local board; otherwise it says to run `qt init`.
 
@@ -92,7 +90,7 @@ bin/qt admin token add acme root --scope admin         # prints the token once
 bin/qt serve --addr :8080                               # metrics on 127.0.0.1:9090 (--pprof adds /debug/pprof)
 ```
 
-Log the CLI in once (`~/.config/qt/config.json`, mode 0600; `CUTIE_URL` and
+Log the CLI in once (`~/.config/cutie/config.json`, mode 0600; `CUTIE_URL` and
 `CUTIE_TOKEN` still override it), and map a repo to a project if you like. The
 mapping lives in your config, not the repo, and every clone and worktree of
 the repo (same origin) shares it:
@@ -601,7 +599,7 @@ Development, with hot reload against a real server:
 
 ```sh
 make dev          # qt serve + bin/qtsim (5,000 tickets on projects PLAT and OPS, six paced agents) + Vite on :5180
-                  # CUTIE_DEV_SPEED=5 speeds the agents up; data lives in .qt/dev
+                  # CUTIE_DEV_SPEED=5 speeds the agents up; data lives in .cutie/dev
 cd web && npm run dev:mock   # the UI alone, on an in-browser simulator (no server)
 cd web && npm run storybook  # Storybook on :6006: components and every auth-screen state, network mocked (msw); dev-only
 ```

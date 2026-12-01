@@ -378,7 +378,7 @@ func serveCmd(dataDir *string) *cobra.Command {
 	cmd.Flags().StringVar(&oidcName, "oidc-name", envOr("CUTIE_OIDC_NAME", ""), "the provider's name on the sign-in button, e.g. GitLab (env CUTIE_OIDC_NAME)")
 	cmd.Flags().StringVar(&syncMode, "sync", envOr("CUTIE_SYNC", "full"), "durability: full (fsync per commit; survives power loss) or normal (survives process crash only)")
 	// The local daemon: qt starts it itself (see local.go).
-	cmd.Flags().StringVar(&localDB, "db", "", "serve this local board (a .qt/db) on the Unix socket next to it")
+	cmd.Flags().StringVar(&localDB, "db", "", "serve this local board (a .cutie/db) on the Unix socket next to it")
 	cmd.Flags().BoolVar(&create, "create", false, "with --db: create the board (qt init)")
 	cmd.Flags().DurationVar(&idleExit, "idle-exit", envDuration("CUTIE_DAEMON_IDLE", defaultIdleExit), "with --db: exit after this long with no requests (env CUTIE_DAEMON_IDLE)")
 	for _, f := range []string{"db", "create", "idle-exit"} {
@@ -458,7 +458,7 @@ func adminCmd(dataDir *string) *cobra.Command {
 		Use:   "verify [workspace]",
 		Short: "Replay the event log and check it reproduces the stored projections",
 		Long: "Safe to run against a live server's data directory (read-only use of the tenant DB).\n" +
-			"With no workspace it verifies a local board: --db, CUTIE_DB, or the .qt/db found from here.",
+			"With no workspace it verifies a local board: --db, CUTIE_DB, or the .cutie/db found from here.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			if len(args) == 0 {
@@ -490,7 +490,7 @@ func adminCmd(dataDir *string) *cobra.Command {
 			return verify(filepath.Join(*dataDir, "tenants", w.ID+".db"))
 		},
 	}
-	verifyCmd.Flags().StringVar(&verifyDB, "db", "", "a local board's db (.qt/db)")
+	verifyCmd.Flags().StringVar(&verifyDB, "db", "", "a local board's db (.cutie/db)")
 	cmd.AddCommand(verifyCmd)
 
 	cmd.AddCommand(&cobra.Command{

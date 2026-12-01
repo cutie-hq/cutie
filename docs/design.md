@@ -758,17 +758,17 @@ draft above. Where they conflict, this section wins.
   with a date. A `qt claim <ids>` that can't lease them all leases none,
   prints why for each, and still exits 0, as before.
 - **A local board is the server behind a Unix socket** (T-69). `qt init`
-  puts a board in `.qt/` next to the main checkout's `.git` (gitignored with
-  one `.qt/` line), so a repo needs no server, login or token. Several
+  puts a board in `.cutie/` next to the main checkout's `.git` (gitignored with
+  one `.cutie/` line), so a repo needs no server, login or token. Several
   processes share it (concurrent `qt` calls, one `qt mcp` per agent
   session), and opening the engine in each would break the single writer:
   atomic `claim_next`, `seq` and `version` would collide. So the first `qt`
   call starts `qt serve --db`, which serves the unchanged `api.Service`,
-  `/v1`, `/mcp` and watch hub on `.qt/db.sock` (0600) and nothing on TCP;
+  `/v1`, `/mcp` and watch hub on `.cutie/db.sock` (0600) and nothing on TCP;
   every later call and `qt mcp` goes through it, and the engine has no local
   mode. The only server hooks are a registry path option (one id → one
   file; any other id is not_found) and `api.Server.LocalHandler`.
-  - *Election:* an flock on `.qt/db.lock`. A daemon that can't take it waits
+  - *Election:* an flock on `.cutie/db.lock`. A daemon that can't take it waits
     while the holder starts or stops, and exits 0 once the socket answers.
     The winner removes a stale socket and opens the db at once, so
     migrations run once per daemon start, under the lock. A db newer than
@@ -777,7 +777,7 @@ draft above. Where they conflict, this section wins.
     workspace instead of running on it.
   - *Lifecycle:* the CLI asks `GET /local/info` (one ~0.1 ms socket round
     trip); no daemon → start one detached (`Setsid`, logging to
-    `.qt/db.log`); another version → `POST /local/shutdown`, then start its
+    `.cutie/db.log`); another version → `POST /local/shutdown`, then start its
     own. The socket client re-runs this on a failed dial and redials once,
     so streams and later calls survive the idle exit (15 min with nothing in
     flight, `CUTIE_DAEMON_IDLE`). Only dials are retried: a request that
@@ -788,29 +788,28 @@ draft above. Where they conflict, this section wins.
   - *A daemon follows its file* (T-105): it records the db's device and
     inode when it opens it, and checks with one `stat` on each request and
     on its tick (at most every 2 s). When the file is missing or another one
-    (`rm -rf .qt`, a re-init), it answers `410 board_gone` and exits; the
+    (`rm -rf .cutie`, a re-init), it answers `410 board_gone` and exits; the
     CLI waits for it to leave the socket and starts a fresh daemon. Without
-    this, a long-path board's runtime-dir socket outlived `rm -rf .qt` and a
+    this, a long-path board's runtime-dir socket outlived `rm -rf .cutie` and a
     re-init reached the old daemon. The daemon removes its socket only if
     the path is still its own, so it never unlinks its successor's.
   - *A failed init leaves nothing* (T-105, T-98): if the daemon doesn't
     start or the project can't be created, `qt init` stops the daemon,
-    waits for its lock, and removes the board's files and the `.qt/` it
+    waits for its lock, and removes the board's files and the `.cutie/` it
     made, so a retry starts over instead of finding a half-made board.
-  - *Blobs:* the daemon opens `.qt/blobs/` (see "Blob store" below), which
-    the `.qt/` ignore line covers. A `--db`/`CUTIE_DB` file with another name
+  - *Blobs:* the daemon opens `.cutie/blobs/` (see "Blob store" below), which
+    the `.cutie/` ignore line covers. A `--db`/`CUTIE_DB` file with another name
     than `db` keeps `<db>.blobs/`, so two boards in one directory never
     share a blob store.
-  - *Files* (T-84): every local file lives in `.qt/` — `db`, `db-wal`,
+  - *Files* (T-84): every local file lives in `.cutie/` — `db`, `db-wal`,
     `db-shm`, `db.sock`, `db.lock`, `db.log`, `blobs/`, and `make run`'s
     and `make dev`'s workspaces (`run/`, `dev/`). The `qt.` prefix is gone
-    because the directory names the owner. When `.qt/db.sock` is too long
+    because the directory names the owner. When `.cutie/db.sock` is too long
     for a Unix socket (about 104 bytes), the socket goes in
-    `$XDG_RUNTIME_DIR/qt-<uid>/` (else the user cache dir) under a name
+    `$XDG_RUNTIME_DIR/cutie-<uid>/` (else the user cache dir) under a name
     hashed from the db path, and never the shared temp dir while the user
     has a home (world-writable, and a socket orphaned there isn't tied to
-    its board). There is no migration code: a pre-`.qt/`
-    `qt.db*` board is moved by hand and isn't detected.
+    its board).
   - *Identity:* no token; the socket's file mode is the boundary and every
     caller is an admin. The actor (lease holder, author, event actor) is
     `X-Cutie-As`, from `--as`, `CUTIE_AS` or `$USER`, so `qt mcp --as impl-7`
@@ -825,15 +824,15 @@ draft above. Where they conflict, this section wins.
     over a shared file would need cross-process cache invalidation, and a
     socket round trip is noise next to process start-up.
 - **One resolution chain for the CLI and `qt mcp`** (T-69). First match:
-  `--global` (the login), `CUTIE_URL`/`CUTIE_TOKEN` or `CUTIE_DB`, a `.qt/db` found
+  `--global` (the login), `CUTIE_URL`/`CUTIE_TOKEN` or `CUTIE_DB`, a `.cutie/db` found
   upward from the working directory (a local file wins over the login), the
   login with the repo's project, the login with its default project; nothing
   → offer `qt init` in a terminal, else say to run it (`qt mcp` never
-  creates a board). A `.qt/` with a board's other files but no `db` is an
-  error, not a fallback to the login (T-105); an empty `.qt/`, or one with
+  creates a board). A `.cutie/` with a board's other files but no `db` is an
+  error, not a fallback to the login (T-105); an empty `.cutie/`, or one with
   only `make run`'s or `make dev`'s workspaces, is no board. The walk stops at the work tree's top and then tries the
   main checkout (parent of `git rev-parse --git-common-dir`), so a linked
-  worktree uses the main checkout's board and a stray `~/.qt/db` can't
+  worktree uses the main checkout's board and a stray `~/.cutie/db` can't
   capture every repo. The login and repo mappings live in the user config
   (`logins` keyed by name with a default, `repos` keyed by identity; shaped
   for several logins, one used today), never in the repo. A repo's identity
@@ -1263,7 +1262,7 @@ draft above. Where they conflict, this section wins.
   `<data>/blobs/<ws>/<object[:2]>/<object[2:]>` (the fan-out keeps
   directories small), opened by `qt serve` at startup (nothing to
   configure, no extra process or port). For a local board it is
-  `.qt/blobs/`, which the `.qt/` ignore line already covers. A Put streams into `<ws>/.tmp-*`, fsyncs it, renames it
+  `.cutie/blobs/`, which the `.cutie/` ignore line already covers. A Put streams into `<ws>/.tmp-*`, fsyncs it, renames it
   to its object path and fsyncs the directory (always, whatever `--sync`
   says, because the referencing event commits after it), so an object path
   only ever holds complete bytes; a crash leaves only a `.tmp-*` file.
@@ -1989,7 +1988,7 @@ here, and signs in first only when that is the login.
 
 - **A local board gets the repo's entry; anything else gets the user
   entry.** The board is found the way `qt mcp` finds it (`CUTIE_DB`, then
-  `CUTIE_URL`+`CUTIE_TOKEN`, then a `.qt/db` here or in the main checkout),
+  `CUTIE_URL`+`CUTIE_TOKEN`, then a `.cutie/db` here or in the main checkout),
   with `-e` values over the environment.
   - *Local board:* no sign-in, and Claude Code's `local` scope. A user
     entry would start in every session on the machine and fail, with no
@@ -2597,7 +2596,7 @@ watch-style check (`since_ts` against the log) passes, even though the
 receiver has already seen the seqs the restored log will reuse. A receiver
 deduping on seq would drop the new events silently.
 - So each workspace with hooks has a sidecar file, `<db>.hooks`
-  (`tenants/<id>.db.hooks`, `.qt/db.hooks`). It records each hook's
+  (`tenants/<id>.db.hooks`, `.cutie/db.hooks`). It records each hook's
   high-water mark, `{seq, ts}` of the last persisted cursor, and is written
   atomically after every cursor flush.
 - On every hub open, the deliverer runs `watch.CheckCursor` (the check watch
@@ -2821,7 +2820,7 @@ new one without dropping requests.
   holder writes `pid N host H` into the file, and a waiting server logs it.
   Two servers on one data directory therefore never write at the same time,
   whatever the orchestrator does. This is the same election local boards
-  use (`.qt/db.lock`).
+  use (`.cutie/db.lock`).
 - **Listen first, hold requests.** The newcomer binds its listeners at once
   and waits for the lock; a gate (`cmd/qt/handoff.go`) holds each request
   until the server has opened the data, then serves it. A request still held

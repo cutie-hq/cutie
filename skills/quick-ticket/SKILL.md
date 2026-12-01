@@ -9,7 +9,7 @@ quick-ticket (`qt`) is the team's ticket board, built for agents. Talk to it
 through the `quick-ticket` MCP tools. With no MCP server configured, the `qt` CLI
 does the same (`qt --help`; `qt claim`, `qt get`, `qt advance --to`, `qt done`,
 `qt comment`, `qt batch -f`). It prints terse text; add `--json` for the
-server's JSON. It finds the board itself: a local `.qt/db` in the
+server's JSON. It finds the board itself: a local `.cutie/db` in the
 repo, else the user's login (`qt config show` says which). On a branch named
 after a ticket (`t-12-...`), `qt get`, `qt claim`, `qt done` and `qt comment`
 default to that ticket; `qt claim --next` takes the next one. On a local board,

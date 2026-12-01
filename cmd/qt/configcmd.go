@@ -16,7 +16,7 @@ func configCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "config",
 		Short: "Map this repo to a project, or show which board and project qt uses here",
-		Long: `Repo settings live in the user's qt config, never in the repo. A repo is
+		Long: `Repo settings live in the user's cutie config, never in the repo. A repo is
 identified by its origin (or only) remote, so every clone and worktree shares
 them; a repo with no remote is identified by its git directory.`,
 		PersistentPreRunE: func(*cobra.Command, []string) error { return nil },

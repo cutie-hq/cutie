@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 )
 
-// globalConfig is the user's qt config (os.UserConfigDir()/qt/config.json,
+// globalConfig is the user's cutie config (os.UserConfigDir()/cutie/config.json,
 // ~/.config/cutie on Linux): server logins and repo → project mappings. It is
 // shaped for several logins (keyed by name, one default) and for repo
 // entries that name a login, but qt uses one login today.

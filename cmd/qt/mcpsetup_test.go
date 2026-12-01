@@ -433,7 +433,7 @@ func TestMCPSetupMatrix(t *testing.T) {
 			{scope: "user", dir: elsewhere, board: "server", project: "T", send: "T"},
 		},
 	}, {
-		// A repo mapped to a project sends it (X-QT-Project), and creates
+		// A repo mapped to a project sends it (X-Cutie-Project), and creates
 		// default to it.
 		name: "repo mapped to a project",
 		prep: func(e *matrixEnv) {

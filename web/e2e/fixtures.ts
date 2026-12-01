@@ -64,7 +64,7 @@ export const test = base.extend<{ api: APIRequestContext; signIn: (token: string
 		await api.dispose();
 	},
 
-	/** Start a browser session (the qt_session cookie) without the form. */
+	/** Start a browser session (the cutie_session cookie) without the form. */
 	signIn: async ({ page, baseURL }, use) => {
 		await use(async (token) => {
 			// The browser's Origin: qt serve refuses cross-site session requests.

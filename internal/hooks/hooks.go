@@ -36,9 +36,9 @@ import (
 
 // Headers on every delivery.
 const (
-	HeaderSignature = "X-QT-Signature"
-	HeaderTimestamp = "X-QT-Timestamp"
-	HeaderHook      = "X-QT-Hook"
+	HeaderSignature = "X-Cutie-Signature"
+	HeaderTimestamp = "X-Cutie-Timestamp"
+	HeaderHook      = "X-Cutie-Hook"
 )
 
 // Delivery is the body of one POST: the matching events, in order, and
@@ -48,7 +48,7 @@ type Delivery struct {
 	Cursor uint64        `json:"cursor"`
 }
 
-// Sign is the X-QT-Signature value for a delivery: HMAC-SHA256 over the
+// Sign is the X-Cutie-Signature value for a delivery: HMAC-SHA256 over the
 // timestamp header, a dot, and the body, so a receiver can trust the
 // timestamp it uses to reject replays.
 func Sign(secret, ts string, body []byte) string {

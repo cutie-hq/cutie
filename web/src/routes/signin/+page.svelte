@@ -52,9 +52,9 @@
 	 */
 	function cookiesBlocked(): boolean {
 		if (!navigator.cookieEnabled) return true;
-		document.cookie = 'qt_cookie_probe=1; path=/; SameSite=Strict';
-		const kept = document.cookie.includes('qt_cookie_probe=1');
-		document.cookie = 'qt_cookie_probe=; path=/; max-age=0; SameSite=Strict';
+		document.cookie = 'cutie_cookie_probe=1; path=/; SameSite=Strict';
+		const kept = document.cookie.includes('cutie_cookie_probe=1');
+		document.cookie = 'cutie_cookie_probe=; path=/; max-age=0; SameSite=Strict';
 		return !kept;
 	}
 

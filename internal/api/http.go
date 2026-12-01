@@ -54,7 +54,7 @@ type Server struct {
 	// UI, when set, serves the web admin for every non-API GET.
 	UI http.Handler
 	// Version is the build (short git commit, or "dev"), reported by
-	// /v1/snapshot and as X-QT-Version.
+	// /v1/snapshot and as X-Cutie-Version.
 	Version string
 	// OIDC, when set, turns on sign-in through an OpenID Connect provider.
 	OIDC *OIDCConfig
@@ -170,7 +170,7 @@ func (s *Server) instrument(route string, next http.Handler) http.Handler {
 
 // SessionCookie carries a browser's session id (control.SessionPrefix),
 // never a token. It is HttpOnly so scripts never see it, and SameSite=Strict.
-const SessionCookie = "qt_session"
+const SessionCookie = "cutie_session"
 
 // setSessionCookie signs the browser in with a session id.
 func setSessionCookie(w http.ResponseWriter, r *http.Request, raw string) {

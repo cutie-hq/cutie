@@ -136,7 +136,7 @@ func (h headers) RoundTrip(r *http.Request) (*http.Response, error) {
 	return h.next.RoundTrip(r)
 }
 
-// X-QT-Project gives a session a default project: creates (one or in a
+// X-Cutie-Project gives a session a default project: creates (one or in a
 // batch), claim_next and query_tickets use it when project is left out, and
 // "*" widens to every project. An unknown prefix leaves no default.
 func TestMCPDefaultProject(t *testing.T) {
@@ -216,7 +216,7 @@ func TestMCPDefaultProject(t *testing.T) {
 }
 
 // On a local daemon's socket handler an MCP session needs no token: its
-// actor is X-QT-As, and the session stays bound to that name.
+// actor is X-Cutie-As, and the session stays bound to that name.
 func TestMCPLocalSocket(t *testing.T) {
 	dir := t.TempDir()
 	db := filepath.Join(dir, "qt.db")

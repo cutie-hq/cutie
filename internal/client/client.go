@@ -25,7 +25,7 @@ type Client struct {
 	Token   string
 	HTTP    *http.Client
 	// Header is sent with every request, the watch stream included (a
-	// local board's X-QT-As, for one).
+	// local board's X-Cutie-As, for one).
 	Header http.Header
 }
 

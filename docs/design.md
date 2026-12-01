@@ -545,11 +545,11 @@ hot-path regressions in "Benchmarks".
 - Principals are humans and agents; both can be assignees and lease holders.
 - Token format, identity provider, and agent-identity model: TBD (§11).
 - **Local boards** (`qt init`) take no token: the daemon's Unix socket
-  (0600) is the boundary, every caller is an admin, and the `X-QT-As`
+  (0600) is the boundary, every caller is an admin, and the `X-Cutie-As`
   header names the actor. Only the socket's handler reads it (§12).
 - **Browser sessions.** A browser signs in through an OIDC provider or
   with a token (`POST /v1/session {token}`); either way the server creates
-  a session in the control DB and the `qt_session` cookie (HttpOnly,
+  a session in the control DB and the `cutie_session` cookie (HttpOnly,
   SameSite=Strict, Secure over TLS) holds its id, never a token (§12, "Web
   sign-in"). Revoking the session, the token it came from, or the person
   ends it. The cookie is accepted on `/v1` routes and `/v1/ws`, never on
@@ -813,11 +813,11 @@ draft above. Where they conflict, this section wins.
     `qt.db*` board is moved by hand and isn't detected.
   - *Identity:* no token; the socket's file mode is the boundary and every
     caller is an admin. The actor (lease holder, author, event actor) is
-    `X-QT-As`, from `--as`, `CUTIE_AS` or `$USER`, so `qt mcp --as impl-7`
+    `X-Cutie-As`, from `--as`, `CUTIE_AS` or `$USER`, so `qt mcp --as impl-7`
     gives an agent session its own leases. `LocalHandler` reads the header
     and puts the actor in a context value that `authenticate` checks first;
     `Handler()`, which `qt serve` gives its TCP listener, never reads
-    `X-QT-As`, and no request can set a context value, so the header can't
+    `X-Cutie-As`, and no request can set a context value, so the header can't
     be spoofed over TCP. A local board has no tokens, sessions or web UI
     (those routes answer `invalid`); the UI is a follow-up.
   - *Why a daemon, not SQLite locking:* the engine's speed and semantics
@@ -856,7 +856,7 @@ draft above. Where they conflict, this section wins.
   server has forgotten the session (daemon idle exit or replacement, server
   restart, the SDK's 30-minute timeout) it opens a new one and retries the
   call once, invisibly to the agent. The repo's project travels as
-  `X-QT-Project` on the initialize request: the MCP layer resolves it once
+  `X-Cutie-Project` on the initialize request: the MCP layer resolves it once
   per session and fills it into `create_ticket`, `batch` creates,
   `claim_next` and `query_tickets` when they leave `project` out (`"*"`
   means every project), and says so in the instructions. Rewriting tool
@@ -1622,7 +1622,7 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
   URI is what pins it.
 - **Flow.** `GET /v1/auth/oidc/login?next=` → provider →
   `GET /v1/auth/oidc/callback`, with state, nonce and PKCE (S256). The three
-  values and `next` sit in a `qt_oidc` cookie: HttpOnly, `Path=/v1/auth/oidc/`,
+  values and `next` sit in a `cutie_oidc` cookie: HttpOnly, `Path=/v1/auth/oidc/`,
   10 minutes, single use, and **SameSite=Lax** because the return from the
   provider is a cross-site navigation. The callback checks state (constant
   time), exchanges the code with the verifier, verifies the ID token
@@ -1828,7 +1828,7 @@ control DB, so for them the log is the only place membership can live.
 Reporter, assignee and `me` all key off the **principal**
 (`model.Actor.Name`) in every auth mode: an admin or service token's
 principal (`root`, `ci-bot`), a person's own principal for the tokens they
-mint and their browser session, and `X-QT-As` / `--as` on a local board.
+mint and their browser session, and `X-Cutie-As` / `--as` on a local board.
 Token-only servers need no OIDC: `root` reports what it creates, is a
 member (it has a token), and is assignable.
 
@@ -2639,10 +2639,10 @@ of each open workspace, started from the registry's `OnLoad`.
 **Wire:**
 - Body `{"events":[…],"cursor":N}`, with events serialised as watch
   serialises them. Up to 100 events per request.
-- `X-QT-Timestamp` (unix seconds) and
-  `X-QT-Signature: sha256=hex(HMAC-SHA256(secret, ts + "." + body))`. The
+- `X-Cutie-Timestamp` (unix seconds) and
+  `X-Cutie-Signature: sha256=hex(HMAC-SHA256(secret, ts + "." + body))`. The
   timestamp is inside the MAC so receivers can trust it to reject replays.
-  `X-QT-Hook` names the hook.
+  `X-Cutie-Hook` names the hook.
 - Any 2xx is success. Redirects are not followed, the timeout is 10 s, and
   at most 64 KiB of a response is read.
 - Failures retry with jittered exponential backoff from 1 s to 2 min, from
@@ -2694,7 +2694,7 @@ skill`, `GET /v1/skills`, the `qt_skill_*` stamps, the upgrade and merge flow
   only from servers on 2026-07-28 or later, and go-sdk serves that revision
   over streamable HTTP only with `Stateless: true`. Every request is
   authenticated on its own, so the session-to-token binding is gone: a client
-  that switches tokens acts as the new one. `X-QT-Project` is read on every
+  that switches tokens acts as the new one. `X-Cutie-Project` is read on every
   request, which clients already send. Older clients still negotiate
   ≤2025-11-25 through `initialize`, served per request.
 - **Built servers are cached.** A stateless handler builds a server per

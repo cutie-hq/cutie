@@ -38,7 +38,7 @@ const (
 	// oidcCookie holds one sign-in's state, nonce, PKCE verifier and
 	// return path between login and callback. SameSite=Lax: the return
 	// from the provider is a cross-site navigation.
-	oidcCookie    = "qt_oidc"
+	oidcCookie    = "cutie_oidc"
 	oidcCookieTTL = 10 * time.Minute
 )
 
@@ -79,7 +79,7 @@ func (o *oidcAuth) oauth(p *oidc.Provider, r *http.Request) *oauth2.Config {
 	}
 }
 
-// oidcState is the qt_oidc cookie's content.
+// oidcState is the cutie_oidc cookie's content.
 type oidcState struct {
 	State    string `json:"s"`
 	Nonce    string `json:"n"`

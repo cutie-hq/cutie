@@ -30,17 +30,17 @@ func newLocalEnv(t *testing.T) *env {
 	return e
 }
 
-// On the socket the actor is X-QT-As (else the daemon's fallback), with
+// On the socket the actor is X-Cutie-As (else the daemon's fallback), with
 // admin scope; it holds leases and writes events under that name.
 func TestLocalActor(t *testing.T) {
 	e := newLocalEnv(t)
-	if r := e.do("", "POST", "/v1/projects", map[string]string{"prefix": "T", "name": "Main"}, "X-QT-As", "brendan"); r.code != 201 {
+	if r := e.do("", "POST", "/v1/projects", map[string]string{"prefix": "T", "name": "Main"}, "X-Cutie-As", "brendan"); r.code != 201 {
 		t.Fatalf("create project: %d %s", r.code, r.raw)
 	}
 	if r := e.do("", "POST", "/v1/tickets", map[string]string{"title": "a"}); r.code != 201 {
 		t.Fatalf("create: %d %s", r.code, r.raw)
 	}
-	r := e.do("", "POST", "/v1/claim", map[string]string{}, "X-QT-As", "impl-7")
+	r := e.do("", "POST", "/v1/claim", map[string]string{}, "X-Cutie-As", "impl-7")
 	lease, _ := r.body["ticket"].(map[string]any)["lease"].(map[string]any)
 	if r.code != 200 || lease["holder"] != "impl-7" {
 		t.Fatalf("claim: %d %s", r.code, r.raw)
@@ -48,7 +48,7 @@ func TestLocalActor(t *testing.T) {
 	if r := e.do("", "GET", "/v1/me", nil); r.code != 200 || r.body["principal"] != "owner" || r.body["workspace"] != "local" || r.body["scope"] != "admin" {
 		t.Fatalf("me (fallback): %d %s", r.code, r.raw)
 	}
-	if r := e.do("", "GET", "/v1/me", nil, "X-QT-As", "Not Valid"); r.code != 400 || r.errCode() != "invalid" {
+	if r := e.do("", "GET", "/v1/me", nil, "X-Cutie-As", "Not Valid"); r.code != 400 || r.errCode() != "invalid" {
 		t.Fatalf("bad name: %d %s", r.code, r.raw)
 	}
 	// The board view works without a control database.
@@ -64,14 +64,14 @@ func TestLocalActor(t *testing.T) {
 	}
 }
 
-// X-QT-As means nothing to the TCP server's Handler(): without a token the
+// X-Cutie-As means nothing to the TCP server's Handler(): without a token the
 // request is unauthorized, whatever name it claims.
 func TestAsHeaderIgnoredOverTCP(t *testing.T) {
 	e := newEnv(t)
-	if r := e.do("", "GET", "/v1/me", nil, "X-QT-As", "root"); r.code != 401 || r.errCode() != "unauthorized" {
+	if r := e.do("", "GET", "/v1/me", nil, "X-Cutie-As", "root"); r.code != 401 || r.errCode() != "unauthorized" {
 		t.Fatalf("want 401, got %d %s", r.code, r.raw)
 	}
-	if r := e.do(e.agent, "GET", "/v1/me", nil, "X-QT-As", "root"); r.code != 200 || r.body["principal"] != "agent-1" {
+	if r := e.do(e.agent, "GET", "/v1/me", nil, "X-Cutie-As", "root"); r.code != 200 || r.body["principal"] != "agent-1" {
 		t.Fatalf("token wins: %d %s", r.code, r.raw)
 	}
 }

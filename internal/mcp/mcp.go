@@ -31,7 +31,7 @@ var Version = "dev"
 // stateless, so a client sends it on every request, e.g. `qt mcp` from the
 // repo's mapped project; tools that take a project use it when the call
 // leaves project out. It only fills in an argument the caller could pass itself.
-const ProjectHeader = "X-QT-Project"
+const ProjectHeader = "X-Cutie-Project"
 
 // Handler returns the streamable-HTTP MCP handler. It must be mounted
 // behind api.Server's auth (which puts the actor in the request context).

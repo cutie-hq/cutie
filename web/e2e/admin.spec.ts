@@ -100,7 +100,7 @@ test('mint a token and revoke it; invite a person; remove a member; end another 
 	const other = await playwright.request.newContext({ baseURL });
 	const res = await other.post('/v1/session', { data: { token: tokens.read }, headers: { Origin: baseURL! } });
 	expect(res.ok()).toBe(true);
-	const sess = (await other.storageState()).cookies.find((c) => c.name === 'qt_session')!.value;
+	const sess = (await other.storageState()).cookies.find((c) => c.name === 'cutie_session')!.value;
 	const id = createHash('sha256').update(sess).digest('hex').slice(0, 12);
 	await page.reload();
 	await page.getByRole('button', { name: `End session of e2e-reader (${id})` }).click();

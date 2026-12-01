@@ -301,7 +301,7 @@ export interface paths {
         put?: never;
         /**
          * Register an outbound webhook
-         * @description The URL receives the board's events as they commit: POSTs of `{events, cursor}` (events as `/v1/changes` returns them), in order, one request in flight, matching events only. Delivery is at least once: dedupe on `seq`. Each request is signed: `X-QT-Signature: sha256=<hex HMAC-SHA256(secret, X-QT-Timestamp + "." + body)>`; reject stale timestamps. Starts at the log head unless `since` is given. Loopback, private and link-local addresses are refused unless the server allows them. The secret is returned here and on rotation only.
+         * @description The URL receives the board's events as they commit: POSTs of `{events, cursor}` (events as `/v1/changes` returns them), in order, one request in flight, matching events only. Delivery is at least once: dedupe on `seq`. Each request is signed: `X-Cutie-Signature: sha256=<hex HMAC-SHA256(secret, X-Cutie-Timestamp + "." + body)>`; reject stale timestamps. Starts at the log head unless `since` is given. Loopback, private and link-local addresses are refused unless the server allows them. The secret is returned here and on rotation only.
          *
          *     Requires `admin` scope.
          */
@@ -661,7 +661,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in with a token
-         * @description Creates a server-side session and sets its id (never the token) as the HttpOnly `qt_session` cookie the web UI uses. Revoking the token ends the session. Same-origin requests only.
+         * @description Creates a server-side session and sets its id (never the token) as the HttpOnly `cutie_session` cookie the web UI uses. Revoking the token ends the session. Same-origin requests only.
          */
         post: operations["createSession"];
         /** Sign out: end the session and clear its cookie */

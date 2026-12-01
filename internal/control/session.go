@@ -9,7 +9,7 @@ import (
 	"github.com/cutie-hq/cutie/internal/model"
 )
 
-// SessionPrefix marks a browser session id, the value of the qt_session
+// SessionPrefix marks a browser session id, the value of the cutie_session
 // cookie. It is never a token: a token sign-in gets a session too.
 const SessionPrefix = "qs_"
 

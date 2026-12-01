@@ -493,7 +493,7 @@ func lockFree(db string) bool {
 	return true
 }
 
-// fallbackActor names requests that carry no X-QT-As: the daemon's user.
+// fallbackActor names requests that carry no X-Cutie-As: the daemon's user.
 func fallbackActor() string {
 	if u := strings.ToLower(os.Getenv("USER")); u != "" {
 		return u

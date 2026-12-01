@@ -11,7 +11,7 @@ import (
 
 // AsHeader names the actor of a request on a local daemon's socket (the
 // lease holder, comment author and event actor). Only LocalHandler reads it.
-const AsHeader = "X-QT-As"
+const AsHeader = "X-Cutie-As"
 
 type localKeyT struct{}
 
@@ -19,10 +19,10 @@ var localKey localKeyT
 
 // LocalHandler serves the API on a local daemon's Unix socket (`qt init`
 // boards): no token, and every request acts with admin scope in workspace
-// ws, named by its X-QT-As header (fallback when it is absent).
+// ws, named by its X-Cutie-As header (fallback when it is absent).
 //
 // The socket's file mode is the only boundary, so this handler must never
-// be given to a TCP listener. Handler() never reads X-QT-As: the actor
+// be given to a TCP listener. Handler() never reads X-Cutie-As: the actor
 // comes from a context value only this wrapper sets, which no request can
 // forge.
 func (s *Server) LocalHandler(ws, fallback string) http.Handler {

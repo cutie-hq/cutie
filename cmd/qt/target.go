@@ -19,7 +19,7 @@ import (
 type target struct {
 	local      bool
 	db         string // local: the board's .qt/db
-	as         string // local: the actor (X-QT-As)
+	as         string // local: the actor (X-Cutie-As)
 	url, token string // hosted
 	via        string // how the board was found, for qt config show
 

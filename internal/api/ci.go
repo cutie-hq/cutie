@@ -383,7 +383,7 @@ func (s *Server) cliBinary(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", `attachment; filename="qt"`)
 	if s.Version != "" {
-		w.Header().Set("X-QT-Version", s.Version)
+		w.Header().Set("X-Cutie-Version", s.Version)
 	}
 	http.ServeContent(w, r, "qt", st.ModTime(), f)
 	return nil

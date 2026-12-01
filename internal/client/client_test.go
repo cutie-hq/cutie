@@ -149,12 +149,12 @@ func TestNewUnixRedials(t *testing.T) {
 		go srv.Serve(ln)
 		return nil
 	})
-	c.Header = http.Header{"X-Qt-As": {"impl-1"}}
+	c.Header = http.Header{"X-Cutie-As": {"impl-1"}}
 	var out struct{ Principal string }
 	if err := c.Do(context.Background(), "GET", "/v1/me", nil, &out); err != nil || out.Principal != "x" {
 		t.Fatalf("%v %+v", err, out)
 	}
-	if redials != 1 || got.Get("X-QT-As") != "impl-1" || got.Get("Authorization") != "" {
+	if redials != 1 || got.Get("X-Cutie-As") != "impl-1" || got.Get("Authorization") != "" {
 		t.Fatalf("redials %d, headers %v", redials, got)
 	}
 }

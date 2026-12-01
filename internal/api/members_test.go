@@ -387,7 +387,7 @@ func newLocalEnvAt(t *testing.T, db string) *env {
 // work without credentials; a removed actor is refused until re-added.
 func TestMembersLocalBoard(t *testing.T) {
 	e := newLocalEnvAt(t, filepath.Join(t.TempDir(), "qt.db"))
-	as := func(name string) []string { return []string{"X-QT-As", name} }
+	as := func(name string) []string { return []string{"X-Cutie-As", name} }
 	if r := e.do("", "POST", "/v1/projects", map[string]string{"prefix": "T", "name": "Main"}, as("brendan")...); r.code != 201 {
 		t.Fatalf("project: %d %s", r.code, r.raw)
 	}

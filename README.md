@@ -245,7 +245,7 @@ claude mcp add --transport http quick-ticket http://localhost:8080/mcp \
   --header "Authorization: Bearer $CUTIE_TOKEN"
 ```
 
-An `X-QT-Project: <prefix>` header on every MCP request (`/mcp` is stateless)
+An `X-Cutie-Project: <prefix>` header on every MCP request (`/mcp` is stateless)
 makes that project the default for `create_ticket`, `batch` creates, `claim_next`
 and `query_tickets` (`project: "*"` means every project); `qt mcp` sends the
 repo's project.
@@ -377,13 +377,13 @@ curl -s -X POST "$CUTIE_URL/v1/hooks" -H "Authorization: Bearer $CUTIE_TOKEN" \
 - **Delivery is at least once.** The cursor advances after a 2xx and is
   saved about once a second, so a crash re-sends at most the last second of
   batches. Dedupe on `seq`.
-- **Signature:** `X-QT-Signature: sha256=<hex HMAC-SHA256(secret,
-  X-QT-Timestamp + "." + body)>`. `X-QT-Timestamp` is unix seconds; reject
-  old ones to stop replays. `X-QT-Hook` names the hook.
+- **Signature:** `X-Cutie-Signature: sha256=<hex HMAC-SHA256(secret,
+  X-Cutie-Timestamp + "." + body)>`. `X-Cutie-Timestamp` is unix seconds; reject
+  old ones to stop replays. `X-Cutie-Hook` names the hook.
 
   ```python
   expected = "sha256=" + hmac.new(secret, ts.encode() + b"." + body, hashlib.sha256).hexdigest()
-  ok = hmac.compare_digest(expected, request.headers["X-QT-Signature"])
+  ok = hmac.compare_digest(expected, request.headers["X-Cutie-Signature"])
   ```
 - **Failures** (non-2xx, timeout after 10 s, a redirect) retry with backoff
   from the same cursor. After 15 minutes of failure the hook goes `failing`

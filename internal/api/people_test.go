@@ -51,11 +51,11 @@ func TestPeopleTokenOnly(t *testing.T) {
 	}
 }
 
-// On a local board me is the X-QT-As actor, and the refusal's hint names
+// On a local board me is the X-Cutie-As actor, and the refusal's hint names
 // `qt member add`.
 func TestPeopleLocalBoard(t *testing.T) {
 	e := newLocalEnvAt(t, filepath.Join(t.TempDir(), "qt.db"))
-	as := func(name string) []string { return []string{"X-QT-As", name} }
+	as := func(name string) []string { return []string{"X-Cutie-As", name} }
 	if r := e.do("", "POST", "/v1/projects", map[string]string{"prefix": "T", "name": "Main"}, as("brendan")...); r.code != 201 {
 		t.Fatalf("project: %d %s", r.code, r.raw)
 	}

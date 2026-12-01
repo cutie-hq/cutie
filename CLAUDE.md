@@ -158,7 +158,7 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   revoking a token clears the cache.
 - **Browser sessions:** OIDC sign-in (`/v1/auth/oidc/login`, when `qt serve`
   has `--oidc-*`) or `POST /v1/session {token}` creates a server-side session;
-  cookie `qt_session` holds its id, **never a token** (HttpOnly,
+  cookie `cutie_session` holds its id, **never a token** (HttpOnly,
   SameSite=Strict, Secure behind TLS). Sessions resolve through the same
   auth cache as tokens and end with their token or person. The cookie is
   accepted on `/v1/*` and `/v1/ws` only; **`/mcp` is bearer-only**.
@@ -179,10 +179,10 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 - `/v1/ws` re-authenticates before each batch/ping; revocation closes with 4401.
 - **Local boards** (`qt init`, a `.qt/db` next to the repo) are served by a
   `qt serve --db` daemon on a Unix socket only: no token, admin scope, actor
-  from `X-QT-As`. Only `api.Server.LocalHandler` reads that header; never
+  from `X-Cutie-As`. Only `api.Server.LocalHandler` reads that header; never
   give that handler to a TCP listener. One daemon per db (flock on
   `.qt/db.lock`) keeps the single writer across processes.
-- MCP's `X-QT-Project` header (on every request) sets the client's default
+- MCP's `X-Cutie-Project` header (on every request) sets the client's default
   project; it grants nothing.
 
 ## Web UI (`web/`)

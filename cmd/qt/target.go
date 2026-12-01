@@ -43,7 +43,7 @@ var (
 )
 
 // errNoBoard is a run with nothing resolved.
-var errNoBoard = errors.New("no quick-ticket board here: run qt init to create one next to the repo, or qt auth login to use a server")
+var errNoBoard = errors.New("no cutie board here: run qt init to create one next to the repo, or qt auth login to use a server")
 
 // resolveTarget finds the board, first match wins:
 //  1. --global: the global login (CUTIE_URL / CUTIE_TOKEN override its fields);

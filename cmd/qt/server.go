@@ -144,7 +144,7 @@ func openControl(dataDir string) (*control.Control, error) {
 	path := filepath.Join(dataDir, "system.db")
 	if _, err := os.Stat(path); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("no quick-ticket data directory at %s (no system.db): run admin commands on the server host, with --data or CUTIE_DATA pointing at its data directory", dataDir)
+			return nil, fmt.Errorf("no cutie data directory at %s (no system.db): run admin commands on the server host, with --data or CUTIE_DATA pointing at its data directory", dataDir)
 		}
 		return nil, err
 	}

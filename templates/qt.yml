@@ -1,5 +1,5 @@
 # GitLab CI/CD component (T-133): a job that installs qt from your
-# quick-ticket server and runs a qt command with the job's OIDC identity,
+# cutie server and runs a qt command with the job's OIDC identity,
 # no stored token. By default it completes every ticket a push to the
 # default branch brings in: each merge's branch and the ids in its commits'
 # subjects (qt done --merged=<before>..<sha>). It runs as soon as the
@@ -22,7 +22,7 @@
 spec:
   inputs:
     url:
-      description: The quick-ticket server URL, no trailing slash. It is also the audience of the job's ID token, so the policy's --audience must equal it.
+      description: The cutie server URL, no trailing slash. It is also the audience of the job's ID token, so the policy's --audience must equal it.
     command:
       description: The qt command to run.
       default: qt done --merged="$CI_COMMIT_BEFORE_SHA..$CI_COMMIT_SHA"

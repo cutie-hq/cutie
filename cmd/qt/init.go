@@ -46,7 +46,7 @@ daemon next to it that every qt process and qt mcp session shares.`,
 				if !isTTY(cmd.InOrStdin()) {
 					return fmt.Errorf("pass --yes to create %s without a terminal to confirm on", db)
 				}
-				if !newPrompter(cmd).yes("Create a quick-ticket board at " + db + "?") {
+				if !newPrompter(cmd).yes("Create a cutie board at " + db + "?") {
 					return errors.New("not created")
 				}
 			}
@@ -72,7 +72,7 @@ func offerInit(cmd *cobra.Command) (*target, error) {
 	if err != nil {
 		return nil, err
 	}
-	fmt.Fprintln(cmd.ErrOrStderr(), "No quick-ticket board here (qt auth login uses a server instead).")
+	fmt.Fprintln(cmd.ErrOrStderr(), "No cutie board here (qt auth login uses a server instead).")
 	if !newPrompter(cmd).yes("Create a local board at " + db + "?") {
 		return nil, errNoBoard
 	}

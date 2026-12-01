@@ -232,7 +232,7 @@ func buildDocument(routes []route) *document {
 	g := newGen()
 	doc := &document{
 		OpenAPI: "3.1.0",
-		Info:    info{Title: "quick-ticket", Version: "1", Description: specDescription},
+		Info:    info{Title: "cutie", Version: "1", Description: specDescription},
 		Servers: []server{{URL: "/"}},
 		Tags: []tag{
 			{"session", "Identity and browser sessions"},

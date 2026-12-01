@@ -243,7 +243,7 @@ func safeMethod(m string) bool {
 	return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
 }
 
-var errCrossSite = model.Forbidden("cross-site request refused").WithHint("cookie-authenticated writes must come from the quick-ticket web UI")
+var errCrossSite = model.Forbidden("cross-site request refused").WithHint("cookie-authenticated writes must come from the cutie web UI")
 
 // auth authenticates the request and checks the route's scope before the
 // handler runs.

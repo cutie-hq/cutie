@@ -1,9 +1,14 @@
-# quick-ticket
+# cutie
 
 A hosted, headless ticketing service for teams of agents. Small schema,
 dependency-driven scheduling, atomic claims with leases, and very low
 latency. It also runs with no server at all, as a local board next to a
 repo. Design: [`docs/design.md`](docs/design.md).
+
+The app is called cutie; `qt` is only the short name of its binary, so the
+commands you type are `qt ...` and everything else (env vars, headers,
+directories, the MCP server) says cutie. Env vars are `CUTIE_*`: the Qt
+toolkit owns `QT_*`.
 
 ## Build & test
 
@@ -44,7 +49,7 @@ prefix T), and adds `.cutie/` to the `.gitignore` next to it unless git
 already ignores all of its files. Every
 `qt` command run anywhere in the repo, or in any of
 its linked worktrees, finds the main checkout's `.cutie/db`. Every local file
-quick-ticket keeps lives in `.cutie/`.
+cutie keeps lives in `.cutie/`.
 
 The first command starts a small daemon (`qt serve --db`) that serves the
 board on a Unix socket next to it (`.cutie/db.sock`, mode 0600; its lock is
@@ -197,7 +202,7 @@ qt mcp setup --as w1     # in a local-board repo: its own lease identity
 qt mcp setup --dry-run   # show the change only
 ```
 
-`qt mcp setup` registers a `quick-ticket` server running `qt mcp`. Where
+`qt mcp setup` registers a `cutie` server running `qt mcp`. Where
 it goes depends on where you run it:
 
 - **In a repo with a local board** (`qt init`), it writes that repo's entry,
@@ -231,7 +236,7 @@ setup loads the board's tools but not its skills; set
 turn them on. Claude Code asks once to approve
 a project's `.mcp.json`
 servers. An existing
-`quick-ticket` entry, such as a URL with a pasted token, is replaced, with
+`cutie` entry, such as a URL with a pasted token, is replaced, with
 the change shown and tokens masked. Entries with other names are never
 touched. If `qt mcp` starts without a board or login it exits with one line
 on stderr saying to run `qt auth login` (or `qt init`).
@@ -239,7 +244,7 @@ on stderr saying to run `qt auth login` (or `qt init`).
 Without qt, point a client at `/mcp` directly:
 
 ```sh
-claude mcp add --transport http quick-ticket http://localhost:8080/mcp \
+claude mcp add --transport http cutie http://localhost:8080/mcp \
   --header "Authorization: Bearer $CUTIE_TOKEN"
 ```
 
@@ -348,7 +353,7 @@ jobs:
 ```
 
 The `commander` skill pairs with this: turn on its *Complete on merge* team
-rule (in `.claude/quick-ticket.md`, see *Agent skills*) and close-out leaves each ticket in the status of its last stage,
+rule (in `.claude/cutie.md`, see *Agent skills*) and close-out leaves each ticket in the status of its last stage,
 unleased, instead of completing it, for this job to complete on merge.
 
 ### Outbound webhooks
@@ -411,13 +416,13 @@ curl -s -X POST "$CUTIE_URL/v1/hooks" -H "Authorization: Bearer $CUTIE_TOKEN" \
 
 ### Agent skills
 
-quick-ticket ships agent skills (Agent Skills format: a `SKILL.md` plus
-helper files) that teach agents how your team uses quick-ticket. The MCP
+cutie ships agent skills (Agent Skills format: a `SKILL.md` plus
+helper files) that teach agents how your team uses cutie. The MCP
 server serves them (the MCP Skills extension, protocol 2026-07-28), so a host
 that supports it loads them straight from `/mcp` or `qt mcp`, with nothing to
 install or upgrade. A host names each one `<server>:<skill>`: with the server
-added as `quick-ticket`, Claude Code shows `quick-ticket:commander`, which
-you can run as `/quick-ticket:commander T-4` or ask for in words.
+added as `cutie`, Claude Code shows `cutie:commander`, which
+you can run as `/cutie:commander T-4` or ask for in words.
 
 **Where they load.** Claude Code 2.1.332+ in an interactive terminal (incl.
 JetBrains) and in the Desktop app's Code tab, claude.ai, and VS Code Copilot
@@ -433,13 +438,13 @@ the variable.
 
 | Skill | What it does |
 |---|---|
-| `quick-ticket` | Day-to-day use: claim, work, hand off, plan work as tickets. |
+| `skill` | Day-to-day use: claim, work, hand off, plan work as tickets. |
 | `commander` | Drives hand-picked tickets through the board's stages with worker agents (one worktree per ticket, plan gates, explicit hand-offs, merge requests). Workers are Claude Code or OpenCode agents, run through a pluggable backend: [Herdr](https://herdr.dev) today, more to come. |
 | `review` | One read-only review pass over a diff, findings ranked 🔴🟠🟡🔵. |
 | `review-loop` | Review → fix → re-review until clean, then files pre-existing defects as linked tickets and hands the ticket on. |
 | `qa` | Adversarial QA: probes the running app, fixes what the change broke, hands the ticket on. |
 | `pair` | Pairs with a human on a ticket in the live app: they steer, the agent makes the changes, then hands the ticket on built (to review) or decided (back to the queue). |
-| `setup` | Sets the skills up for a repo and a machine: drafts `.claude/quick-ticket.md`, installs `commander`'s scripts. |
+| `setup` | Sets the skills up for a repo and a machine: drafts `.claude/cutie.md`, installs `commander`'s scripts. |
 
 The stage skills work on their own or under `commander`. Commander reads
 its pipeline from the board (`describe_workspace`), so a board with other
@@ -449,20 +454,18 @@ ones.
 
 **Setting up.** Run the `setup` skill once per repo and once per machine.
 
-- **`.claude/quick-ticket.md`** holds the team's choices, read by the skills
+- **`.claude/cutie.md`** holds the team's choices, read by the skills
   over their defaults. It sits at the repo root, and you commit it. Its *Team
   rules* table overrides `commander`'s rows of the same name: which status
   runs which skill, when QA runs, the Active column, complete on merge, the
   worktree setup command, the merge request convention, and the models per
-  worker. Its *Labels* section adds to `quick-ticket`'s label conventions
+  worker. Its *Labels* section adds to the `skill` skill's label conventions
   (e.g. which project this repo uses). `setup` drafts the file from your
-  board and the repo's CLAUDE.md, confirms it with you, and moves team edits
-  out of any skill copies an older quick-ticket installed into
-  `.claude/skills`. Edit the file by hand any time; that never changes what
-  the server serves.
+  board and the repo's CLAUDE.md and confirms it with you. Edit the file by
+  hand any time; that never changes what the server serves.
 - **`commander`'s scripts** (`watch.sh`, `backends/herdr-phase-done.sh`)
   have to be on disk to run, so `setup` writes them to
-  `${XDG_DATA_HOME:-~/.local/share}/quick-ticket/commander/` and verifies
+  `${XDG_DATA_HOME:-~/.local/share}/cutie/commander/` and verifies
   each against the skill's `scripts.sha256`. Commander checks that copy once
   per session and asks you to rerun `setup` when it is missing or stale,
   for example after a server upgrade. The scripts are product code, not
@@ -713,7 +716,7 @@ pipelines run from the UI there:
 
 ```yaml
 include:
-  - component: $CI_SERVER_FQDN/<group>/quick-ticket/qt@<ref>
+  - component: $CI_SERVER_FQDN/<group>/cutie/qt@<ref>
     inputs:
       url: https://cutie.example.com       # also the job token's audience
       # command: qt advance --merged="$CI_COMMIT_BEFORE_SHA..$CI_COMMIT_SHA" --to merging
@@ -735,7 +738,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - uses: <owner>/quick-ticket/actions/setup-qt@<ref>
+      - uses: <owner>/cutie/actions/setup-qt@<ref>
         with:
           url: https://cutie.example.com
       - run: qt done --merged="$BEFORE..$GITHUB_SHA"

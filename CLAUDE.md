@@ -1,10 +1,16 @@
-# quick-ticket
+# cutie
 
 A headless ticketing service for teams of agents: atomic claims with leases,
 dependency-driven readiness, watch-with-cursor, batch transactions, and terse
 responses. **Simplicity and speed are the product.** One Go binary (`qt`) is
 the CLI, the server (`qt serve`) and the admin tool (`qt admin`); a SvelteKit
 admin UI is embedded in it.
+
+**The app is cutie; `qt` names only its binary.** The binaries, their
+commands and flags, and the `qt-cli` device label keep `qt`. Everything else
+that names the app says cutie: `CUTIE_*` env vars (the Qt toolkit owns
+`QT_*`), `X-Cutie-*` headers, `cutie_` tokens, `.cutie/`, `~/.config/cutie`,
+the `cutie` MCP server and its `cutie:*` skills. cutie is always lowercase.
 
 Read `docs/design.md` before changing semantics. §12 ("Decisions made during
 the build-out") overrides anything earlier in that file.

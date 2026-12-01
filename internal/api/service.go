@@ -1,4 +1,4 @@
-// Package api exposes quick-ticket over HTTP. Service holds the
+// Package api exposes cutie over HTTP. Service holds the
 // transport-independent operations shared by the HTTP API and MCP.
 package api
 

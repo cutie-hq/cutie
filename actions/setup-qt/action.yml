@@ -1,4 +1,4 @@
-# Installs qt from your quick-ticket server and points later steps at it.
+# Installs qt from your cutie server and points later steps at it.
 # qt authenticates with the job's own OIDC token (T-133): grant the job
 # `permissions: id-token: write` and register a CI trust policy for the
 # repository (qt ci policy add); no CUTIE_TOKEN secret is needed.
@@ -15,10 +15,10 @@
 # The binary comes from the server itself (GET /v1/cli), so it always
 # matches the server's version.
 name: Set up qt
-description: Install the quick-ticket CLI from your server; later steps run qt with the job's OIDC identity, no stored token.
+description: Install the cutie CLI from your server; later steps run qt with the job's OIDC identity, no stored token.
 inputs:
   url:
-    description: The quick-ticket server URL, e.g. https://cutie.example.com. qt asks GitHub for an ID token with this URL's origin as audience (override with CUTIE_AUDIENCE).
+    description: The cutie server URL, e.g. https://cutie.example.com. qt asks GitHub for an ID token with this URL's origin as audience (override with CUTIE_AUDIENCE).
     required: true
 runs:
   using: composite

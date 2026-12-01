@@ -1,4 +1,4 @@
-// Command qtload drives a quick-ticket server with concurrent agents and
+// Command qtload drives a cutie server with concurrent agents and
 // checks correctness while measuring latency.
 //
 // It creates a workload of dependency chains, then N agents loop

@@ -9,7 +9,7 @@
 
 <!-- What a page hands the card: the request's details around the Access row. -->
 {#snippet details(access: import('svelte').Snippet)}
-	<p class="mt-5 text-[13.5px]"><b>{device.device}</b> wants to use quick-ticket as you through <b>{device.client}</b>.</p>
+	<p class="mt-5 text-[13.5px]"><b>{device.device}</b> wants to use cutie as you through <b>{device.client}</b>.</p>
 	<dl class="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[13px]">
 		<dt class="text-muted-ink">From</dt>
 		<dd class="font-mono text-[12.5px]">{device.ip}</dd>

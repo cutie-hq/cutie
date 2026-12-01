@@ -1,4 +1,4 @@
-// Package client is a small Go client for the quick-ticket HTTP API.
+// Package client is a small Go client for the cutie HTTP API.
 // It deliberately does not import server packages, so the CLI builds
 // without CGO.
 package client

@@ -1,4 +1,4 @@
-// Package model holds the core quick-ticket domain types shared by every layer.
+// Package model holds the core cutie domain types shared by every layer.
 package model
 
 import (

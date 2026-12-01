@@ -19,7 +19,7 @@ import (
 	"github.com/cutie-hq/cutie/internal/model"
 )
 
-// TokenPrefix marks quick-ticket API tokens (and makes them greppable by
+// TokenPrefix marks cutie API tokens (and makes them greppable by
 // secret scanners).
 const TokenPrefix = "cutie_"
 

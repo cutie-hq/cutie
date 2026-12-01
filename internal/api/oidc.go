@@ -255,7 +255,7 @@ func bounce(w http.ResponseWriter, path string) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("Referrer-Policy", "no-referrer")
 	to := html.EscapeString(path)
-	fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=%s"><title>Signing in · quick-ticket</title><p><a href="%s">Continue</a></p>`+"\n", to, to)
+	fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=%s"><title>Signing in · cutie</title><p><a href="%s">Continue</a></p>`+"\n", to, to)
 }
 
 // authMethods tells the sign-in page what to offer.

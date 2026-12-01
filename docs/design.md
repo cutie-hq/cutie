@@ -1,4 +1,4 @@
-# quick-ticket — design draft
+# cutie — design draft
 
 Status: **implemented (v1)** · 2026-11-05 — see §12 for decisions made during the build-out
 
@@ -1982,7 +1982,7 @@ through `qt auth login`), and
 
 `qt mcp setup [claude|opencode]...` (the command in `cmd/qt/mcpsetup.go`;
 the clients in `internal/mcpsetup`) connects an
-agent harness that runs a command. It registers a `quick-ticket` server
+agent harness that runs a command. It registers a `cutie` server
 running `qt mcp`, at a scope that follows the board `qt mcp` would find
 here, and signs in first only when that is the login.
 
@@ -2014,7 +2014,7 @@ here, and signs in first only when that is the login.
   one, since a different name would load both and duplicate every tool.
   Claude Code's precedence is local > project > user, and OpenCode's
   project config overrides the global one. Verified with Claude Code
-  2.1.330 and OpenCode 2.3.2: one `quick-ticket`, the repo's. Claude's
+  2.1.330 and OpenCode 2.3.2: one `cutie`, the repo's. Claude's
   `mcp list` adds a "conflicting scopes" diagnostic (aimed at OAuth
   endpoints), and qt's output says that's expected. A same-named entry
   elsewhere that wins here (Claude's local scope, a project file,
@@ -2022,7 +2022,7 @@ here, and signs in first only when that is the login.
   note and left alone.
 - **Writes go through each client's own CLI; qt only reads their files**
   (to show the diff and for `--dry-run`).
-  - Claude Code: `claude mcp add-json --scope local|project|user quick-ticket
+  - Claude Code: `claude mcp add-json --scope local|project|user cutie
     '<json>'`. The JSON is an argument because `add-json` refuses stdin
     inside a Claude Code session (2.1.330), where agents run this. The
     entry holds no token unless `-e` adds one; only putting back a
@@ -2092,15 +2092,15 @@ here, and signs in first only when that is the login.
     title, and the test asserts on the board, never the model's text,
     retrying the model step once.
   - Claude Code runs `-p` with `--tools ""`, only
-    `mcp__quick-ticket__create_ticket` allowed, `--max-turns 4`, a
+    `mcp__cutie__create_ticket` allowed, `--max-turns 4`, a
     `--max-budget-usd` cap and thinking off. An `sk-ant-oat` value in
     `ANTHROPIC_API_KEY` (a `claude setup-token` token) is passed as
     `CLAUDE_CODE_OAUTH_TOKEN`.
   - OpenCode runs `run` on the sandbox's own service (its HOME and its
     port are the sandbox's, so never the user's real one) with
     `OPENCODE_CONFIG_CONTENT` denying every permission but
-    `quick-ticket_*` and the board's skills (`skill` on
-    `quick-ticket:*`) and setting `experimental.mcp_skills: true` — the
+    `cutie_*` and the board's skills (`skill` on
+    `cutie:*`) and setting `experimental.mcp_skills: true` — the
     test's own config, since a user-scope setup no longer writes the
     flag (T-141) — capping the agent at 6 steps. The sandbox gets its
     own service port for setup's `opencode mcp add`. The run loads one
@@ -2110,7 +2110,7 @@ here, and signs in first only when that is the login.
     gain it at user scope (hosted). After a passing run,
     `opencode api` asserts that the session's messages hold the skill's
     SKILL.md body — the native skill tool resolving
-    `quick-ticket:quick-ticket` by name is what pins registration — and
+    `cutie:skill` by name is what pins registration — and
     that the server's instructions are gone from the session, logged
     rather than asserted when the API shows nothing to check. The skill
     registry itself is recorded, not asserted (T-141's assert-or-log):
@@ -2716,26 +2716,25 @@ skill`, `GET /v1/skills`, the `qt_skill_*` stamps, the upgrade and merge flow
   `extensions/skills` (`48c1dd0`) yet. Move to the first release that does. It
   requires Go 1.26 (go.mod, CI, Dockerfile).
 - **Names.** A host prefixes served skills with its name for the server
-  (Claude Code: `quick-ticket:review-loop`), so the skill text names
-  siblings by bare name, "from the quick-ticket MCP server". Worker briefs
+  (Claude Code: `cutie:review-loop`), so the skill text names
+  siblings by bare name, "from the cutie MCP server". Worker briefs
   name a stage skill in words, not as a typed `/server:skill` command, which
   fails as unknown until a freshly started session has listed the server's
   skills. The skills dropped their `qt-` prefix (`qt-qa` became `qa`): the
   host's server prefix already says whose they are, so `quick-ticket:qt-qa`
   said it twice.
-- **Team settings live in the repo, not the skills.** `.claude/quick-ticket.md`
+- **Team settings live in the repo, not the skills.** `.claude/cutie.md`
   at the root of the main checkout. Its *Team rules* table overrides
-  commander's rows by name, and its *Labels* section adds to
-  quick-ticket's, winning where they differ. Editing it never changes a served
+  commander's rows by name, and its *Labels* section adds to the `skill`
+  skill's, winning where they differ. Editing it never changes a served
   digest. The `setup` skill, not an MCP prompt, is the one entry point,
   because every MCP-skills host reaches a skill. It drafts the file with the
-  old install prompt's tailoring, and moves team edits out of old local
-  copies. When `.claude/quick-ticket.md` isn't committed, commander passes
-  its path to workers.
+  old install prompt's tailoring. When `.claude/cutie.md` isn't committed,
+  commander passes its path to workers.
 - **Scripts.** A served skill has no files on disk, but commander runs
   `watch.sh` and the backend watchers. `setup` reads them over
   `resources/read` and writes them, verbatim, to
-  `${XDG_DATA_HOME:-~/.local/share}/quick-ticket/commander/`. It verifies
+  `${XDG_DATA_HOME:-~/.local/share}/cutie/commander/`. It verifies
   them against `skills/commander/scripts.sha256`, which is served beside
   them and kept exact by `TestScriptsManifest`. The copy is per user, not per
   repo, because the scripts are machine tooling tied to the server's version:
@@ -2775,7 +2774,7 @@ started at every scope; a user's global config is never edited now.
   skills stay off.
 - **The flag replaces the instructions.** With it on, OpenCode drops the
   server's `<mcp_instructions>` block from the system prompt, so the
-  `quick-ticket` skill (not a new mechanism) carries what the instructions
+  `skill` skill (not a new mechanism) carries what the instructions
   taught; Claude Code is unaffected, it keeps both.
 - **The test sandbox sets the flag itself.** `TestRealClients`' OpenCode
   run needs the flag on for its skills assertions, and a user-scope setup
@@ -2805,6 +2804,43 @@ change feed's `since`/`since_ts`/`cursor_reset` semantics and the event log.
 the change feed with its own in-memory follower (stopped and restarted at
 random during chaos, compared with the server at the end, and used by
 `-scenario restore` and `-scenario evict`).
+
+### Renamed to cutie (T-97)
+
+The product was quick-ticket; it is **cutie** (always lowercase, cutie.sh,
+GitHub `cutie-hq`, module `github.com/cutie-hq/cutie`). It was renamed before
+publication, so it ships with no legacy.
+
+- **The rule: the app is cutie, and `qt` is only its binary's short name.**
+  The binaries (`qt`, `qtload`, `qtchaos`, `qtsim`, `qteval`), every command
+  and flag, and the `qt-cli` device-login label keep `qt`. Everything else
+  that names the app says cutie: env vars, headers (`X-Cutie-*`), cookies
+  (`cutie_session`, `cutie_oidc`), `.cutie/`, `~/.config/cutie`, the MCP
+  server (`cutie`, so `mcp__cutie__*` and `cutie:<skill>`), the rules file
+  (`.claude/cutie.md`), commander's scripts dir, metric names (`cutie_*`)
+  and the web UI's storage keys (`cutie.*`). The rail's `qt` badge stays: it
+  is the wordmark.
+- **Env vars left `QT_*` for `CUTIE_*`.** The Qt toolkit owns `QT_*`: it
+  reads dozens of those vars, Linux desktops set them, and `QT_VERSION`
+  already clashed. Qt ships no `qt` binary, so the command clashes with
+  nothing.
+- **Prefixes.** Secrets that can leak carry the full name so scanners can
+  match them: API tokens `cutie_`, webhook secrets `cutiewh_`. Opaque ids
+  carry `c` where they carried `q`: sessions `cs_`, device codes `cd_`, OAuth
+  clients `cc_` and codes `co_`. `ws_`, `idn_` and `cp_` name their type and
+  stay.
+- **No residual.** The code keeps no trace of the old names: no fallbacks, no
+  dual-prefix checks, no migration or cleanup code. Old `qt_` tokens and
+  `qs_` sessions fail the prefix checks; `qt mcp setup` adds a `cutie` entry
+  and leaves a `quick-ticket` one alone; `setup` no longer knows the old
+  skill names. Existing setups were migrated by hand (CI variables, tokens
+  re-minted with `qt admin token`, client configs). There is **no data
+  migration**: nothing stored holds the product name (tokens and sessions
+  are hashes), and rows minted earlier keep their old prefixes as data
+  (`qc_...` clients, `qtwh_...` secrets), which nothing parses. Applied
+  migrations keep their SQL comments.
+- **The board skill is `skill`** (`skills/skill`, `cutie:skill`,
+  `skill://skill/SKILL.md`), not `cutie:cutie`, which would repeat itself.
 
 ### Deploy hand-off (writer lock)
 

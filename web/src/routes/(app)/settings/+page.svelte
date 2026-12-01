@@ -123,7 +123,7 @@
 	});
 </script>
 
-<svelte:head><title>Settings · quick-ticket</title></svelte:head>
+<svelte:head><title>Settings · cutie</title></svelte:head>
 
 <div class="h-full overflow-y-auto px-4 pb-16">
 	<div class="max-w-[760px]">

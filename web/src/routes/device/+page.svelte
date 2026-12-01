@@ -87,7 +87,7 @@
 	const asked = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 </script>
 
-<svelte:head><title>Sign in a device · quick-ticket</title></svelte:head>
+<svelte:head><title>Sign in a device · cutie</title></svelte:head>
 
 {#snippet codeEntry()}
 	<form onsubmit={enter} class="mt-5">
@@ -107,7 +107,7 @@
 {#snippet details(access: Snippet)}
 	{#if req && me}
 		<p class="mt-5 text-[13.5px]">
-			<b>{req.device}</b> wants to use quick-ticket as you ({me.principal}) through <b>{req.client}</b>.
+			<b>{req.device}</b> wants to use cutie as you ({me.principal}) through <b>{req.client}</b>.
 		</p>
 		<div class="mt-4 rounded-lg border border-hairline px-4 py-3 text-center">
 			<div class="font-mono text-[22px] font-semibold tracking-[0.15em]" aria-label="Code">{req.user_code}</div>

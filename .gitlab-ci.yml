@@ -149,7 +149,7 @@ storybook:
 # The real Claude Code and OpenCode against qt mcp setup (make test-clients,
 # TestRealClients in cmd/qt, T-126): in a sandboxed HOME, setup registers
 # the server, each client runs one prompt on a cheap model with only the
-# quick-ticket tools allowed and capped turns, and the test checks the
+# cutie tools allowed and capped turns, and the test checks the
 # board. It spends API money or plan usage, so it runs on merge requests
 # that touch the MCP setup paths and in the weekly schedule (Mondays 06:00
 # America/Toronto, on the default branch; its Run button starts one on

@@ -25,7 +25,7 @@ func authCmd() *cobra.Command {
 	return group(&cobra.Command{
 		Use:        "auth",
 		SuggestFor: []string{"me"},
-		Short:      "Log in to a quick-ticket server (the global login used outside local boards)",
+		Short:      "Log in to a cutie server (the global login used outside local boards)",
 		// These manage the login itself, so they need no resolved board.
 		PersistentPreRunE: func(*cobra.Command, []string) error { return nil },
 	}, authLoginCmd(), authLogoutCmd(), authStatusCmd())

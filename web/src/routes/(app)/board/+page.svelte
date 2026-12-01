@@ -5,5 +5,5 @@
 	board.rememberView('board');
 </script>
 
-<svelte:head><title>Board · quick-ticket</title></svelte:head>
+<svelte:head><title>Board · cutie</title></svelte:head>
 <Board />

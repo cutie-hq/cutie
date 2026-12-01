@@ -1,4 +1,4 @@
-// Command qt is quick-ticket: the CLI (talks to a server over HTTP), the
+// Command qt is cutie: the CLI (talks to a server over HTTP), the
 // server itself (`qt serve`) and its admin tools (`qt admin`).
 package main
 
@@ -87,7 +87,7 @@ const (
 // commands nest as noun, then verb.
 func newRoot() *cobra.Command {
 	root := &cobra.Command{
-		Use: "qt", Short: "quick-ticket CLI", Version: version, SilenceUsage: true,
+		Use: "qt", Short: "cutie CLI", Version: version, SilenceUsage: true,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error { return loadTarget(cmd) },
 	}
 	root.PersistentFlags().BoolVar(&globalFlag, "global", false, "use the global login (qt auth login) even where a local board is found")

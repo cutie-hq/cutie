@@ -26,8 +26,17 @@
 #   GONE             the agent is no longer listed (2 samples)
 #   ERROR            herdr's agent list couldn't be read for 5 samples
 #
-# usage: herdr-phase-done.sh <agent> [--worktree PATH --base SHA] [--interval 5]
-#                      [--quiet 20] [--shell-quiet 600] [--max 840] [--report 60]
+# --parked: the worker is parked, waiting on the human's decision. At rest or
+# at a gate is expected, so FINISHED, BLOCKED and IDLE-WITH-SHELL don't fire;
+# it exits only with GONE, ERROR, TIMEOUT or
+#   RESUMED          seen not working, then `working` on 2 consecutive samples:
+#                    a message (the decision, or a liaison's question) reached
+#                    it. A worker still working when this starts must come to
+#                    rest first, so re-arming mid-answer doesn't fire at once.
+#
+# usage: herdr-phase-done.sh <agent> [--worktree PATH --base SHA] [--parked]
+#                      [--interval 5] [--quiet 20] [--shell-quiet 600]
+#                      [--max 840] [--report 60]
 #
 # Samples are cheap (one socket call and one pane read), so the interval is
 # short; --quiet is what guards against firing between turns.
@@ -35,13 +44,14 @@
 # commander wakes in time to heartbeat even while a worker is still busy.
 # --shell-quiet must stay under --max, or IDLE-WITH-SHELL could never fire.
 set -u
-agent="${1:?usage: herdr-phase-done.sh <agent> [--worktree PATH --base SHA] [--interval S] [--quiet S] [--shell-quiet S] [--max S] [--report N]}"
+agent="${1:?usage: herdr-phase-done.sh <agent> [--worktree PATH --base SHA] [--parked] [--interval S] [--quiet S] [--shell-quiet S] [--max S] [--report N]}"
 shift
-wt=""; base=""; every=5; quiet=20; shell_quiet=600; max=840; report=60
+wt=""; base=""; parked=0; every=5; quiet=20; shell_quiet=600; max=840; report=60
 while [ $# -gt 0 ]; do
   case "$1" in
     --worktree) wt="$2"; shift 2 ;;
     --base) base="$2"; shift 2 ;;
+    --parked) parked=1; shift ;;
     --interval) every="$2"; shift 2 ;;
     --quiet) quiet="$2"; shift 2 ;;
     --shell-quiet) shell_quiet="$2"; shift 2 ;;
@@ -119,7 +129,7 @@ details() {
   fi
 }
 
-start=$(date +%s); gated=0; gone=0; unknown=0; prev=""
+start=$(date +%s); gated=0; gone=0; unknown=0; rested=0; busy=0; prev=""
 since=""        # when the pane was last seen changing (or busy)
 shell_since=""  # when the idle-with-shell stretch began
 while :; do
@@ -134,6 +144,16 @@ while :; do
   if [ "$st" = gone ]; then
     since=""; shell_since=""; gated=0
     if [ "$gone" -ge 2 ]; then echo "GONE: $agent is no longer listed"; exit 0; fi
+  elif [ "$parked" = 1 ]; then
+    case "$st" in
+      working) [ "$rested" = 1 ] && busy=$((busy + 1)) ;;
+      unknown) ;;
+      *) rested=1; busy=0 ;;
+    esac
+    if [ "$busy" -ge 2 ]; then
+      echo "RESUMED: $agent is working again after being parked"
+      details; exit 0
+    fi
   else
     screen=$(visible)
     foot=$(printf '%s\n' "$screen" | bottom 25)

@@ -126,7 +126,7 @@ implements them, with no change to this file:
 | **workspace** | Create a worktree for a ticket's branch from a given base in this repo, and return its path. |
 | **start** | Start a named worker agent in that worktree, in plan or auto mode, with a model and an effort, as its agent adapter says. Verify it really started, in that directory and that mode. |
 | **send** | Deliver a brief to a worker without blocking on it. |
-| **watch** | A script `backends/<name>-phase-done.sh <agent> --worktree PATH --base SHA --max S` that exits with one line starting `FINISHED`, `BLOCKED` (at a gate), `GONE`, `ERROR` or `TIMEOUT` (at `--max`), plus any outcome the backend documents, then details. Never polls from your turns. You don't run it yourself: `watch.sh` runs one per live worker. |
+| **watch** | A script `backends/<name>-phase-done.sh <agent> --worktree PATH --base SHA --max S` that exits with one line starting `FINISHED`, `BLOCKED` (at a gate), `GONE`, `ERROR` or `TIMEOUT` (at `--max`), plus any outcome the backend documents, then details. With `--parked` it waits for a parked worker to start working again: `RESUMED`, `GONE`, `ERROR` or `TIMEOUT`. Never polls from your turns. You don't run it yourself: `watch.sh` runs one per live worker. |
 | **gate** | Show a blocked worker's gate (plan gate, question, permission prompt), and answer it with the keys its agent adapter gives: approve, approve with feedback, or pick options. |
 | **stop** | Exit a worker and close its place, after the next stage's place exists. |
 | **list** | Live workers and their directories, for recovery. |
@@ -304,7 +304,7 @@ variables between calls, so set it in the same command:
 ```bash
 CUTIE_SCRIPTS="${XDG_DATA_HOME:-$HOME/.local/share}/cutie/commander"
 bash "$CUTIE_SCRIPTS/watch.sh" --ids <every ticket you hold, comma-separated: T-1,T-2> --since H [--exclude-actor me] \
-  [--backend <name> --worker <agent> <worktree> <START>...]
+  [--backend <name> --worker <agent> <worktree> <START>... --parked <agent>...]
 ```
 
 **Check the scripts** once per session, before the first run: in
@@ -331,8 +331,8 @@ and exits on the first of these with one line, then details, then
 - **Re-arm after every wake** with every ticket you still hold and every live
   worker, from `--since` = the `next` it printed (after handling a comment,
   that's your new `H`). A worker blocked at a gate is left out until you've
-  answered it; the leases are still renewed, so a gate can wait on the human as
-  long as it needs.
+  answered it (the leases are still renewed); a parked one goes in as
+  `--parked` (`hitl.md`).
 - **Stop the running `watch.sh` before you complete, release, or advance
   without `hold`**, then re-arm: it would report the lease you just gave up
   as lost. A hold-advance keeps your lease, so `watch.sh` keeps renewing it.
@@ -345,7 +345,7 @@ and exits on the first of these with one line, then details, then
 plus the backend's **list** (live workers and their worktrees). Heartbeat what you
 still hold, then arm `watch.sh`. An unleased ticket there with a worktree of yours is one whose lease
 lapsed: claim it again from the column it's in. A live worker carries on; with
-none, re-dispatch that stage. With *Complete on merge* on, an unleased ticket
+none, re-dispatch that stage. One labelled `hitl` is parked (`hitl.md`). With *Complete on merge* on, an unleased ticket
 in a stage status with no worktree of yours and a close-out comment is waiting
 for its merge, not lapsed: leave it. In a status that review and QA share, the outcome
 comments say which stage the ticket reached.
@@ -460,11 +460,11 @@ else (pipeline, briefs, gates, close-out) is the same per ticket.
   human's look before another attempt, not an immediate retry. `watch.sh` (one job, every live worker) is what wakes you to refill; stay in this one
   session rather than re-invoking the skill.
 - **Gates don't hold the queue.** A ticket waiting on the human waits alone;
-  the other slots keep running and refilling.
+  the other slots keep running and refilling. A parked one frees its slot.
 - **Stop** when the queue is empty (finish what's in flight), when the human says
   so, or when only blocked tickets remain (report what blocks them).
 - **Exit summary:** completed (with merge requests), sent back, failed, not
-  started, each with ticket ids.
+  started, each with ticket ids, and parked (*Inbox* in `hitl.md`).
 
 ## Gates
 
@@ -484,11 +484,12 @@ ambiguity at intake.
   don't converge after two rounds; merging; anything destructive outside the
   worktrees; filing tickets other than the workers' 📋 drafts; schema changes
   that reach a shared or live database.
-- **Never block the session on the human.** Re-arm `watch.sh` without that
-  worker first, so its lease keeps renewing however long they take, then send a
-  plain message (ticket, question, options, your recommendation), never a
-  blocking question form. The other tickets keep running. On their answer,
-  answer the gate, comment it on the ticket, and re-arm with the worker.
+- **Never block the session on the human.** An escalation (a gate on that
+  list with a worker waiting at it) parks its tickets and opens a liaison where
+  the human decides: read `hitl.md` beside this file. Any other gate for the
+  human: re-arm `watch.sh` without that worker first, then send a plain message
+  (ticket, question, options, your recommendation), never a blocking question
+  form. On their answer, answer the gate, comment it, and re-arm with the worker.
 
 ## Don't
 

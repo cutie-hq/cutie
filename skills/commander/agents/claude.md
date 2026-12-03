@@ -27,6 +27,14 @@ Launch args, after the backend's `--`:
 - Check: the response's `argv` carries every flag. Without them the start still
   succeeds, in the default mode.
 
+## Park and liaison (`hitl.md`)
+
+- **Session ids**: your own is `$CLAUDE_CODE_SESSION_ID` in your shell; a
+  worker's comes from the backend's listing (Herdr: `.agent_session.value`).
+- **Liaison** launch args, a fork of your session in the default mode:
+  `--resume <your session id> --fork-session --name hitl-t9 --model <yours> --effort <yours>`.
+- **Resume** a lost worker: its launch args plus `--resume <its session id>`.
+
 ## gates
 
 - **Plan dialog** (impl's plan gate): the plan is in a plan file the dialog

@@ -734,6 +734,29 @@ draft above. Where they conflict, this section wins.
   watch stays armed and the other tickets keep moving. The merge request is
   the human's checkpoint, so its description lists the calls the commander
   made on their behalf.
+- **An escalation parks its tickets; a liaison resolves it** (T-154). A
+  gate that truly needs the human (the escalation list above) used to hold
+  its slot while it waited. Tearing down the worktree would lose the context
+  behind the question, and comments are a poor channel for the back and
+  forth. The commander now parks the ticket instead. The worktree, the worker
+  and its session stay, the lease keeps renewing, and the slot frees. It
+  then opens a liaison where the human decides: a fork of the commander's
+  own session (Claude Code `--fork-session`, OpenCode `session.fork`) in a
+  tab of its workspace. The fork starts with every ticket in flight and
+  every approved plan, so one decision can align several tickets. The
+  liaison posts `Decision (by <who>)` on each ticket and then relays it to
+  each worker. The commander never waits. The backend watcher's parked mode
+  reports `RESUMED` when a parked worker starts working again. A new
+  decision comment means the ticket is unparked. Without one, the worker was
+  only answering the liaison and is parked again. The marker is a `hitl`
+  label plus one comment. It is not a status, because the work is still
+  active and every rule keys off the category. It is not a dependency,
+  because nothing is waiting on a ticket. "Blocked" stays derived. The
+  commander's lease already keeps everyone else off the ticket, and the
+  label is the inbox. No server change was needed; a lease-level primitive
+  (e.g. `lease.awaiting`) can replace the convention once its shape
+  settles. Answers posted only as board comments are out of scope: the
+  watch excludes the commander's own identity, which is the human's.
 - **Outside comments reach the worker through its commander** (T-38). The
   case: Brendan and Fred each run a commander on their own token, and their
   workers share it. Brendan's agent spots that its ticket overlaps Fred's and

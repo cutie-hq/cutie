@@ -439,7 +439,7 @@ the variable.
 | Skill | What it does |
 |---|---|
 | `skill` | Day-to-day use: claim, work, hand off, plan work as tickets. |
-| `commander` | Drives hand-picked tickets through the board's stages with worker agents (one worktree per ticket, plan gates, explicit hand-offs, merge requests). Workers are Claude Code or OpenCode agents, run through a pluggable backend: [Herdr](https://herdr.dev) today, more to come. |
+| `commander` | Drives tickets through the board's stages with worker agents (one worktree per ticket, plan gates, explicit hand-offs, merge requests). Hand-picked tickets have their plans reviewed by the human; with `auto`, from a list or the ready queue, it decides routine gates itself, escalates only what needs a human, and lists its calls in the merge request. Workers are Claude Code or OpenCode agents, run through a pluggable backend: [Herdr](https://herdr.dev) today, more to come. |
 | `review` | One read-only review pass over a diff, findings ranked 🔴🟠🟡🔵. |
 | `review-loop` | Review → fix → re-review until clean, then files pre-existing defects as linked tickets and hands the ticket on. |
 | `qa` | Adversarial QA: probes the running app, fixes what the change broke, hands the ticket on. |

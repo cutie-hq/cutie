@@ -52,15 +52,15 @@ either `done` or `idle`.
 - **Question form** (the plan gate): the plan and numbered options, the
   recommended one already selected. `↑`/`↓` moves, `enter` submits, `esc`
   dismisses. To approve with changes, send `esc`, then the feedback as a prompt;
-  the worker revises and shows the form again. Report the plan and its options
-  to the human.
+  the worker revises and shows the form again. Read the plan and its options;
+  who answers is in SKILL.md's *Gates*.
 - **Plan in a plain reply** (the plan gate, too): the `plan` agent often ends
   its turn with the plan and a request for approval instead of a form, so the
   watcher reports it at rest (`FINISHED`), not `BLOCKED`. A worker in `plan`
   that comes to rest is at its plan gate: read the plan from its report. To
   approve with changes, send the feedback as a prompt while it stays in `plan`.
 - **Plan to build, only after approval.** Keep the session in `plan` while the
-  human reviews or asks for changes. After approval, switch it with
+  plan is under review. After approval, switch it with
   `opencode api post /api/session/<ses>/agent --data '{"agent":"build"}'`, check
   that the session and the visible TUI say Build with the intended model and
   variant, then answer the form or send the approved build instructions. An

@@ -726,13 +726,14 @@ draft above. Where they conflict, this section wins.
   queue, the commander approves a plan that does what the ticket asks (with
   feedback where it gets the code wrong), answers what the ticket, comments
   and code settle, and escalates only product decisions those don't settle,
-  tickets that rest on something false, plans that don't converge in two
-  rounds, and the always-ask list (merging, destructive actions, filing
-  tickets, live schema changes); `with plan review` sends a queue run's
-  plans to the human. In every form a gate for the human is a plain message,
-  never a blocking prompt: the watch stays armed and the other tickets keep
-  moving. The merge request is the human's checkpoint, so its description
-  lists the calls the commander made on their behalf.
+  tickets that rest on something false or can't be done well within their
+  scope, plans that don't converge in two rounds, and the always-ask list
+  (merging, destructive actions, filing tickets, live schema changes);
+  `with plan review` sends a queue run's plans to the human. In every form
+  a gate for the human is a plain message, never a blocking prompt: the
+  watch stays armed and the other tickets keep moving. The merge request is
+  the human's checkpoint, so its description lists the calls the commander
+  made on their behalf.
 - **Outside comments reach the worker through its commander** (T-38). The
   case: Brendan and Fred each run a commander on their own token, and their
   workers share it. Brendan's agent spots that its ticket overlaps Fred's and

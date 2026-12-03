@@ -148,9 +148,10 @@ committing on a branch that has moved on.
   herdr agent start hitl-t9 --kind <your kind> --pane <pane> -- <the adapter's liaison args>
   ```
 
-- **notify**, in single quotes (a question's backticks would run in your
-  shell):
-  `herdr notification show 'T-9 needs you' --body '<the question> · tab hitl-t9' --sound request`.
+- **notify**: write the body (`<the question> · tab hitl-t9`) to a temp file
+  `$body` through a quoted heredoc, as for **send** (a question's backticks
+  and quotes must not reach your shell), then
+  `herdr notification show 'T-9 needs you' --body "$(cat "$body")" --sound request`.
 - **A worker's session id**: its `herdr agent list` entry's
   `.agent_session.value`. Herdr doesn't report one for every agent; the
   adapter says where else to find it.

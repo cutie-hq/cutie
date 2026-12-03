@@ -748,7 +748,12 @@ draft above. Where they conflict, this section wins.
   each worker. The commander never waits. The backend watcher's parked mode
   reports `RESUMED` when a parked worker starts working again. A new
   decision comment means the ticket is unparked. Without one, the worker was
-  only answering the liaison and is parked again. The marker is a `hitl`
+  only answering the liaison and is parked again. That signal fires only
+  while a watcher runs, and `watch.sh` is down whenever the commander
+  handles another wake. So before every re-arm the commander also checks the
+  parked tickets for new comments, the liaison's included (its watch drops
+  them: the liaison shares its identity). A decision no watcher saw still
+  unparks the ticket. The marker is a `hitl`
   label plus one comment. It is not a status, because the work is still
   active and every rule keys off the category. It is not a dependency,
   because nothing is waiting on a ticket. "Blocked" stays derived. The

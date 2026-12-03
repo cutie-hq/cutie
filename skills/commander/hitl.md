@@ -75,9 +75,12 @@ comments since the park comment.
   place.
 - **None**: it is answering the liaison's question. Re-arm it as `--parked`.
 
-On a `TIMEOUT`, look for a `Decision (by …)` comment on each parked ticket: a
-decision that reached a worker while you were re-arming it wakes no watcher.
-Act on it as above.
+**Before every re-arm** while a ticket is parked, look for a decision no
+watcher saw: one a worker took while `watch.sh` was down (you were handling
+another wake), or was still working on when you re-armed it.
+`wait_for_changes(since: <the --since you last armed watch.sh with>, ids: <the parked tickets>, types: ["comment.added"], wait_seconds: 1)`
+returns their comments since, your liaison's included. Act on a
+`Decision (by …)` there as above.
 
 **`GONE` while parked**: start the worker again in its worktree from its
 session (its adapter's resume), under the same name, and re-arm it as
@@ -88,5 +91,7 @@ session (its adapter's resume), under the same name, and re-arm it as
 Every status you give the human, and the exit summary, lists each parked
 ticket on its own line: `T-9 · hitl-t9 · <the one-line question>`.
 
-**After a restart**, a ticket of yours labelled `hitl` is parked: re-arm its
-worker as `--parked`. The backend's **list** shows its liaison, if still open.
+**After a restart**, a ticket of yours labelled `hitl` is parked. Read its
+comments since the park comment: a `Decision (by …)` there is acted on as in
+*On `RESUMED`*; otherwise re-arm its worker as `--parked`. The backend's
+**list** shows its liaison, if still open.

@@ -33,7 +33,8 @@ Launch args, after the backend's `--`:
   worker's comes from the backend's listing (Herdr: `.agent_session.value`).
 - **Liaison** launch args, a fork of your session in the default mode:
   `--resume <your session id> --fork-session --name hitl-t9 --model <yours> --effort <yours>`.
-- **Resume** a lost worker: its launch args plus `--resume <its session id>`.
+- **Resume** a lost worker: its launch args in the mode it had (an impl worker
+  past its plan gate: `auto`, not `plan`), plus `--resume <its session id>`.
 
 ## gates
 

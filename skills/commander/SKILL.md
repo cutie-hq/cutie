@@ -1,16 +1,20 @@
 ---
 name: commander
-description: Drive cutie tickets through the team's board with worker agents - one worktree per ticket, a fresh agent per stage (implement, review, QA), plan gates surfaced to the human, explicit hand-offs, then push and open the merge request. Use for "commander T-4 T-7", "commander auto", "run these tickets", "work the queue", or orchestrating several agents on the board. Runs workers through a pluggable backend (Herdr today).
+description: Drive cutie tickets through the team's board with worker agents - one worktree per ticket, a fresh agent per stage (implement, review, QA), plan gates reviewed by the human or, under `auto`, decided by commander, explicit hand-offs, then push and open the merge request. Use for "commander T-4 T-7", "commander auto", "run these tickets", "work the queue", or orchestrating several agents on the board. Runs workers through a pluggable backend (Herdr today).
 ---
 
 # commander
 
-`commander T-4 T-7 [with QA] [fully auto] [backend: <name>] [workers: <kind>] [impl: <model> <effort>]` takes hand-picked tickets from the
-board to open merge requests, in **the repo this session runs in**.
-`commander auto [max N] [labels a:b,...]` keeps up to N tickets moving from
-the ready queue instead (*Auto mode*). You spawn, brief, watch and gate.
-**Workers do the work; you never do.** You judge plans against the code and run
-the terminal gate, so run this session on a strong model at high effort.
+`commander T-4 T-7 [with QA] [backend: <name>] [workers: <kind>] [impl: <model> <effort>]` takes hand-picked tickets from the
+board to open merge requests, in **the repo this session runs in**. Their plan
+gates go to the human with your recommendation.
+`commander auto T-4 T-7` runs them deciding their gates yourself (*Gates*).
+`commander auto [max N] [labels a:b,...] [with plan review]` keeps up to N
+tickets moving from the ready queue instead (*Auto mode*), deciding their gates;
+`with plan review` sends its plan gates to the human. You spawn, brief, watch
+and gate. **Workers do the work; you never do.** You judge plans against the
+code, decide or surface each gate, and run the terminal gate, so run this
+session on a strong model at high effort.
 
 The skills named here (`skill`, review-loop, qa, pair, setup)
 come from the cutie MCP server, as this one does. A host may prefix them
@@ -62,8 +66,7 @@ effort from these rows, the way its agent adapter says. Never rely on a session
 default: a worker started without them runs on whatever its agent last used.
 - **Per run:** `impl: <model> <effort>` on the command overrides Implement.
 - **Hard ticket** (a wide refactor, a tricky design): you may raise Implement's
-  effort for it. Say so in the plan-gate summary, so the human sees it before
-  work starts.
+  effort for it. Say so at the plan gate and in the plan comment.
 - **Per person:** someone who can't or won't use these (say, no Opus on their
   plan) states their own in their user-level instruction file, which wins over
   the rows.
@@ -162,9 +165,9 @@ Below, *the repo's instruction file* means the one your agents read
 - Check the scripts before the first `watch.sh` (*Waiting*).
 - `get_plan(id)` for each picked id (it takes one). Order them by `depends_on`. A dependency outside
   the pick that isn't done: **report it**, don't skip silently. A container (open
-  children): list its claimable children and ask.
+  children): list its claimable children; which to run is a gate (*Gates*).
 - `get_ticket` each, `fields: "+body,+comments"`. A ticket with no clear "Done
-  when", or one already leased: ask before starting.
+  when", or one already leased: a gate before starting (*Gates*).
 - Claim the picked tickets that can start now (*Leases*). One that waits on another
   picked ticket is claimed when any `advance` or `complete` of yours lists it in
   `unblocked` (on a board that marks review `satisfies_deps`, that's the advance
@@ -210,15 +213,22 @@ Below, *the repo's instruction file* means the one your agents read
    brief (below), and re-arm `watch.sh` with it as a `--worker` (*Waiting*).
 5. **Plan gate.** When it blocks at the plan gate, read the plan it presents (a
    plan file it names, or the plan in the gate itself), **and open the files it
-   touches**. Then surface to the human: what the plan gets
-   wrong about the code, what it leaves undecided, what it doesn't know from the
-   ticket's comments, and your recommendation. Prefer the simpler solution; a new
-   component for a rare trigger needs a reason why a small guard can't do it.
-   - On approval: post the plan to the ticket as a comment headed
-     `Plan (approved by <who>)`, then approve at the gate as the adapter says
-     (on some agents that includes switching the worker to build mode, and
-     verifying it). A re-dispatched worker builds from the plan comment.
-   - With changes: dismiss, send the feedback, re-arm, review the revision.
+   touches**. Judge what the plan gets wrong about the code, what it leaves
+   undecided and what it doesn't know from the ticket's comments. Prefer the
+   simpler solution; a new component for a rare trigger needs a reason why a
+   small guard can't do it. Who answers depends on the form (*Gates*):
+   - **You decide** (`auto`, without `with plan review`): a plan that does what
+     the ticket asks is approved, with your feedback when it gets the code wrong
+     (approve with feedback) and its basic questions answered. Post it as a
+     comment headed `Plan (approved by commander)`, your feedback and answers
+     after it. What needs a human (*Gates*) goes to them instead.
+   - **To the human** (no `auto`, or `with plan review`): your judgement and
+     recommendation. On approval, post it headed `Plan (approved by <who>)`.
+   - Then approve at the gate as the adapter says (on some agents that includes
+     switching the worker to build mode, and verifying it). A re-dispatched
+     worker builds from the plan comment.
+   - With changes: dismiss, send the feedback, re-arm, review the revision. Two
+     rounds that don't converge go to the human.
 
 ## 3. Review, then QA (only when routed)
 
@@ -375,8 +385,8 @@ own comments and your workers', and keeps everyone else's. The team rule
     feedback), never as a message typed into the gate.
   - A worker that has already reported doesn't get it: weigh it at the
     hand-off (send the ticket back, or put it in the next stage's brief).
-  - A worker that reports a conflict with work already done is at a **gate**:
-    take it to the human with your recommendation.
+  - A worker that reports a conflict with work already done is at a **gate**
+    (*Gates*).
   - Comment on the ticket only when the relay changes the approved plan.
 - **`cursor_reset`:** re-read the live tickets' comments, then start the job
   again without `--since`.
@@ -393,7 +403,9 @@ Per ticket, after the last stage reports:
 3. **Green**: `git fetch`, rebase onto the fresh base (conflicts: hand them to a
    worker, never resolve by taking one side wholesale), re-run the fast checks,
    `git push -u origin <branch>`, and open the merge request the repo's way (one
-   already open for the branch, as after pairing, updates with the push). Record
+   already open for the branch, as after pairing, updates with the push). Its
+   description lists the calls you made on the human's behalf (plan feedback,
+   answered questions, judgement calls), from your comments on the ticket. Record
    it on the ticket in the same step: `update_ticket(T-n, add_links: [{type: "mr",
    url: "<its URL>"}])` (a no-op when the link is already there).
 4. `add_comment` once, then `complete(T-n)`; with *Complete on merge* on,
@@ -403,8 +415,8 @@ Per ticket, after the last stage reports:
    anything left open. The workers' own comments already carry their commits,
    findings, 🔧 and 📋; don't restate them.
 5. **stop** any remaining workers, then **teardown**. **The branch survives.**
-6. **Report**: per ticket, the merge request (awaiting merge, when released), the counts, what wasn't run, what
-   you answered under `fully auto`. For a change people will see, offer to start
+6. **Report**: per ticket, the merge request (awaiting merge, when released), the counts, what wasn't run, the
+   calls you made on the human's behalf. For a change people will see, offer to start
    a pairing session on it before merge (*Pairing*).
 
 ## Pairing
@@ -432,8 +444,8 @@ When the human takes it up:
 
 ## Auto mode
 
-`auto` replaces hand-picking with a queue. Everything else (pipeline, briefs,
-gates, close-out) is the same per ticket.
+`commander auto` without ids replaces hand-picking with a queue. Everything
+else (pipeline, briefs, gates, close-out) is the same per ticket.
 
 - **Slots:** up to N tickets in flight (default 5). Propose fewer if the repo's
   dev server or e2e lane can't run twice at once.
@@ -447,24 +459,36 @@ gates, close-out) is the same per ticket.
   status. A ticket you sent back goes on the passed-over list too: it needs a
   human's look before another attempt, not an immediate retry. `watch.sh` (one job, every live worker) is what wakes you to refill; stay in this one
   session rather than re-invoking the skill.
-- **Gates queue.** When several workers wait at gates, surface them to the human
-  one at a time, most urgent ticket first. While any gate waits, start no new
-  tickets, but keep the running ones going.
+- **Gates don't hold the queue.** A ticket waiting on the human waits alone;
+  the other slots keep running and refilling.
 - **Stop** when the queue is empty (finish what's in flight), when the human says
   so, or when only blocked tickets remain (report what blocks them).
 - **Exit summary:** completed (with merge requests), sent back, failed, not
   started, each with ticket ids.
 
-## Gates stop; close-out doesn't
+## Gates
 
 A gate is a choice about what gets built: a plan gate, a worker's question, an
-ambiguity at intake. **Surface it with your recommendation and wait.**
-`fully auto` (that exact phrase only) means take the recommended option and report
-afterwards.
+ambiguity at intake.
 
-**Always ask, even under `fully auto`:** merging; anything destructive outside the
-worktrees; filing tickets other than the workers' 📋 drafts; schema changes that
-reach a shared or live database.
+- **Under `auto`** (with or without ids) you decide it from the ticket, its
+  comments and the code, by step 5's bar, except plan gates under `with plan
+  review`. Make reversible calls and record them (on the ticket, then in the
+  merge request): the merge request is the human's checkpoint.
+- **Without `auto`**, every gate goes to the human with your recommendation.
+- **Always to the human**, in every form: a product decision the ticket, its
+  comments and the code don't settle, where the options differ in what users
+  get (not how it's coded) and a wrong call would waste the build; a ticket
+  that rests on something false or can't be done well within its scope; a
+  worker's question you can't answer from those sources; plan revisions that
+  don't converge after two rounds; merging; anything destructive outside the
+  worktrees; filing tickets other than the workers' 📋 drafts; schema changes
+  that reach a shared or live database.
+- **Never block the session on the human.** Re-arm `watch.sh` without that
+  worker first, so its lease keeps renewing however long they take, then send a
+  plain message (ticket, question, options, your recommendation), never a
+  blocking question form. The other tickets keep running. On their answer,
+  answer the gate, comment it on the ticket, and re-arm with the worker.
 
 ## Don't
 

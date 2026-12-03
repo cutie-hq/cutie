@@ -37,8 +37,8 @@ Launch args, after the backend's `--`:
   the feedback as a prompt; the agent revises and shows the dialog again.
 - **Question form:** a tab bar of questions plus a Submit tab. `left`/`right`
   switch tabs, `up`/`down` move, `enter` selects. It offers Submit while
-  questions are still unanswered, so read the screen after each key. Report
-  every question and its options to the human.
+  questions are still unanswered, so read the screen after each key. Read
+  every question and its options; who answers is in SKILL.md's *Gates*.
 - **Permission prompts:** answer ones that match the approved plan; anything
   unexpected goes to the human.
 - **Ghost text** (predicted input shown in the box) looks like typing but isn't.

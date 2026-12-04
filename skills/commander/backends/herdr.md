@@ -152,6 +152,9 @@ committing on a branch that has moved on.
   `$body` through a quoted heredoc, as for **send** (a question's backticks
   and quotes must not reach your shell), then
   `herdr notification show 'T-9 needs you' --body "$(cat "$body")" --sound request`.
+- **Your address**, for the liaison's first prompt: `$HERDR_PANE_ID` (agent
+  commands take a pane id). The liaison sends to it with `herdr agent prompt`,
+  without `--wait`.
 - **A worker's session id**: its `herdr agent list` entry's
   `.agent_session.value`. Herdr doesn't report one for every agent; the
   adapter says where else to find it.

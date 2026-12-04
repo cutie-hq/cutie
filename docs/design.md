@@ -753,7 +753,14 @@ draft above. Where they conflict, this section wins.
   handles another wake. So before every re-arm the commander also checks the
   parked tickets for new comments, the liaison's included (its watch drops
   them: the liaison shares its identity). A decision no watcher saw still
-  unparks the ticket. The marker is a `hitl`
+  unparks the ticket. A ticket whose own open question is caught at intake
+  parks too, with no worker yet: the commander claims it so no one else
+  starts it, and on the decision starts it as usual, the decision in the
+  implement brief. Nothing would wake an idle commander for such a ticket,
+  so the liaison, once it has posted and relayed the decision, prompts the
+  commander directly; `RESUMED` and the check before each re-arm stay as
+  backstops. A parked ticket is in flight: with only parked tickets left,
+  the commander keeps watching and waits for the liaisons. The marker is a `hitl`
   label plus one comment. It is not a status, because the work is still
   active and every rule keys off the category. It is not a dependency,
   because nothing is waiting on a ticket. "Blocked" stays derived. The

@@ -485,8 +485,8 @@ ambiguity at intake.
   worktrees; filing tickets other than the workers' 📋 drafts; schema changes
   that reach a shared or live database.
 - **Never block the session on the human.** An escalation (a gate on that
-  list with a worker waiting at it) parks its tickets and opens a liaison where
-  the human decides: read `hitl.md` beside this file. Any other gate for the
+  list, at intake or with a worker at it) parks its tickets and opens a
+  liaison where the human decides: read `hitl.md`. Any other gate for the
   human: re-arm `watch.sh` without that worker first, then send a plain message
   (ticket, question, options, your recommendation), never a blocking question
   form. On their answer, answer the gate, comment it, and re-arm with the worker.

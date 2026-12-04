@@ -22,26 +22,28 @@ func mcpSetupCmd() *cobra.Command {
 	var envs []string
 	cmd := &cobra.Command{
 		Use:   "setup [" + strings.Join(mcpsetup.Names(), "|") + "]...",
-		Short: "Register qt mcp as the cutie MCP server in Claude Code or OpenCode, signing in first if needed",
+		Short: "Register qt mcp as the cutie MCP server in Claude Code, OpenCode or Codex, signing in first if needed",
 		Long: `Registers a cutie MCP server that runs qt mcp, in each client named
 (default: every supported client on PATH).
 
 In a repo with a local board (qt init) it writes this repo's entry: Claude
-Code's local scope (private to you, and seen from the repo's worktrees too)
-and OpenCode's opencode.json in the repo. No sign-in is needed.
+Code's local scope (private to you, and seen from the repo's worktrees too),
+OpenCode's opencode.json and Codex's .codex/config.toml in the repo. No
+sign-in is needed.
 
 Anywhere else it signs in first (qt auth login, through the browser, which
 asks for the server's URL) unless there is a working login, then writes the
 user-level entry, which serves every repo: qt mcp finds the board per
 directory, as every qt command does. One sign-in serves the CLI and MCP.
 
---scope local|project|user picks the entry instead: project is .mcp.json
-and opencode.json, for a team to commit. A repo's entry uses the same name
+--scope local|project|user picks the entry instead: project is .mcp.json,
+opencode.json and .codex/config.toml, for a team to commit. A repo's entry uses the same name
 as the user one, so it overrides it there; --as and --env set what this
 repo needs.
 
 Claude Code is configured through claude mcp, OpenCode through opencode mcp
-add. An existing cutie entry (e.g. a URL with a pasted token) is
+add, Codex through codex mcp (a repo's entry with CODEX_HOME set to its
+.codex; Codex reads it only in a project it trusts). An existing cutie entry (e.g. a URL with a pasted token) is
 replaced, and the change shown with tokens masked; --dry-run only shows it.
 Entries with other names are never touched. For OpenCode, a repo's setup
 also turns on the mcp_skills experiment (experimental.mcp_skills: true in
@@ -117,7 +119,7 @@ experimental.mcp_skills yourself to load the board's skills.`,
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&scope, "scope", "", "the entry to write: local (this repo, private), project (.mcp.json / opencode.json) or user (every repo); default local with a local board here, else user")
+	f.StringVar(&scope, "scope", "", "the entry to write: local (this repo, private), project (.mcp.json / opencode.json / .codex/config.toml) or user (every repo); default local with a local board here, else user")
 	f.StringArrayVarP(&envs, "env", "e", nil, "in a repo's entry: an environment variable for qt mcp, KEY=VALUE (repeatable)")
 	f.BoolVar(&dryRun, "dry-run", false, "show the change without signing in or writing anything")
 	f.StringVar(&srvURL, "url", "", "server to sign in to when there is no login, e.g. https://cutie.example.com")

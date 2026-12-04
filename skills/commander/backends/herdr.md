@@ -50,7 +50,7 @@ herdr worktree create --cwd "$(git rev-parse --show-toplevel)" --branch t-12-slu
 herdr agent start impl-t12 --kind <kind> --pane <pane> -- <the adapter's launch args>
 ```
 
-- `<kind>` is the worker's agent (`claude`, `opencode`): its adapter,
+- `<kind>` is the worker's agent: its adapter,
   `../agents/<kind>.md`, gives the launch args for plan or auto mode, an
   explicit model and effort, and any steps before the start and checks after
   it. Send no brief until those checks pass.

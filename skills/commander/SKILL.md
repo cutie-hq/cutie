@@ -144,8 +144,7 @@ their own user-level instruction file, never in the repo.
 The backend gives a worker a place to run; the **agent** is what runs there.
 Workers run on the same agent as you (you know which one you are) unless the
 command says `workers: <kind>`. Each agent has an adapter beside this file,
-`agents/<kind>.md`: `claude` (Claude Code) and `opencode` (OpenCode) so far. It
-says how to:
+`agents/<kind>.md`. It says how to:
 
 - start the agent in plan or auto mode with an explicit model and effort, and
   verify both before the brief;

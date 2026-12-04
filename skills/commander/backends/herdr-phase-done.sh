@@ -7,14 +7,15 @@
 # Why sample instead of trusting one status read:
 #   - `done`/`idle` also show between turns while a background shell (a test
 #     run, a dev server start) is still going, so one sample fires early.
-#   - Herdr reports Claude's plan dialog ("Would you like to proceed?") as
-#     `idle` or `done`, not `blocked`, so the pane itself is checked for a gate.
+#   - Herdr reports Claude's plan dialog ("Would you like to proceed?") and
+#     Codex's plan menu ("Implement this plan?") as `idle` or `done`, not
+#     `blocked`, so the pane itself is checked for a gate.
 #   - a single `blocked` sample can be stale, taken the instant a gate closed.
 #   - a watcher must never die silently: on --max it says TIMEOUT so you re-arm.
 #
 # At rest = for --quiet seconds: status done/idle, no gate on screen, no
-# "esc to interrupt" and no "N shell(s)" in the pane footer, and the pane text
-# unchanged.
+# "esc to interrupt" and no "N shell(s)" (Codex: "N background terminal(s)")
+# in the pane footer, and the pane text unchanged.
 #
 # Outcomes (first line):
 #   FINISHED         at rest; prints commits since --base and the report tail
@@ -64,7 +65,7 @@ done
 # Gate prompts Herdr may not classify as `blocked`, matched against the bottom
 # of the visible screen only (so a worker quoting one in its output doesn't
 # count once it has scrolled up).
-gate_re='Would you like to proceed\?|Do you want to proceed\?|Do you want to make this edit|Enter to select · ↑/↓ to navigate'
+gate_re='Would you like to proceed\?|Do you want to proceed\?|Do you want to make this edit|Enter to select · ↑/↓ to navigate|Implement this plan\?'
 
 # status prints the agent's state, "gone" if it isn't listed, or "unknown" if
 # the list call itself failed (one failed call must not read as GONE).
@@ -78,7 +79,7 @@ except Exception: print('unknown'); sys.exit()
 a = [x for x in agents if x.get('name') == sys.argv[1]]
 print(a[0]['agent_status'] if a else 'gone')" "$agent" 2>/dev/null || echo unknown
 }
-# kind prints the agent's kind (claude, opencode), or nothing.
+# kind prints the agent's kind (claude, opencode, codex), or nothing.
 kind() {
   herdr agent list 2>/dev/null | python3 -c "
 import sys, json
@@ -172,7 +173,7 @@ while :; do
           cur=$(printf '%s' "$foot" | cksum)
           if printf '%s' "$tail4" | grep -q 'esc to interrupt' || [ "$cur" != "$prev" ]; then
             since=$now; shell_since=""
-          elif printf '%s' "$tail4" | grep -q -E '[0-9]+ (shells?|monitors?)([ ,·]|$)'; then
+          elif printf '%s' "$tail4" | grep -q -E '[0-9]+ (shells?|monitors?|background terminals?)([ ,·]|$)'; then
             since=$now; shell_since=${shell_since:-$now}
           else
             shell_since=""; since=${since:-$now}

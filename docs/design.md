@@ -2049,7 +2049,7 @@ through `qt auth login`), and
 
 ### One-command MCP setup (T-116)
 
-`qt mcp setup [claude|opencode]...` (the command in `cmd/qt/mcpsetup.go`;
+`qt mcp setup [claude|opencode|codex]...` (the command in `cmd/qt/mcpsetup.go`;
 the clients in `internal/mcpsetup`) connects an
 agent harness that runs a command. It registers a `cutie` server
 running `qt mcp`, at a scope that follows the board `qt mcp` would find
@@ -2115,6 +2115,31 @@ here, and signs in first only when that is the login.
     choice, left alone with a line saying the skills stay off. At user
     scope the global config is never edited (§12, T-141). Once the flag
     goes GA, writing it is redundant but harmless; a follow-up drops it.
+  - Codex (T-157; 0.174): `codex mcp add cutie [--env K=V] -- qt mcp`,
+    which always writes `$CODEX_HOME/config.toml` (default
+    `~/.codex/config.toml`): Codex's CLI has no scope. It replaces a
+    same-named entry in place and keeps the file's other tables and
+    comments, but rewrites the entry's own table whole: keys added to it
+    by hand (`default_tools_approval_mode`, `tools.*`) are dropped, and
+    `codex mcp get` doesn't show them, so after a replace setup says to
+    add them again. A repo's entry is `<repo>/.codex/config.toml`, written by
+    the same CLI with `CODEX_HOME=<repo>/.codex`; Codex makes a `tmp/`
+    there, which qt removes when the run made it. Like OpenCode, Codex
+    has no private per-repo scope, so `local` is that project file, and
+    it reaches a linked worktree only once committed. Codex reads it only
+    in a trusted project (trust follows the main checkout, so its
+    worktrees count), and it then wins over the user entry. Verified in
+    a throwaway `CODEX_HOME` with `codex mcp list` from the main checkout
+    and a worktree. qt reads the old entry with `codex mcp get cutie
+    --json` (run in that `CODEX_HOME`, outside any project, so a trusted
+    repo's entry never stands in for the user's), keeping the transport's
+    fields minus its type and empty values, rather than parse TOML; a dry
+    run does this read too. Codex starts MCP servers with only `HOME`,
+    `LANG`, `LC_ALL`, `LOGNAME`, `PATH`, `PWD`, `SHELL`, `SHLVL`, `TERM`
+    and `USER`, in the session's directory, so setup notes any of
+    `CUTIE_URL`, `CUTIE_TOKEN`, `CUTIE_DB` or a non-default
+    `XDG_CONFIG_HOME` that is set in its shell and not carried by `-e`:
+    `qt mcp` would never see it.
 - **Shown, then replaced.** An existing entry (e.g. a URL with a pasted
   token) is replaced without a prompt, since agents run this too. The
   change is printed as a diff with `cutie_` tokens masked. `--dry-run` signs
@@ -2124,7 +2149,7 @@ here, and signs in first only when that is the login.
   absolute path.
 - **One adapter per client, in `internal/mcpsetup`.** `mcpsetup.go` has
   the `adapter` interface, the `clients` registry and the shared flow
-  (pick, plan, diff, apply); `claude.go` and `opencode.go` each plan their
+  (pick, plan, diff, apply); `claude.go`, `opencode.go` and `codex.go` each plan their
   target (where the entry lives, the old entry, precedence notes), write
   it through the client's CLI, and add any after-write hints; `json.go`
   reads JSON/JSONC and masks tokens. The command (flags, scope choice,
@@ -2134,7 +2159,9 @@ here, and signs in first only when that is the login.
   text, and a test next to its adapter (`<client>_test.go`). Both
   packages' tests share the fake-client harness in
   `internal/mcpsetup/mcpsetuptest`; a new client's CLI goes in its fake.
-- Tests use fake `claude`/`opencode` scripts that log their calls. The real
+  A new harness touches more than this package:
+  [adding-a-harness.md](adding-a-harness.md) lists every touch point.
+- Tests use fake `claude`/`opencode`/`codex` scripts that log their calls. The real
   clients were checked by hand in a sandboxed `HOME`/`XDG_*`/
   `CLAUDE_CONFIG_DIR`/`TMPDIR`. OpenCode commands such as `mcp list`
   talk to a per-user background service on a fixed port, which from a
@@ -2165,6 +2192,14 @@ here, and signs in first only when that is the login.
     `--max-budget-usd` cap and thinking off. An `sk-ant-oat` value in
     `ANTHROPIC_API_KEY` (a `claude setup-token` token) is passed as
     `CLAUDE_CODE_OAUTH_TOKEN`.
+  - Codex (T-157) runs `exec --ephemeral` in a read-only sandbox with
+    `approval_policy="never"` and low effort, `CODEX_API_KEY` from the
+    variable of that name. Codex asks before any MCP tool that writes, and
+    `never` then fails the call ("requires approval"), so the run approves
+    `create_ticket` alone (`mcp_servers.cutie.tools.create_ticket.approval_mode
+    ="approve"`). `--trust` saves trust for the repo in the sandbox's
+    `~/.codex`, so the local board's `.codex/config.toml` is read. The
+    job installs Codex's standalone release binary.
   - OpenCode runs `run` on the sandbox's own service (its HOME and its
     port are the sandbox's, so never the user's real one) with
     `OPENCODE_CONFIG_CONTENT` denying every permission but
@@ -2748,7 +2783,9 @@ skill`, `GET /v1/skills`, the `qt_skill_*` stamps, the upgrade and merge flow
   Gemini get none until they ship support, and that includes OpenCode workers
   under commander. There is no tool-based fallback. (Since T-141, OpenCode
   loads them when `experimental.mcp_skills` is on; see *OpenCode opts into
-  MCP skills (T-141)*.)
+  MCP skills (T-141)*. Since T-157, Codex 0.174 reads one when asked for
+  it as a `skill://` MCP resource, though it lists none; commander briefs
+  Codex workers that way.)
 - **Wire.** One skill per `skills/<name>/` with a `SKILL.md`, at
   `skill://<name>/SKILL.md`. Every file in the directory is a resource
   `skill://<name>/<path>`, served from the embedded bytes. Its manifest digest

@@ -72,7 +72,8 @@ default:
   resolution). Propose the defaults for the agent you are running in: Claude
   Code (CLI or desktop app) defaults to Anthropic models (commander's
   `claude:` values); Codex or OpenCode defaults to OpenAI models (GPT-6.1 Sol,
-  at the same efforts: commander's `opencode:` values).
+  at the same efforts: commander's `opencode:` values), keyed by the agent
+  (`codex:` under Codex, `opencode:` under OpenCode).
   Give one value per agent when the team's workers run on more than one
   (`claude: Opus, high · opencode: GPT-6.1 Sol, high`). Ask which the team
   wants.

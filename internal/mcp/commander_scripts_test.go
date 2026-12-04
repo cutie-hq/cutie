@@ -19,11 +19,12 @@ import (
 
 // fakeHerdr answers the two calls the Herdr watcher makes: the agent list
 // (one agent, impl-t1, whose status is the content of $FAKE_HERDR_STATUS)
-// and a pane read (a quiet prompt).
+// and a pane read (the content of $FAKE_HERDR_STATUS.screen, else a quiet
+// prompt).
 const fakeHerdr = `#!/usr/bin/env bash
 case "$1 $2" in
   "agent list") printf '{"result":{"agents":[{"name":"impl-t1","agent":"claude","agent_status":"%s"}]}}\n' "$(cat "$FAKE_HERDR_STATUS")" ;;
-  "agent read") echo '> ' ;;
+  "agent read") cat "$FAKE_HERDR_STATUS.screen" 2>/dev/null || echo '> ' ;;
 esac
 `
 
@@ -129,6 +130,25 @@ func (s *script) firstLine(t *testing.T, d time.Duration) string {
 	case <-time.After(d):
 		t.Fatalf("still running after %s:\n%s", d, s.out.String())
 		return ""
+	}
+}
+
+// Codex's plan menu ("Implement this plan?") leaves the agent `done`, not
+// `blocked`: the watcher must find it on screen and report a gate, not a
+// finished stage.
+func TestHerdrCodexPlanMenu(t *testing.T) {
+	dir, env, _ := commanderScripts(t, "done")
+	for _, e := range env {
+		if f, ok := strings.CutPrefix(e, "FAKE_HERDR_STATUS="); ok {
+			menu := "• Proposed Plan\n  # Add a blank line\n  Implement this plan?\n› 1. Yes, implement this plan          Switch to Default and start coding\n  2. Yes, clear context and implement  Start a fresh thread\n  3. No, stay in Plan mode             Continue planning with the model\n  enter select · esc back\n"
+			if err := os.WriteFile(f+".screen", []byte(menu), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	s := startScript(t, env, filepath.Join(dir, "backends/herdr-phase-done.sh"), "impl-t1", "--interval", "1", "--quiet", "2", "--max", "30")
+	if line := s.firstLine(t, 15*time.Second); !strings.HasPrefix(line, "BLOCKED") {
+		t.Fatalf("first line %q, want BLOCKED", line)
 	}
 }
 

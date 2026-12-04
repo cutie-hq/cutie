@@ -82,7 +82,7 @@ human-first product.
 make build        # bin/qt, bin/qtload, bin/qtchaos, bin/qtsim, bin/qteval
 make test         # go test -race ./...   — always via make (see below)
 make test-web     # Playwright UI smoke suite (web/e2e): builds, serves a temp workspace; < ~30 s
-make test-clients # real Claude Code + OpenCode vs qt mcp setup; ON DEMAND ONLY (see Verifying changes)
+make test-clients # real Claude Code + OpenCode + Codex vs qt mcp setup; ON DEMAND ONLY (see Verifying changes)
 make bench        # hot-path benchmarks, ON DEMAND ONLY (see Verifying changes); BENCH=Claim narrows
 make eval-search  # search relevance eval, ON DEMAND ONLY; EVALFLAGS=-update records the baseline
 make vet          # go vet ./...
@@ -123,10 +123,11 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 | `internal/watch` | event hub (ring + backfill) behind SSE, long-poll and WebSocket |
 | `internal/api` | HTTP API (`http.go`), service layer, `/v1/snapshot` + `/v1/ws` (`ws.go`) |
 | `internal/mcp` | MCP over streamable HTTP at `/mcp` |
-| `internal/mcpsetup` | `qt mcp setup`'s client adapters: one file per MCP client (Claude Code, OpenCode) plus the registry |
+| `internal/mcpsetup` | `qt mcp setup`'s client adapters: one file per MCP client (Claude Code, OpenCode, Codex) plus the registry |
 | `internal/ui` | `go:embed all:dist` + SPA handler; `dist/` is build output (only `.keep` is committed) |
 | `web/` | SvelteKit + shadcn-svelte admin UI |
 | `deploy/tofu` | OpenTofu VM deployment |
+| `docs/adding-a-harness.md` | maintainer procedure for adding an agent harness (Claude Code, OpenCode, Codex so far): every touch point, how to probe it, the live QA |
 
 ## Server invariants (easy to break)
 
@@ -257,7 +258,7 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
     asserts only on them, never on the shared board as a whole;
   - under ~30 s.
 - **Real MCP clients: `make test-clients`** (`TestRealClients`; skipped in
-  `make test`). It runs the real `claude` and `opencode` against
+  `make test`). It runs the real `claude`, `opencode` and `codex` against
   `qt mcp setup` on a hosted and a local board, and checks the board.
   - CI job `test-clients` runs it on MRs touching `cmd/qt/mcp*`,
     `internal/mcpsetup`, `internal/mcp`, `cmd/qt/target.go` or
@@ -266,7 +267,8 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
     the deploy job's schedule guard have both merged.
   - CI variables: `ANTHROPIC_API_KEY` (an API key or a `claude setup-token`
     token) with `CUTIE_E2E_CLAUDE_MODEL`; `CUTIE_E2E_OPENCODE_MODEL` with
-    `CUTIE_E2E_OPENCODE_KEY_VAR` and the provider key it names. They are
+    `CUTIE_E2E_OPENCODE_KEY_VAR` and the provider key it names;
+    `CODEX_API_KEY` with `CUTIE_E2E_CODEX_MODEL`. They are
     deliberately **not protected**, so MR pipelines see them. A client
     missing any of its variables is skipped.
   - Locally: `make test-clients ENV_FILE=<path to a .env with those>`.

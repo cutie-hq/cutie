@@ -10,6 +10,9 @@ delivers keys and prompts; this file says what to send.
   review-loop skill from the cutie MCP server: review T-12 against
   base <START>"), not as a typed `/command`: a just-started session may not have
   listed the server's skills yet, and a typed command then fails as unknown.
+  In plan mode Claude Code asks before it loads any MCP skill, whatever the
+  allow rules say, and the prompt stalls the worker. So the impl brief says
+  to read the `skill` skill as the MCP resource `skill://skill/SKILL.md`.
 
 ## start
 

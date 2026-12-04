@@ -729,11 +729,18 @@ draft above. Where they conflict, this section wins.
   tickets that rest on something false or can't be done well within their
   scope, plans that don't converge in two rounds, and the always-ask list
   (merging, destructive actions, filing tickets, live schema changes);
+  T-154's live QA, on tickets whose gaps weren't flagged, made that bar
+  concrete: user data changed past undoing, money, privacy, security or
+  legal policy, a new external service or cost, a ticket resting on what
+  the system lacks, and a plan far more complex than its ticket implies;
   `with plan review` sends a queue run's plans to the human. In every form
   a gate for the human is a plain message, never a blocking prompt: the
   watch stays armed and the other tickets keep moving. The merge request is
   the human's checkpoint, so its description lists the calls the commander
-  made on their behalf.
+  made on their behalf. Every user-visible question a plan settles, ruling
+  it out of scope included, is such a call: named in the plan comment and
+  under the merge request's *Calls made*, so a reasonable assumption is
+  still visible.
 - **An escalation parks its tickets; a liaison resolves it** (T-154). A
   gate that truly needs the human (the escalation list above) used to hold
   its slot while it waited. Tearing down the worktree would lose the context
@@ -777,7 +784,10 @@ draft above. Where they conflict, this section wins.
   procedure is a section of the commander's SKILL.md, not a reference file:
   parking is core to auto mode, and a separate file cost a resource read
   each time. The skill's line budget (`TestSkillLineBudget`) is 650 for
-  that reason.
+  that reason. A Claude Code impl worker reads the `skill` skill as the MCP
+  resource `skill://skill/SKILL.md`: in plan mode Claude Code asks before
+  loading any MCP skill, whatever the allow rules, and that prompt stalled
+  a worker in live QA.
 - **Outside comments reach the worker through its commander** (T-38). The
   case: Brendan and Fred each run a commander on their own token, and their
   workers share it. Brendan's agent spots that its ticket overlaps Fred's and

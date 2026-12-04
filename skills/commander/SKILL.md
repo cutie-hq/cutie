@@ -216,14 +216,17 @@ Below, *the repo's instruction file* means the one your agents read
    touches**. Judge what the plan gets wrong about the code, what it leaves
    undecided and what it doesn't know from the ticket's comments. Prefer the
    simpler solution; a new component for a rare trigger needs a reason why a
-   small guard can't do it. Who answers depends on the form (*Gates*):
+   small guard can't do it. Each user-visible question the plan settles,
+   ruling it out of scope included, is a **call**. Who answers depends on the
+   form (*Gates*):
    - **You decide** (`auto`, without `with plan review`): a plan that does what
      the ticket asks is approved, with your feedback when it gets the code wrong
      (approve with feedback) and its basic questions answered. Post it as a
-     comment headed `Plan (approved by commander)`, your feedback and answers
-     after it. What needs a human (*Gates*) goes to them instead.
-   - **To the human** (no `auto`, or `with plan review`): your judgement and
-     recommendation. On approval, post it headed `Plan (approved by <who>)`.
+     comment headed `Plan (approved by commander)`, your feedback, answers and
+     calls after it. What needs a human (*Gates*) goes to them instead.
+   - **To the human** (no `auto`, or `with plan review`): your judgement, the
+     plan's calls and your recommendation. On approval, post it headed
+     `Plan (approved by <who>)`, its calls after it.
    - Then approve at the gate as the adapter says (on some agents that includes
      switching the worker to build mode, and verifying it). A re-dispatched
      worker builds from the plan comment.
@@ -404,8 +407,9 @@ Per ticket, after the last stage reports:
    worker, never resolve by taking one side wholesale), re-run the fast checks,
    `git push -u origin <branch>`, and open the merge request the repo's way (one
    already open for the branch, as after pairing, updates with the push). Its
-   description lists the calls you made on the human's behalf (plan feedback,
-   answered questions, judgement calls), from your comments on the ticket. Record
+   description lists, under *Calls made*, the calls you made on the human's
+   behalf (plan feedback, answered questions, the plans' calls, judgement
+   calls), from your comments on the ticket. Record
    it on the ticket in the same step: `update_ticket(T-n, add_links: [{type: "mr",
    url: "<its URL>"}])` (a no-op when the link is already there).
 4. `add_comment` once, then `complete(T-n)`; with *Complete on merge* on,
@@ -476,14 +480,21 @@ ambiguity at intake.
   review`. Make reversible calls and record them (on the ticket, then in the
   merge request): the merge request is the human's checkpoint.
 - **Without `auto`**, every gate goes to the human with your recommendation.
-- **Always to the human**, in every form: a product decision the ticket, its
-  comments and the code don't settle, where the options differ in what users
-  get (not how it's coded) and a wrong call would waste the build; a ticket
-  that rests on something false or can't be done well within its scope; a
-  worker's question you can't answer from those sources; plan revisions that
-  don't converge after two rounds; merging; anything destructive outside the
-  worktrees; filing tickets other than the workers' 📋 drafts; schema changes
-  that reach a shared or live database.
+- **Always to the human**, in every form:
+  - a product decision the ticket, its comments and the code don't settle,
+    where the options differ in what users get (not how it's coded) and a
+    wrong call would waste the build;
+  - a change to user data that can't be undone (a deletion, a migration that
+    rewrites it); money, privacy, security or legal policy; a new external
+    service, its credentials, or anything that costs money;
+  - a plan far more complex than the ticket implies (a new subsystem,
+    dependency, schema redesign or abstraction): prefer the simple solution;
+  - a ticket that rests on something false or that the system doesn't have,
+    or can't be done well within its scope;
+  - a worker's question you can't answer from those sources; plan revisions
+    that don't converge after two rounds; merging; anything destructive
+    outside the worktrees; filing tickets other than the workers' 📋 drafts;
+    schema changes that reach a shared or live database.
 - **Never block the session on the human.** An escalation (a gate on that
   list, at intake or with a worker at it) parks its tickets and opens a
   liaison where the human decides (*Parking and the liaison*). Any other gate

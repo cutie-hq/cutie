@@ -744,8 +744,13 @@ draft above. Where they conflict, this section wins.
   own session (Claude Code `--fork-session`, OpenCode `session.fork`) in a
   tab of its workspace. The fork starts with every ticket in flight and
   every approved plan, so one decision can align several tickets. The
-  liaison posts `Decision (by <who>)` on each ticket and then relays it to
-  each worker. The commander never waits. The backend watcher's parked mode
+  liaison sums up what it found in the tickets and the code, then asks with
+  its agent's question tool (Claude Code `AskUserQuestion`, OpenCode
+  `question`): the options, its recommendation first, and free text for
+  discussion. Only the liaison uses a form; the commander's own session
+  keeps to plain messages, so it never blocks. The liaison then posts
+  `Decision (by <who>)` on each ticket and relays it to each worker. The
+  commander never waits. The backend watcher's parked mode
   reports `RESUMED` when a parked worker starts working again. A new
   decision comment means the ticket is unparked. Without one, the worker was
   only answering the liaison and is parked again. That signal fires only
@@ -768,7 +773,11 @@ draft above. Where they conflict, this section wins.
   label is the inbox. No server change was needed; a lease-level primitive
   (e.g. `lease.awaiting`) can replace the convention once its shape
   settles. Answers posted only as board comments are out of scope: the
-  watch excludes the commander's own identity, which is the human's.
+  watch excludes the commander's own identity, which is the human's. The
+  procedure is a section of the commander's SKILL.md, not a reference file:
+  parking is core to auto mode, and a separate file cost a resource read
+  each time. The skill's line budget (`TestSkillLineBudget`) is 650 for
+  that reason.
 - **Outside comments reach the worker through its commander** (T-38). The
   case: Brendan and Fred each run a commander on their own token, and their
   workers share it. Brendan's agent spots that its ticket overlaps Fred's and

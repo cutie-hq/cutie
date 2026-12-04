@@ -101,7 +101,7 @@ gate prompts at the bottom of the screen.
 | IDLE-WITH-SHELL | idle and unchanged for 10 minutes but a shell is still listed | read the pane: a kept server (finished) or a long job (re-arm) |
 | TIMEOUT | still working after `--max` seconds | re-arm |
 | GONE | the agent is not listed | find out why |
-| RESUMED | `--parked` only: seen at rest, then `working` on 2 samples | `hitl.md`, *On `RESUMED`* |
+| RESUMED | `--parked` only: seen at rest, then `working` on 2 samples | SKILL.md, *On `RESUMED`* |
 | ERROR | herdr's agent list couldn't be read for 5 samples | check herdr is running; fix, then re-arm |
 
 A single `done` sample proves nothing: agents pass through `done` between turns

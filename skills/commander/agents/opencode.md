@@ -44,7 +44,7 @@ worktree (and the title, when several stages share it). Switch it with
 `opencode api post /api/session/<ses>/agent --data '{"agent":"plan"}'` (204
 each), then check as in step 3. Switches apply from the next turn.
 
-## Park and liaison (`hitl.md`)
+## Park and liaison (SKILL.md's *Parking and the liaison*)
 
 - **Session ids**: your own is `$OPENCODE_SESSION_ID` in your bash tool. Herdr
   reports none for OpenCode agents, so find a worker's as for *An existing
@@ -58,6 +58,8 @@ each), then check as in step 3. Switches apply from the next turn.
 
 - **Resume** a lost worker: launch it with `--session <its session id>`, plus
   `--auto` for review and QA.
+- **Question tool** (the liaison's): `question`; its "Type your own answer"
+  takes the human's own answer.
 
 ## gates
 

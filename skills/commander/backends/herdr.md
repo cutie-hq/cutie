@@ -20,6 +20,7 @@ the traps met when one agent session drives others.
 | stop | create the next tab first, then the adapter's exit and `herdr tab close` |
 | list | `herdr agent list` (name, status, cwd) |
 | teardown | `herdr worktree remove`, while one tab is still open |
+| open, notify | a tab in your own workspace; `herdr notification show` (*Park and liaison*) |
 
 ## workspace
 
@@ -100,10 +101,14 @@ gate prompts at the bottom of the screen.
 | IDLE-WITH-SHELL | idle and unchanged for 10 minutes but a shell is still listed | read the pane: a kept server (finished) or a long job (re-arm) |
 | TIMEOUT | still working after `--max` seconds | re-arm |
 | GONE | the agent is not listed | find out why |
+| RESUMED | `--parked` only: seen at rest, then `working` on 2 samples | SKILL.md, *On `RESUMED`* |
 | ERROR | herdr's agent list couldn't be read for 5 samples | check herdr is running; fix, then re-arm |
 
 A single `done` sample proves nothing: agents pass through `done` between turns
 while a background shell runs.
+
+With `--parked` (a parked worker, `watch.sh --parked <agent>`) being at rest or
+at a gate is expected: it reports only `RESUMED`, `GONE`, `ERROR` or `TIMEOUT`.
 
 ## gate
 
@@ -131,6 +136,30 @@ committing on a branch that has moved on.
 2. Ask any follow-up questions, then exit the agent as its adapter says, confirm
    it's gone (`herdr agent get <name>` reports agent_not_found, or the pane is
    back at a shell), and `herdr tab close <tab>`.
+
+## Park and liaison
+
+- **open**: a tab in **your own** workspace (not the ticket's), in your
+  checkout, then the liaison with the adapter's launch args for it:
+
+  ```bash
+  herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd "$(git rev-parse --show-toplevel)" \
+    --label hitl-t9 --no-focus          # .result.root_pane.pane_id → <pane>
+  herdr agent start hitl-t9 --kind <your kind> --pane <pane> -- <the adapter's liaison args>
+  ```
+
+- **notify**: write the body (`<the question> · tab hitl-t9`) to a temp file
+  `$body` through a quoted heredoc, as for **send** (a question's backticks
+  and quotes must not reach your shell), then
+  `herdr notification show 'T-9 needs you' --body "$(cat "$body")" --sound request`.
+- **Your address**, for the liaison's first prompt: the value of your
+  `$HERDR_PANE_ID` (agent commands take a pane id), written into the prompt
+  as it is: in the liaison's shell that variable names its own pane. The
+  liaison sends to it with `herdr agent prompt`, without `--wait`.
+- **A worker's session id**: its `herdr agent list` entry's
+  `.agent_session.value`. Herdr doesn't report one for every agent; the
+  adapter says where else to find it.
+- **Close** the liaison's tab with `herdr tab close <tab>` once its agent has exited.
 
 ## teardown
 

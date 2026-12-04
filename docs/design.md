@@ -729,11 +729,65 @@ draft above. Where they conflict, this section wins.
   tickets that rest on something false or can't be done well within their
   scope, plans that don't converge in two rounds, and the always-ask list
   (merging, destructive actions, filing tickets, live schema changes);
+  T-154's live QA, on tickets whose gaps weren't flagged, made that bar
+  concrete: user data changed past undoing, money, privacy, security or
+  legal policy, a new external service or cost, a ticket resting on what
+  the system lacks, and a plan far more complex than its ticket implies;
   `with plan review` sends a queue run's plans to the human. In every form
   a gate for the human is a plain message, never a blocking prompt: the
   watch stays armed and the other tickets keep moving. The merge request is
   the human's checkpoint, so its description lists the calls the commander
-  made on their behalf.
+  made on their behalf. Every user-visible question a plan settles, ruling
+  it out of scope included, is such a call: named in the plan comment and
+  under the merge request's *Calls made*, so a reasonable assumption is
+  still visible.
+- **An escalation parks its tickets; a liaison resolves it** (T-154). A
+  gate that truly needs the human (the escalation list above) used to hold
+  its slot while it waited. Tearing down the worktree would lose the context
+  behind the question, and comments are a poor channel for the back and
+  forth. The commander now parks the ticket instead. The worktree, the worker
+  and its session stay, the lease keeps renewing, and the slot frees. It
+  then opens a liaison where the human decides: a fork of the commander's
+  own session (Claude Code `--fork-session`, OpenCode `session.fork`) in a
+  tab of its workspace. The fork starts with every ticket in flight and
+  every approved plan, so one decision can align several tickets. The
+  liaison sums up what it found in the tickets and the code, then asks with
+  its agent's question tool (Claude Code `AskUserQuestion`, OpenCode
+  `question`): the options, its recommendation first, and free text for
+  discussion. Only the liaison uses a form; the commander's own session
+  keeps to plain messages, so it never blocks. The liaison then posts
+  `Decision (by <who>)` on each ticket and relays it to each worker. The
+  commander never waits. The backend watcher's parked mode
+  reports `RESUMED` when a parked worker starts working again. A new
+  decision comment means the ticket is unparked. Without one, the worker was
+  only answering the liaison and is parked again. That signal fires only
+  while a watcher runs, and `watch.sh` is down whenever the commander
+  handles another wake. So before every re-arm the commander also checks the
+  parked tickets for new comments, the liaison's included (its watch drops
+  them: the liaison shares its identity). A decision no watcher saw still
+  unparks the ticket. A ticket whose own open question is caught at intake
+  parks too, with no worker yet: the commander claims it so no one else
+  starts it, and on the decision starts it as usual, the decision in the
+  implement brief. Nothing would wake an idle commander for such a ticket,
+  so the liaison, once it has posted and relayed the decision, prompts the
+  commander directly; `RESUMED` and the check before each re-arm stay as
+  backstops. A parked ticket is in flight: with only parked tickets left,
+  the commander keeps watching and waits for the liaisons. The marker is a `hitl`
+  label plus one comment. It is not a status, because the work is still
+  active and every rule keys off the category. It is not a dependency,
+  because nothing is waiting on a ticket. "Blocked" stays derived. The
+  commander's lease already keeps everyone else off the ticket, and the
+  label is the inbox. No server change was needed; a lease-level primitive
+  (e.g. `lease.awaiting`) can replace the convention once its shape
+  settles. Answers posted only as board comments are out of scope: the
+  watch excludes the commander's own identity, which is the human's. The
+  procedure is a section of the commander's SKILL.md, not a reference file:
+  parking is core to auto mode, and a separate file cost a resource read
+  each time. The skill's line budget (`TestSkillLineBudget`) is 650 for
+  that reason. A Claude Code impl worker reads the `skill` skill as the MCP
+  resource `skill://skill/SKILL.md`: in plan mode Claude Code asks before
+  loading any MCP skill, whatever the allow rules, and that prompt stalled
+  a worker in live QA.
 - **Outside comments reach the worker through its commander** (T-38). The
   case: Brendan and Fred each run a commander on their own token, and their
   workers share it. Brendan's agent spots that its ticket overlaps Fred's and

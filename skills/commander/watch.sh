@@ -11,7 +11,9 @@
 #            knows nothing about any backend beyond that contract:
 #              backends/<name>-phase-done.sh <agent> --worktree P --base SHA --max S
 #            exits with one line (FINISHED, BLOCKED, GONE, ERROR or TIMEOUT,
-#            plus any outcomes that backend documents), then details.
+#            plus any outcomes that backend documents), then details. A
+#            --parked worker's watcher runs with --parked: it waits for the
+#            worker to start working again (RESUMED), not to finish.
 #   clock    --max seconds with nothing to report
 #
 # Output: one line saying what happened, then details, and always a last line
@@ -24,12 +26,13 @@
 #   ERROR <what>               the board watch failed; fix, then re-arm
 #
 # usage: watch.sh --ids T-1,T-2 --since N [--exclude-actor me]
-#                 [--backend NAME --worker AGENT WORKTREE BASE...]
-#                 [--max 3600]
+#                 [--backend NAME --worker AGENT WORKTREE BASE...
+#                  --parked AGENT...] [--max 3600]
 #
 # --ids      every ticket whose lease you hold (comments on them wake you too)
 # --since    your handled-through comment cursor H
 # --worker   a live worker: its agent name, worktree path and START sha
+# --parked   a parked worker (waiting on the human): its agent name
 # --max      quiet wake-up; long by default, since renewing no longer needs you
 #
 # Runs on bash 3.2 (macOS): no associative arrays, and every array that can be
@@ -43,6 +46,7 @@ while [ $# -gt 0 ]; do
     --since) since="$2"; shift 2 ;;
     --exclude-actor) exclude=(--exclude-actor "$2"); shift 2 ;;
     --worker) workers+=("$2|$3|$4"); shift 4 ;;
+    --parked) workers+=("$2|parked|"); shift 2 ;;
     --backend) backend="$2"; shift 2 ;;
     --max) max="$2"; shift 2 ;;
     *) echo "ERROR unknown argument: $1"; exit 2 ;;
@@ -51,7 +55,7 @@ done
 [ -n "$ids" ] || { echo "ERROR --ids is required (the tickets whose leases you hold)"; exit 2; }
 [ -n "$since" ] || { echo "ERROR --since is required (your comment cursor H)"; exit 2; }
 if [ ${#workers[@]} -gt 0 ]; then
-  [ -n "$backend" ] || { echo "ERROR --backend is required with --worker (the backend you chose for this session)"; exit 2; }
+  [ -n "$backend" ] || { echo "ERROR --backend is required with --worker or --parked (the backend you chose for this session)"; exit 2; }
   phase="$here/backends/$backend-phase-done.sh"
   [ -f "$phase" ] || { echo "ERROR no worker watcher for backend $backend: $phase"; exit 2; }
 fi
@@ -74,7 +78,11 @@ pids+=($!); board_pid=$!
 wnames=(); wpids=()
 for w in ${workers[@]+"${workers[@]}"}; do
   IFS='|' read -r name wt base <<<"$w"
-  bash "$phase" "$name" --worktree "$wt" --base "$base" --max "$((max + 120))" >"$tmp/w-$name" 2>&1 &
+  if [ "$wt" = parked ]; then
+    bash "$phase" "$name" --parked --max "$((max + 120))" >"$tmp/w-$name" 2>&1 &
+  else
+    bash "$phase" "$name" --worktree "$wt" --base "$base" --max "$((max + 120))" >"$tmp/w-$name" 2>&1 &
+  fi
   wnames+=("$name"); wpids+=($!); pids+=($!)
 done
 

@@ -126,7 +126,7 @@ implements them, with no change to this file:
 | **workspace** | Create a worktree for a ticket's branch from a given base in this repo, and return its path. |
 | **start** | Start a named worker agent in that worktree, in plan or auto mode, with a model and an effort, as its agent adapter says. Verify it really started, in that directory and that mode. |
 | **send** | Deliver a brief to a worker without blocking on it. |
-| **watch** | A script `backends/<name>-phase-done.sh <agent> --worktree PATH --base SHA --max S` that exits with one line starting `FINISHED`, `BLOCKED` (at a gate), `GONE`, `ERROR` or `TIMEOUT` (at `--max`), plus any outcome the backend documents, then details. Never polls from your turns. You don't run it yourself: `watch.sh` runs one per live worker. |
+| **watch** | A script `backends/<name>-phase-done.sh <agent> --worktree PATH --base SHA --max S` that exits with one line starting `FINISHED`, `BLOCKED` (at a gate), `GONE`, `ERROR` or `TIMEOUT` (at `--max`), plus any outcome the backend documents, then details. With `--parked` it waits for a parked worker to start working again: `RESUMED`, `GONE`, `ERROR` or `TIMEOUT`. Never polls from your turns. You don't run it yourself: `watch.sh` runs one per live worker. |
 | **gate** | Show a blocked worker's gate (plan gate, question, permission prompt), and answer it with the keys its agent adapter gives: approve, approve with feedback, or pick options. |
 | **stop** | Exit a worker and close its place, after the next stage's place exists. |
 | **list** | Live workers and their directories, for recovery. |
@@ -216,14 +216,17 @@ Below, *the repo's instruction file* means the one your agents read
    touches**. Judge what the plan gets wrong about the code, what it leaves
    undecided and what it doesn't know from the ticket's comments. Prefer the
    simpler solution; a new component for a rare trigger needs a reason why a
-   small guard can't do it. Who answers depends on the form (*Gates*):
+   small guard can't do it. Each user-visible question the plan settles,
+   ruling it out of scope included, is a **call**. Who answers depends on the
+   form (*Gates*):
    - **You decide** (`auto`, without `with plan review`): a plan that does what
      the ticket asks is approved, with your feedback when it gets the code wrong
      (approve with feedback) and its basic questions answered. Post it as a
-     comment headed `Plan (approved by commander)`, your feedback and answers
-     after it. What needs a human (*Gates*) goes to them instead.
-   - **To the human** (no `auto`, or `with plan review`): your judgement and
-     recommendation. On approval, post it headed `Plan (approved by <who>)`.
+     comment headed `Plan (approved by commander)`, your feedback, answers and
+     calls after it. What needs a human (*Gates*) goes to them instead.
+   - **To the human** (no `auto`, or `with plan review`): your judgement, the
+     plan's calls and your recommendation. On approval, post it headed
+     `Plan (approved by <who>)`, its calls after it.
    - Then approve at the gate as the adapter says (on some agents that includes
      switching the worker to build mode, and verifying it). A re-dispatched
      worker builds from the plan comment.
@@ -304,7 +307,7 @@ variables between calls, so set it in the same command:
 ```bash
 CUTIE_SCRIPTS="${XDG_DATA_HOME:-$HOME/.local/share}/cutie/commander"
 bash "$CUTIE_SCRIPTS/watch.sh" --ids <every ticket you hold, comma-separated: T-1,T-2> --since H [--exclude-actor me] \
-  [--backend <name> --worker <agent> <worktree> <START>...]
+  [--backend <name> --worker <agent> <worktree> <START>... --parked <agent>...]
 ```
 
 **Check the scripts** once per session, before the first run: in
@@ -331,8 +334,8 @@ and exits on the first of these with one line, then details, then
 - **Re-arm after every wake** with every ticket you still hold and every live
   worker, from `--since` = the `next` it printed (after handling a comment,
   that's your new `H`). A worker blocked at a gate is left out until you've
-  answered it; the leases are still renewed, so a gate can wait on the human as
-  long as it needs.
+  answered it (the leases are still renewed); a parked one goes in as
+  `--parked` (*Parking and the liaison*).
 - **Stop the running `watch.sh` before you complete, release, or advance
   without `hold`**, then re-arm: it would report the lease you just gave up
   as lost. A hold-advance keeps your lease, so `watch.sh` keeps renewing it.
@@ -345,7 +348,7 @@ and exits on the first of these with one line, then details, then
 plus the backend's **list** (live workers and their worktrees). Heartbeat what you
 still hold, then arm `watch.sh`. An unleased ticket there with a worktree of yours is one whose lease
 lapsed: claim it again from the column it's in. A live worker carries on; with
-none, re-dispatch that stage. With *Complete on merge* on, an unleased ticket
+none, re-dispatch that stage. One labelled `hitl` is parked (*Inbox*). With *Complete on merge* on, an unleased ticket
 in a stage status with no worktree of yours and a close-out comment is waiting
 for its merge, not lapsed: leave it. In a status that review and QA share, the outcome
 comments say which stage the ticket reached.
@@ -404,8 +407,9 @@ Per ticket, after the last stage reports:
    worker, never resolve by taking one side wholesale), re-run the fast checks,
    `git push -u origin <branch>`, and open the merge request the repo's way (one
    already open for the branch, as after pairing, updates with the push). Its
-   description lists the calls you made on the human's behalf (plan feedback,
-   answered questions, judgement calls), from your comments on the ticket. Record
+   description lists, under *Calls made*, the calls you made on the human's
+   behalf (plan feedback, answered questions, the plans' calls, judgement
+   calls), from your comments on the ticket. Record
    it on the ticket in the same step: `update_ticket(T-n, add_links: [{type: "mr",
    url: "<its URL>"}])` (a no-op when the link is already there).
 4. `add_comment` once, then `complete(T-n)`; with *Complete on merge* on,
@@ -460,11 +464,11 @@ else (pipeline, briefs, gates, close-out) is the same per ticket.
   human's look before another attempt, not an immediate retry. `watch.sh` (one job, every live worker) is what wakes you to refill; stay in this one
   session rather than re-invoking the skill.
 - **Gates don't hold the queue.** A ticket waiting on the human waits alone;
-  the other slots keep running and refilling.
+  the other slots keep running and refilling. A parked one frees its slot.
 - **Stop** when the queue is empty (finish what's in flight), when the human says
   so, or when only blocked tickets remain (report what blocks them).
 - **Exit summary:** completed (with merge requests), sent back, failed, not
-  started, each with ticket ids.
+  started, each with ticket ids, and parked (*Inbox*).
 
 ## Gates
 
@@ -476,19 +480,156 @@ ambiguity at intake.
   review`. Make reversible calls and record them (on the ticket, then in the
   merge request): the merge request is the human's checkpoint.
 - **Without `auto`**, every gate goes to the human with your recommendation.
-- **Always to the human**, in every form: a product decision the ticket, its
-  comments and the code don't settle, where the options differ in what users
-  get (not how it's coded) and a wrong call would waste the build; a ticket
-  that rests on something false or can't be done well within its scope; a
-  worker's question you can't answer from those sources; plan revisions that
-  don't converge after two rounds; merging; anything destructive outside the
-  worktrees; filing tickets other than the workers' 📋 drafts; schema changes
-  that reach a shared or live database.
-- **Never block the session on the human.** Re-arm `watch.sh` without that
-  worker first, so its lease keeps renewing however long they take, then send a
+- **Always to the human**, in every form:
+  - a product decision the ticket, its comments and the code don't settle,
+    where the options differ in what users get (not how it's coded) and a
+    wrong call would waste the build;
+  - a change to user data that can't be undone (a deletion, a migration that
+    rewrites it); money, privacy, security or legal policy; a new external
+    service, its credentials, or anything that costs money;
+  - a plan far more complex than the ticket implies (a new subsystem,
+    dependency, schema redesign or abstraction): prefer the simple solution;
+  - a ticket that rests on something false or that the system doesn't have,
+    or can't be done well within its scope;
+  - a worker's question you can't answer from those sources; plan revisions
+    that don't converge after two rounds; merging; anything destructive
+    outside the worktrees; filing tickets other than the workers' 📋 drafts;
+    schema changes that reach a shared or live database.
+- **Never block the session on the human.** An escalation (a gate on that
+  list, at intake or with a worker at it) parks its tickets and opens a
+  liaison where the human decides (*Parking and the liaison*). Any other gate
+  for the human: re-arm `watch.sh` without that worker first, then send a
   plain message (ticket, question, options, your recommendation), never a
-  blocking question form. The other tickets keep running. On their answer,
-  answer the gate, comment it on the ticket, and re-arm with the worker.
+  blocking question form. On their answer, answer the gate, comment it, and
+  re-arm with the worker.
+
+## Parking and the liaison
+
+An **escalation** (a gate on *Gates*' "always to the human" list, caught at
+intake or with a worker waiting at it) parks its tickets. Other gates for the
+human (the plan reviews they asked for) wait at the gate, as *Gates* says.
+
+A **parked** ticket (HITL-gated) keeps its worktree, its worker and the
+worker's session, if it has them yet; you keep its lease (`watch.sh` renews
+it), it carries the `hitl` label, and its slot is free. A **liaison** is a
+session where the human makes the decision, started with your context. It
+needs two backend operations beyond *Backends*' table: **open** (an agent in a
+new place in your own workspace) and **notify** (tell the human).
+`backends/<name>.md` has them under *Park and liaison*.
+
+### Park
+
+1. **Which tickets**: every ticket the decision changes. One whose worker is
+   still working parks when it next stops.
+2. **Cap**: in auto, at most N parked (the slot count). Past it, the escalation
+   waits at its gate like any other gate.
+   - **Caught at intake** (no worker yet): claim the ticket if you haven't
+     (*Leases*); it stays in its status. It counts against this cap, not a
+     slot. Steps 3 and 4 don't apply.
+3. **The worker waits as it is.** At a gate or at rest it already waits for
+   input: send it nothing. At rest with a server it started still running (its
+   pane lists a shell): ask it to stop what it started and wait for the human's
+   decision, then park it once it is at rest again.
+4. **Its session id**, so a lost worker can be resumed: its agent adapter says
+   where to find it.
+5. **Mark it**: `update_ticket(T-n, add_labels: ["hitl"])`, and one comment:
+   `Parked (hitl): <the question, one line> · liaison hitl-<id> · worker <agent>, session <id>`
+   (the worker part only when it has one).
+6. **Open the liaison** (below), one per escalation, named after its first
+   ticket (`hitl-t9`), and **notify** the human.
+7. **Re-arm** `watch.sh` with the worker as `--parked <agent>` instead of
+   `--worker` (a ticket parked at intake is only in `--ids`). In auto its slot
+   is free: fill it.
+
+### Open the liaison
+
+Start it at your own model and effort, as a fork of your own session when
+your agent can fork (its adapter says how). An agent that can't fork gets a
+fresh session, briefed with your written analysis: the question, the options
+and your recommendation, each ticket's worktree, worker and plan comment where
+it has them, and your address.
+
+Your **address** is where the liaison sends you the decision (the backend's
+*Park and liaison* says what it is). A fork made mid-turn inherits your
+pending request, unanswered, and may act on it. Its first prompt sets it
+straight:
+
+> You are a fork of the commander's session, made to be the liaison for
+> <T-9, T-11>. The request above this message was the commander's and is
+> already handled. You no longer command: leases, statuses, labels, the
+> queue, `watch.sh` and starting or stopping workers stay with the
+> commander. Your only job is this decision: <the question>, which you ask
+> the human with your question tool. Follow *Liaison* under the commander
+> skill's *Parking and the liaison*. The commander's address: <your
+> address>.
+
+### Liaison
+
+You are the liaison: the human decides with you.
+
+1. Find what the options rest on: the tickets, the code, and the parked
+   workers' panes and worktrees (a ticket parked at intake has neither). You
+   may ask a worker a question: a prompt at rest, or at a gate the way its
+   adapter answers a gate with changes.
+2. Give the human a short plain-text summary of what you found, then ask with
+   your agent's question tool (its adapter names it), one question per
+   decision: the options and what each means for users, your recommended one
+   first, and their own answer as free text. When they answer in free text,
+   talk it through and ask again until they pick.
+3. Once decided, post `Decision (by <who>): <the decision>` on each ticket,
+   **then** relay the decision to each worker in the same way, **then** send
+   the commander `Decision posted on T-n (comment N)` at its address (the
+   backend's **send**). The comment comes first: it is how the commander tells
+   a decision from a question.
+4. Exit as your agent adapter says. The commander closes your place.
+
+### On `RESUMED`, or the liaison's message
+
+`WORKER <agent> RESUMED`: a message reached a parked worker.
+`Decision posted on T-n (comment N)`: the liaison's message, which can arrive
+while `watch.sh` runs; stop that job, act, then re-arm from the same `--since`.
+Read the ticket's comments since the park comment. A ticket no longer labelled
+`hitl` was already handled.
+
+- **A `Decision (by …)` comment**: the decision is in. Remove the label
+  (`update_ticket(T-n, remove_labels: ["hitl"])`) and re-arm with the worker as
+  a normal `--worker`; in auto it takes the next free slot. A worker parked at
+  its plan gate revises and comes back BLOCKED: *Per ticket* step 5, as usual.
+- **Parked at intake**: remove the label and start the ticket as usual (*Per
+  ticket*; in auto, in the next free slot, before the queue), with
+  `Decided before work began (comment N): <the decision>` in the implement
+  brief.
+- **None** (on `RESUMED`): it is answering the liaison's question. Re-arm it
+  as `--parked`.
+
+Once every ticket of the escalation is unparked and the liaison has exited,
+close its place.
+
+**Before every re-arm** while a ticket is parked, look for a decision no
+watcher saw: one a worker took while `watch.sh` was down (you were handling
+another wake), or was still working on when you re-armed it.
+`wait_for_changes(since: <the --since you last armed watch.sh with>, ids: <the parked tickets>, types: ["comment.added"], wait_seconds: 1)`
+returns their comments since, your liaison's included. Act on a
+`Decision (by …)` there as above.
+
+**`GONE` while parked**: start the worker again in its worktree from its
+session (its adapter's resume), under the same name, and re-arm it as
+`--parked`.
+
+### Inbox
+
+Every status you give the human, and the exit summary, lists each parked
+ticket on its own line: `T-9 · hitl-t9 · <the one-line question>`.
+
+A parked ticket is in flight. With only parked tickets left, keep `watch.sh`
+running and wait for the liaisons; the inbox lines say what's waiting on the
+human.
+
+**After a restart**, a ticket of yours labelled `hitl` is parked. Read its
+comments since the park comment: a `Decision (by …)` there is acted on as in
+*On `RESUMED`*; otherwise re-arm its worker as `--parked` (one parked at intake
+has none: keep it in `--ids`). The backend's **list** shows its liaison, if
+still open.
 
 ## Don't
 

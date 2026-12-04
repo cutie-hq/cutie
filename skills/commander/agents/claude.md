@@ -10,6 +10,9 @@ delivers keys and prompts; this file says what to send.
   review-loop skill from the cutie MCP server: review T-12 against
   base <START>"), not as a typed `/command`: a just-started session may not have
   listed the server's skills yet, and a typed command then fails as unknown.
+  In plan mode Claude Code asks before it loads any MCP skill, whatever the
+  allow rules say, and the prompt stalls the worker. So the impl brief says
+  to read the `skill` skill as the MCP resource `skill://skill/SKILL.md`.
 
 ## start
 
@@ -26,6 +29,17 @@ Launch args, after the backend's `--`:
   pairing agent with neither, in the default mode.
 - Check: the response's `argv` carries every flag. Without them the start still
   succeeds, in the default mode.
+
+## Park and liaison (SKILL.md's *Parking and the liaison*)
+
+- **Session ids**: your own is `$CLAUDE_CODE_SESSION_ID` in your shell; a
+  worker's comes from the backend's listing (Herdr: `.agent_session.value`).
+- **Liaison** launch args, a fork of your session in the default mode:
+  `--resume <your session id> --fork-session --name hitl-t9 --model <yours> --effort <yours>`.
+- **Resume** a lost worker: its launch args in the mode it had (an impl worker
+  past its plan gate: `auto`, not `plan`), plus `--resume <its session id>`.
+- **Question tool** (the liaison's): `AskUserQuestion`; its "Other" takes the
+  human's own answer.
 
 ## gates
 

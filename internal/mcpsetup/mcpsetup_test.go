@@ -21,9 +21,13 @@ const (
 )
 
 // setupEnv sandboxes the clients' configs with fake clients on PATH (see
-// mcpsetuptest.Sandbox) and works in a new directory.
+// mcpsetuptest.Sandbox) and works in a new directory. The shell's board
+// variables are cleared: Codex's setup notes them.
 func setupEnv(t *testing.T) (home, dir, log string) {
 	t.Helper()
+	for _, k := range []string{"CUTIE_URL", "CUTIE_TOKEN", "CUTIE_DB"} {
+		t.Setenv(k, "")
+	}
 	home, log = mcpsetuptest.Sandbox(t)
 	dir = t.TempDir()
 	t.Chdir(dir)

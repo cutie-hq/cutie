@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -35,7 +36,7 @@ type adapter interface {
 }
 
 // clients is the registry, in the order setup runs them.
-var clients = []adapter{claudeClient{}, opencodeClient{}}
+var clients = []adapter{claudeClient{}, opencodeClient{}, codexClient{}}
 
 // Spot is what every client plans from.
 type Spot struct {
@@ -229,8 +230,17 @@ func (t *Target) printNotes(out io.Writer) {
 
 // runClient runs a client's CLI in dir.
 func runClient(dir, name string, args ...string) error {
+	return runClientEnv(dir, nil, name, args...)
+}
+
+// runClientEnv runs a client's CLI in dir with env added to this
+// process's environment.
+func runClientEnv(dir string, env []string, name string, args ...string) error {
 	c := exec.Command(name, args...)
 	c.Dir = dir
+	if env != nil {
+		c.Env = append(os.Environ(), env...)
+	}
 	out, err := c.CombinedOutput()
 	if err != nil {
 		msg := strings.TrimSpace(maskTokens(string(out)))

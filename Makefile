@@ -65,17 +65,17 @@ test-web:
 	[ -x web/node_modules/.bin/playwright ] || (cd web && npm ci)
 	cd web && npm run test:e2e
 
-# test-clients runs the real Claude Code and OpenCode against qt mcp setup
-# (TestRealClients in cmd/qt): on demand and in its CI job only, since it
-# spends API money. It needs ANTHROPIC_API_KEY + CUTIE_E2E_CLAUDE_MODEL, and
+# test-clients runs the real Claude Code, OpenCode and Codex against qt mcp
+# setup (TestRealClients in cmd/qt): on demand and in its CI job only, since
+# it spends API money. It needs ANTHROPIC_API_KEY + CUTIE_E2E_CLAUDE_MODEL,
 # CUTIE_E2E_OPENCODE_MODEL + CUTIE_E2E_OPENCODE_KEY_VAR + the provider key that
-# names (a client missing any is skipped), read from ENV_FILE when that file
-# exists; nothing is echoed. -timeout covers the retries: 4 cases, each up
-# to two 4-minute model runs.
+# names, and CODEX_API_KEY + CUTIE_E2E_CODEX_MODEL (a client missing any is
+# skipped), read from ENV_FILE when that file exists; nothing is echoed.
+# -timeout covers the retries: 6 cases, each up to two 4-minute model runs.
 ENV_FILE ?= .env
 test-clients: build
 	@set -a; [ ! -f "$(ENV_FILE)" ] || . "$(abspath $(ENV_FILE))"; set +a; \
-	CUTIE_TEST_CLIENTS=1 CUTIE_BIN="$(abspath $(BIN)/qt)" go test -count=1 -timeout 40m -v -run '^TestRealClients$$' ./cmd/qt
+	CUTIE_TEST_CLIENTS=1 CUTIE_BIN="$(abspath $(BIN)/qt)" go test -count=1 -timeout 55m -v -run '^TestRealClients$$' ./cmd/qt
 
 test-short:
 	go test -short ./...

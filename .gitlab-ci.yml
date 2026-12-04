@@ -146,7 +146,7 @@ storybook:
       changes:
         - web/**/*
 
-# The real Claude Code and OpenCode against qt mcp setup (make test-clients,
+# The real Claude Code, OpenCode and Codex against qt mcp setup (make test-clients,
 # TestRealClients in cmd/qt, T-126): in a sandboxed HOME, setup registers
 # the server, each client runs one prompt on a cheap model with only the
 # cutie tools allowed and capped turns, and the test checks the
@@ -160,7 +160,10 @@ storybook:
 # claude setup-token OAuth token) and CUTIE_E2E_CLAUDE_MODEL;
 # CUTIE_E2E_OPENCODE_MODEL, CUTIE_E2E_OPENCODE_KEY_VAR (the name of the variable
 # its provider reads its key from) and the provider key it names, which
-# the job passes to OpenCode under that name. A client missing any of its
+# the job passes to OpenCode under that name; CODEX_API_KEY (an OpenAI
+# API key) and CUTIE_E2E_CODEX_MODEL. Codex comes from its GitHub release
+# (a standalone binary; the image has no node); "latest" is the newest
+# non-prerelease. A client missing any of its
 # variables is skipped with a message. Model ids and provider names live
 # only in those variables, never in the repo. OpenCode 2 is neither on npm nor installable
 # by opencode.ai/install (OpenCode 1 only), so it comes from the GitHub
@@ -172,6 +175,7 @@ test-clients:
   variables:
     CLAUDE_VERSION: "2.1.332"
     OPENCODE_VERSION: "2.4.2" # SEP-2640 MCP skills first shipped in v2.4.2; TestRealClients' skills case needs it
+    CODEX_VERSION: "0.174.0"
   cache:
     key:
       files: [go.sum]
@@ -185,8 +189,15 @@ test-clients:
       arch=$(dpkg --print-architecture | sed 's/amd64/x64/')
       mkdir -p "$HOME/.local/bin"
       curl -fsSL "https://github.com/anomalyco/opencode/releases/download/v$OPENCODE_VERSION/opencode-linux-$arch.tar.gz" | tar -xz -C "$HOME/.local/bin" opencode
+    - |
+      if [ "$CODEX_VERSION" = latest ]; then
+        CODEX_VERSION=$(curl -fsSL "https://api.github.com/repos/openai/codex/releases/latest" | grep -oE '"tag_name": *"rust-v[0-9]+\.[0-9]+\.[0-9]+"' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
+      fi
+      triple="$(uname -m)-unknown-linux-musl"
+      curl -fsSL "https://github.com/openai/codex/releases/download/rust-v$CODEX_VERSION/codex-$triple.tar.gz" | tar -xz -C "$HOME/.local/bin"
+      mv "$HOME/.local/bin/codex-$triple" "$HOME/.local/bin/codex"
     - export PATH="$HOME/.local/bin:$PATH"
-    - echo "claude $(claude --version); opencode $(opencode --version)"
+    - echo "claude $(claude --version); opencode $(opencode --version); $(codex --version)"
   script:
     - make test-clients
   rules:
@@ -194,6 +205,7 @@ test-clients:
       variables:
         CLAUDE_VERSION: latest
         OPENCODE_VERSION: latest
+        CODEX_VERSION: latest
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - cmd/qt/mcp*

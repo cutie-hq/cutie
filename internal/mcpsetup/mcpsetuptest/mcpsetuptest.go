@@ -26,6 +26,19 @@ n=$(cat "$FAKE_LOG.adds" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FAKE_LO
 if [ -n "$FAKE_FAIL_ADDS" ] && [ "$n" -le "$FAKE_FAIL_ADDS" ]; then echo "add failed for cutie_failfailfailfail9999" >&2; exit 1; fi
 `
 
+// fakeCodex stands in for codex: it logs each call with its working
+// directory and CODEX_HOME, makes $CODEX_HOME/tmp as the real one does,
+// and answers mcp get with $CODEX_HOME/fake-get.json (what codex mcp get
+// --json prints), or the real one's error when that file is absent.
+const fakeCodex = `#!/bin/sh
+printf 'codex [%s] {%s} %s\n' "$PWD" "$CODEX_HOME" "$*" >> "$FAKE_LOG"
+mkdir -p "$CODEX_HOME/tmp"
+if [ "$2" = get ]; then
+  if [ -f "$CODEX_HOME/fake-get.json" ]; then cat "$CODEX_HOME/fake-get.json"; exit 0; fi
+  echo "Error: No MCP server named '$3' found." >&2; exit 1
+fi
+`
+
 // PastedToken is the token in PastedEntry.
 const PastedToken = "cutie_pastedpastedpasted1234"
 
@@ -41,9 +54,10 @@ func Sandbox(t *testing.T) (home, log string) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
 	bin := t.TempDir()
-	for _, n := range []string{"claude", "opencode"} {
-		if err := os.WriteFile(filepath.Join(bin, n), []byte(fakeClient), 0o755); err != nil {
+	for n, script := range map[string]string{"claude": fakeClient, "opencode": fakeClient, "codex": fakeCodex} {
+		if err := os.WriteFile(filepath.Join(bin, n), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}

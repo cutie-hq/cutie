@@ -77,6 +77,23 @@ var realClients = []realClient{{
 	args: func(model, prompt string) []string {
 		return []string{"run", "--auto", "-m", model, prompt}
 	},
+}, {
+	name: "codex",
+	key:  "CODEX_API_KEY",
+	mdl:  "CUTIE_E2E_CODEX_MODEL",
+	env: func(_, key string) []string {
+		return []string{"CODEX_API_KEY=" + key}
+	},
+	// A read-only sandbox, no approval requests (Codex asks before an MCP
+	// tool that writes, so create_ticket alone is approved), low effort,
+	// and no session saved. --trust saves trust for the repo in the
+	// sandbox's ~/.codex, so Codex reads a repo's .codex/config.toml (the
+	// local board's entry).
+	args: func(model, prompt string) []string {
+		return []string{"exec", "--ephemeral", "--skip-git-repo-check", "--trust", "-s", "read-only",
+			"-c", `approval_policy="never"`, "-c", `mcp_servers.cutie.tools.create_ticket.approval_mode="approve"`,
+			"-c", `model_reasoning_effort="low"`, "-m", model, prompt}
+	},
 }}
 
 // TestRealClients is the real-client half of the qt mcp setup tests

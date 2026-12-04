@@ -41,7 +41,7 @@ make test   # CUTIE_TEST_S3_REQUIRE=1 makes an unreachable endpoint fail instead
 qt init                  # .cutie/ next to the repo's .git (asks first; --yes, --path, --name, --prefix for scripts)
 qt new "Token store"     # T-1
 qt claim                 # leases the next ready ticket, as $USER (--as / CUTIE_AS for agents)
-qt mcp setup             # agents: registers `qt mcp` (MCP over stdio, same board) in Claude Code / OpenCode
+qt mcp setup             # agents: registers `qt mcp` (MCP over stdio, same board) in Claude Code / OpenCode / Codex
 ```
 
 `qt init` creates `.cutie/db` with the default statuses and one project (Main,
@@ -197,7 +197,7 @@ the agent's working directory (a local board, or the login's server with the
 repo's project as the session's default):
 
 ```sh
-qt mcp setup claude      # or opencode; no name: every supported client on PATH
+qt mcp setup claude      # or opencode, codex; no name: every supported client on PATH
 qt mcp setup --as w1     # in a local-board repo: its own lease identity
 qt mcp setup --dry-run   # show the change only
 ```
@@ -219,10 +219,15 @@ it goes depends on where you run it:
 |---|---|---|---|
 | Claude Code | `claude mcp add-json --scope local`: private, filed under the main checkout, so the repo's worktrees share it | `--scope project` (`.mcp.json` at the repo's top) | `--scope user` (`~/.claude.json`) |
 | OpenCode | `opencode mcp add` (`opencode.json` at the repo's top) | the same | `opencode mcp add --global` (`~/.config/opencode/opencode.json`) |
+| Codex | `codex mcp add` with `CODEX_HOME` set to the repo's `.codex` (`.codex/config.toml` at the repo's top) | the same | `codex mcp add` (`$CODEX_HOME/config.toml`, default `~/.codex/config.toml`) |
 
-OpenCode has no private per-repo config, so its repo entry is a file that a
-new worktree only gets once it's committed (or run `qt mcp setup` in each
-worktree). A repo's entry has the same name as the user one, so it
+OpenCode and Codex have no private per-repo config, so their repo entry is
+a file that a new worktree only gets once it's committed (or run `qt mcp
+setup` in each worktree). Codex reads a repo's `.codex/config.toml` only in
+a project it trusts, and starts MCP servers with only `HOME`, `PATH` and a
+few basics: `CUTIE_*` variables or a non-default `XDG_CONFIG_HOME` in your
+shell don't reach `qt mcp` (setup says so; sign in with `qt auth login`, or
+set them with `-e` in a repo's entry). A repo's entry has the same name as the user one, so it
 overrides it with nothing duplicated (`--as`, `-e KEY=VALUE` add what that
 repo needs). For OpenCode, setup also sets `experimental.mcp_skills:
 true` in the repo's `opencode.json` (committed, so clones get it too):
@@ -428,10 +433,12 @@ you can run as `/cutie:commander T-4` or ask for in words.
 JetBrains) and in the Desktop app's Code tab, claude.ai, and VS Code Copilot
 Agent Host sessions, and OpenCode 2.4.2+ with `experimental.mcp_skills` on
 (a project-scope `qt mcp setup` sets it; after a user-scope one, set it
-yourself: see `qt mcp setup` above). **Not** yet in `claude -p`, the Agent
-SDK, cloud sessions, Claude Code on Bedrock, Vertex or a custom base URL,
-Cursor, Codex or Gemini. Those clients get the tools but no skills until they
-support the extension. Claude Code also needs feature flag fetching on: with
+yourself: see `qt mcp setup` above). Codex (0.174) doesn't list them, but
+reads one when asked for it as an MCP resource (`skill://commander/SKILL.md`
+from the cutie server): commander's Codex workers are briefed that way.
+**Not** yet in `claude -p`, the Agent SDK, cloud sessions, Claude Code on
+Bedrock, Vertex or a custom base URL, Cursor or Gemini. Those clients get
+the tools but no skills until they support the extension. Claude Code also needs feature flag fetching on: with
 `DO_NOT_TRACK` or `DISABLE_TELEMETRY` set (in the shell or a settings `env`),
 it shows the tools but no skills, and `/status` has a *Features* row naming
 the variable.
@@ -439,7 +446,7 @@ the variable.
 | Skill | What it does |
 |---|---|
 | `skill` | Day-to-day use: claim, work, hand off, plan work as tickets. |
-| `commander` | Drives tickets through the board's stages with worker agents (one worktree per ticket, plan gates, explicit hand-offs, merge requests). Hand-picked tickets have their plans reviewed by the human; with `auto`, from a list or the ready queue, it decides routine gates itself and escalates only what needs a human. Either way, it lists its calls in the merge request. Workers are Claude Code or OpenCode agents, run through a pluggable backend: [Herdr](https://herdr.dev) today, more to come. |
+| `commander` | Drives tickets through the board's stages with worker agents (one worktree per ticket, plan gates, explicit hand-offs, merge requests). Hand-picked tickets have their plans reviewed by the human; with `auto`, from a list or the ready queue, it decides routine gates itself and escalates only what needs a human. Either way, it lists its calls in the merge request. Workers are Claude Code, OpenCode or Codex agents, run through a pluggable backend: [Herdr](https://herdr.dev) today, more to come. |
 | `review` | One read-only review pass over a diff, findings ranked 🔴🟠🟡🔵. |
 | `review-loop` | Review → fix → re-review until clean, then files pre-existing defects as linked tickets and hands the ticket on. |
 | `qa` | Adversarial QA: probes the running app, fixes what the change broke, hands the ticket on. |

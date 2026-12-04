@@ -152,8 +152,8 @@ func TestMCPSetupProject(t *testing.T) {
 // A repo with a local board gets this repo's entry, with no sign-in:
 // Claude Code's local scope (filed under the main checkout, so worktrees
 // share it, and read from there to show the change) and OpenCode's project
-// file, with a note on worktrees. With no client named, every supported
-// one on PATH is set up.
+// file, and Codex's .codex/config.toml, with notes on worktrees. With no
+// client named, every supported one on PATH is set up.
 func TestMCPSetupLocalBoard(t *testing.T) {
 	home, repo, log := setupEnv(t)
 	t.Setenv("CUTIE_URL", "")
@@ -170,11 +170,12 @@ func TestMCPSetupLocalBoard(t *testing.T) {
 	want := "claude [" + repo + "] mcp remove --scope local cutie\n" +
 		"claude [" + repo + "] mcp add-json --scope local cutie\n" +
 		"json " + claudeWant() + "\n" +
-		"opencode [" + repo + "] mcp add cutie -- " + qtCommand() + " mcp\n"
+		"opencode [" + repo + "] mcp add cutie -- " + qtCommand() + " mcp\n" +
+		"codex [" + repo + "] {" + filepath.Join(repo, ".codex") + "} mcp add cutie -- " + qtCommand() + " mcp\n"
 	if got := readLog(t, log); !sameCalls(got, want) {
 		t.Fatalf("calls:\n%s\nwant:\n%s", got, want)
 	}
-	for _, s := range []string{"Local board " + boardDB(repo) + ": no sign-in needed\n", "Claude Code (local, " + cfg + "): replaced cutie", "the local entry wins in this repo", "OpenCode (project, " + filepath.Join(repo, "opencode.json") + "): added cutie", "new worktrees get it once it's committed"} {
+	for _, s := range []string{"Local board " + boardDB(repo) + ": no sign-in needed\n", "Claude Code (local, " + cfg + "): replaced cutie", "the local entry wins in this repo", "OpenCode (project, " + filepath.Join(repo, "opencode.json") + "): added cutie", "new worktrees get it once it's committed", "Codex (project, " + filepath.Join(repo, ".codex", "config.toml") + "): added cutie"} {
 		if !strings.Contains(out, s) {
 			t.Errorf("output lacks %q:\n%s", s, out)
 		}
@@ -197,11 +198,12 @@ func TestMCPSetupLocalBoard(t *testing.T) {
 	want = "claude [" + wt + "] mcp remove --scope local cutie\n" +
 		"claude [" + wt + "] mcp add-json --scope local cutie\n" +
 		"json " + claudeWant() + "\n" +
-		"opencode [" + wt + "] mcp add cutie -- " + qtCommand() + " mcp\n"
+		"opencode [" + wt + "] mcp add cutie -- " + qtCommand() + " mcp\n" +
+		"codex [" + wt + "] {" + filepath.Join(wt, ".codex") + "} mcp add cutie -- " + qtCommand() + " mcp\n"
 	if got := readLog(t, log); !sameCalls(got, want) {
 		t.Fatalf("calls in a worktree:\n%s\nwant:\n%s", got, want)
 	}
-	if !strings.Contains(out, "OpenCode (project, "+filepath.Join(wt, "opencode.jsonc")+"): added cutie") || strings.Contains(out, "once it's committed") {
+	if !strings.Contains(out, "OpenCode (project, "+filepath.Join(wt, "opencode.jsonc")+"): added cutie") || strings.Contains(out, "this one is opencode") {
 		t.Errorf("worktree output:\n%s", out)
 	}
 	if b, _ := os.ReadFile(filepath.Join(wt, "opencode.jsonc")); string(b) != "{\"experimental\": {\"mcp_skills\": true}}\n" {
@@ -502,12 +504,12 @@ func TestMCPSetupMatrix(t *testing.T) {
 			}
 			e.t.Setenv("PATH", bin)
 		},
-		err:     "no supported MCP client on PATH (claude, opencode)",
+		err:     "no supported MCP client on PATH (claude, opencode, codex)",
 		noCalls: true,
 	}, {
 		name:    "unknown client",
 		args:    []string{"cursor"},
-		err:     `unknown client "cursor": want claude or opencode`,
+		err:     `unknown client "cursor": want claude or opencode or codex`,
 		noCalls: true,
 	}, {
 		// A repo's entry with no board in the repo serves the login's board.

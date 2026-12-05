@@ -14,15 +14,9 @@ to send.
   `skill://review-loop/SKILL.md`) and follow it: review T-12 against base
   <START>", and the `skill` skill as `skill://skill/SKILL.md`. A skill's
   helper files are resources beside it (`skill://commander/agents/codex.md`).
-- **Models:** the team's model rows' `codex:` value, as the ids `codex -m`
-  takes. With no `codex:` value in the team rules, use these:
-
-  | Stage | Model | Effort |
-  |---|---|---|
-  | Implement | `gpt-6.1-sol` | medium |
-  | QA | `gpt-6.1-sol` | high |
-  | Review | `gpt-6.1-sol` | xhigh |
-  | Conflict resolution | `gpt-6.1-sol` | high |
+- **Models:** the team's model row's `codex:` value if it sets one, else the
+  *model matrix*'s Codex column (SKILL.md's *Team rules (defaults)*), as the
+  ids `codex -m` takes (`GPT-6.1 Sol` → `gpt-6.1-sol`).
 
 ## start
 

@@ -41,7 +41,8 @@ with the server's name, the same prefix as this skill's own name (Claude Code:
 
 If `.claude/cutie.md` exists at the repo root (of the main checkout), read
 it first: each row in its *Team rules* table overrides the row of the same name
-here. The setup skill drafts it from the board and the repo.
+here (a model row overrides its *model matrix* row). The setup skill drafts it
+from the board and the repo.
 
 | Rule | Default |
 |---|---|
@@ -49,17 +50,21 @@ here. The setup skill drafts it from the board and the repo.
 | QA runs for | label `qa:required`, "with QA" on the command, or the label for UI-visible changes (e.g. `area:web`) |
 | Active column | the first active status with no stage skill (e.g. `in_progress`); `none` keeps tickets in the ready status while worked |
 | Complete on merge | off: close-out completes the ticket. On: close-out leaves it in the status of its last stage, unleased, for the team's post-merge CI job (`qt done --merged`) to complete |
-| Implement | claude: Opus, medium · opencode: GPT-6.1 Sol, medium |
-| QA | claude: Opus, high · opencode: GPT-6.1 Sol, high |
-| Review | claude: Opus, xhigh · opencode: GPT-6.1 Sol, xhigh: the review worker runs every pass and every fix in its own session |
-| Conflict resolution | claude: Opus, high · opencode: GPT-6.1 Sol, high |
 | Outside comments: exclude | `me`: your own comments and your workers' (they share your token) are never relayed |
 | Worktree setup | `none`: workers bootstrap as the repo's instruction file / README says |
 | Merge request | as the repo's instruction file / README says |
 
-A model row gives one value per agent, keyed by its adapter's name; each worker
-takes its own agent's value. A team overriding a row needs only the agents its
-workers run on.
+The model rows — Implement, QA, Review, Conflict resolution — are the *model
+matrix*, one value per stage and agent. Each worker takes its own agent's
+column; a team overriding a row needs only the agents its workers run on. The
+review worker runs every pass and every fix in its own session.
+
+| Stage | Claude Code | OpenCode | Codex |
+|---|---|---|---|
+| Implement | Opus, medium | DeepSeek V4.1 Flash 1017, high | GPT-6.1 Sol, medium |
+| QA | Opus, high | Kimi K3.1 Pro, high | GPT-6.1 Sol, high |
+| Review | Opus, xhigh | GLM 5.3, high | GPT-6.1 Sol, xhigh |
+| Conflict resolution | Opus, high | GLM 5.3, high | GPT-6.1 Sol, high |
 
 **Models are always explicit.** Start every worker with both the model and the
 effort from these rows, the way its agent adapter says. Never rely on a session

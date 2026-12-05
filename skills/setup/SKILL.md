@@ -71,11 +71,13 @@ default:
 - **Models and efforts** for each worker (Implement, QA, Review, Conflict
   resolution). Propose the defaults for the agent you are running in: Claude
   Code (CLI or desktop app) defaults to Anthropic models (commander's
-  `claude:` values); Codex or OpenCode defaults to OpenAI models (GPT-6.1 Sol,
-  at the same efforts: commander's `opencode:` values), keyed by the agent
-  (`codex:` under Codex, `opencode:` under OpenCode).
+  `claude:` values); Codex defaults to OpenAI models (GPT-6.1 Sol, at
+  commander's `codex:` values); OpenCode defaults to GLM 5.3, at commander's
+  `opencode:` values; key each value by its agent (`codex:` under Codex,
+  `opencode:` under OpenCode). GLM 5.3's variants are low, high and max only —
+  it has no medium or xhigh, so every stage uses high.
   Give one value per agent when the team's workers run on more than one
-  (`claude: Opus, high · opencode: GPT-6.1 Sol, high`). Ask which the team
+  (`claude: Opus, high · opencode: GLM 5.3, high`). Ask which the team
   wants.
 - **Project**: when the workspace has several projects, ask which one this
   repo's tickets go in and say so under *Labels*. If the `qt` CLI is installed

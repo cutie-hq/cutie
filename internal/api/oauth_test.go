@@ -20,9 +20,9 @@ const appRedirect = "https://app.example/callback"
 // withMCP serves e with a stand-in /mcp that answers with the caller's
 // principal, so the OAuth endpoints are mounted (and, with oidc, OIDC
 // sign-in configured).
-func (e *env) withMCP(oidc bool) *env {
+func (e *env) withMCP(oidc, insecure bool) *env {
 	e.srv.Close()
-	s := &api.Server{Svc: e.svc, MCP: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s := &api.Server{Svc: e.svc, InsecureTokenMinting: insecure, MCP: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a, _ := api.ActorFrom(r.Context())
 		w.Write([]byte(a.Name))
 	})}
@@ -90,7 +90,7 @@ func (e *env) exchange(client, code, redirect, verifier string, extra ...string)
 }
 
 func TestOAuthMetadata(t *testing.T) {
-	e := newEnv(t).withMCP(false)
+	e := newEnv(t).withMCP(true, false)
 	for _, p := range []string{"/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource"} {
 		r := e.do("", "GET", p, nil)
 		if r.code != 200 || r.body["resource"] != e.srv.URL+"/mcp" || r.body["authorization_servers"].([]any)[0] != e.srv.URL || r.header.Get("Access-Control-Allow-Origin") != "*" {
@@ -129,10 +129,25 @@ func TestOAuthMetadata(t *testing.T) {
 	if r := newEnv(t).do("", "GET", "/.well-known/oauth-authorization-server", nil); r.code != 404 {
 		t.Fatalf("metadata without /mcp: %d", r.code)
 	}
+	// Nor without someone able to approve (T-169): no OIDC sign-in and no
+	// insecure token minting means no MCP OAuth at all.
+	plain := newEnv(t).withMCP(false, false)
+	if r := plain.do("", "GET", "/.well-known/oauth-authorization-server", nil); r.code != 404 {
+		t.Fatalf("metadata without OIDC: %d", r.code)
+	}
+	if r := plain.do("", "POST", "/mcp", "{}"); r.code != 401 || r.header.Get("WWW-Authenticate") != "" {
+		t.Fatalf("challenge without OIDC: %d %v", r.code, r.header)
+	}
+	if r := plain.do(plain.agent, "GET", "/v1/oauth/authorize?"+first(authz("cc_x", appRedirect)), nil); r.code != 404 {
+		t.Fatalf("authorize without OIDC: %d %s", r.code, r.raw)
+	}
+	if r := newEnv(t).withMCP(false, true).do("", "GET", "/.well-known/oauth-authorization-server", nil); r.code != 200 {
+		t.Fatalf("metadata with insecure minting: %d", r.code)
+	}
 }
 
 func TestOAuthRegister(t *testing.T) {
-	e := newEnv(t).withMCP(false)
+	e := newEnv(t).withMCP(true, false)
 	// Unknown metadata is ignored; the reply says what qt grants.
 	r := e.do("", "POST", "/v1/oauth/register", `{"client_name":" Claude\u0007 ","redirect_uris":["https://claude.ai/api/mcp/auth_callback","http://localhost/callback"],
 		"token_endpoint_auth_method":"client_secret_post","grant_types":["authorization_code","refresh_token"],"logo_uri":"https://x","made_up":1}`)
@@ -163,9 +178,9 @@ func TestOAuthRegister(t *testing.T) {
 }
 
 func TestOAuthAuthorizeRequest(t *testing.T) {
-	e := newEnv(t).withMCP(false)
+	e := newEnv(t).withMCP(true, false)
 	app := e.register(t, appRedirect, "http://127.0.0.1/callback")
-	sess := e.signIn(t, e.agent)
+	sess := e.sso("agent-1", model.ScopeWrite)
 	get := func(q string) resp { return e.cookieDo(sess, "GET", "/v1/oauth/authorize?"+q, nil) }
 
 	q, _ := authz(app, appRedirect)
@@ -229,7 +244,7 @@ func TestOAuthAuthorizeRequest(t *testing.T) {
 
 	// Asking only for read makes read the default; a read person can't
 	// give more.
-	read := e.signIn(t, e.read)
+	read := e.sso("viewer", model.ScopeRead)
 	if r := e.cookieDo(read, "GET", "/v1/oauth/authorize?"+first(authz(app, appRedirect, "scope", "read write")), nil); r.body["access"] != "read" {
 		t.Fatalf("read person's default: %s", r.raw)
 	}
@@ -243,11 +258,13 @@ func TestOAuthAuthorizeRequest(t *testing.T) {
 
 func first(a, _ string) string { return a }
 
+// Without OIDC, a server that allows insecure token minting offers MCP
+// OAuth to a browser signed in with a token (T-169).
 func TestOAuthTokenWithoutOIDC(t *testing.T) {
-	e := newEnv(t).withMCP(false)
+	e := newEnv(t).withMCP(false, true)
 	app := e.register(t, appRedirect)
 	// Ann signs in to the browser with a token: no OIDC on this server.
-	ann, annInfo, _ := e.svc.Ctl.MintToken(e.ws, "ann", model.ScopeWrite, "", "", "")
+	ann, annInfo, _ := e.svc.Ctl.MintToken(e.ws, "ann", model.ScopeWrite, "", "")
 	sess := e.signIn(t, ann)
 	code := func() (string, string) {
 		q, v := authz(app, appRedirect)
@@ -300,13 +317,14 @@ func TestOAuthTokenWithoutOIDC(t *testing.T) {
 		t.Fatalf("token of a replayed code: %d", m.code)
 	}
 
-	// Revoking the token ann signed in with disconnects the client.
+	// Revoking the token ann signed in with leaves the client connected:
+	// tokens have no lineage, which is what insecure minting accepts.
 	c, v = code()
 	tok = e.exchange(app, c, appRedirect, v).body["access_token"].(string)
 	if err := e.svc.Ctl.RevokeToken(e.ws, annInfo.ID); err != nil {
 		t.Fatal(err)
 	}
-	if m := e.do(tok, "POST", "/mcp", "{}"); m.code != 401 || !strings.Contains(m.header.Get("WWW-Authenticate"), `error="invalid_token"`) {
+	if m := e.do(tok, "POST", "/mcp", "{}"); m.code != 200 {
 		t.Fatalf("after revoking the sign-in token: %d %v", m.code, m.header)
 	}
 
@@ -322,7 +340,7 @@ func TestOAuthTokenWithoutOIDC(t *testing.T) {
 }
 
 func TestOAuthWithOIDC(t *testing.T) {
-	e := newEnv(t).withMCP(true)
+	e := newEnv(t).withMCP(true, false)
 	app := e.register(t, appRedirect)
 	ctl := e.svc.Ctl
 	id, err := ctl.CreateIdentity(e.ws, "ann@example.com", "ann", model.ScopeAdmin)
@@ -346,7 +364,7 @@ func TestOAuthWithOIDC(t *testing.T) {
 	if tr.body["scope"] != "admin" {
 		t.Fatalf("token: %s", tr.raw)
 	}
-	// No token stands behind an OIDC session; removing the person revokes it.
+	// Removing the person revokes it: they own it.
 	if _, err := ctl.RemoveMember(e.ws, id.Principal); err != nil {
 		t.Fatal(err)
 	}

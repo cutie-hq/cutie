@@ -16,6 +16,7 @@ import (
 
 	"github.com/cutie-hq/cutie/internal/api"
 	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 var update = flag.Bool("update", false, "rewrite docs/openapi.json from the route table")
@@ -276,12 +277,16 @@ func TestOpenAPIConformance(t *testing.T) {
 	call("PATCH /v1/settings", e.admin, "/v1/settings", `{"strict_labels":true}`, 200)
 	call("PATCH /v1/settings", e.agent, "/v1/settings", `{"strict_labels":false}`, 403)
 
-	r = call("POST /v1/tokens", e.admin, "/v1/tokens", `{"principal":"bot","scope":"write"}`, 201)
+	// Minting and rotating take an SSO sign-in (T-169).
+	ssoAdmin := append([]string{"Cookie", api.SessionCookie + "=" + e.sso("root", model.ScopeAdmin)}, same...)
+	call("POST /v1/tokens", e.admin, "/v1/tokens", `{"principal":"bot","scope":"write"}`, 403)
+	r = call("POST /v1/tokens", "", "/v1/tokens", `{"principal":"bot","scope":"write"}`, 201, ssoAdmin...)
 	call("GET /v1/tokens", e.admin, "/v1/tokens", "", 200)
 	tokID := r.body["info"].(map[string]any)["id"].(string)
 	noBody(e.admin, "POST", "/v1/tokens/"+tokID+"/rotate", "x")
-	r = call("POST /v1/tokens/{id}/rotate", e.admin, "/v1/tokens/"+tokID+"/rotate", "", 200)
-	call("POST /v1/tokens/{id}/rotate", e.admin, "/v1/tokens/"+tokID+"/rotate", "", 404)
+	call("POST /v1/tokens/{id}/rotate", e.admin, "/v1/tokens/"+tokID+"/rotate", "", 403)
+	r = call("POST /v1/tokens/{id}/rotate", "", "/v1/tokens/"+tokID+"/rotate", "", 200, ssoAdmin...)
+	call("POST /v1/tokens/{id}/rotate", "", "/v1/tokens/"+tokID+"/rotate", "", 404, ssoAdmin...)
 	tokID = r.body["info"].(map[string]any)["id"].(string)
 	noBody(e.admin, "DELETE", "/v1/tokens/"+tokID, "x")
 	call("DELETE /v1/tokens/{id}", e.admin, "/v1/tokens/"+tokID, "", 204)
@@ -362,7 +367,7 @@ func TestOpenAPIConformance(t *testing.T) {
 	r = call("POST /v1/auth/device", "", "/v1/auth/device", `{"device":"ann@laptop","client":"qt-cli"}`, 200)
 	devCode, userCode := r.body["device_code"].(string), r.body["user_code"].(string)
 	poll := fmt.Sprintf(`{"device_code":%q}`, devCode)
-	sess = e.signIn(t, e.agent)
+	sess = e.sso("agent-1", model.ScopeWrite)
 	cookie := []string{"Cookie", api.SessionCookie + "=" + sess}
 	call("GET /v1/auth/device/{code}", "", "/v1/auth/device/"+userCode, "", 200, cookie...)
 	call("POST /v1/auth/device/{code}/approve", "", "/v1/auth/device/"+userCode+"/approve", `{"scope":"write"}`, 204, append(cookie, same...)...)

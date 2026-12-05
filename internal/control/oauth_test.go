@@ -36,8 +36,7 @@ func TestOAuthCodeExchange(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The token is owned by and acts as the approver, idle-lapsing, its
-	// parent the token the approving browser signed in with.
+	// The token is owned by and acts as the approver, idle-lapsing.
 	cl, code, v := oauthCode(t, c, sess, model.ScopeAdmin)
 	raw, ti, err := c.ExchangeOAuthCode(code, cl.ID, testRedirect, v)
 	if err != nil {
@@ -68,12 +67,13 @@ func TestOAuthCodeExchange(t *testing.T) {
 		t.Fatalf("token of a replayed code still works: %v", err)
 	}
 
-	// Revoking the sign-in token revokes what it approved.
+	// Revoking the sign-in token leaves what it approved: tokens have no
+	// lineage (T-169).
 	if err := c.RevokeToken(w.ID, annInfo.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Authenticate(raw); code0(err) != model.CodeUnauthorized {
-		t.Fatalf("child of a revoked sign-in token still works: %v", err)
+	if _, err := c.Authenticate(raw); err != nil {
+		t.Fatalf("token went with its approver's sign-in token: %v", err)
 	}
 }
 

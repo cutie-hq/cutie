@@ -342,6 +342,9 @@ type Me struct {
 	Principal string `json:"principal"`
 	Workspace string `json:"workspace"`
 	Scope     string `json:"scope" enum:"read,write,admin"`
+	// CanMint: this caller may create and rotate tokens and approve a
+	// device sign-in or an MCP client (T-169). Absent when it can't.
+	CanMint bool `json:"can_mint,omitempty" jsonschema:"you may create and rotate tokens and approve device sign-ins and MCP clients: you signed in with SSO, or the server allows tokens to mint (qt serve --insecure-token-minting)"`
 }
 
 func (s *Service) Me(a model.Actor) Me {

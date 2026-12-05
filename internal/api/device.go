@@ -140,6 +140,10 @@ func (s *Server) approveDevice(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &in); err != nil {
 		return err
 	}
+	// The poll mints for whoever approved: the same guard as minting.
+	if _, err := s.mintOwner(r); err != nil {
+		return err
+	}
 	a := actor(r)
 	sc := min(model.ScopeWrite, a.Scope)
 	if in.Scope != "" {

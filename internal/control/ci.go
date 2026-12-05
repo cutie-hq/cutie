@@ -224,7 +224,7 @@ func (c *Control) DeletePolicy(workspaceID, id string) error {
 // MintCIToken mints a CI token under policy p, lasting CITokenTTL. The
 // raw token is returned once. A policy deleted since it was matched mints
 // nothing. Expired CI tokens are pruned here: they can never authenticate
-// again, and nothing was minted with them.
+// again.
 func (c *Control) MintCIToken(p CIPolicy) (string, time.Time, error) {
 	now := time.Now()
 	if _, err := c.db.Exec(`DELETE FROM tokens WHERE kind = ? AND expires_at <= ?`, TokenCI, now.UnixNano()); err != nil {
@@ -248,9 +248,12 @@ func (c *Control) MintCIToken(p CIPolicy) (string, time.Time, error) {
 	return raw, exp, nil
 }
 
-// errCIToken refuses a CI token where a lasting credential would come of
-// it.
-var errCIToken = model.Forbidden("a CI token can't mint tokens or sign in a browser").
+// errCIToken refuses a CI token a browser sign-in, which would outlast it.
+var errCIToken = model.Forbidden("a CI token can't sign in a browser").
+	WithHint("it lasts one job; exchange a fresh CI identity token instead")
+
+// errCIMint refuses a CI token minting or rotating, in any mode.
+var errCIMint = model.Forbidden("a CI token can't create or rotate tokens").
 	WithHint("it lasts one job; exchange a fresh CI identity token instead")
 
 // isCIToken reports whether the token with this hash is a CI token.

@@ -128,8 +128,8 @@ func (c *Control) IdentityPrincipal(workspaceID, id string) (string, error) {
 
 // RemoveMember takes away every credential that acts as principal in the
 // workspace, in one transaction: their invite, their sessions, every token
-// with that principal (owned or not) and every token they own, plus the
-// tokens minted with any of those, and the CI policies acting as them. Revoked tokens stay listed. It is the
+// with that principal (owned or not) and every token they own, and the CI
+// policies acting as them. Revoked tokens stay listed. It is the
 // control-DB half of removing a member, run before the member.removed
 // event, so an interruption leaves a member without credentials (T-129).
 // Revoking a token someone owns also revokes service tokens they minted
@@ -192,7 +192,7 @@ func removeCredentials(tx *sql.Tx, workspaceID, principal string) (n int64, err 
 		k, _ := res.RowsAffected()
 		n += k
 	}
-	return n, revokeMinted(tx, now)
+	return n, nil
 }
 
 // CredentialedPrincipals lists the principals that hold an invite, an
@@ -209,8 +209,8 @@ const credentialedSQL = `SELECT principal FROM identities WHERE workspace_id = ?
 // Uncredentialed returns the principals among those given that no longer
 // hold a credential (CredentialedPrincipals) in the workspace. Taken
 // before and after a revoke, it names the principals the revoke left with
-// none, however it reached them: the token itself, the tokens minted with
-// it, a CI policy, a removed member's tokens.
+// none, however it reached them: the token itself, a CI policy, a removed
+// member's tokens.
 func (c *Control) Uncredentialed(workspaceID string, among []string) ([]string, error) {
 	if len(among) == 0 {
 		return nil, nil
@@ -231,8 +231,7 @@ func (c *Control) Uncredentialed(workspaceID string, among []string) ([]string, 
 // AdminPrincipals lists the principals with an admin credential in the
 // workspace (an invite or an unrevoked token), sorted. With except, it is
 // the admins left after removing that member: their invite, tokens acting
-// as them and tokens they own don't count. (Tokens minted with those are
-// revoked too; that rare chain is not followed.)
+// as them and tokens they own don't count.
 func (c *Control) AdminPrincipals(workspaceID, except string) ([]string, error) {
 	return principals(c.db, `SELECT principal FROM identities WHERE workspace_id = ?1 AND scope = ?2 AND principal <> ?3
 		UNION SELECT principal FROM tokens WHERE workspace_id = ?1 AND scope = ?2 AND revoked_at IS NULL

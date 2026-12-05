@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 
 	"github.com/cutie-hq/cutie/internal/model"
 	"github.com/cutie-hq/cutie/internal/sqlmigrate"
@@ -205,6 +206,61 @@ func TestFreshSchemaIsLatest(t *testing.T) {
 	}
 }
 
+// A system.db from before T-169 records which token minted which
+// (tokens.parent). Migration 0004 drops that: a child stays live when its
+// parent is revoked, as the upgrade note in design.md §12 says.
+func TestUpgradeDropsTokenLineage(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "system.db")
+	v3 := fstest.MapFS{}
+	for _, name := range []string{"0001_init.sql", "0002_identity_name.sql", "0003_ci_trust.sql"} {
+		body, err := fs.ReadFile(migrationFS(), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v3[name] = &fstest.MapFile{Data: body}
+	}
+	db, err := sql.Open("sqlite3", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlmigrate.Up(db, v3, path); err != nil {
+		t.Fatal(err)
+	}
+	parent, child := TokenPrefix+"parent", TokenPrefix+"child"
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO workspaces(id, name, created_at) VALUES ('w1', 'acme', 1)`, nil},
+		{`INSERT INTO tokens(hash, workspace_id, principal, scope, created_at, owner) VALUES (?, 'w1', 'ann', ?, 1, 'ann')`, []any{hashToken(parent), model.ScopeWrite}},
+		{`INSERT INTO tokens(hash, workspace_id, principal, scope, created_at, owner, parent) VALUES (?, 'w1', 'ann', ?, 1, 'ann', ?)`, []any{hashToken(child), model.ScopeRead, hashToken(parent)}},
+	} {
+		if _, err := db.Exec(q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+
+	c, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	var cols int
+	if err := c.db.QueryRow(`SELECT count(*) FROM pragma_table_info('tokens') WHERE name = 'parent'`).Scan(&cols); err != nil || cols != 0 {
+		t.Fatalf("tokens.parent still there: %d %v", cols, err)
+	}
+	if err := c.RevokeToken("w1", hashToken(parent)[:12]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Authenticate(parent); code(err) != model.CodeUnauthorized {
+		t.Fatalf("revoked parent: %v", err)
+	}
+	if a, err := c.Authenticate(child); err != nil || a.Name != "ann" {
+		t.Fatalf("child of a revoked token after the upgrade: %+v %v", a, err)
+	}
+}
+
 // A system.db a newer qt wrote is refused by Open and by the admin check;
 // an older one passes Open (which migrates it) but not the admin check.
 func TestSchemaVersionGuard(t *testing.T) {
@@ -240,11 +296,11 @@ func TestSchemaVersionGuard(t *testing.T) {
 func TestOwnedTokens(t *testing.T) {
 	c := open(t)
 	w, _ := c.CreateWorkspace("acme")
-	mine, info, err := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "laptop", "")
+	mine, info, err := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "laptop")
 	if err != nil || info.Owner != "ann" || info.Name != "laptop" {
 		t.Fatalf("mint: %+v %v", info, err)
 	}
-	_, bobs, _ := c.MintToken(w.ID, "bob", model.ScopeWrite, "bob", "", "")
+	_, bobs, _ := c.MintToken(w.ID, "bob", model.ScopeWrite, "bob", "")
 	_, server, _ := c.CreateToken(w.ID, "ann", model.ScopeAdmin) // ownerless, same principal
 
 	if ts, _ := c.TokensOwnedBy(w.ID, "ann"); len(ts) != 1 || ts[0].ID != info.ID {
@@ -262,15 +318,12 @@ func TestOwnedTokens(t *testing.T) {
 	if err := c.RevokeOwnedToken(w.ID, server.ID, "", model.ScopeAdmin); code(err) != model.CodeNotFound {
 		t.Fatalf("revoke with no owner: %v", err)
 	}
-	// Minted with mine (directly, or through a session it signed in), so
-	// revoked with it, down the chain.
-	child, _, err := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "", mine)
+	// Another of ann's tokens (as insecure minting would make with mine)
+	// records nothing about mine: revoking mine leaves it live (T-169).
+	other, _, err := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	sess, _, _ := c.SessionFromToken(mine)
-	viaSession, _, _ := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "", sess)
-	grandchild, _, _ := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "", child)
 	// No stronger than the caller: a read credential can't revoke a write token.
 	if err := c.RevokeOwnedToken(w.ID, info.ID, "ann", model.ScopeRead); code(err) != model.CodeNotFound {
 		t.Fatalf("revoke a write token at read: %v", err)
@@ -278,21 +331,16 @@ func TestOwnedTokens(t *testing.T) {
 	if err := c.RevokeOwnedToken(w.ID, info.ID, "ann", model.ScopeWrite); err != nil {
 		t.Fatal(err)
 	}
-	for _, raw := range []string{mine, child, viaSession, grandchild} {
-		if _, err := c.Authenticate(raw); code(err) != model.CodeUnauthorized {
-			t.Fatalf("revoked: %v", err)
-		}
+	if _, err := c.Authenticate(mine); code(err) != model.CodeUnauthorized {
+		t.Fatalf("revoked: %v", err)
 	}
-	// A revoked token, or a session it signed in, mints nothing more.
-	for _, with := range []string{mine, sess} {
-		if _, _, err := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "", with); code(err) != model.CodeUnauthorized {
-			t.Fatalf("mint with a revoked parent: %v", err)
-		}
+	if _, err := c.Authenticate(other); err != nil {
+		t.Fatalf("revoking one token took another: %v", err)
 	}
-	if ts, _ := c.Tokens(w.ID); len(ts) != 6 {
+	if ts, _ := c.Tokens(w.ID); len(ts) != 4 {
 		t.Fatalf("revoked tokens stay listed: %+v", ts)
 	}
-	if _, _, err := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", strings.Repeat("x", MaxTokenName+1), ""); code(err) != model.CodeInvalid {
+	if _, _, err := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", strings.Repeat("x", MaxTokenName+1)); code(err) != model.CodeInvalid {
 		t.Fatalf("long name: %v", err)
 	}
 }
@@ -341,12 +389,12 @@ func TestIdentityBindAndRemove(t *testing.T) {
 	if err != nil || a.Name != "ann" || a.Scope != model.ScopeWrite {
 		t.Fatalf("session: %+v %v", a, err)
 	}
-	owned, _, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "agent", "")
+	owned, _, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "agent")
 	ownedSess, _, err := c.SessionFromToken(owned)
 	if err != nil {
 		t.Fatal(err)
 	}
-	bobs, _, _ := c.MintToken(w.ID, "bob", model.ScopeWrite, "bob", "", "")
+	bobs, _, _ := c.MintToken(w.ID, "bob", model.ScopeWrite, "bob", "")
 	server, _, _ := c.CreateToken(w.ID, "ann", model.ScopeWrite)
 	for _, raw := range []string{sess, ownedSess} {
 		if _, err := c.AuthenticateSession(raw); err != nil {
@@ -522,7 +570,7 @@ func TestCredentialedAndAdminPrincipals(t *testing.T) {
 		t.Fatalf("admins = %v %v", got, err)
 	}
 	// An admin token root minted for ops-bot goes when root is removed.
-	c.MintToken(w.ID, "ops-bot", model.ScopeAdmin, "root", "", "")
+	c.MintToken(w.ID, "ops-bot", model.ScopeAdmin, "root", "")
 	got, _ = c.AdminPrincipals(w.ID, "root")
 	if strings.Join(got, " ") != "ann" {
 		t.Fatalf("admins left after removing root = %v", got)
@@ -637,24 +685,24 @@ func TestResolveIdentityName(t *testing.T) {
 }
 
 // Rotation (T-165) swaps a token's secret in one transaction: the new one
-// keeps everything but the id, the tokens minted with the old one move to it
-// rather than being revoked, and the old one dies at once.
+// keeps everything but the id, and the old one dies at once. Nothing else
+// moves (T-169: tokens have no lineage).
 func TestRotateToken(t *testing.T) {
 	c := open(t)
 	w, _ := c.CreateWorkspace("acme")
-	parent, pInfo, err := c.MintToken(w.ID, "ci-bot", model.ScopeWrite, "root", "ci", "")
+	old, pInfo, err := c.MintToken(w.ID, "ci-bot", model.ScopeWrite, "root", "ci")
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, _, err := c.MintToken(w.ID, "ci-bot", model.ScopeRead, "root", "", parent)
+	sibling, _, err := c.MintToken(w.ID, "ci-bot", model.ScopeRead, "root", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Authenticate(parent); err != nil { // cached as valid
+	if _, err := c.Authenticate(old); err != nil { // cached as valid
 		t.Fatal(err)
 	}
 
-	raw, info, err := c.RotateToken(w.ID, pInfo.ID, "")
+	raw, info, err := c.RotateToken(w.ID, pInfo.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -664,34 +712,31 @@ func TestRotateToken(t *testing.T) {
 	if a, err := c.Authenticate(raw); err != nil || a.Name != "ci-bot" || a.Scope != model.ScopeWrite {
 		t.Fatalf("new token: %+v %v", a, err)
 	}
-	if _, err := c.Authenticate(parent); code(err) != model.CodeUnauthorized {
+	if _, err := c.Authenticate(old); code(err) != model.CodeUnauthorized {
 		t.Fatalf("old token still works: %v", err)
 	}
-	if _, err := c.Authenticate(child); err != nil {
-		t.Fatalf("child after rotation: %v", err)
-	}
-	if _, _, err := c.RotateToken(w.ID, pInfo.ID, ""); code(err) != model.CodeNotFound {
+	if _, _, err := c.RotateToken(w.ID, pInfo.ID); code(err) != model.CodeNotFound {
 		t.Fatalf("rotating a revoked token: %v", err)
 	}
-	if _, _, err := c.RotateToken(w.ID, "short", ""); code(err) != model.CodeInvalid {
+	if _, _, err := c.RotateToken(w.ID, "short"); code(err) != model.CodeInvalid {
 		t.Fatalf("bad id: %v", err)
 	}
-	// The child now hangs off the new token: revoking that takes it too.
+	// Revoking the new token takes only it.
 	if err := c.RevokeToken(w.ID, info.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Authenticate(child); code(err) != model.CodeUnauthorized {
-		t.Fatalf("child outlived its new parent: %v", err)
+	if _, err := c.Authenticate(sibling); err != nil {
+		t.Fatalf("another token went with the rotated one: %v", err)
 	}
 
 	// Owned rotation is held to what revoke allows.
-	mine, mInfo, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "", "")
-	strong, sInfo, _ := c.MintToken(w.ID, "ann", model.ScopeAdmin, "ann", "", "")
+	mine, mInfo, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "")
+	strong, sInfo, _ := c.MintToken(w.ID, "ann", model.ScopeAdmin, "ann", "")
 	for _, tc := range []struct {
 		id, owner string
 		scope     model.Scope
 	}{{mInfo.ID, "bob", model.ScopeAdmin}, {sInfo.ID, "ann", model.ScopeWrite}, {mInfo.ID, "", model.ScopeAdmin}} {
-		if _, _, err := c.RotateOwnedToken(w.ID, tc.id, tc.owner, tc.scope, ""); code(err) != model.CodeNotFound {
+		if _, _, err := c.RotateOwnedToken(w.ID, tc.id, tc.owner, tc.scope); code(err) != model.CodeNotFound {
 			t.Fatalf("rotate %+v: want not_found, got %v", tc, err)
 		}
 	}
@@ -700,50 +745,60 @@ func TestRotateToken(t *testing.T) {
 			t.Fatalf("token rotated by a refused request: %v", err)
 		}
 	}
-	if _, _, err := c.RotateOwnedToken(w.ID, mInfo.ID, "ann", model.ScopeWrite, ""); err != nil {
+	if _, _, err := c.RotateOwnedToken(w.ID, mInfo.ID, "ann", model.ScopeWrite); err != nil {
 		t.Fatalf("own rotation: %v", err)
-	}
-
-	// A rotation is a mint: the new token is revoked with the token that asked
-	// for it, so a leaked token can't rotate its way past its own revocation.
-	// A token rotating itself keeps its parent.
-	leaked, lInfo, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "", "")
-	_, oInfo, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "", "")
-	byLeaked, _, err := c.RotateOwnedToken(w.ID, oInfo.ID, "ann", model.ScopeWrite, leaked)
-	if err != nil {
-		t.Fatal(err)
-	}
-	self, selfInfo, _ := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "", leaked)
-	bySelf, _, err := c.RotateOwnedToken(w.ID, selfInfo.ID, "ann", model.ScopeRead, self)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := c.RevokeToken(w.ID, lInfo.ID); err != nil {
-		t.Fatal(err)
-	}
-	for _, raw := range []string{byLeaked, bySelf} {
-		if _, err := c.Authenticate(raw); code(err) != model.CodeUnauthorized {
-			t.Fatalf("rotated token outlived the revoked token behind it: %v", err)
-		}
-	}
-	// A CI token can't rotate, as it can't mint: it would outlast its job.
-	ci, _, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "", "")
-	if _, err := c.db.Exec(`UPDATE tokens SET kind = ? WHERE hash = ?`, TokenCI, hashToken(ci)); err != nil {
-		t.Fatal(err)
-	}
-	_, tInfo, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "", "")
-	if _, _, err := c.RotateOwnedToken(w.ID, tInfo.ID, "ann", model.ScopeWrite, ci); code(err) != model.CodeForbidden {
-		t.Fatalf("CI token rotated a token: %v", err)
 	}
 
 	// Device, MCP-client and CI tokens are replaced by their own flows.
 	for _, kind := range []string{TokenDevice, TokenOAuth, TokenCI} {
-		raw, ti, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "", "")
+		raw, ti, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "")
 		if _, err := c.db.Exec(`UPDATE tokens SET kind = ? WHERE hash = ?`, kind, hashToken(raw)); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := c.RotateToken(w.ID, ti.ID, ""); code(err) != model.CodeInvalid {
+		if _, _, err := c.RotateToken(w.ID, ti.ID); code(err) != model.CodeInvalid {
 			t.Fatalf("rotate a %s token: %v", kind, err)
+		}
+	}
+}
+
+// MintOwner (T-169) says what stands behind a credential and who owns what
+// it mints; the API decides whether it may.
+func TestMintOwner(t *testing.T) {
+	c := open(t)
+	w, _ := c.CreateWorkspace("acme")
+	own, _, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "")
+	service, _, _ := c.MintToken(w.ID, "ci-bot", model.ScopeWrite, "root", "") // root's
+	server, _, _ := c.CreateToken(w.ID, "ops", model.ScopeAdmin)               // ownerless
+	sess, _, _ := c.SessionFromToken(service)
+	id, err := c.CreateIdentity(w.ID, "bob@example.com", "bob", model.ScopeWrite)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sso, _, _ := c.SessionFromIdentity(id.ID)
+	for _, tc := range []struct{ raw, owner, method string }{
+		{own, "ann", CredentialBearer},
+		{service, "root", CredentialBearer},
+		{server, "ops", CredentialBearer}, // no owner: its principal
+		{sess, "root", SessionToken},
+		{sso, "bob", SessionOIDC},
+	} {
+		owner, method, err := c.MintOwner(tc.raw)
+		if err != nil || owner != tc.owner || method != tc.method {
+			t.Fatalf("%s: %q %q %v, want %q %q", tc.raw[:6], owner, method, err, tc.owner, tc.method)
+		}
+	}
+	// A CI token never mints; an unknown or revoked credential is no one.
+	ci, _, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "")
+	if _, err := c.db.Exec(`UPDATE tokens SET kind = ? WHERE hash = ?`, TokenCI, hashToken(ci)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.MintOwner(ci); code(err) != model.CodeForbidden {
+		t.Fatalf("CI token: %v", err)
+	}
+	c.DeleteSession(sso)
+	for _, raw := range []string{"", "cutie_nope", "cs_nope", sso} {
+		if _, _, err := c.MintOwner(raw); code(err) != model.CodeUnauthorized {
+			t.Fatalf("MintOwner(%q): %v", raw, err)
 		}
 	}
 }

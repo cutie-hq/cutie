@@ -260,15 +260,15 @@ func (c *Control) PollDevice(deviceCode string) (string, *TokenInfo, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	var parent sql.NullString
-	if err := tx.QueryRow(`SELECT token_hash FROM sessions WHERE hash = ?`, sess).Scan(&parent); err != nil {
+	owner, err := sessionMintOwner(tx, sess, method, a.Name)
+	if err != nil {
 		return "", nil, err
 	}
 	scope = min(scope, a.Scope)
 	name := device + " " + client
 	// Signing in again from the same device replaces its token.
 	res, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE workspace_id = ? AND owner = ? AND name = ? AND kind = ? AND revoked_at IS NULL`,
-		now.UnixNano(), a.Workspace, a.Name, name, TokenDevice)
+		now.UnixNano(), a.Workspace, owner, name, TokenDevice)
 	if err != nil {
 		return "", nil, err
 	}
@@ -276,28 +276,7 @@ func (c *Control) PollDevice(deviceCode string) (string, *TokenInfo, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	if replaced > 0 {
-		if err := revokeMinted(tx, now.UnixNano()); err != nil {
-			return "", nil, err
-		}
-		// The approving browser signed in with the token this replaces (or
-		// one minted with it): keep that token, and refuse this sign-in.
-		var gone bool
-		if parent.Valid {
-			if err := tx.QueryRow(`SELECT revoked_at IS NOT NULL FROM tokens WHERE hash = ?`, parent.String).Scan(&gone); err != nil {
-				return "", nil, err
-			}
-		}
-		if gone {
-			tx.Rollback()
-			if _, err := c.db.Exec(`DELETE FROM device_grants WHERE hash = ?`, h); err != nil {
-				return "", nil, err
-			}
-			return "", nil, model.Errf(model.CodeAccessDenied, "the browser that approved this signed in with this device's previous token (or one made with it), which this sign-in replaces").
-				WithHint("sign in to the web UI with your identity provider, then run qt auth login again")
-		}
-	}
-	raw, ti, err := insertToken(tx, a.Workspace, a.Name, scope, a.Name, name, parent.String, TokenDevice)
+	raw, ti, err := insertToken(tx, a.Workspace, a.Name, scope, owner, name, TokenDevice)
 	if err != nil {
 		return "", nil, err
 	}

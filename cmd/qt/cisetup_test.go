@@ -10,6 +10,7 @@ import (
 	"github.com/cutie-hq/cutie/internal/api"
 	"github.com/cutie-hq/cutie/internal/client"
 	"github.com/cutie-hq/cutie/internal/control"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // ciRepo is a repo whose origin is remote, with origin/HEAD → main as a
@@ -209,15 +210,13 @@ func TestCISetupIssuerNotAllowed(t *testing.T) {
 
 // Not an admin: the policy command is printed and the repo side still runs.
 func TestCISetupNotAdmin(t *testing.T) {
-	srvURL, tok := hostedEnv(t)
-	var w struct {
-		Token string `json:"token"`
-	}
-	if err := client.New(srvURL, tok).Do(context.Background(), "POST", "/v1/tokens", map[string]any{"scope": "write", "name": "dev"}, &w); err != nil {
-		t.Fatal(err)
-	}
+	var write string // root's write token, as qt admin token add makes
+	srvURL, tok := hostedEnv(t, func(s *api.Server) {
+		w, _ := s.Svc.Ctl.Workspace("acme")
+		write, _, _ = s.Svc.Ctl.CreateToken(w.ID, "root", model.ScopeWrite)
+	})
 	repo := ciRepo(t, "https://gitlab.com/grp/app.git")
-	r := qtIn(t, repo, []string{"CUTIE_URL=" + srvURL, "CUTIE_TOKEN=" + w.Token}, "", "ci", "setup", "gitlab").ok(t, "setup")
+	r := qtIn(t, repo, []string{"CUTIE_URL=" + srvURL, "CUTIE_TOKEN=" + write}, "", "ci", "setup", "gitlab").ok(t, "setup")
 	want := "qt ci policy add --issuer https://gitlab.com --audience " + srvURL + " --subject project_path:grp/app:ref_type:branch:ref:main --claim ref_protected=true --scope write --principal gitlab-ci"
 	if !strings.Contains(r.out, "Policy: skipped (registering one needs admin scope)") || !strings.Contains(r.out, want) || !strings.Contains(r.out, ".gitlab-ci.yml: created") {
 		t.Fatalf("non-admin:\n%s", r.out)

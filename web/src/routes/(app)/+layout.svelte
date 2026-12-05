@@ -22,6 +22,8 @@
 	import MobileTopBar from '$lib/components/mobile/MobileTopBar.svelte';
 	import BottomNav from '$lib/components/mobile/BottomNav.svelte';
 	import ProjectSheet from '$lib/components/mobile/ProjectSheet.svelte';
+	import FilterSheet from '$lib/components/mobile/FilterSheet.svelte';
+	import MoveSheet from '$lib/components/mobile/MoveSheet.svelte';
 
 	let { children } = $props();
 
@@ -163,7 +165,11 @@
 		</main>
 		<BottomNav />
 	</div>
-	{#if board.ready}<ProjectSheet />{/if}
+	{#if board.ready}
+		<ProjectSheet />
+		<FilterSheet />
+		<MoveSheet />
+	{/if}
 {:else}
 	<div class="flex h-dvh">
 		<Rail />

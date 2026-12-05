@@ -62,7 +62,30 @@ export const card = (page: Page, id: string) => page.getByRole('button', { name:
 /** A board column, by its status label. */
 export const column = (page: Page, label: string) => page.getByRole('region', { name: label, exact: true });
 
-export const test = base.extend<{ api: APIRequestContext; signIn: (token: string) => Promise<void> }>({
+/** A phone (T-166): 375 px wide, touch. */
+export const PHONE = { viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true };
+
+/** The page fits the phone's width: nothing scrolls the page sideways. */
+export async function fitsWidth(page: Page) {
+	expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+}
+
+/** Hold a finger (the mouse, on a touch page) on an element: a long-press. */
+export async function longPress(page: Page, target: ReturnType<Page['locator']>) {
+	const box = await target.boundingBox();
+	if (!box) throw new Error('no box to press');
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	await page.mouse.down();
+	await page.waitForTimeout(650);
+	await page.mouse.up();
+}
+
+export const test = base.extend<{
+	api: APIRequestContext;
+	signIn: (token: string) => Promise<void>;
+	/** A page in a phone-sized touch context, signed in with `token` if given. */
+	phone: (token?: string) => Promise<Page>;
+}>({
 	baseURL: async ({}, use) => use(env('CUTIE_E2E_URL')),
 
 	/** The API as the admin token (bearer, no cookie). */
@@ -82,6 +105,20 @@ export const test = base.extend<{ api: APIRequestContext; signIn: (token: string
 			const res = await page.request.post('/v1/session', { data: { token }, headers: { Origin: baseURL! } });
 			expect(res.ok()).toBe(true);
 		});
+	},
+
+	phone: async ({ browser, baseURL }, use) => {
+		const contexts: Awaited<ReturnType<typeof browser.newContext>>[] = [];
+		await use(async (token) => {
+			const ctx = await browser.newContext({ ...PHONE, baseURL });
+			contexts.push(ctx);
+			if (token) {
+				const res = await ctx.request.post('/v1/session', { data: { token }, headers: { Origin: baseURL! } });
+				expect(res.ok()).toBe(true);
+			}
+			return ctx.newPage();
+		});
+		for (const c of contexts) await c.close();
 	}
 });
 

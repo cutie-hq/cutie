@@ -285,6 +285,8 @@ func TestOpenAPIConformance(t *testing.T) {
 	tokID = r.body["info"].(map[string]any)["id"].(string)
 	noBody(e.admin, "DELETE", "/v1/tokens/"+tokID, "x")
 	call("DELETE /v1/tokens/{id}", e.admin, "/v1/tokens/"+tokID, "", 204)
+	r = call("POST /v1/tokens", e.admin, "/v1/tokens", `{"principal":"bot","scope":"write"}`, 201)
+	call("DELETE /v1/tokens/{id}", e.admin, "/v1/tokens/"+r.body["info"].(map[string]any)["id"].(string), `{"remove_member":true}`, 204)
 
 	// CI trust (T-133). No issuer is reachable here: the exchange's success
 	// path is TestCITokenExchange's.
@@ -308,12 +310,13 @@ func TestOpenAPIConformance(t *testing.T) {
 	call("GET /v1/identities", e.admin, "/v1/identities", "", 200)
 	idnID := r.body["id"].(string)
 	noBody(e.admin, "DELETE", "/v1/identities/"+idnID, "x")
-	call("DELETE /v1/identities/{id}", e.admin, "/v1/identities/"+idnID, "", 204)
+	call("DELETE /v1/identities/{id}", e.admin, "/v1/identities/"+idnID, `{"transfer_to":"nobody"}`, 422)
+	call("DELETE /v1/identities/{id}", e.admin, "/v1/identities/"+idnID, `{"transfer_to":"agent-1"}`, 204)
 	call("DELETE /v1/identities/{id}", e.admin, "/v1/identities/"+idnID, "", 404)
 	call("POST /v1/members", e.admin, "/v1/members", `{"principal":"ci-bot"}`, 204)
 	call("GET /v1/people", e.read, "/v1/people", "", 200)
 	call("GET /v1/people", e.read, "/v1/people?all=true", "", 200)
-	call("DELETE /v1/members/{principal}", e.admin, "/v1/members/ci-bot", "", 200)
+	call("DELETE /v1/members/{principal}", e.admin, "/v1/members/ci-bot", `{"transfer_to":"agent-1"}`, 200)
 	call("DELETE /v1/members/{principal}", e.admin, "/v1/members/nobody", "", 404)
 	// Outbound webhooks (T-101). The test server delivers nothing (no
 	// hooks.Manager); internal/hooks covers delivery.

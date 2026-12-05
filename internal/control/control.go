@@ -384,6 +384,23 @@ func (c *Control) RevokeOwnedToken(workspaceID, id, owner string, scope model.Sc
 	return c.revokeToken(workspaceID, id, owner, scope)
 }
 
+// ActiveToken finds the unrevoked token with id (a unique hex prefix of
+// the hash, as for revoking): its principal and owner.
+func (c *Control) ActiveToken(workspaceID, id string) (*TokenInfo, error) {
+	tx, err := c.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	h, err := findToken(tx, workspaceID, id, "", model.ScopeAdmin)
+	if err != nil {
+		return nil, err
+	}
+	var t TokenInfo
+	err = tx.QueryRow(`SELECT principal, coalesce(owner, '') FROM tokens WHERE hash = ?`, h).Scan(&t.Principal, &t.Owner)
+	return &t, err
+}
+
 func (c *Control) revokeToken(workspaceID, id, owner string, upTo model.Scope) error {
 	tx, err := c.db.Begin()
 	if err != nil {

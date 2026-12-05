@@ -40,8 +40,34 @@
 		return () => (board.holdSignOut = false);
 	});
 
+	/** The revoke dialog offers removing the token's service principal (admin; not one acting as its owner or an invited person). */
+	let removeOffer = $state(false);
+	let alsoRemove = $state(false);
+
 	// A device sign-in's token (qt auth login) lapses unused: past expires_at it no longer works.
-	const active = $derived((rows ?? []).filter((t) => !t.revoked_at && !(t.expires_at && Date.parse(t.expires_at) <= Date.now())));
+	const live = (t: TokenInfo) => !t.revoked_at && !(t.expires_at && Date.parse(t.expires_at) <= Date.now());
+	const active = $derived((rows ?? []).filter(live));
+
+	/** Opens the revoke dialog. For a service principal's token the removal box is offered, pre-checked when no other live token acts as it. */
+	async function askRevoke(t: TokenInfo) {
+		revoking = t;
+		alsoRemove = false;
+		removeOffer =
+			board.isAdmin &&
+			t.principal !== t.owner &&
+			t.principal !== board.me &&
+			board.members.includes(t.principal) &&
+			!board.people.find((p) => p.principal === t.principal)?.email;
+		if (removeOffer) {
+			try {
+				const every = await board.backend.tokens(true);
+				alsoRemove = !every.some((x) => x.id !== t.id && x.principal === t.principal && live(x));
+			} catch {
+				// unknown: leave the box unchecked
+			}
+		}
+		confirmOpen = true;
+	}
 
 	async function load() {
 		try {
@@ -104,7 +130,7 @@
 	async function revoke(): Promise<boolean> {
 		if (!revoking) return true;
 		try {
-			await board.backend.revokeToken(revoking.id);
+			await board.backend.revokeToken(revoking.id, removeOffer && alsoRemove);
 			await load();
 			onchange?.();
 			return true;
@@ -188,7 +214,7 @@
 									class="rounded p-1 text-muted-ink hover:bg-accent hover:text-destructive"
 									title="Revoke"
 									aria-label="Revoke {t.name || t.id}"
-									onclick={() => ((revoking = t), (confirmOpen = true))}><Trash class="size-3.5" /></button
+									onclick={() => askRevoke(t)}><Trash class="size-3.5" /></button
 								>
 							</td>
 						</tr>
@@ -233,4 +259,14 @@
 	description="Anything using it stops working at once, and so do the tokens and sign-ins made with it. This cannot be undone."
 	confirmLabel="Revoke token"
 	onconfirm={revoke}
-/>
+>
+	{#if removeOffer && revoking}
+		<label class="flex items-start gap-2 text-[13px]">
+			<input type="checkbox" bind:checked={alsoRemove} class="mt-0.5" />
+			<span>
+				Also remove {revoking.principal} from the workspace
+				<span class="block text-muted-ink">Its other tokens are revoked, its open tickets unassigned and its leases released.</span>
+			</span>
+		</label>
+	{/if}
+</ConfirmDialog>

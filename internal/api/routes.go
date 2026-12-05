@@ -393,8 +393,8 @@ func (s *Server) routes() []route {
 		{
 			Method: "DELETE", Path: "/v1/identities/{id}", Handler: s.deleteIdentity, Scope: model.ScopeAdmin,
 			Tag: "access", ID: "deleteIdentity", Summary: "Remove a person",
-			Desc:   "Removes them as a member: the same as `DELETE /v1/members/{principal}` for their principal.",
-			Status: http.StatusNoContent,
+			Desc: "Removes them as a member: the same as `DELETE /v1/members/{principal}` for their principal, `transfer_to` included.",
+			Body: removeReq{}, Status: http.StatusNoContent,
 		},
 		{
 			Method: "GET", Path: "/v1/people", Handler: s.listPeople,
@@ -415,9 +415,10 @@ func (s *Server) routes() []route {
 			Method: "DELETE", Path: "/v1/members/{principal}", Handler: s.removeMember, Scope: model.ScopeAdmin,
 			Tag: "access", ID: "removeMember", Summary: "Remove a member",
 			Desc: "Deletes their invite, ends their sessions and revokes every token acting as them or owned by them (with the tokens minted with those), " +
-				"then unassigns their open tickets and releases their leases. Done and cancelled tickets keep the assignee. " +
-				"Revoking tokens never removes anyone; this does. You can't remove yourself or the last admin. Running it again finishes an interrupted removal.",
-			Resp: engine.RemoveResult{},
+				"then unassigns their open tickets (or, with `transfer_to`, reassigns them to that member) and releases their leases. Done and cancelled tickets keep the assignee. " +
+				"A `transfer_to` that isn't a current member other than them is refused (`unknown_assignee`) before anything changes. " +
+				"Revoking a token removes no one unless asked (`remove_member`). You can't remove yourself or the last admin. Running it again finishes an interrupted removal.",
+			Body: removeReq{}, Resp: engine.RemoveResult{},
 		},
 		{
 			Method: "GET", Path: "/v1/sessions", Handler: s.listSessions, Scope: model.ScopeAdmin,
@@ -531,8 +532,10 @@ func (s *Server) routes() []route {
 		{
 			Method: "DELETE", Path: "/v1/tokens/{id}", Handler: s.revokeToken,
 			Tag: "tokens", ID: "revokeToken", Summary: "Revoke a token",
-			Desc:   "One of yours, at most your own scope; an admin may revoke any. Also revokes the tokens minted with it. Takes effect immediately, including open WebSocket streams.",
-			Status: http.StatusNoContent,
+			Desc: "One of yours, at most your own scope; an admin may revoke any. Also revokes the tokens minted with it. Takes effect immediately, including open WebSocket streams. " +
+				"It removes no one: a service principal whose last token goes stays a member, assignable and on its tickets. " +
+				"With `remove_member` (admin), the token's service principal is removed instead, exactly as `DELETE /v1/members/{principal}`: all its credentials, this one included, then its open tickets unassigned and leases released.",
+			Body: revokeReq{}, Status: http.StatusNoContent,
 		},
 		{
 			Method: "POST", Path: "/v1/tokens/{id}/rotate", Handler: s.rotateToken,
@@ -648,6 +651,10 @@ type tokenReq struct {
 	Name  string `json:"name,omitempty" jsonschema:"a label for listing and revoking, e.g. laptop or claude-code (at most 64 bytes)"`
 	// Principal defaults to the caller's own.
 	Principal string `json:"principal,omitempty" jsonschema:"who acts with this token; default you. Another principal (a service token) needs admin"`
+}
+
+type revokeReq struct {
+	RemoveMember bool `json:"remove_member,omitempty" jsonschema:"admin: also remove the token's service principal from the workspace (DELETE /v1/members/{principal}); refused for a token acting as its owner or as an invited person"`
 }
 
 type tokensQuery struct {

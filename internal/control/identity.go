@@ -125,6 +125,14 @@ func (c *Control) IdentityPrincipal(workspaceID, id string) (string, error) {
 	return principal, err
 }
 
+// Invited reports whether principal has an invite in the workspace: a
+// person, as opposed to a service principal that acts through tokens only.
+func (c *Control) Invited(workspaceID, principal string) (bool, error) {
+	var n int
+	err := c.db.QueryRow(`SELECT count(*) FROM identities WHERE workspace_id = ? AND principal = ?`, workspaceID, principal).Scan(&n)
+	return n > 0, err
+}
+
 // RemoveMember takes away every credential that acts as principal in the
 // workspace, in one transaction: their invite, their sessions, every token
 // with that principal (owned or not) and every token they own, plus the

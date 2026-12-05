@@ -96,13 +96,28 @@ test('mint a token, rotate it and revoke it; invite a person; remove a member; e
 	await people.getByRole('button', { name: 'Invite' }).click();
 	await expect(people.getByRole('row').filter({ hasText: email })).toContainText('Invited');
 
-	// A member without an invite (a service principal) is listed under People and removed there.
+	// A member without an invite (a service principal) is listed under People and removed there,
+	// its open ticket reassigned.
 	const svc = `svc-${name}`;
-	expect((await page.request.post('/v1/members', { data: { principal: svc }, headers: { Authorization: `Bearer ${tokens.admin}` } })).ok()).toBe(true);
+	const bearer = { Authorization: `Bearer ${tokens.admin}` };
+	expect((await page.request.post('/v1/members', { data: { principal: svc }, headers: bearer })).ok()).toBe(true);
+	const svcTicket = (await (await page.request.post('/v1/tickets', { data: { title: `${svc}'s`, assignee: svc }, headers: bearer })).json()).id as string;
 	await page.reload();
 	await people.getByRole('button', { name: `Remove ${svc}` }).click();
+	await page.getByRole('dialog').getByLabel('Reassign open tickets to').selectOption('e2e-admin');
 	await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
 	await expect(people.getByRole('button', { name: `Remove ${svc}` })).toHaveCount(0);
+	expect((await (await page.request.get(`/v1/tickets/${svcTicket}`, { headers: bearer })).json()).assignee).toBe('e2e-admin');
+
+	// Revoking a service principal's last token offers its removal, pre-checked.
+	const bot = `bot-${name}`;
+	expect((await page.request.post('/v1/tokens', { data: { principal: bot, scope: 'write', name: bot }, headers: bearer })).ok()).toBe(true);
+	await page.reload();
+	await tokens_.getByRole('button', { name: `Revoke ${bot}` }).click();
+	await expect(page.getByRole('dialog').getByLabel(`Also remove ${bot} from the workspace`)).toBeChecked();
+	await page.getByRole('button', { name: 'Revoke token' }).click();
+	await expect(tokens_.getByRole('button', { name: `Revoke ${bot}` })).toHaveCount(0);
+	expect(await (await page.request.get('/v1/people', { headers: bearer })).text()).not.toContain(`"${bot}"`);
 
 	// Sessions: another browser signs in; ending its session signs it out.
 	const other = await playwright.request.newContext({ baseURL });

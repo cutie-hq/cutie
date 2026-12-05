@@ -1849,8 +1849,23 @@ control DB, so for them the log is the only place membership can live.
   principals), and the web store follows `member.*` live.
 - **Membership ends only on explicit removal**, for people and service
   principals alike. Revoking tokens, even a principal's last one, removes
-  nobody. A member without credentials is still a member: assignable and
-  listed.
+  nobody **unless asked** (T-162, below). A member without credentials is
+  still a member: assignable and listed.
+- **Revoke can ask to remove (T-162).** `DELETE /v1/tokens/{id}` with
+  `{"remove_member": true}` (admin) removes the token's **service
+  principal**: exactly `DELETE /v1/members/{principal}`, which revokes this
+  token with the rest of its credentials, then `member.removed`, the
+  unassigns and the lease releases. It is refused (`invalid`, nothing
+  revoked) for a token acting as its owner (revoking one of your own tokens
+  never removes you) and for a principal with an invite (a person: remove
+  them under People). Settings → Agent tokens offers it as a checkbox in
+  the revoke dialog for an admin revoking a service principal's token,
+  **pre-checked only when no other live token acts as it**. Why opt-in, not
+  automatic: rotating a token by revoking the old one first must never
+  unassign its open tickets by accident. The CLI has no flag for it:
+  `qt member rm <principal>` already is the one call, and `qt admin token
+  rm` (offline, it can't write `member.removed`) prints that hint when it
+  leaves a service principal with no live credential.
 - **Two databases, one safe in-between state.** Every operation that
   touches both is ordered so an interruption leaves only "a member without
   credentials", which is harmless, and a retry finishes the job.
@@ -1876,6 +1891,18 @@ control DB, so for them the log is the only place membership can live.
        events that unassign the principal's todo/active tickets, and
        `lease.released` (reason `member_removed`) for their leases. Done
        and cancelled tickets keep their assignee.
+
+    **Transfer (T-162).** Both routes take an optional body
+    `{"transfer_to": "<member>"}` (`qt member rm <p> --to <member>`; the
+    People remove dialogs' "Reassign open tickets to", default Unassigned).
+    The same `ticket.updated` events then set that member instead of
+    clearing the assignee, so there is no new event type and replay is
+    unchanged; the result lists them as `transferred` instead of
+    `unassigned`. Leases are still released: a lease is who is working
+    *now*. The target must be a current member other than the one leaving
+    (`me` works); anything else is `unknown_assignee`, checked before the
+    credentials go and again in the writer, so a bad target removes
+    nobody.
 
     It's idempotent: run again, it finishes an interrupted removal. The
     response says what it unassigned and released. A principal that held
@@ -1936,6 +1963,10 @@ control DB, so for them the log is the only place membership can live.
   - `describe_workspace` / `/v1/vocabulary` carry `members` (current
     principals); there is no separate MCP tool.
   - `qt member ls [--all]`.
+  - The board's assignee filter lists current members plus anyone an open
+    (todo/active) ticket still names or a lease holds, so a removed member
+    drops out once unassigned (T-162). Filtering history by a former
+    member isn't offered.
 - **Moved to T-128** (done there, see People on tickets): the assignee
   integrity check in `qt admin verify` and Settings → People's
   service-principal rows and Remove action.

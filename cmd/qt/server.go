@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -612,7 +613,23 @@ func adminTokenCmd(dataDir *string) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return ctl.RevokeToken(w.ID, args[1])
+				tok, err := ctl.ActiveToken(w.ID, args[1])
+				if err != nil {
+					return err
+				}
+				if err := ctl.RevokeToken(w.ID, args[1]); err != nil {
+					return err
+				}
+				// Revoking removes no one (design.md §12). A service principal
+				// left with no credential is still a member, on its tickets;
+				// this offline tool can't write member.removed, so say how.
+				if tok.Principal != tok.Owner {
+					live, err := ctl.CredentialedPrincipals(w.ID)
+					if err == nil && !slices.Contains(live, tok.Principal) {
+						fmt.Fprintf(os.Stderr, "%s has no live credential left, but revoking removes no one: a member stays assignable and on its open tickets until `qt member rm %s` (as an admin, against the server)\n", tok.Principal, tok.Principal)
+					}
+				}
+				return nil
 			},
 		},
 		&cobra.Command{

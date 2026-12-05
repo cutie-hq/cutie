@@ -396,12 +396,16 @@ class BoardStore {
 		return rows;
 	});
 
+	/** The assignee filter's choices: current members, plus anyone an open (todo or active) ticket still names or a lease holds. Former members drop out once nothing open names them. */
 	assignees = $derived.by(() => {
 		void this.rev;
-		const s = new Set<string>();
+		const s = new Set<string>(this.members);
+		const statuses = this.statusById;
 		for (const t of untrack(() => [...this.tickets.values()])) {
-			if (t.assignee) s.add(t.assignee);
 			if (t.lease) s.add(t.lease.holder);
+			if (!t.assignee || s.has(t.assignee)) continue;
+			const cat = statuses.get(t.status_id)?.category;
+			if (cat === 'todo' || cat === 'active') s.add(t.assignee);
 		}
 		return [...s].sort();
 	});

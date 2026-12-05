@@ -78,18 +78,19 @@ export interface Backend {
 	tokens(all: boolean): Promise<TokenInfo[]>;
 	/** The raw token is in the result once, never again. */
 	mintToken(req: TokenRequest): Promise<TokenCreated>;
-	revokeToken(id: string): Promise<void>;
+	/** removeMember (admin): also remove the token's service principal, as removeMember(principal). */
+	revokeToken(id: string, removeMember?: boolean): Promise<void>;
 	/** A new secret for the same principal, scope and owner, with a new id; the old token stops working. The raw token is in the result once. */
 	rotateToken(id: string): Promise<TokenCreated>;
 	/** Admin: people invited to sign in through OIDC. */
 	identities(): Promise<Identity[]>;
 	invite(req: IdentityRequest): Promise<Identity>;
-	/** Also ends their sessions and revokes the tokens they own. */
-	removeIdentity(id: string): Promise<void>;
+	/** Also ends their sessions and revokes the tokens they own; as removeMember for their principal. */
+	removeIdentity(id: string, transferTo?: string): Promise<void>;
 	/** The workspace's members, with display names where known; `all` adds former members. */
 	people(all: boolean): Promise<Person[]>;
-	/** Admin: ends a membership; unassigns their open tickets, releases their leases, revokes their tokens. */
-	removeMember(principal: string): Promise<RemoveResult>;
+	/** Admin: ends a membership; unassigns their open tickets (or hands them to transferTo), releases their leases, revokes their tokens. */
+	removeMember(principal: string, transferTo?: string): Promise<RemoveResult>;
 	/** Admin: the workspace's browser sessions. */
 	sessions(): Promise<SessionInfo[]>;
 	revokeSession(id: string): Promise<void>;

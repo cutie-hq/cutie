@@ -420,7 +420,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a person
-         * @description Removes them as a member: the same as `DELETE /v1/members/{principal}` for their principal.
+         * @description Removes them as a member: the same as `DELETE /v1/members/{principal}` for their principal, `transfer_to` included.
          *
          *     Requires `admin` scope.
          */
@@ -512,7 +512,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a member
-         * @description Deletes their invite, ends their sessions and revokes every token acting as them or owned by them (with the tokens minted with those), then unassigns their open tickets and releases their leases. Done and cancelled tickets keep the assignee. Revoking tokens never removes anyone; this does. You can't remove yourself or the last admin. Running it again finishes an interrupted removal.
+         * @description Deletes their invite, ends their sessions and revokes every token acting as them or owned by them (with the tokens minted with those), then unassigns their open tickets (or, with `transfer_to`, reassigns them to that member) and releases their leases. Done and cancelled tickets keep the assignee. A `transfer_to` that isn't a current member other than them is refused (`unknown_assignee`) before anything changes. Revoking a token removes no one unless asked (`remove_member`). You can't remove yourself or the last admin. Running it again finishes an interrupted removal.
          *
          *     Requires `admin` scope.
          */
@@ -1155,7 +1155,7 @@ export interface paths {
         post?: never;
         /**
          * Revoke a token
-         * @description One of yours, at most your own scope; an admin may revoke any. Also revokes the tokens minted with it. Takes effect immediately, including open WebSocket streams.
+         * @description One of yours, at most your own scope; an admin may revoke any. Also revokes the tokens minted with it. Takes effect immediately, including open WebSocket streams. It removes no one: a service principal whose last token goes stays a member, assignable and on its tickets. With `remove_member` (admin), the token's service principal is removed instead, exactly as `DELETE /v1/members/{principal}`: all its credentials, this one included, then its open tickets unassigned and leases released.
          *
          *     Requires `read` scope.
          */
@@ -1829,10 +1829,19 @@ export interface components {
             match?: "any";
             every_word?: number;
         };
+        RemoveRequest: {
+            /** @description a current member who takes over their todo and active tickets; left out, those are unassigned */
+            transfer_to?: string;
+        };
         RemoveResult: {
             removed?: boolean;
             unassigned?: string[];
+            transferred?: string[];
             released?: string[];
+        };
+        RevokeRequest: {
+            /** @description admin: also remove the token's service principal from the workspace (DELETE /v1/members/{principal}); refused for a token acting as its owner or as an invited person */
+            remove_member?: boolean;
         };
         SessionInfo: {
             id: string;
@@ -2647,7 +2656,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RemoveRequest"];
+            };
+        };
         responses: {
             /** @description No Content */
             204: {
@@ -2769,7 +2782,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RemoveRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -3897,7 +3914,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RevokeRequest"];
+            };
+        };
         responses: {
             /** @description No Content */
             204: {

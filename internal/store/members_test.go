@@ -21,7 +21,7 @@ func TestMembersRoundTrip(t *testing.T) {
 		tx.AddMember("bob")
 		return tx.Create(&engine.CreateInput{Title: "a", Assignee: "ann"})
 	})
-	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.RemoveMember("ann") })
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.RemoveMember("ann", "") })
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.AddMember("cy"), nil })
 	want := snapJSON(t, func() *engine.State {
 		var st *engine.State

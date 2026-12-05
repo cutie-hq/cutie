@@ -81,14 +81,19 @@ func (s *Service) join(ctx context.Context, a model.Actor, p string, readd bool)
 
 // RemoveMember ends p's membership as admin a: credentials first (invite,
 // sessions, every token acting as p or owned by p), then member.removed,
-// which unassigns p's open tickets and releases p's leases. Running it again
-// finishes an interrupted removal.
-func (s *Service) RemoveMember(ctx context.Context, a model.Actor, p string) (*engine.RemoveResult, error) {
+// which hands p's open tickets to the member to ("" unassigns them) and
+// releases p's leases. Running it again finishes an interrupted removal.
+func (s *Service) RemoveMember(ctx context.Context, a model.Actor, p, to string) (*engine.RemoveResult, error) {
 	if !a.Can(model.ScopeAdmin) {
 		return nil, model.Forbidden("removing a member needs admin scope")
 	}
 	if p == a.Name {
 		return nil, model.Forbidden("you can't remove yourself").WithHint("another admin removes you")
+	}
+	// A bad target is refused before any credential goes; the writer checks
+	// it again.
+	if _, err := s.Read(ctx, a, func(st *engine.State) (any, error) { return st.TransferTarget(to, a.Name, p) }); err != nil {
+		return nil, err
 	}
 	changed := false
 	if s.Ctl != nil {
@@ -114,7 +119,7 @@ func (s *Service) RemoveMember(ctx context.Context, a model.Actor, p string) (*e
 			// so it leaves like one, unassigned and former.
 			tx.AddMember(p)
 		}
-		return tx.RemoveMember(p)
+		return tx.RemoveMember(p, to)
 	})
 	if err != nil {
 		return nil, err
@@ -179,6 +184,10 @@ type peopleQuery struct {
 	All bool `query:"all" jsonschema:"include former members"`
 }
 
+type removeReq struct {
+	TransferTo string `json:"transfer_to,omitempty" jsonschema:"a current member who takes over their todo and active tickets; left out, those are unassigned"`
+}
+
 type memberReq struct {
 	Principal string `json:"principal" jsonschema:"who joins: 1-64 of a-z 0-9 - _ ., not me, - or system"`
 }
@@ -235,10 +244,11 @@ func (s *Server) addMember(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) removeMember(w http.ResponseWriter, r *http.Request) error {
-	if err := decode(r, &struct{}{}); err != nil {
+	var in removeReq
+	if err := decode(r, &in); err != nil {
 		return err
 	}
-	res, err := s.Svc.RemoveMember(r.Context(), actor(r), r.PathValue("principal"))
+	res, err := s.Svc.RemoveMember(r.Context(), actor(r), r.PathValue("principal"), in.TransferTo)
 	if err != nil {
 		return err
 	}

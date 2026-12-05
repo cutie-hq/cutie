@@ -24,6 +24,11 @@
 	/** A member with no invite (a service principal like ci-bot, or root) being removed. */
 	let removingMember = $state<string | null>(null);
 	let memberConfirmOpen = $state(false);
+	/** Who takes over the removed one's open tickets: "" unassigns them. */
+	let transferTo = $state('');
+	/** Current members who can take over from whoever is being removed. */
+	const leaving = $derived(confirmOpen ? removing?.principal : memberConfirmOpen ? removingMember : null);
+	const heirs = $derived(board.members.filter((m) => m !== leaving));
 	/** Current members who have no invite: they act through tokens only. */
 	const services = $derived(
 		rows === null ? [] : board.people.filter((p) => !p.former && !rows!.some((r) => r.principal === p.principal)).map((p) => p.principal)
@@ -72,7 +77,7 @@
 	async function removeMember(): Promise<boolean> {
 		if (!removingMember) return true;
 		try {
-			await board.backend.removeMember(removingMember);
+			await board.backend.removeMember(removingMember, transferTo || undefined);
 			onchange?.();
 			return true;
 		} catch (e) {
@@ -84,7 +89,7 @@
 	async function remove(): Promise<boolean> {
 		if (!removing) return true;
 		try {
-			await board.backend.removeIdentity(removing.id);
+			await board.backend.removeIdentity(removing.id, transferTo || undefined);
 			await load();
 			onchange?.();
 			return true;
@@ -137,7 +142,7 @@
 									disabled={p.principal === board.me}
 									title={p.principal === board.me ? 'You can’t remove yourself' : 'Remove'}
 									aria-label="Remove {p.email}"
-									onclick={() => ((removing = p), (confirmOpen = true))}><Trash class="size-3.5" /></button
+									onclick={() => ((removing = p), (transferTo = ''), (confirmOpen = true))}><Trash class="size-3.5" /></button
 								>
 							</td>
 						</tr>
@@ -159,7 +164,7 @@
 							disabled={m === board.me}
 							title={m === board.me ? 'You can’t remove yourself' : 'Remove'}
 							aria-label="Remove {m}"
-							onclick={() => ((removingMember = m), (memberConfirmOpen = true))}><Trash class="size-3.5" /></button
+							onclick={() => ((removingMember = m), (transferTo = ''), (memberConfirmOpen = true))}><Trash class="size-3.5" /></button
 						>
 					</li>
 				{/each}
@@ -188,18 +193,32 @@
 	</footer>
 </section>
 
+{#snippet reassign()}
+	<label class="flex items-center gap-2 text-[13px]">
+		Reassign open tickets to
+		<select bind:value={transferTo} class="h-8 rounded-md border border-hairline bg-surface px-2" aria-label="Reassign open tickets to">
+			<option value="">Unassigned</option>
+			{#each heirs as m (m)}<option value={m}>{board.nameOf(m)}</option>{/each}
+		</select>
+	</label>
+{/snippet}
+
 <ConfirmDialog
 	bind:open={confirmOpen}
 	title="Remove {removing?.email ?? 'this person'}?"
-	description="They are signed out everywhere, and the tokens they minted are revoked. Their tickets and comments stay."
+	description="They are signed out everywhere, and the tokens they minted are revoked. Their open tickets are unassigned or reassigned, and their leases released. Their history stays."
 	confirmLabel="Remove"
 	onconfirm={remove}
-/>
+>
+	{@render reassign()}
+</ConfirmDialog>
 
 <ConfirmDialog
 	bind:open={memberConfirmOpen}
 	title="Remove {removingMember ?? 'this member'}?"
-	description="Their tokens are revoked, their open tickets are unassigned and their leases released. Their history stays."
+	description="Their tokens are revoked, their open tickets are unassigned or reassigned, and their leases released. Their history stays."
 	confirmLabel="Remove"
 	onconfirm={removeMember}
-/>
+>
+	{@render reassign()}
+</ConfirmDialog>

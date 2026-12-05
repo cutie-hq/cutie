@@ -197,6 +197,7 @@ func projectCmd() *cobra.Command {
 
 func memberCmd() *cobra.Command {
 	var all bool
+	var to string
 	ls := &cobra.Command{Use: "ls", Short: "List members: who can be assigned (--all adds former members)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			path := "/v1/people"
@@ -206,6 +207,17 @@ func memberCmd() *cobra.Command {
 			return call(server(), "GET", path, nil, as(peopleText))
 		}}
 	ls.Flags().BoolVar(&all, "all", false, "include former members")
+	rm := &cobra.Command{Use: "rm <principal>", Short: "Remove a member (admin): revokes their credentials, unassigns their open tickets (--to reassigns them), releases their leases",
+		Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+			var body any
+			if to != "" {
+				body = map[string]string{"transfer_to": to}
+			}
+			return call(server(), "DELETE", "/v1/members/"+url.PathEscape(a[0]), body, as(func(w io.Writer, r *engine.RemoveResult) {
+				memberRemovedText(w, a[0], to, r)
+			}))
+		}}
+	rm.Flags().StringVar(&to, "to", "", "a current member who takes over their todo and active tickets (default: unassign them)")
 	return group(&cobra.Command{Use: "member", Short: "List, add and remove workspace members", SuggestFor: []string{"people", "members"}},
 		ls,
 		&cobra.Command{Use: "add <principal>", Short: "Add a member (admin), or re-add a former one; no credentials are made",
@@ -215,12 +227,7 @@ func memberCmd() *cobra.Command {
 					return nil
 				})
 			}},
-		&cobra.Command{Use: "rm <principal>", Short: "Remove a member (admin): revokes their credentials, unassigns their open tickets, releases their leases",
-			Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
-				return call(server(), "DELETE", "/v1/members/"+url.PathEscape(a[0]), nil, as(func(w io.Writer, r *engine.RemoveResult) {
-					memberRemovedText(w, a[0], r)
-				}))
-			}})
+		rm)
 }
 
 func labelCmd() *cobra.Command {

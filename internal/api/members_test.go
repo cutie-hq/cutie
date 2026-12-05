@@ -466,3 +466,115 @@ func TestMembersSystemReserved(t *testing.T) {
 		t.Fatalf("system became a member: %q", got)
 	}
 }
+
+// mintInfo has tok mint a token (for principal, unless ""); it returns the
+// raw token and its id.
+func (e *env) mintInfo(tok, principal string) (string, string) {
+	e.t.Helper()
+	body := map[string]string{"scope": "write"}
+	if principal != "" {
+		body["principal"] = principal
+	}
+	r := e.do(tok, "POST", "/v1/tokens", body)
+	if r.code != 201 {
+		e.t.Fatalf("mint %s: %d %s", principal, r.code, r.raw)
+	}
+	return r.body["token"].(string), r.body["info"].(map[string]any)["id"].(string)
+}
+
+// Revoking a service principal's token removes it only when asked
+// (remove_member): then it is former, unassigned from its open tickets and
+// left with no credential. Asking is refused, revoking nothing, for a token
+// acting as its owner, for an invited person and for a non-admin.
+func TestMembersRevokeRemovesWhenAsked(t *testing.T) {
+	e := newEnv(t)
+	bot, botID := e.mintInfo(e.admin, "ci-bot")
+	bot2, bot2ID := e.mintInfo(e.admin, "ci-bot")
+	open := e.newTicket(bot, map[string]any{"title": "open", "assignee": "ci-bot"})
+	done := e.newTicket(bot, map[string]any{"title": "done", "assignee": "ci-bot", "status": "done"})
+
+	// A plain revoke, even of the last token, removes no one.
+	if r := e.do(e.admin, "DELETE", "/v1/tokens/"+bot2ID, nil); r.code != 204 {
+		t.Fatalf("revoke: %d %s", r.code, r.raw)
+	}
+	if e.do(bot2, "GET", "/v1/me", nil).code != 401 || !strings.Contains(e.people(false), "ci-bot") || e.assignee(open) != "ci-bot" {
+		t.Fatalf("after a plain revoke: people %q, assignee %q", e.people(false), e.assignee(open))
+	}
+
+	// Refusals revoke nothing.
+	own, ownID := e.mintInfo(e.agent, "")
+	if r := e.do(e.agent, "DELETE", "/v1/tokens/"+ownID, map[string]any{"remove_member": true}); r.code != 403 {
+		t.Fatalf("non-admin remove_member: %d %s", r.code, r.raw)
+	}
+	if r := e.do(e.admin, "DELETE", "/v1/tokens/"+ownID, map[string]any{"remove_member": true}); r.code != 400 || !strings.Contains(r.raw, "acts as its owner") {
+		t.Fatalf("remove_member on a token acting as its owner: %d %s", r.code, r.raw)
+	}
+	if r := e.do(e.admin, "POST", "/v1/identities", map[string]string{"email": "ann@example.com", "principal": "ann", "scope": "write"}); r.code != 201 {
+		t.Fatalf("invite: %d %s", r.code, r.raw)
+	}
+	ann, annID := e.mintInfo(e.admin, "ann")
+	if r := e.do(e.admin, "DELETE", "/v1/tokens/"+annID, map[string]any{"remove_member": true}); r.code != 400 || !strings.Contains(r.raw, "invite") {
+		t.Fatalf("remove_member on an invited person's token: %d %s", r.code, r.raw)
+	}
+	for _, tok := range []string{own, ann, bot} {
+		if r := e.do(tok, "GET", "/v1/me", nil); r.code != 200 {
+			t.Fatalf("a refused remove_member revoked a token: %d", r.code)
+		}
+	}
+
+	if r := e.do(e.admin, "DELETE", "/v1/tokens/"+botID, map[string]any{"remove_member": true}); r.code != 204 {
+		t.Fatalf("revoke with remove_member: %d %s", r.code, r.raw)
+	}
+	if e.do(bot, "GET", "/v1/me", nil).code != 401 {
+		t.Fatal("ci-bot's token survived")
+	}
+	if !strings.Contains(e.people(true), "ci-bot~") || e.assignee(open) != "" || e.assignee(done) != "ci-bot" {
+		t.Fatalf("after revoke with remove_member: people %q, open %q, done %q", e.people(true), e.assignee(open), e.assignee(done))
+	}
+}
+
+// Removal with transfer_to hands the open tickets to that member, through
+// both removal routes; a bad target is refused before anything changes.
+func TestMembersTransfer(t *testing.T) {
+	e := newEnv(t)
+	ann := e.mint("ann", "write")
+	e.mint("bob", "write")
+	e.mint("cal", "write")
+	if r := e.do(e.admin, "DELETE", "/v1/members/cal", nil); r.code != 200 {
+		t.Fatalf("remove cal: %d %s", r.code, r.raw)
+	}
+	todo := e.newTicket(ann, map[string]any{"title": "todo", "assignee": "ann"})
+	active := e.newTicket(ann, map[string]any{"title": "active", "assignee": "ann", "status": "in_progress"})
+	done := e.newTicket(ann, map[string]any{"title": "done", "assignee": "ann", "status": "done"})
+
+	for _, bad := range []string{"ann", "cal", "nobody"} {
+		r := e.do(e.admin, "DELETE", "/v1/members/ann", map[string]string{"transfer_to": bad})
+		if r.code != 422 || !strings.Contains(r.raw, "unknown_assignee") {
+			t.Fatalf("transfer to %q: %d %s", bad, r.code, r.raw)
+		}
+	}
+	if e.do(ann, "GET", "/v1/me", nil).code != 200 || strings.Contains(e.people(true), "ann~") {
+		t.Fatal("a refused transfer removed ann")
+	}
+
+	r := e.do(e.admin, "DELETE", "/v1/members/ann", map[string]string{"transfer_to": "bob"})
+	if r.code != 200 || !strings.Contains(r.raw, `"transferred":["`+todo+`","`+active+`"]`) || strings.Contains(r.raw, "unassigned") {
+		t.Fatalf("remove ann to bob: %d %s", r.code, r.raw)
+	}
+	if e.assignee(todo) != "bob" || e.assignee(active) != "bob" || e.assignee(done) != "ann" {
+		t.Fatalf("assignees: %q %q %q", e.assignee(todo), e.assignee(active), e.assignee(done))
+	}
+
+	// A person, through DELETE /v1/identities/{id}.
+	inv := e.do(e.admin, "POST", "/v1/identities", map[string]string{"email": "dee@example.com", "principal": "dee", "scope": "write"})
+	if inv.code != 201 {
+		t.Fatalf("invite: %d %s", inv.code, inv.raw)
+	}
+	dees := e.newTicket(e.agent, map[string]any{"title": "dee's", "assignee": "dee"})
+	if r := e.do(e.admin, "DELETE", "/v1/identities/"+inv.body["id"].(string), map[string]string{"transfer_to": "bob"}); r.code != 204 {
+		t.Fatalf("remove dee to bob: %d %s", r.code, r.raw)
+	}
+	if e.assignee(dees) != "bob" || !strings.Contains(e.people(true), "dee~") {
+		t.Fatalf("after removing dee: assignee %q, people %q", e.assignee(dees), e.people(true))
+	}
+}

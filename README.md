@@ -537,17 +537,20 @@ and **Sessions** (end another browser's session; it is signed out at once).
 assigned: everyone invited, every service principal an admin mints a token
 for, and anyone whose token writes. Membership lives in the workspace's
 event log (`member.added` / `member.removed`) and ends only on removal:
-revoking tokens, even someone's last, removes nobody.
+revoking tokens, even someone's last, removes nobody unless asked
+(`DELETE /v1/tokens/{id}` with `{"remove_member": true}`, or the checkbox
+in Settings → Agent tokens, for a service principal's token).
 
 ```sh
 qt member ls [--all]       # GET /v1/people: members (--all: former ones too)
 qt member add ci-bot       # admin, POST /v1/members: a member with no credentials (or re-add a former one)
 qt member rm ci-bot        # admin, DELETE /v1/members/ci-bot
+qt member rm ci-bot --to maya  # same, but maya takes over its open tickets ({"transfer_to": "maya"})
 ```
 
 Removing a member revokes their invite, sessions and every token acting as
-them or minted by them, then unassigns their open tickets and releases
-their leases. You can't remove yourself or the last admin. A removed
+them or minted by them, then unassigns their open tickets (or, with
+`--to`, reassigns them) and releases their leases. You can't remove yourself or the last admin. A removed
 principal's name isn't reused by a new invite; `qt member add` brings the
 same person back first. On a local board, whoever writes first joins, and
 `qt member add` names a teammate who hasn't acted yet.

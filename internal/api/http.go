@@ -1248,9 +1248,9 @@ func (s *Server) rotateToken(w http.ResponseWriter, r *http.Request) error {
 	var raw string
 	var info *control.TokenInfo
 	if a.Can(model.ScopeAdmin) {
-		raw, info, err = ctl.RotateToken(a.Workspace, r.PathValue("id"))
+		raw, info, err = ctl.RotateToken(a.Workspace, r.PathValue("id"), credential(r))
 	} else {
-		raw, info, err = ctl.RotateOwnedToken(a.Workspace, r.PathValue("id"), a.Name, a.Scope)
+		raw, info, err = ctl.RotateOwnedToken(a.Workspace, r.PathValue("id"), a.Name, a.Scope, credential(r))
 	}
 	if err != nil {
 		return err

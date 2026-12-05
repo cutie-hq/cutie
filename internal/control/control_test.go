@@ -654,7 +654,7 @@ func TestRotateToken(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	raw, info, err := c.RotateToken(w.ID, pInfo.ID)
+	raw, info, err := c.RotateToken(w.ID, pInfo.ID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -670,10 +670,10 @@ func TestRotateToken(t *testing.T) {
 	if _, err := c.Authenticate(child); err != nil {
 		t.Fatalf("child after rotation: %v", err)
 	}
-	if _, _, err := c.RotateToken(w.ID, pInfo.ID); code(err) != model.CodeNotFound {
+	if _, _, err := c.RotateToken(w.ID, pInfo.ID, ""); code(err) != model.CodeNotFound {
 		t.Fatalf("rotating a revoked token: %v", err)
 	}
-	if _, _, err := c.RotateToken(w.ID, "short"); code(err) != model.CodeInvalid {
+	if _, _, err := c.RotateToken(w.ID, "short", ""); code(err) != model.CodeInvalid {
 		t.Fatalf("bad id: %v", err)
 	}
 	// The child now hangs off the new token: revoking that takes it too.
@@ -691,7 +691,7 @@ func TestRotateToken(t *testing.T) {
 		id, owner string
 		scope     model.Scope
 	}{{mInfo.ID, "bob", model.ScopeAdmin}, {sInfo.ID, "ann", model.ScopeWrite}, {mInfo.ID, "", model.ScopeAdmin}} {
-		if _, _, err := c.RotateOwnedToken(w.ID, tc.id, tc.owner, tc.scope); code(err) != model.CodeNotFound {
+		if _, _, err := c.RotateOwnedToken(w.ID, tc.id, tc.owner, tc.scope, ""); code(err) != model.CodeNotFound {
 			t.Fatalf("rotate %+v: want not_found, got %v", tc, err)
 		}
 	}
@@ -700,8 +700,40 @@ func TestRotateToken(t *testing.T) {
 			t.Fatalf("token rotated by a refused request: %v", err)
 		}
 	}
-	if _, _, err := c.RotateOwnedToken(w.ID, mInfo.ID, "ann", model.ScopeWrite); err != nil {
+	if _, _, err := c.RotateOwnedToken(w.ID, mInfo.ID, "ann", model.ScopeWrite, ""); err != nil {
 		t.Fatalf("own rotation: %v", err)
+	}
+
+	// A rotation is a mint: the new token is revoked with the token that asked
+	// for it, so a leaked token can't rotate its way past its own revocation.
+	// A token rotating itself keeps its parent.
+	leaked, lInfo, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "", "")
+	_, oInfo, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "", "")
+	byLeaked, _, err := c.RotateOwnedToken(w.ID, oInfo.ID, "ann", model.ScopeWrite, leaked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	self, selfInfo, _ := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "", leaked)
+	bySelf, _, err := c.RotateOwnedToken(w.ID, selfInfo.ID, "ann", model.ScopeRead, self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RevokeToken(w.ID, lInfo.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{byLeaked, bySelf} {
+		if _, err := c.Authenticate(raw); code(err) != model.CodeUnauthorized {
+			t.Fatalf("rotated token outlived the revoked token behind it: %v", err)
+		}
+	}
+	// A CI token can't rotate, as it can't mint: it would outlast its job.
+	ci, _, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "", "")
+	if _, err := c.db.Exec(`UPDATE tokens SET kind = ? WHERE hash = ?`, TokenCI, hashToken(ci)); err != nil {
+		t.Fatal(err)
+	}
+	_, tInfo, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "", "")
+	if _, _, err := c.RotateOwnedToken(w.ID, tInfo.ID, "ann", model.ScopeWrite, ci); code(err) != model.CodeForbidden {
+		t.Fatalf("CI token rotated a token: %v", err)
 	}
 
 	// Device, MCP-client and CI tokens are replaced by their own flows.
@@ -710,7 +742,7 @@ func TestRotateToken(t *testing.T) {
 		if _, err := c.db.Exec(`UPDATE tokens SET kind = ? WHERE hash = ?`, kind, hashToken(raw)); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := c.RotateToken(w.ID, ti.ID); code(err) != model.CodeInvalid {
+		if _, _, err := c.RotateToken(w.ID, ti.ID, ""); code(err) != model.CodeInvalid {
 			t.Fatalf("rotate a %s token: %v", kind, err)
 		}
 	}

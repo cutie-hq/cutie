@@ -33,6 +33,13 @@
 	let rotating = $state<TokenInfo | null>(null);
 	let rotateOpen = $state(false);
 
+	// The new token is shown once: if this browser's session ends meanwhile (it
+	// signed in with the token just rotated), stay here until it is dismissed.
+	$effect(() => {
+		board.holdSignOut = minted !== null;
+		return () => (board.holdSignOut = false);
+	});
+
 	// A device sign-in's token (qt auth login) lapses unused: past expires_at it no longer works.
 	const active = $derived((rows ?? []).filter((t) => !t.revoked_at && !(t.expires_at && Date.parse(t.expires_at) <= Date.now())));
 
@@ -168,12 +175,15 @@
 							{#if all}<td class="px-2 py-1.5 {t.owner ? '' : 'text-muted-ink'}">{t.owner ?? 'server'}</td>{/if}
 							<td class="tnum px-2 py-1.5 text-right text-muted-ink" title={t.created_at}>{ago(t.created_at)}</td>
 							<td class="whitespace-nowrap px-5 py-1.5 text-right">
-								<button
-									class="rounded p-1 text-muted-ink hover:bg-accent hover:text-ink"
-									title="Rotate: a new secret, same principal and scope"
-									aria-label="Rotate {t.name || t.id}"
-									onclick={() => ((rotating = t), (rotateOpen = true))}><RotateCw class="size-3.5" /></button
-								>
+								<!-- Device sign-in and MCP-client tokens (the ones with expires_at) are replaced by their own flows. -->
+								{#if !t.expires_at}
+									<button
+										class="rounded p-1 text-muted-ink hover:bg-accent hover:text-ink"
+										title="Rotate: a new secret, same principal and scope"
+										aria-label="Rotate {t.name || t.id}"
+										onclick={() => ((rotating = t), (rotateOpen = true))}><RotateCw class="size-3.5" /></button
+									>
+								{/if}
 								<button
 									class="rounded p-1 text-muted-ink hover:bg-accent hover:text-destructive"
 									title="Revoke"

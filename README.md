@@ -526,10 +526,11 @@ or after a leak (`POST /v1/tokens/{id}/rotate`, or
 `qt admin token rotate <workspace> <id>` on the server). In one step it
 issues a new secret for the same principal, owner and scope, shows it once
 with a new id, and kills the old one. Tokens minted with the old one keep
-working, and nothing about the principal changes. Don't revoke and then
-re-mint a service principal's token: in between the principal has no
-credential, and the revoke takes every token minted with the old one with
-it. Device sign-in tokens are replaced by `qt auth login`, not rotated. Admins also get **People** (who may sign in)
+working, and nothing about the principal changes. As with minting, the new
+token is revoked with the token you rotated it with, unless that is the one
+rotated. Don't revoke and then re-mint a service principal's token: in
+between the principal has no credential, and the revoke takes every token
+minted with the old one with it. Device sign-in tokens are replaced by `qt auth login`, not rotated. Admins also get **People** (who may sign in)
 and **Sessions** (end another browser's session; it is signed out at once).
 
 **Members.** A workspace's members are the principals that can be

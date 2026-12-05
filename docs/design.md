@@ -1787,13 +1787,19 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
   on the data dir) is the way to replace a token, routinely or after a leak.
   It is authorized as revoke is (your own up to your scope, any as admin), and
   one control transaction mints a token with the old one's principal, owner,
-  scope, name and parent, **re-points the old one's children** (the tokens
-  minted with it) to the new one, and revokes the old one. Nothing cascades,
-  and the auth cache is cleared. The new token is returned once, with a new
-  id, because ids are hash prefixes. Sessions signed in with the old token end
-  as on revoke: if they moved over, a session made from a leaked token would
-  outlive the rotation. Rotation writes nothing to the workspace log, so
-  membership, assignments and leases are untouched. Only static tokens rotate.
+  scope and name, **re-points the old one's children** (the tokens minted
+  with it) to the new one, and revokes the old one. Nothing cascades, and the
+  auth cache is cleared. A rotation is a mint, so it keeps mint's lineage: the
+  new token's parent is the token the request came with (the bearer, or a
+  token sign-in's), so a leaked token can't rotate its owner's other tokens
+  and keep them past its own revocation, and a CI token can't rotate at all.
+  A token rotating itself, or a request with no token behind it (an OIDC
+  sign-in, `qt admin`), keeps the old one's parent. The new token is returned
+  once, with a new id, because ids are hash prefixes. Sessions signed in with
+  the old token end as on revoke: if they moved over, a session made from a
+  leaked token would outlive the rotation. Rotation writes nothing to the
+  workspace log, so membership, assignments and leases are untouched. Only
+  static tokens rotate.
   Device tokens (`qt auth login` replaces them), MCP clients' OAuth tokens
   (reconnect) and CI tokens (one per job) are `invalid` with a hint.
   **Why not revoke, then mint:** revoking first leaves the principal with no

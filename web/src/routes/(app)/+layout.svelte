@@ -38,7 +38,7 @@
 		// Sign-in returns here (a shared /tickets/AUTH-n link, say). `location`,
 		// not `page.url`: the full view is a shallow route (pushState), which
 		// page.url does not follow.
-		if (board.link === 'signed-out') goto('/signin?next=' + encodeURIComponent(location.pathname + location.search));
+		if (board.link === 'signed-out' && !board.holdSignOut) goto('/signin?next=' + encodeURIComponent(location.pathname + location.search));
 	});
 
 	$effect(() => {

@@ -541,6 +541,8 @@ func (s *Server) routes() []route {
 				"Who may rotate is as for revoke: one of yours, at most your own scope; an admin may rotate any. " +
 				"The new token keeps the old one's principal, owner, scope and name, and the tokens minted with the old one move to it and keep working. " +
 				"The old token stops working at once, and so do sign-ins made with it. Membership, assignments and leases are untouched. " +
+				"As with a mint, the new token is revoked with the token the request came with (as the bearer, or through a token sign-in), " +
+				"unless that is the token being rotated; a request made with a CI token is `forbidden`. " +
 				"The raw token is returned once, with a new id (ids come from the secret). " +
 				"Device sign-in, MCP client and CI tokens don't rotate (`invalid`): their own flows replace them.",
 			Resp: tokenCreated{},

@@ -632,7 +632,7 @@ func adminTokenCmd(dataDir *string) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				raw, info, err := ctl.RotateToken(w.ID, args[1])
+				raw, info, err := ctl.RotateToken(w.ID, args[1], "")
 				if err != nil {
 					return err
 				}

@@ -433,29 +433,43 @@ func findToken(tx *sql.Tx, workspaceID, id, owner string, upTo model.Scope) (str
 	return h, err
 }
 
-// RotateToken replaces a token's secret (any owner's: admin, qt admin). See
+// RotateToken replaces a token's secret (any owner's: admin, qt admin).
+// with is the raw credential the request came with, as for MintToken. See
 // rotateToken.
-func (c *Control) RotateToken(workspaceID, id string) (string, *TokenInfo, error) {
-	return c.rotateToken(workspaceID, id, "", model.ScopeAdmin)
+func (c *Control) RotateToken(workspaceID, id, with string) (string, *TokenInfo, error) {
+	return c.rotateToken(workspaceID, id, "", model.ScopeAdmin, with)
 }
 
 // RotateOwnedToken rotates one of owner's tokens of at most scope, on the
 // same terms as RevokeOwnedToken.
-func (c *Control) RotateOwnedToken(workspaceID, id, owner string, scope model.Scope) (string, *TokenInfo, error) {
+func (c *Control) RotateOwnedToken(workspaceID, id, owner string, scope model.Scope, with string) (string, *TokenInfo, error) {
 	if owner == "" {
 		return "", nil, model.NotFound("no active token %q", id)
 	}
-	return c.rotateToken(workspaceID, id, owner, scope)
+	return c.rotateToken(workspaceID, id, owner, scope, with)
 }
 
-// rotateToken mints a token with the old one's principal, owner, scope,
-// name and parent, moves the tokens minted with the old one to it, and
-// revokes the old one, in one transaction. Nothing cascades, and nothing in
-// the workspace changes: membership, assignments and leases stay. Sessions
-// signed in with the old token end, as on revoke. Only static tokens
-// rotate: device, MCP-client and CI tokens are replaced by their own flows.
-// The raw token is returned once; its id is new (ids are hash prefixes).
-func (c *Control) rotateToken(workspaceID, id, owner string, upTo model.Scope) (string, *TokenInfo, error) {
+// rotateToken mints a token with the old one's principal, owner, scope and
+// name, moves the tokens minted with the old one to it, and revokes the old
+// one, in one transaction. Nothing cascades, and nothing in the workspace
+// changes: membership, assignments and leases stay. Sessions signed in with
+// the old token end, as on revoke. Only static tokens rotate: device,
+// MCP-client and CI tokens are replaced by their own flows. A rotation is a
+// mint, so it keeps MintToken's lineage: a CI token can't rotate, and the
+// new token is revoked with the token behind with. The raw token is
+// returned once; its id is new (ids are hash prefixes).
+func (c *Control) rotateToken(workspaceID, id, owner string, upTo model.Scope, with string) (string, *TokenInfo, error) {
+	behind, err := c.tokenBehind(with)
+	if err != nil {
+		return "", nil, err
+	}
+	if behind != "" {
+		if ci, err := c.isCIToken(behind); err != nil {
+			return "", nil, err
+		} else if ci {
+			return "", nil, errCIToken
+		}
+	}
 	tx, err := c.db.Begin()
 	if err != nil {
 		return "", nil, err
@@ -481,6 +495,15 @@ func (c *Control) rotateToken(workspaceID, id, owner string, upTo model.Scope) (
 		return "", nil, model.Invalid("a CI job's token doesn't rotate").WithHint("it lapses within minutes; the next job exchanges a new one")
 	default:
 		return "", nil, model.Invalid("a %s token doesn't rotate", kind)
+	}
+	// Revoked with the token the request came with, as any mint is, so a
+	// leaked token can't rotate its way past its own revocation. A token
+	// rotating itself, or a request with none behind it (an OIDC sign-in,
+	// qt admin), keeps the old one's parent. (A token minted with the old one
+	// that rotates it ends up its new parent's child too: each then revokes
+	// the other, and revokeMinted's UNION ends the walk.)
+	if behind != "" && behind != old {
+		parent = behind
 	}
 	raw, info, err := insertToken(tx, workspaceID, principal, sc, tokOwner, name, parent, "")
 	if err != nil {

@@ -107,7 +107,10 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.Handle("/", s.instrument("notfound", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Everything outside the API is the web UI (when mounted).
-		api := strings.HasPrefix(r.URL.Path, "/v1/") || r.URL.Path == "/v1" || strings.HasPrefix(r.URL.Path, "/mcp")
+		// /.well-known/ is the API's: without MCP OAuth (oauthOffered) its
+		// metadata paths are a JSON 404, not the app's HTML.
+		api := strings.HasPrefix(r.URL.Path, "/v1/") || r.URL.Path == "/v1" || strings.HasPrefix(r.URL.Path, "/mcp") ||
+			strings.HasPrefix(r.URL.Path, "/.well-known/")
 		if s.UI != nil && !api && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 			s.UI.ServeHTTP(w, r)
 			return

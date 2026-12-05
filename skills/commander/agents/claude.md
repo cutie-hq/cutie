@@ -19,7 +19,7 @@ delivers keys and prompts; this file says what to send.
 Launch args, after the backend's `--`:
 
 ```bash
---name impl-t12 --permission-mode plan --model <model> --effort <effort>
+--name impl-t12 --permission-mode plan --model <model> --effort <effort> --settings '{"promptSuggestionEnabled":false}'
 ```
 
 - **Pass both `--model` and `--effort`, every time**, from the team's model rows.
@@ -27,8 +27,15 @@ Launch args, after the backend's `--`:
 - **`--name` = the agent name**, so the session title matches the address.
 - Impl starts with `--permission-mode plan`; review and QA with `auto`; a
   pairing agent with neither, in the default mode.
-- Check: the response's `argv` carries every flag. Without them the start still
-  succeeds, in the default mode.
+- **Workers (impl, review, QA, conflict resolution) pass
+  `--settings '{"promptSuggestionEnabled":false}'`.** Otherwise Claude Code puts
+  a predicted next prompt in the input box after each turn, and on screen it
+  looks like typing that was never sent. `--prompt-suggestions false` doesn't
+  turn it off in an interactive session. `--settings` adds to the user's own
+  settings rather than replacing them. A pairing agent doesn't pass it: a
+  person types into that one.
+- Check: the response's `argv` carries every flag, `--settings` included.
+  Without them the start still succeeds, in the default mode.
 
 ## Park and liaison (SKILL.md's *Parking and the liaison*)
 
@@ -55,8 +62,6 @@ Launch args, after the backend's `--`:
   every question and its options; who answers is in SKILL.md's *Gates*.
 - **Permission prompts:** answer ones that match the approved plan; anything
   unexpected goes to the human.
-- **Ghost text** (predicted input shown in the box) looks like typing but isn't.
-  Ignore it.
 - A backend that reads status may see the plan dialog as `idle` or `done`, not
   `blocked`; Herdr's watcher also matches it on screen.
 

@@ -318,6 +318,10 @@ export class MockBackend implements Backend {
 		const target = to === 'me' ? this.me : to?.trim();
 		if (target && target === principal) throw new ApiError('unknown_assignee', `${target} is the member being removed`);
 		if (target) this.assignee(this.me, target);
+		// A target whose only tokens are ones the leaver minted would leave with them: refused before anything changes.
+		const kept = this.accessTokens.filter((t) => t.principal === target && !t.revoked_at);
+		if (target && target !== this.me && !this.invites.some((x) => x.principal === target) && kept.length && kept.every((t) => t.owner === principal))
+			throw new ApiError('unknown_assignee', `${target} has no credential left once ${principal} is removed, so it leaves too`);
 		const before = this.credentialed();
 		const now = new Date().toISOString();
 		this.invites = this.invites.filter((x) => x.principal !== principal);

@@ -1932,7 +1932,11 @@ control DB, so for them the log is the only place membership can live.
     *now*. The target must be a current member other than the one leaving
     (`me` works); anything else is `unknown_assignee`, checked before the
     credentials go and again in the writer, so a bad target removes
-    nobody.
+    nobody. So is a service principal whose last credential goes with
+    theirs (its only token is one they minted): the sweep would remove it
+    in the same commit and unassign what it was handed. A rolled-back run
+    of the control removal (`CredentialedAfterRemoving`) finds it first,
+    and the writer sweeps before it transfers.
 
     It's idempotent: run again, it finishes an interrupted removal. The
     response says what it unassigned and released. A principal that held

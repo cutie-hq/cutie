@@ -598,6 +598,16 @@ func TestMembersTransfer(t *testing.T) {
 	if e.do(ann, "GET", "/v1/me", nil).code != 200 || strings.Contains(e.people(true), "ann~") {
 		t.Fatal("a refused transfer removed ann")
 	}
+	// Nor to a service principal whose only token the leaver minted: it
+	// would leave in the same commit, unassigning what it was handed.
+	eve := e.mint("eve", "admin")
+	eveBot, _ := e.mintInfo(eve, "eve-bot")
+	if r := e.do(e.admin, "DELETE", "/v1/members/eve", map[string]string{"transfer_to": "eve-bot"}); r.code != 422 || !strings.Contains(r.raw, "unknown_assignee") {
+		t.Fatalf("transfer to eve-bot: %d %s", r.code, r.raw)
+	}
+	if e.do(eve, "GET", "/v1/me", nil).code != 200 || e.do(eveBot, "GET", "/v1/me", nil).code != 200 {
+		t.Fatal("a refused transfer revoked a credential")
+	}
 
 	r := e.do(e.admin, "DELETE", "/v1/members/ann", map[string]string{"transfer_to": "bob"})
 	if r.code != 200 || !strings.Contains(r.raw, `"transferred":["`+todo+`","`+active+`"]`) || strings.Contains(r.raw, "unassigned") {

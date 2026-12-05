@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/cutie-hq/cutie/internal/control"
@@ -94,15 +95,28 @@ func (s *Service) RemoveMember(ctx context.Context, a model.Actor, p, to string)
 	}
 	// A bad target is refused before any credential goes; the writer checks
 	// it again.
-	if _, err := s.Read(ctx, a, func(st *engine.State) (any, error) { return st.TransferTarget(to, a.Name, p) }); err != nil {
+	target, err := s.Read(ctx, a, func(st *engine.State) (any, error) { return st.TransferTarget(to, a.Name, p) })
+	if err != nil {
 		return nil, err
 	}
 	changed := false
 	var before []string
 	if s.Ctl != nil {
-		var err error
 		if before, err = s.Ctl.CredentialedPrincipals(a.Workspace); err != nil {
 			return nil, err
+		}
+		// So is one whose last credential goes with p's (a service
+		// principal p minted the only token of): the sweep below would
+		// remove it in the same commit, unassigning what it was handed.
+		if t := target.(string); t != "" && t != a.Name && slices.Contains(before, t) {
+			after, err := s.Ctl.CredentialedAfterRemoving(a.Workspace, p)
+			if err != nil {
+				return nil, err
+			}
+			if !slices.Contains(after, t) {
+				return nil, model.Errf(model.CodeUnknownAssignee, "%s has no credential left once %s is removed, so it leaves too", t, p).
+					With("assignee", t).WithHint("transfer to another member, or leave the target out to unassign")
+			}
 		}
 		admins, err := s.Ctl.AdminPrincipals(a.Workspace, p)
 		if err != nil {
@@ -126,11 +140,13 @@ func (s *Service) RemoveMember(ctx context.Context, a model.Actor, p, to string)
 			// so it leaves like one, unassigned and former.
 			tx.AddMember(p)
 		}
-		res, err := tx.RemoveMember(p, to)
-		if err != nil {
+		// The service principals p's credentials took with them leave
+		// first, so a target among them (it raced the check above) is
+		// refused rather than handed p's tickets and then unassigned.
+		if err := s.dropUncredentialed(tx, a, slices.DeleteFunc(slices.Clone(before), func(x string) bool { return x == p })); err != nil {
 			return nil, err
 		}
-		return res, s.dropUncredentialed(tx, a, before)
+		return tx.RemoveMember(p, to)
 	})
 	if err != nil {
 		return nil, err

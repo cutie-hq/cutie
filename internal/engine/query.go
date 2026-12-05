@@ -18,7 +18,7 @@ type Query struct {
 	Statuses   []string
 	Categories []string
 	Labels     []string
-	Assignee   string // "-" = unassigned
+	Assignee   string // comma list, any matches; "-" = unassigned
 	Reporter   string
 	Parent     string
 	Ready      *bool
@@ -43,6 +43,22 @@ type QueryResult struct {
 	// EveryWord, with match any, is how many hits match every word: they
 	// come first, and the rest match some. Omitted when none do.
 	EveryWord uint64 `json:"every_word,omitempty"`
+}
+
+// ResolveMe rewrites each "me" in an assignee list (comma separated) to
+// name, the caller's principal.
+func ResolveMe(list, name string) string {
+	if list == "" {
+		return ""
+	}
+	parts := strings.Split(list, ",")
+	for i, a := range parts {
+		if a = strings.TrimSpace(a); a == "me" {
+			a = name
+		}
+		parts[i] = a
+	}
+	return strings.Join(parts, ",")
 }
 
 // compile turns q's filter clauses into a fresh bitmap the caller may mutate.
@@ -106,15 +122,19 @@ func (s *State) compile(q *Query) (*roaring.Bitmap, error) {
 		}
 	}
 	if q.Assignee != "" {
-		a := q.Assignee
-		if a == "-" {
-			a = ""
+		u := roaring.New()
+		for _, a := range strings.Split(q.Assignee, ",") {
+			switch a = strings.TrimSpace(a); a {
+			case "":
+				continue
+			case "-":
+				a = ""
+			}
+			if x := s.byAssignee[a]; x != nil {
+				u.Or(x)
+			}
 		}
-		if x := s.byAssignee[a]; x != nil {
-			b.And(x)
-		} else {
-			return roaring.New(), nil
-		}
+		b.And(u)
 	}
 	if q.Reporter != "" {
 		if x := s.byReporter[q.Reporter]; x != nil {

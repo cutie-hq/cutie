@@ -219,3 +219,38 @@ func TestReplayAssigneeIntegrity(t *testing.T) {
 		t.Fatalf("replay re-checked: assignee %q", got)
 	}
 }
+
+// An assignee filter takes a comma list (T-163): "me,-" is mine or
+// unassigned, never someone else's, on query and claim alike.
+func TestAssigneeList(t *testing.T) {
+	tn, _, _ := newTenant(t)
+	addMembers(t, tn, "alice", "bob")
+	bobs := create(t, tn, CreateInput{Title: "bob's", Assignee: "bob"}) // oldest: claimed first if unfiltered
+	mine := create(t, tn, CreateInput{Title: "mine", Assignee: "me"})
+	free := create(t, tn, CreateInput{Title: "free"})
+
+	var ids []string
+	_ = tn.Read(func(s *State) error {
+		r, err := s.Run(&Query{Assignee: ResolveMe(" me , -", "alice")})
+		must0(t, err)
+		for _, v := range r.Items {
+			ids = append(ids, v.ID)
+		}
+		return nil
+	})
+	if strings.Join(ids, ",") != mine+","+free {
+		t.Fatalf("query me,- = %v, want [%s %s]", ids, mine, free)
+	}
+
+	for _, want := range []string{mine, free} {
+		if v := claim(t, tn, alice, ClaimInput{Assignee: "me,-"}); v == nil || v.ID != want {
+			t.Fatalf("claim me,- = %+v, want %s", v, want)
+		}
+	}
+	if v := claim(t, tn, alice, ClaimInput{Assignee: "me,-"}); v != nil {
+		t.Fatalf("claim me,- took %s, assigned to bob", v.ID)
+	}
+	if v := claim(t, tn, alice, ClaimInput{Assignee: "bob,-"}); v == nil || v.ID != bobs {
+		t.Fatalf("claim bob,- = %+v, want %s", v, bobs)
+	}
+}

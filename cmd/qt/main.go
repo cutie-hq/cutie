@@ -275,7 +275,7 @@ Claiming ids that can't all be leased leases none and prints why for each
 	cmd.Flags().StringVar(&r.Project, "project", "", "only this project's tickets (its prefix; default: the repo's or login's project)")
 	cmd.Flags().StringVar(&r.Status, "status", "", "stage queue (default: ready status)")
 	cmd.Flags().StringSliceVarP(&r.Labels, "label", "l", nil, "required labels (key:* allowed)")
-	cmd.Flags().StringVar(&r.Assignee, "assignee", "", "me, - (unassigned) or a name")
+	cmd.Flags().StringVar(&r.Assignee, "assignee", "", "comma list of me, - (unassigned) and names; any matches, e.g. me,-")
 	cmd.Flags().StringVar(&r.Parent, "parent", "", "only children of this ticket")
 	cmd.Flags().StringVar(&r.TTL, "ttl", "", "lease length, e.g. 10m (heartbeats renew by it)")
 	return cmd
@@ -383,7 +383,7 @@ func lsCmd() *cobra.Command {
 	f.StringSliceVar(&categories, "category", nil, "todo, active, done, cancelled")
 	f.BoolVar(&ready, "ready", false, "only claimable tickets")
 	f.BoolVar(&blocked, "blocked", false, "only tickets with open dependencies")
-	f.StringVar(&assignee, "assignee", "", "name, me, or - for unassigned")
+	f.StringVar(&assignee, "assignee", "", "comma list of me, - (unassigned) and names; any matches, e.g. me,-")
 	f.StringVar(&reporter, "reporter", "", "who created the ticket: name or me")
 	f.StringVar(&parent, "parent", "", "children of this ticket")
 	f.StringVarP(&text, "query", "q", "", "full-text search over title, body and comments: words stemmed, word* for prefix, no other operators")

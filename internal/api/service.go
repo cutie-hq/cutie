@@ -129,9 +129,7 @@ func (s *Service) Query(ctx context.Context, a model.Actor, q *QueryParams) (*en
 	if err != nil {
 		return nil, err
 	}
-	if q.Assignee == "me" {
-		q.Assignee = a.Name
-	}
+	q.Assignee = engine.ResolveMe(q.Assignee, a.Name)
 	if q.Reporter == "me" {
 		q.Reporter = a.Name
 	}

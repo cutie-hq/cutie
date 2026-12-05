@@ -1475,7 +1475,7 @@ export interface components {
             status?: string;
             /** @description all must match; key:* matches any value */
             labels?: string[];
-            /** @description me, - (unassigned) or a principal name */
+            /** @description comma list of me, - (unassigned) and principal names; any matches, e.g. me,- */
             assignee?: string;
             parent?: string;
             /** @description lease length: seconds or a duration string (default 5m, max 1h); heartbeats renew by it */
@@ -3276,7 +3276,7 @@ export interface operations {
                 category?: ("todo" | "active" | "done" | "cancelled")[];
                 /** @description all must match; key:* matches any value */
                 label?: string[];
-                /** @description principal, me, or - for unassigned */
+                /** @description comma list of me, - (unassigned) and principal names; any matches, e.g. me,- */
                 assignee?: string;
                 /** @description who created the ticket: principal or me */
                 reporter?: string;

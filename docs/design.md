@@ -1918,6 +1918,12 @@ member (it has a token), and is assignable.
   command's actor), the `assignee` and `reporter` query filters, and the
   existing `claim_next` filter and watch `exclude_actors`. `-` and `""`
   unassign.
+- **Assignee filters take a list (T-163).** The `assignee` filter on
+  `query`, `claim_next`, `qt ls` and `qt claim --next` is a comma list of
+  principals, `me` and `-`; a ticket matches any of them. `me,-` ("mine or
+  unassigned") is what `commander auto` fills its slots from, so one
+  person's commander never starts another person's ticket. The wire type
+  stays a string; the compiler ORs the `byAssignee` bitmaps.
   So `me` and `-` are refused as principal names (tokens, invites,
   member add, `--as`): nobody could be assigned a principal spelled
   that way. `system` is refused the same way (T-132): it is the

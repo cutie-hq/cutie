@@ -93,7 +93,7 @@ func TestMCPAgentLoop(t *testing.T) {
 	if isErr || !strings.Contains(out, `"$b":"T-2"`) {
 		t.Fatalf("batch: %s", out)
 	}
-	out, _ = call("claim_next", map[string]any{})
+	out, _ = call("claim_next", map[string]any{"assignee": "me,-"}) // T-163: mine or unassigned
 	if !strings.Contains(out, `"id":"T-1"`) || !strings.Contains(out, `"body":"spec A"`) || !strings.Contains(out, `"holder":"agent-7"`) {
 		t.Fatalf("claim: %s", out)
 	}

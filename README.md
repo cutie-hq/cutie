@@ -550,6 +550,7 @@ ticket also records its **reporter**, whoever created it (ask for it with
 ```sh
 qt new "Fix login" --assignee me
 qt ls --assignee me
+qt ls --assignee me,-      # mine or unassigned (any of a comma list)
 qt ls --reporter me        # what you filed
 ```
 

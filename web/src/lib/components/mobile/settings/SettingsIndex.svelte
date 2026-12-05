@@ -27,10 +27,16 @@
 				rows: [
 					...(board.isAdmin ? [{ href: '#people', name: 'People', sum: `${board.members.length} members` }] : []),
 					{ href: '#tokens', name: 'Agent tokens' },
-					...(board.isAdmin ? [{ href: '#sessions', name: 'Sessions' }] : [])
+					...(board.isAdmin
+						? [
+								{ href: '#ci', name: 'CI jobs' },
+								{ href: '#sessions', name: 'Sessions' }
+							]
+						: [])
 				]
 			}
 		];
+		if (board.isAdmin) out.push({ name: 'Integrations', rows: [{ href: '#hooks', name: 'Webhooks' }] });
 		return out;
 	});
 </script>

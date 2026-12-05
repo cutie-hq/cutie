@@ -237,3 +237,44 @@ test('phone: Settings index, then Agent tokens: mint in a sheet (Done before Cop
 	await expect(row).toHaveCount(0);
 	expect((await me(second)).status()).toBe(401);
 });
+
+test('phone: Webhooks: add one in a sheet (secret shown once) and delete it; CI jobs: trust a rule and remove it', async ({ phone, api }) => {
+	const page = await phone(tokens.admin);
+	const name = tag();
+	await page.goto('/settings');
+	await page.getByRole('link', { name: 'Webhooks' }).click();
+	await fitsWidth(page);
+	await page.getByRole('button', { name: 'Add', exact: true }).click();
+	const add = page.getByRole('dialog', { name: 'Add a webhook' });
+	await add.getByLabel('Send events to').fill(`http://127.0.0.2:9/${name}`);
+	await add.getByRole('button', { name: 'Comments', exact: true }).click();
+	await add.getByRole('button', { name: 'Add webhook' }).click();
+	const reveal = page.getByRole('dialog', { name: 'Signing secret' });
+	await expect(reveal.getByLabel('The secret')).toHaveText(/\S{16,}/);
+	await reveal.getByRole('button', { name: 'Done' }).click();
+	await reveal.getByRole('button', { name: 'Close without copying' }).click();
+	const row = page.getByRole('button', { name: /^Webhook 127\.0\.0\.2:9, sending/ });
+	await expect(row).toContainText('comment events');
+	await row.click();
+	await page.getByRole('button', { name: 'Delete', exact: true }).click();
+	await page.getByRole('button', { name: 'Delete webhook' }).click();
+	await expect(row).toHaveCount(0);
+
+	await page.goto('/settings#ci');
+	const bot = `ci-${name}`;
+	await page.getByRole('button', { name: 'Add rule' }).click();
+	const trust = page.getByRole('dialog', { name: 'Trust CI jobs' });
+	await trust.getByRole('radio', { name: 'GitHub' }).click();
+	await trust.getByLabel('Which jobs').fill(`repo:e2e/${name}:ref:refs/heads/main`);
+	await trust.getByLabel('Acts as').fill(bot);
+	await trust.getByRole('radio', { name: 'read' }).click();
+	await trust.getByRole('button', { name: 'Trust these jobs' }).click();
+	const rule = page.getByRole('button', { name: `CI rule for ${bot}` });
+	await expect(rule).toContainText('GitHub');
+	const policies = async () => ((await (await api.get('/v1/ci/policies')).json()).policies as { principal: string; scope: string }[]).filter((p) => p.principal === bot);
+	expect((await policies())[0].scope).toBe('read');
+	await rule.click();
+	await page.getByRole('button', { name: 'Remove rule' }).click();
+	await expect(rule).toHaveCount(0);
+	expect(await policies()).toHaveLength(0);
+});

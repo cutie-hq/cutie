@@ -14,11 +14,13 @@
 	import Tokens from '../../settings/Tokens.svelte';
 	import People from '../../settings/People.svelte';
 	import Sessions from '../../settings/Sessions.svelte';
+	import CIPolicies from '../../settings/CIPolicies.svelte';
+	import Hooks from '../../settings/Hooks.svelte';
 
 	/** authRev: bumped when a revoke or removal can end other tokens and sessions. */
 	let { authRev, onchange }: { authRev: number; onchange: () => void } = $props();
 	const section = $derived(page.url.hash.slice(1));
-	const admin = new Set(['people', 'sessions']);
+	const admin = new Set(['people', 'sessions', 'ci', 'hooks']);
 </script>
 
 {#if admin.has(section) && !board.isAdmin}
@@ -37,6 +39,10 @@
 	<People {onchange} />
 {:else if section === 'sessions'}
 	<Sessions rev={authRev} />
+{:else if section === 'ci'}
+	<CIPolicies {onchange} />
+{:else if section === 'hooks'}
+	<Hooks />
 {:else}
 	<SettingsIndex />
 {/if}

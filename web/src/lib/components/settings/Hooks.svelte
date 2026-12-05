@@ -16,6 +16,9 @@
 	import * as kit from '$lib/components/mobile/kit';
 	import Plus from '@lucide/svelte/icons/plus';
 	import { toast } from 'svelte-sonner';
+	import { phone } from '$lib/phone.svelte';
+	import Screen from '$lib/components/mobile/settings/Screen.svelte';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 
 	let rows = $state<Hook[] | null>(null);
 	let sel = $state<Hook | null>(null);
@@ -125,37 +128,63 @@
 	</span>
 {/snippet}
 
-<section id="hooks" class="mt-4 scroll-mt-4 rounded-lg border border-hairline bg-surface">
-	<header class="flex flex-wrap items-start gap-3 border-b border-hairline px-5 py-4">
-		<div class="min-w-0 flex-1">
-			<h2 class="text-[15px] font-semibold">Webhooks</h2>
-			<p class="mt-1 max-w-[62ch] text-muted-ink">
-				Each one gets the board’s changes as they happen, in order, signed with its own secret. A paused webhook keeps its
-				place: resume sends what it missed; skip starts from now.
-			</p>
-		</div>
-		<Button variant="ghost" size="sm" onclick={() => (step = 'add')}><Plus class="size-4" /> Add webhook</Button>
-	</header>
-	{#if rows === null}
-		<p class="px-5 py-3 text-muted-ink">Loading...</p>
-	{:else if !rows.length}
-		<p class="px-5 py-3 text-muted-ink">No webhooks yet. Add one to send the board’s changes to another system.</p>
-	{:else}
-		<ul>
-			{#each rows as h (h.id)}
-				<li class="border-b border-hairline/70 last:border-0">
-					<button class="flex w-full items-center gap-3 px-5 py-2 text-left hover:bg-accent/60" onclick={() => open(h)} aria-label="Webhook {host(h)}, {STATE[h.state].label}">
-						<span class="min-w-0 flex-1">
-							<span class="block font-medium">{host(h)}</span>
-							<span class="block truncate text-[12.5px] text-muted-ink">{sub(h)}</span>
+{#if phone.current}
+	<Screen title="Webhooks" intro="Each one gets the board’s changes as they happen, in order, signed with its own secret.">
+		{#snippet action()}<button class={kit.action} onclick={() => (step = 'add')}>Add</button>{/snippet}
+		{#if rows === null}
+			<p class={kit.hint}>Loading...</p>
+		{:else if !rows.length}
+			<p class={kit.hint}>No webhooks yet. Add one to send the board’s changes to another system.</p>
+		{:else}
+			<div class={kit.rows}>
+				{#each rows as h (h.id)}
+					<button class={kit.row} onclick={() => open(h)} aria-label="Webhook {host(h)}, {STATE[h.state].label}">
+						<span class="h-[26px] w-1 shrink-0 rounded-full" style:background={STATE[h.state].dot}></span>
+						<span class="flex min-w-0 flex-1 flex-col">
+							<span class="truncate font-semibold">{host(h)}</span>
+							<span class="truncate text-[14px] text-muted-ink">{sub(h)}</span>
 						</span>
 						{@render tag(h)}
+						<ChevronRight class="size-4 shrink-0 text-muted-ink" />
 					</button>
-				</li>
-			{/each}
-		</ul>
-	{/if}
-</section>
+				{/each}
+			</div>
+			<p class="mt-3 {kit.hint}">A paused webhook keeps its place. Resume sends what it missed; skip starts from now.</p>
+		{/if}
+	</Screen>
+{:else}
+	<section id="hooks" class="mt-4 scroll-mt-4 rounded-lg border border-hairline bg-surface">
+		<header class="flex flex-wrap items-start gap-3 border-b border-hairline px-5 py-4">
+			<div class="min-w-0 flex-1">
+				<h2 class="text-[15px] font-semibold">Webhooks</h2>
+				<p class="mt-1 max-w-[62ch] text-muted-ink">
+					Each one gets the board’s changes as they happen, in order, signed with its own secret. A paused webhook keeps its
+					place: resume sends what it missed; skip starts from now.
+				</p>
+			</div>
+			<Button variant="ghost" size="sm" onclick={() => (step = 'add')}><Plus class="size-4" /> Add webhook</Button>
+		</header>
+		{#if rows === null}
+			<p class="px-5 py-3 text-muted-ink">Loading...</p>
+		{:else if !rows.length}
+			<p class="px-5 py-3 text-muted-ink">No webhooks yet. Add one to send the board’s changes to another system.</p>
+		{:else}
+			<ul>
+				{#each rows as h (h.id)}
+					<li class="border-b border-hairline/70 last:border-0">
+						<button class="flex w-full items-center gap-3 px-5 py-2 text-left hover:bg-accent/60" onclick={() => open(h)} aria-label="Webhook {host(h)}, {STATE[h.state].label}">
+							<span class="min-w-0 flex-1">
+								<span class="block font-medium">{host(h)}</span>
+								<span class="block truncate text-[12.5px] text-muted-ink">{sub(h)}</span>
+							</span>
+							{@render tag(h)}
+						</button>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</section>
+{/if}
 
 <Panel open={step !== null} label={step === 'add' ? 'Add a webhook' : sel ? host(sel) : 'Webhook'} onclose={close}>
 	{#if step === 'add'}

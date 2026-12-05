@@ -14,6 +14,9 @@
 	import * as kit from '$lib/components/mobile/kit';
 	import Plus from '@lucide/svelte/icons/plus';
 	import { toast } from 'svelte-sonner';
+	import { phone } from '$lib/phone.svelte';
+	import Screen from '$lib/components/mobile/settings/Screen.svelte';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 
 	/** onchange: after a removal, which can remove a member and end their tokens. */
 	let { onchange }: { onchange?: () => void } = $props();
@@ -101,39 +104,64 @@
 	}
 </script>
 
-<section id="ci" class="mt-4 scroll-mt-4 rounded-lg border border-hairline bg-surface">
-	<header class="flex flex-wrap items-start gap-3 border-b border-hairline px-5 py-4">
-		<div class="min-w-0 flex-1">
-			<h2 class="text-[15px] font-semibold">CI jobs</h2>
-			<p class="mt-1 max-w-[62ch] text-muted-ink">
-				Jobs sign in with their provider’s job token, so no secret is stored in CI. Each rule says which jobs, and who they
-				act as. Tokens from CI last 15 minutes and can’t mint other tokens.
-			</p>
-		</div>
-		<Button variant="ghost" size="sm" onclick={() => (adding = true)}><Plus class="size-4" /> Add rule</Button>
-	</header>
-	{#if rows === null}
-		<p class="px-5 py-3 text-muted-ink">Loading...</p>
-	{:else if !rows.length}
-		<p class="px-5 py-3 text-muted-ink">No CI jobs are trusted yet.</p>
-	{:else}
-		<ul>
-			{#each rows as p (p.id)}
-				<li class="border-b border-hairline/70 last:border-0">
-					<button class="flex w-full items-center gap-3 px-5 py-2 text-left hover:bg-accent/60" onclick={() => open(p)} aria-label="CI rule for {p.principal}">
-						<span class="min-w-0 flex-1">
-							<span class="block font-medium">{p.principal}</span>
-							<span class="block truncate text-[12.5px] text-muted-ink"
-								>{provider(p)} <span class="font-mono">{p.subject}</span></span
-							>
+{#if phone.current}
+	<Screen title="CI jobs" intro="Jobs sign in with their provider’s job token, so no secret is stored in CI. Each rule says which jobs, and who they act as.">
+		{#snippet action()}<button class={kit.action} onclick={() => (adding = true)}>Add rule</button>{/snippet}
+		{#if rows === null}
+			<p class={kit.hint}>Loading...</p>
+		{:else if !rows.length}
+			<p class={kit.hint}>No CI jobs are trusted yet.</p>
+		{:else}
+			<div class={kit.rows}>
+				{#each rows as p (p.id)}
+					<button class={kit.row} onclick={() => open(p)} aria-label="CI rule for {p.principal}">
+						<span class="flex min-w-0 flex-1 flex-col">
+							<span class="font-semibold">{p.principal}</span>
+							<span class="truncate text-[14px] text-muted-ink">{provider(p)} <span class="font-mono text-[13px]">{p.subject}</span></span>
 						</span>
 						<span class="rounded-md bg-muted px-2 py-0.5 text-[13px]">{p.scope}</span>
+						<ChevronRight class="size-4 shrink-0 text-muted-ink" />
 					</button>
-				</li>
-			{/each}
-		</ul>
-	{/if}
-</section>
+				{/each}
+			</div>
+			<p class="mt-3 {kit.hint}">Tokens from CI last 15 minutes and can’t mint other tokens.</p>
+		{/if}
+	</Screen>
+{:else}
+	<section id="ci" class="mt-4 scroll-mt-4 rounded-lg border border-hairline bg-surface">
+		<header class="flex flex-wrap items-start gap-3 border-b border-hairline px-5 py-4">
+			<div class="min-w-0 flex-1">
+				<h2 class="text-[15px] font-semibold">CI jobs</h2>
+				<p class="mt-1 max-w-[62ch] text-muted-ink">
+					Jobs sign in with their provider’s job token, so no secret is stored in CI. Each rule says which jobs, and who they
+					act as. Tokens from CI last 15 minutes and can’t mint other tokens.
+				</p>
+			</div>
+			<Button variant="ghost" size="sm" onclick={() => (adding = true)}><Plus class="size-4" /> Add rule</Button>
+		</header>
+		{#if rows === null}
+			<p class="px-5 py-3 text-muted-ink">Loading...</p>
+		{:else if !rows.length}
+			<p class="px-5 py-3 text-muted-ink">No CI jobs are trusted yet.</p>
+		{:else}
+			<ul>
+				{#each rows as p (p.id)}
+					<li class="border-b border-hairline/70 last:border-0">
+						<button class="flex w-full items-center gap-3 px-5 py-2 text-left hover:bg-accent/60" onclick={() => open(p)} aria-label="CI rule for {p.principal}">
+							<span class="min-w-0 flex-1">
+								<span class="block font-medium">{p.principal}</span>
+								<span class="block truncate text-[12.5px] text-muted-ink"
+									>{provider(p)} <span class="font-mono">{p.subject}</span></span
+								>
+							</span>
+							<span class="rounded-md bg-muted px-2 py-0.5 text-[13px]">{p.scope}</span>
+						</button>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</section>
+{/if}
 
 <Panel open={adding} label="Trust CI jobs" onclose={() => (adding = false)}>
 	<h2 class="mb-4 text-[22px] leading-tight font-bold">Trust CI jobs</h2>

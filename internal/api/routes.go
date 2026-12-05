@@ -106,7 +106,9 @@ func (s *Server) routes() []route {
 		{
 			Method: "POST", Path: "/v1/auth/device/{code}/approve", Handler: s.approveDevice,
 			Tag: "session", ID: "approveDeviceSignIn", Summary: "Approve a device sign-in",
-			Desc:   "Browser sessions only (same-origin), not bearer tokens. The device's next poll gets a token of `scope`, as you.",
+			Desc: "Browser sessions only (same-origin), not bearer tokens, and signed in with SSO (OIDC), not with a token (`forbidden`), " +
+				"unless the server allows insecure token minting (`qt serve --insecure-token-minting`). " +
+				"The device's next poll gets a token of `scope`, as you.",
 			Body:   deviceApproveReq{},
 			Status: http.StatusNoContent,
 		},
@@ -124,6 +126,7 @@ func (s *Server) routes() []route {
 				"/.well-known/oauth-authorization-server). Returns who is asking and where approving sends the access. " +
 				"`invalid` for a bad request; when the client should hear about it, `extra.redirect` is the way back to the client with the error: " +
 				"offer it, never follow it unasked (anyone can register a redirect URI). " +
+				"`not_found` when the server has neither OIDC sign-in nor insecure token minting: it offers no MCP OAuth then. " +
 				"The OAuth protocol endpoints (protected resource and authorization server metadata, POST /v1/oauth/register, POST /v1/oauth/token) " +
 				"speak OAuth's own wire format and are outside this document.",
 			Query: authorizeQuery{}, Resp: OAuthRequest{},
@@ -131,7 +134,9 @@ func (s *Server) routes() []route {
 		{
 			Method: "POST", Path: "/v1/oauth/authorize", Handler: s.decideAuthorize,
 			Tag: "session", ID: "decideOAuthRequest", Summary: "Approve or deny an MCP client's authorization request",
-			Desc: "Browser sessions only (same-origin), not bearer tokens. Returns where to send the browser: back to the client with a code, " +
+			Desc: "Browser sessions only (same-origin), not bearer tokens. To approve, " +
+				"a browser signed in with SSO (OIDC), not with a token (`forbidden`), unless the server allows insecure token minting (`qt serve --insecure-token-minting`). " +
+				"`not_found` when the server offers neither. Returns where to send the browser: back to the client with a code, " +
 				"which it exchanges for a token of `access` owned by and acting as you (named `<client> (<redirect host>)`, lapsing after 90 days unused), " +
 				"or with access_denied. Errors as for getOAuthRequest.",
 			Body: OAuthDecision{}, Resp: OAuthRedirect{},
@@ -414,7 +419,7 @@ func (s *Server) routes() []route {
 		{
 			Method: "DELETE", Path: "/v1/members/{principal}", Handler: s.removeMember, Scope: model.ScopeAdmin,
 			Tag: "access", ID: "removeMember", Summary: "Remove a member",
-			Desc: "Deletes their invite, ends their sessions and revokes every token acting as them or owned by them (with the tokens minted with those), " +
+			Desc: "Deletes their invite, ends their sessions and revokes every token acting as them or owned by them, " +
 				"then unassigns their open tickets (or, with `transfer_to`, reassigns them to that member) and releases their leases. Done and cancelled tickets keep the assignee. " +
 				"A `transfer_to` that isn't a current member other than them, or that would lose its last credential with theirs (a service principal whose only token they minted), is refused (`unknown_assignee`) before anything changes. " +
 				"Any service principal this leaves with no credential (one they minted a token for) is removed too, its open tickets unassigned. " +
@@ -520,23 +525,25 @@ func (s *Server) routes() []route {
 		{
 			Method: "GET", Path: "/v1/tokens", Handler: s.listTokens,
 			Tag: "tokens", ID: "listTokens", Summary: "List your tokens",
-			Desc:  "The tokens you minted. An admin passes `all=true` for every token in the workspace, including those made on the server (no `owner`).",
+			Desc:  "The tokens you own. An admin passes `all=true` for every token in the workspace, including those made on the server (no `owner`).",
 			Query: tokensQuery{}, Resp: tokensResp{},
 		},
 		{
 			Method: "POST", Path: "/v1/tokens", Handler: s.createToken,
 			Tag: "tokens", ID: "createToken", Summary: "Mint a token",
-			Desc: "Any scope may mint tokens for itself, at most its own scope; the token acts as you and you own it. " +
+			Desc: "Tokens never create tokens: only a browser signed in with SSO (OIDC) mints, at most its own scope; the token acts as you and you own it. " +
 				"An admin may name another `principal` (a service token such as ci-bot), which the admin owns. " +
-				"A token minted with a token (as the bearer, or through a token sign-in) is revoked with it. " +
+				"A bearer token or a token sign-in is `forbidden`; `qt admin token add` mints on the server. " +
+				"With `qt serve --insecure-token-minting` they may mint too, and the new token is owned by the minting token's owner (its principal when it has none, as for a `qt admin` token); " +
+				"revoking the minting token does not revoke it. A CI token never mints. " +
 				"The raw token is returned once; only its hash is stored.",
 			Body: tokenReq{}, Resp: tokenCreated{}, Status: http.StatusCreated,
 		},
 		{
 			Method: "DELETE", Path: "/v1/tokens/{id}", Handler: s.revokeToken,
 			Tag: "tokens", ID: "revokeToken", Summary: "Revoke a token",
-			Desc: "One of yours, at most your own scope; an admin may revoke any. Also revokes the tokens minted with it. Takes effect immediately, including open WebSocket streams. " +
-				"A service principal (one with no invite) left with no credential, by this token or the ones minted with it, is removed from the workspace " +
+			Desc: "One of yours, at most your own scope; an admin may revoke any. Any credential may revoke, and only that token goes. Takes effect immediately, including open WebSocket streams. " +
+				"A service principal (one with no invite) left with no credential by this is removed from the workspace " +
 				"as `DELETE /v1/members/{principal}` would: its open tickets are unassigned and its leases released; done and cancelled tickets keep it. " +
 				"People are never removed this way, and neither are you. To replace a credential, rotate it; to hand the open tickets to someone, use `DELETE /v1/members/{principal}` with `transfer_to`.",
 			Status: http.StatusNoContent,
@@ -545,11 +552,10 @@ func (s *Server) routes() []route {
 			Method: "POST", Path: "/v1/tokens/{id}/rotate", Handler: s.rotateToken,
 			Tag: "tokens", ID: "rotateToken", Summary: "Rotate a token",
 			Desc: "Replaces a token's secret in one step: the way to replace a credential, routinely or after a leak. " +
-				"Who may rotate is as for revoke: one of yours, at most your own scope; an admin may rotate any. " +
-				"The new token keeps the old one's principal, owner, scope and name, and the tokens minted with the old one move to it and keep working. " +
+				"Which tokens you may rotate is as for revoke: one of yours, at most your own scope; an admin may rotate any. " +
+				"Who may rotate is as for a mint: a browser signed in with SSO (OIDC), or a token only with `qt serve --insecure-token-minting`; otherwise `forbidden`. " +
+				"The new token keeps the old one's principal, owner, scope and name. " +
 				"The old token stops working at once, and so do sign-ins made with it. Membership, assignments and leases are untouched. " +
-				"As with a mint, the new token is revoked with the token the request came with (as the bearer, or through a token sign-in), " +
-				"unless that is the token being rotated; a request made with a CI token is `forbidden`. " +
 				"The raw token is returned once, with a new id (ids come from the secret). " +
 				"Device sign-in, MCP client and CI tokens don't rotate (`invalid`): their own flows replace them.",
 			Resp: tokenCreated{},

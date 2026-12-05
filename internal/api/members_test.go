@@ -42,10 +42,12 @@ func (e *env) people(all bool) string {
 	return strings.Join(out, " ")
 }
 
-// mint has the admin mint a token for principal; it returns the raw token.
+// mint has the admin mint a token for principal, owned by root; it returns
+// the raw token. (Through insecure minting: these tests are about
+// membership, not who may mint.)
 func (e *env) mint(principal, scope string) string {
 	e.t.Helper()
-	r := e.do(e.admin, "POST", "/v1/tokens", map[string]string{"principal": principal, "scope": scope})
+	r := e.insecureDo(e.admin, "POST", "/v1/tokens", map[string]string{"principal": principal, "scope": scope})
 	if r.code != 201 {
 		e.t.Fatalf("mint %s: %d %s", principal, r.code, r.raw)
 	}
@@ -143,7 +145,7 @@ func TestMembersInviteAndRemove(t *testing.T) {
 		t.Fatalf("members after invite = %q", got)
 	}
 	server, _, _ := e.svc.Ctl.CreateToken(e.ws, "ann", model.ScopeWrite) // ownerless
-	owned := e.do(server, "POST", "/v1/tokens", map[string]string{"scope": "write"}).body["token"].(string)
+	owned := e.insecureDo(server, "POST", "/v1/tokens", map[string]string{"scope": "write"}).body["token"].(string)
 	sess := e.signIn(t, owned)
 	ticket := e.newTicket(server, map[string]any{"title": "ann's", "assignee": "ann"})
 
@@ -217,7 +219,7 @@ func TestMembersRefusedJoinAddsNobody(t *testing.T) {
 	if r.code != 400 || !strings.Contains(r.raw, "already invited") {
 		t.Fatalf("inviting the email again: %d %s", r.code, r.raw)
 	}
-	r = e.do(e.admin, "POST", "/v1/tokens", map[string]string{"principal": "ci-bot", "scope": "write", "name": strings.Repeat("x", 65)})
+	r = e.insecureDo(e.admin, "POST", "/v1/tokens", map[string]string{"principal": "ci-bot", "scope": "write", "name": strings.Repeat("x", 65)})
 	if r.code != 400 || !strings.Contains(r.raw, "token name") {
 		t.Fatalf("minting with a long name: %d %s", r.code, r.raw)
 	}
@@ -345,12 +347,8 @@ func TestMembersLockoutGuards(t *testing.T) {
 // the same commit, unassigned (T-162). An admin re-mints to restore it.
 func TestMembersRemovingAdminRemovesTheirServicePrincipals(t *testing.T) {
 	e := newEnv(t)
-	ann := e.mint("ann", "admin")
-	r := e.do(ann, "POST", "/v1/tokens", map[string]string{"principal": "ci-bot", "scope": "write"})
-	if r.code != 201 {
-		t.Fatalf("ann mints ci-bot: %d %s", r.code, r.raw)
-	}
-	bot := r.body["token"].(string)
+	e.mint("ann", "admin")
+	bot, _ := e.mintInfo(e.sso("ann", model.ScopeAdmin), "ci-bot") // signed in as ann
 	ticket := e.newTicket(bot, map[string]any{"title": "bot's", "assignee": "ci-bot"})
 	if r := e.do(e.admin, "DELETE", "/v1/members/ann", nil); r.code != 200 {
 		t.Fatalf("remove ann: %d %s", r.code, r.raw)
@@ -462,7 +460,11 @@ func TestMembersSystemReserved(t *testing.T) {
 		{"/v1/identities", map[string]string{"email": "s@example.com", "principal": "system", "scope": "write"}},
 		{"/v1/members", map[string]string{"principal": "system"}},
 	} {
-		r := e.do(e.admin, "POST", c.path, c.body)
+		do := e.do
+		if c.path == "/v1/tokens" {
+			do = e.insecureDo
+		}
+		r := do(e.admin, "POST", c.path, c.body)
 		if r.code != 400 || !strings.Contains(r.raw, `"code":"invalid"`) || !strings.Contains(r.raw, `"hint":"pick another name"`) {
 			t.Fatalf("POST %s as system: %d %s", c.path, r.code, r.raw)
 		}
@@ -472,15 +474,22 @@ func TestMembersSystemReserved(t *testing.T) {
 	}
 }
 
-// mintInfo has tok mint a token (for principal, unless ""); it returns the
-// raw token and its id.
+// mintInfo has tok mint a token (for principal, unless ""), owned by
+// tok's owner (its principal when it has none), through insecure minting;
+// tok may also be an SSO session id, which mints as its person. It
+// returns the raw token and its id.
 func (e *env) mintInfo(tok, principal string) (string, string) {
 	e.t.Helper()
 	body := map[string]string{"scope": "write"}
 	if principal != "" {
 		body["principal"] = principal
 	}
-	r := e.do(tok, "POST", "/v1/tokens", body)
+	var r resp
+	if strings.HasPrefix(tok, control.SessionPrefix) {
+		r = e.cookieDo(tok, "POST", "/v1/tokens", body, "Sec-Fetch-Site", "same-origin")
+	} else {
+		r = e.insecureDo(tok, "POST", "/v1/tokens", body)
+	}
 	if r.code != 201 {
 		e.t.Fatalf("mint %s: %d %s", principal, r.code, r.raw)
 	}
@@ -489,8 +498,8 @@ func (e *env) mintInfo(tok, principal string) (string, string) {
 
 // A service principal exists only through its credentials (T-162): a
 // revoke that leaves one with none removes it, its open tickets unassigned
-// and its done ones kept, whether the revoke took its token, its last CI
-// policy or a token its own was minted with. People and the revoker stay.
+// and its done ones kept, whether the revoke took its token or its last CI
+// policy. People and the revoker stay.
 func TestMembersLastCredentialRemoves(t *testing.T) {
 	e, is, _ := ciEnv(t)
 	former := func(p string) bool { return strings.Contains(e.people(true), p+"~") }
@@ -538,20 +547,6 @@ func TestMembersLastCredentialRemoves(t *testing.T) {
 		t.Fatalf("after deleting the policies: people %q, assignee %q", e.people(true), e.assignee(ciTicket))
 	}
 
-	// A cascade: ops (an admin service token) mints deploy-bot's only
-	// token; revoking ops's token revokes deploy-bot's and removes both.
-	r = e.do(e.admin, "POST", "/v1/tokens", map[string]string{"principal": "ops", "scope": "admin"})
-	if r.code != 201 {
-		t.Fatalf("mint ops: %d %s", r.code, r.raw)
-	}
-	ops, opsID := r.body["token"].(string), r.body["info"].(map[string]any)["id"].(string)
-	deploy, _ := e.mintInfo(ops, "deploy-bot")
-	deployTicket := e.newTicket(deploy, map[string]any{"title": "deploy's", "assignee": "deploy-bot"})
-	revoke(e.admin, opsID)
-	if !former("deploy-bot") || !former("ops") || e.assignee(deployTicket) != "" {
-		t.Fatalf("after the cascade: people %q, assignee %q", e.people(true), e.assignee(deployTicket))
-	}
-
 	// People never: an invited person's last token goes, and they stay.
 	if r := e.do(e.admin, "POST", "/v1/identities", map[string]string{"email": "ann@example.com", "principal": "ann", "scope": "write"}); r.code != 201 {
 		t.Fatalf("invite: %d %s", r.code, r.raw)
@@ -563,7 +558,7 @@ func TestMembersLastCredentialRemoves(t *testing.T) {
 	}
 
 	// Nor the revoker: solo revokes its own (and only) token.
-	solo, _, err := e.svc.Ctl.MintToken(e.ws, "solo", model.ScopeWrite, "solo", "", "")
+	solo, _, err := e.svc.Ctl.MintToken(e.ws, "solo", model.ScopeWrite, "solo", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -601,7 +596,7 @@ func TestMembersTransfer(t *testing.T) {
 	// Nor to a service principal whose only token the leaver minted: it
 	// would leave in the same commit, unassigning what it was handed.
 	eve := e.mint("eve", "admin")
-	eveBot, _ := e.mintInfo(eve, "eve-bot")
+	eveBot, _ := e.mintInfo(e.sso("eve", model.ScopeAdmin), "eve-bot") // eve's
 	if r := e.do(e.admin, "DELETE", "/v1/members/eve", map[string]string{"transfer_to": "eve-bot"}); r.code != 422 || !strings.Contains(r.raw, "unknown_assignee") {
 		t.Fatalf("transfer to eve-bot: %d %s", r.code, r.raw)
 	}

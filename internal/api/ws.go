@@ -31,7 +31,7 @@ func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) error {
 			name = ws.Name
 		}
 	}
-	out := snapshotResp{v.(*engine.Board), s.Svc.Me(a), name, s.version()}
+	out := snapshotResp{v.(*engine.Board), s.meOf(a, credential(r)), name, s.version()}
 	writeJSONCompressed(w, r, out)
 	return nil
 }

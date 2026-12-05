@@ -124,9 +124,13 @@ func TestCITokenExchange(t *testing.T) {
 		t.Fatalf("reporter: %s", g.raw)
 	}
 
-	// It can't turn itself into a lasting credential, and isn't listed.
+	// It can't turn itself into a lasting credential, even where the server
+	// allows tokens to mint (T-169), and isn't listed.
 	if r := e.do(ci, "POST", "/v1/tokens", map[string]any{"scope": "read"}); r.code != 403 {
 		t.Fatalf("CI token minted a token: %d %s", r.code, r.raw)
+	}
+	if r := e.insecureDo(ci, "POST", "/v1/tokens", map[string]any{"scope": "read"}); r.code != 403 || !strings.Contains(r.raw, "CI token") {
+		t.Fatalf("CI token minted a token with insecure minting: %d %s", r.code, r.raw)
 	}
 	if r := e.do("", "POST", "/v1/session", map[string]any{"token": ci}, "Sec-Fetch-Site", "same-origin"); r.code != 403 {
 		t.Fatalf("CI token opened a session: %d %s", r.code, r.raw)

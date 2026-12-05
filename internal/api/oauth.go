@@ -26,9 +26,11 @@ import (
 // MCP authorization spec's discovery (RFC 9728, RFC 8414), open dynamic
 // registration (RFC 7591), and the authorization code grant with PKCE
 // S256 only. The authorization endpoint is the web UI's approve page,
-// which works signed in through OIDC or a token. The token is an ordinary
-// owned cutie_ token, so /mcp's bearer check is unchanged. control/oauth.go
-// keeps the state.
+// which approves only past mintOwner: signed in through OIDC, or with a
+// token when the server allows insecure minting (T-169). Without either it
+// is not offered at all (oauthOffered). The token is an ordinary owned
+// cutie_ token, so /mcp's bearer check is unchanged. control/oauth.go keeps
+// the state.
 //
 // The metadata, registration and token endpoints speak OAuth (form bodies,
 // {error, error_description}, unknown registration fields ignored), so
@@ -55,8 +57,18 @@ func mcpResource(r *http.Request) string { return origin(r) + "/mcp" }
 // prmURL is where /mcp's protected resource metadata is.
 func prmURL(r *http.Request) string { return origin(r) + prmPath + "/mcp" }
 
-// mountOAuth adds the protocol endpoints. Only `qt serve` (a control DB,
-// /mcp mounted) has them; a local board's socket never does.
+// oauthOffered reports whether this server offers MCP OAuth: a control DB,
+// and someone able to approve (an OIDC sign-in, or insecure token minting).
+// A local board's socket never does.
+func (s *Server) oauthOffered() bool {
+	return s.Svc.Ctl != nil && (s.oidc != nil || s.InsecureTokenMinting)
+}
+
+var errNoOAuth = model.NotFound("connecting an app is not configured on this server: it needs OIDC sign-in").
+	WithHint("give the app a token from qt admin token add instead")
+
+// mountOAuth adds the protocol endpoints, when oauthOffered (/mcp
+// mounted).
 func (s *Server) mountOAuth(mux *http.ServeMux) {
 	prm := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
@@ -414,6 +426,9 @@ type OAuthRedirect struct {
 }
 
 func (s *Server) getAuthorize(w http.ResponseWriter, r *http.Request) error {
+	if !s.oauthOffered() {
+		return errNoOAuth
+	}
 	ar, err := s.parseAuthorize(r, r.URL.RawQuery)
 	if err != nil {
 		return err
@@ -428,6 +443,9 @@ func (s *Server) getAuthorize(w http.ResponseWriter, r *http.Request) error {
 var errOAuthNeedsBrowser = model.Forbidden("connections are approved in the browser, signed in").WithHint("open the link the app showed you")
 
 func (s *Server) decideAuthorize(w http.ResponseWriter, r *http.Request) error {
+	if !s.oauthOffered() {
+		return errNoOAuth
+	}
 	if !viaCookie(r) {
 		return errOAuthNeedsBrowser
 	}
@@ -442,6 +460,10 @@ func (s *Server) decideAuthorize(w http.ResponseWriter, r *http.Request) error {
 	if !in.Approve {
 		writeJSON(w, 200, OAuthRedirect{Redirect: ar.back(url.Values{"error": {"access_denied"}, "error_description": {"the person denied access"}})})
 		return nil
+	}
+	// The exchange mints for whoever approved: the same guard as minting.
+	if _, err := s.mintOwner(r); err != nil {
+		return err
 	}
 	a := actor(r)
 	sc := min(ar.access, a.Scope)

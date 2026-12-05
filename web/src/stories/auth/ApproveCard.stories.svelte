@@ -2,7 +2,7 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { fn } from 'storybook/test';
 	import ApproveCard from '$lib/components/ApproveCard.svelte';
-	import { admin, device, reader, writer } from '../fixtures';
+	import { admin, device, reader, tokenSignIn, writer } from '../fixtures';
 
 	const { Story } = defineMeta({ title: 'Auth/ApproveCard', component: ApproveCard });
 </script>
@@ -35,6 +35,10 @@
 
 <Story name="Pending request" asChild>
 	<ApproveCard title="Sign in a device" me={writer} scope="write" request={details} onapprove={fn()} ondeny={fn()} />
+</Story>
+
+<Story name="Signed in with a token" asChild>
+	<ApproveCard title="Sign in a device" me={tokenSignIn} scope="write" request={details} onapprove={fn()} ondeny={fn()} />
 </Story>
 
 <Story name="Busy" asChild>

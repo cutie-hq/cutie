@@ -25,8 +25,9 @@ import (
 // TestMCPOAuthConnect connects the go-sdk's own MCP OAuth client (protected
 // resource and server metadata discovery, dynamic registration, PKCE,
 // resource indicator) to qt with no token configured. Its browser step is
-// played through the approve page's API, signed in with a token (a server
-// without OIDC). Revoking the token disconnects it.
+// played through the approve page's API, signed in with a token: a server
+// without OIDC, so it offers MCP OAuth only with insecure token minting
+// (T-169). Revoking the token disconnects it.
 func TestMCPOAuthConnect(t *testing.T) {
 	dir := t.TempDir()
 	ctl, err := control.Open(filepath.Join(dir, "system.db"))
@@ -43,7 +44,7 @@ func TestMCPOAuthConnect(t *testing.T) {
 	ann, _, _ := ctl.CreateToken(w.ID, "ann", model.ScopeWrite)
 	svc := &api.Service{Ctl: ctl, Reg: reg}
 	addProject(t, svc, w.ID, "T")
-	srv := httptest.NewServer((&api.Server{Svc: svc, MCP: mcp.Handler(svc, nil)}).Handler())
+	srv := httptest.NewServer((&api.Server{Svc: svc, MCP: mcp.Handler(svc, nil), InsecureTokenMinting: true}).Handler())
 	defer srv.Close()
 
 	// Ann signs the browser in with her token (a same-origin request).

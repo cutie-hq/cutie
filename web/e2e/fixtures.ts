@@ -14,11 +14,22 @@ export const tokens = {
 	get read() {
 		return env('CUTIE_E2E_READ');
 	},
+	/** Write, as e2e-bot: another principal than the admin. */
+	get bot() {
+		return env('CUTIE_E2E_BOT');
+	},
 	/** Admin of a second workspace with no projects (first-run onboarding). */
 	get fresh() {
 		return env('CUTIE_E2E_FRESH');
 	}
 };
+
+/** Sign in through the fake identity provider as email (oidc-issuer.ts), from the sign-in page. */
+export async function viaProvider(page: Page, email: string) {
+	await page.getByRole('link', { name: 'Sign in with Test IdP' }).click();
+	await page.getByLabel('Email').fill(email);
+	await page.getByRole('button', { name: 'Continue' }).click();
+}
 
 /** A unique tag for a spec's ticket titles: typed into the board search, it scopes the board to them. */
 export const tag = () => `z${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;

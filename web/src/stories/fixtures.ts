@@ -4,9 +4,11 @@
 import { delay, HttpResponse } from 'msw';
 import type { DeviceInfo, ErrorEnvelope, Me, OAuthRequest } from '$lib/api/types';
 
-export const admin: Me = { principal: 'maya', workspace: 'platform', scope: 'admin' };
+// Signed in with SSO: may approve (T-169). tokenSignIn is a browser signed in with a token, which may not.
+export const admin: Me = { principal: 'maya', workspace: 'platform', scope: 'admin', can_mint: true };
 export const writer: Me = { ...admin, scope: 'write' };
 export const reader: Me = { ...admin, scope: 'read' };
+export const tokenSignIn: Me = { ...writer, can_mint: false };
 
 export const device: DeviceInfo = {
 	user_code: 'WDJB-MJHT',

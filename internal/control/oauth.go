@@ -128,11 +128,10 @@ func pkceOK(verifier, challenge string) bool {
 
 func invalidGrant(f string, a ...any) error { return model.Errf(OAuthInvalidGrant, f, a...) }
 
-// ExchangeOAuthCode trades a code for a token: owned by and acting as the
-// approving session's person, named and scoped as approved (capped at
-// their scope now), its parent the token that session signed in with.
-// It returns the token raw, once. Errors carry OAuthInvalidGrant. A code
-// works once; presenting it again revokes the token it minted (OAuth 2.1
+// ExchangeOAuthCode trades a code for a token: acting as the approving
+// session's person and owned as sessionMintOwner says, named and scoped as
+// approved (capped at their scope now). It returns the token raw, once.
+// Errors carry OAuthInvalidGrant. A code works once; presenting it again revokes the token it minted (OAuth 2.1
 // §4.1.3), and any mismatch burns it.
 func (c *Control) ExchangeOAuthCode(code, clientID, redirectURI, verifier string) (string, *TokenInfo, error) {
 	h := hashToken(code)
@@ -168,9 +167,6 @@ func (c *Control) ExchangeOAuthCode(code, clientID, redirectURI, verifier string
 		if _, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE hash = ? AND revoked_at IS NULL`, now.UnixNano(), minted.String); err != nil {
 			return "", nil, err
 		}
-		if err := revokeMinted(tx, now.UnixNano()); err != nil {
-			return "", nil, err
-		}
 		if _, _, err := burn(nil); err != nil {
 			return "", nil, err
 		}
@@ -200,15 +196,11 @@ func (c *Control) ExchangeOAuthCode(code, clientID, redirectURI, verifier string
 	if err != nil {
 		return "", nil, err
 	}
-	var parent sql.NullString
-	if err := tx.QueryRow(`SELECT token_hash FROM sessions WHERE hash = ?`, sess).Scan(&parent); err != nil {
+	owner, err := sessionMintOwner(tx, sess, method, a.Name)
+	if err != nil {
 		return "", nil, err
 	}
-	raw, ti, err := insertToken(tx, a.Workspace, a.Name, min(scope, a.Scope), a.Name, name, parent.String, TokenOAuth)
-	var me *model.Error
-	if errors.As(err, &me) && me.Code == model.CodeUnauthorized {
-		return burn(invalidGrant("the token the approving browser signed in with was revoked"))
-	}
+	raw, ti, err := insertToken(tx, a.Workspace, a.Name, min(scope, a.Scope), owner, name, TokenOAuth)
 	if err != nil {
 		return "", nil, err
 	}

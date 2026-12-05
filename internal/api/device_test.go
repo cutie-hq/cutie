@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/cutie-hq/cutie/internal/api"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // withOIDC serves e with OIDC sign-in configured. The provider is never
@@ -62,7 +63,7 @@ func TestDeviceSignIn(t *testing.T) {
 	}
 
 	// The approve page's details: the nearest proxy's view of the address.
-	sess := e.signIn(t, e.agent)
+	sess := e.sso("agent-1", model.ScopeWrite)
 	d := e.cookieDo(sess, "GET", "/v1/auth/device/"+strings.ToLower(user), nil)
 	if d.code != 200 || d.body["device"] != "ann@laptop" || d.body["client"] != "qt-cli" || d.body["ip"] != "198.51.100.7" || d.body["user_code"] != user {
 		t.Fatalf("details: %d %s", d.code, d.raw)
@@ -128,7 +129,7 @@ func TestDeviceSignIn(t *testing.T) {
 func TestDeviceSignInDenyAndScopes(t *testing.T) {
 	e := newEnv(t).withOIDC()
 	dev, user := e.startDevice(t, "ann@laptop")
-	sess := e.signIn(t, e.read)
+	sess := e.sso("viewer", model.ScopeRead)
 	if r := e.do(e.read, "POST", "/v1/auth/device/"+user+"/deny", nil); r.code != 403 {
 		t.Fatalf("bearer deny: %d %s", r.code, r.raw)
 	}
@@ -151,7 +152,7 @@ func TestDeviceSignInDenyAndScopes(t *testing.T) {
 		t.Fatalf("read default: %s", p.raw)
 	}
 	dev, user = e.startDevice(t, "root@server")
-	admin := e.signIn(t, e.admin)
+	admin := e.sso("root", model.ScopeAdmin)
 	if r := e.cookieDo(admin, "POST", "/v1/auth/device/"+user+"/approve", map[string]any{"scope": "admin"}, sameSite...); r.code != 204 {
 		t.Fatalf("admin approve: %d %s", r.code, r.raw)
 	}

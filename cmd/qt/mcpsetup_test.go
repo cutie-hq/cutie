@@ -246,7 +246,8 @@ func TestMCPSetupLoginFails(t *testing.T) {
 // then registers the server; a URL pasted from the browser, with its path,
 // names the server (T-125), and the entry reaches it.
 func TestMCPSetupDeviceLogin(t *testing.T) {
-	srvURL, tok := hostedEnv(t, withOIDC)
+	var sess string
+	srvURL, tok := hostedEnv(t, withOIDC, rootSSO(t, &sess))
 	_, repo, log := setupEnv(t)
 	t.Setenv("CUTIE_URL", "")
 	t.Setenv("CUTIE_TOKEN", "")
@@ -266,7 +267,7 @@ func TestMCPSetupDeviceLogin(t *testing.T) {
 	cmd.SilenceErrors, cmd.SilenceUsage = true, true
 	done := make(chan error, 1)
 	go func() { done <- cmd.Execute() }()
-	approveDevice(t, srvURL, tok, &stderr, &opened)
+	approveDevice(t, srvURL, sess, &stderr, &opened)
 	select {
 	case err := <-done:
 		if err != nil {

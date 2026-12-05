@@ -12,11 +12,9 @@ test('the list renders, and a label filter (menu or pinned chip) or Reported by 
 	const t = tag();
 	await newTicket(api, { title: `Has the label ${t}`, labels: ['smoke:list'] });
 	await newTicket(api, { title: `Has none ${t}` });
-	// One filed by another principal, through a service token minted for it.
-	const minted = await api.post('/v1/tokens', { data: { scope: 'write', principal: `bot-${t}`, name: t } });
-	expect(minted.ok(), await minted.text()).toBe(true);
+	// One filed by another principal, through its token (qt admin made it).
 	const filed = await api.post('/v1/tickets', {
-		headers: { Authorization: `Bearer ${(await minted.json()).token}` },
+		headers: { Authorization: `Bearer ${tokens.bot}` },
 		data: { title: `Filed by a bot ${t}`, status: 'todo', priority: 3 }
 	});
 	expect(filed.ok(), await filed.text()).toBe(true);

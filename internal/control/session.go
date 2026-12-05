@@ -88,6 +88,65 @@ func (c *Control) createSession(a model.Actor, method, tokenHash, identityID str
 	return raw, nil
 }
 
+// CredentialBearer is MintOwner's method for a bearer token; a session
+// reports its own (SessionToken, SessionOIDC).
+const CredentialBearer = "bearer"
+
+// MintOwner says what stands behind a raw credential (a bearer token or a
+// session id) and who owns what it mints: for an OIDC sign-in the person;
+// for a token, or a browser signed in with one, that token's owner, or
+// its principal when it has none (a qt admin token). Whether that
+// credential may mint at all is the caller's check (T-169: only an OIDC
+// session, unless the server opts in to insecure minting). It records
+// nothing: tokens have no lineage. A CI token never mints.
+func (c *Control) MintOwner(raw string) (owner, method string, err error) {
+	switch {
+	case strings.HasPrefix(raw, TokenPrefix):
+		var kind string
+		err := c.db.QueryRow(`SELECT coalesce(owner, principal), coalesce(kind, '') FROM tokens WHERE hash = ? AND revoked_at IS NULL`, hashToken(raw)).Scan(&owner, &kind)
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", "", model.Errf(model.CodeUnauthorized, "invalid or revoked token")
+		}
+		if err != nil {
+			return "", "", err
+		}
+		if kind == TokenCI {
+			return "", "", errCIMint
+		}
+		return owner, CredentialBearer, nil
+	case strings.HasPrefix(raw, SessionPrefix):
+		var a model.Actor
+		var hash string
+		var created, seen, exp int64
+		h := hashToken(raw)
+		err := c.db.QueryRow(liveSessions+` AND s.hash = ?`, time.Now().UnixNano(), h).
+			Scan(&hash, &a.Workspace, &a.Name, &a.Scope, &method, &created, &seen, &exp)
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", "", model.Errf(model.CodeUnauthorized, "session expired or signed out").WithHint("sign in again")
+		}
+		if err != nil {
+			return "", "", err
+		}
+		owner, err = sessionMintOwner(c.db, h, method, a.Name)
+		return owner, method, err
+	}
+	return "", "", model.Errf(model.CodeUnauthorized, "no credential")
+}
+
+// sessionMintOwner is who owns what the session with this hash mints:
+// person for an OIDC sign-in, else the owner of the token it signed in
+// with, or that token's principal when it has none.
+func sessionMintOwner(q interface {
+	QueryRow(string, ...any) *sql.Row
+}, sessionHash, method, person string) (string, error) {
+	if method == SessionOIDC {
+		return person, nil
+	}
+	var owner string
+	err := q.QueryRow(`SELECT coalesce(t.owner, t.principal) FROM sessions s JOIN tokens t ON t.hash = s.token_hash WHERE s.hash = ?`, sessionHash).Scan(&owner)
+	return owner, err
+}
+
 // liveSessions selects the sessions that can still sign in, with the
 // principal and scope of their source (pass the time as its one argument).
 // A revoked token or a removed person ends a session without deleting it.

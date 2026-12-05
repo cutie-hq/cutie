@@ -63,6 +63,8 @@ export interface Snapshot {
 	seq: number;
 	me: string;
 	scope: Scope;
+	/** This sign-in may mint and rotate tokens and approve device and MCP sign-ins (T-169): the server decides. */
+	canMint: boolean;
 	workspace: string;
 	/** The server's build: short git commit, or "dev". */
 	version: string;

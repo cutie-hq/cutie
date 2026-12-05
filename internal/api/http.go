@@ -61,6 +61,11 @@ type Server struct {
 	// CIIssuers are self-hosted CI issuers (e.g. a GitLab instance) that
 	// trust policies may name, besides DefaultCIIssuers (T-133).
 	CIIssuers []string
+	// InsecureTokenMinting lets a token, or a browser signed in with one,
+	// mint and rotate tokens and approve device sign-ins and MCP clients
+	// (qt serve --insecure-token-minting). Off, only an OIDC session does
+	// (T-169). mintOwner is the only place it is read.
+	InsecureTokenMinting bool
 
 	oidc   *oidcAuth
 	ci     *ciIssuers
@@ -93,7 +98,7 @@ func (s *Server) Handler() http.Handler {
 		mcp := s.instrument("/mcp", s.authHTTP(capBody(s.MCP)))
 		mux.Handle("/mcp", mcp)
 		mux.Handle("/mcp/", mcp)
-		if s.Svc.Ctl != nil {
+		if s.oauthOffered() {
 			s.mountOAuth(mux)
 		}
 	}
@@ -102,7 +107,10 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.Handle("/", s.instrument("notfound", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Everything outside the API is the web UI (when mounted).
-		api := strings.HasPrefix(r.URL.Path, "/v1/") || r.URL.Path == "/v1" || strings.HasPrefix(r.URL.Path, "/mcp")
+		// /.well-known/ is the API's: without MCP OAuth (oauthOffered) its
+		// metadata paths are a JSON 404, not the app's HTML.
+		api := strings.HasPrefix(r.URL.Path, "/v1/") || r.URL.Path == "/v1" || strings.HasPrefix(r.URL.Path, "/mcp") ||
+			strings.HasPrefix(r.URL.Path, "/.well-known/")
 		if s.UI != nil && !api && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 			s.UI.ServeHTTP(w, r)
 			return
@@ -301,7 +309,7 @@ func (s *Server) authHTTP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a, _, err := s.authenticate(r, false)
 		if err != nil {
-			if AsModelError(err).Code == model.CodeUnauthorized && s.Svc.Ctl != nil {
+			if AsModelError(err).Code == model.CodeUnauthorized && s.oauthOffered() {
 				w.Header().Set("WWW-Authenticate", challenge(r))
 			}
 			writeErr(w, err)
@@ -344,7 +352,7 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	setSessionCookie(w, r, raw)
-	writeJSON(w, 200, s.Svc.Me(a))
+	writeJSON(w, 200, s.meOf(a, raw))
 	return nil
 }
 
@@ -524,8 +532,53 @@ func list(q []string) []string {
 // --- handlers -------------------------------------------------------------
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) error {
-	writeJSON(w, 200, s.Svc.Me(actor(r)))
+	writeJSON(w, 200, s.meOf(actor(r), credential(r)))
 	return nil
+}
+
+// meOf is Me for actor a, authenticated with the raw credential cred,
+// with CanMint from the same guard that mints (mintOwnerOf).
+func (s *Server) meOf(a model.Actor, cred string) Me {
+	m := s.Svc.Me(a)
+	if s.Svc.Ctl != nil && (s.InsecureTokenMinting || !strings.HasPrefix(cred, control.TokenPrefix)) {
+		_, err := s.mintOwnerOf(cred)
+		m.CanMint = err == nil
+	}
+	return m
+}
+
+var (
+	errTokenMints = model.Forbidden("tokens can't create or rotate tokens").
+			WithHint("sign in with SSO and use Settings → Agent tokens, or run qt admin token add on the server; qt serve --insecure-token-minting allows it")
+	errTokenSessionMints = model.Forbidden("you signed in with a token, which can't create or rotate tokens or approve sign-ins").
+				WithHint("sign in with SSO instead, or run qt admin token add on the server; qt serve --insecure-token-minting allows it")
+)
+
+// mintOwner is the one guard on making credentials (T-169): minting and
+// rotating tokens, and approving a device sign-in or an MCP client. It
+// returns who owns what the request mints. An OIDC session passes, as the
+// person. A bearer token, or a browser signed in with one, passes only when
+// the server allows insecure minting, owned by that token's owner (its
+// principal when it has none). A CI token never passes.
+func (s *Server) mintOwner(r *http.Request) (string, error) {
+	return s.mintOwnerOf(credential(r))
+}
+
+func (s *Server) mintOwnerOf(cred string) (string, error) {
+	ctl, err := s.ctl()
+	if err != nil {
+		return "", err
+	}
+	owner, method, err := ctl.MintOwner(cred)
+	switch {
+	case err != nil:
+		return "", err
+	case method == control.SessionOIDC || s.InsecureTokenMinting:
+		return owner, nil
+	case method == control.CredentialBearer:
+		return "", errTokenMints
+	}
+	return "", errTokenSessionMints
 }
 
 func (s *Server) vocabulary(w http.ResponseWriter, r *http.Request) error {
@@ -1177,6 +1230,10 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &in); err != nil {
 		return err
 	}
+	owner, err := s.mintOwner(r)
+	if err != nil {
+		return err
+	}
 	sc, err := model.ParseScope(in.Scope)
 	if err != nil {
 		return err
@@ -1193,7 +1250,7 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	raw, info, err := ctl.MintToken(a.Workspace, principal, sc, a.Name, in.Name, credential(r))
+	raw, info, err := ctl.MintToken(a.Workspace, principal, sc, owner, in.Name)
 	if err != nil {
 		return err
 	}
@@ -1211,8 +1268,9 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// revokeToken revokes a token and the tokens minted with it. A service
-// principal left with no credential leaves the workspace (RevokeSweep).
+// revokeToken revokes a token, and only that token. A service principal
+// left with no credential leaves the workspace (RevokeSweep). Revoking
+// needs no SSO sign-in: it is always safe.
 func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &struct{}{}); err != nil {
 		return err
@@ -1234,7 +1292,8 @@ func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// rotateToken replaces a token's secret (control.RotateToken). It writes
+// rotateToken replaces a token's secret (control.RotateToken), past the
+// same guard as minting; the new token keeps the old one's owner. It writes
 // nothing to the workspace: the principal keeps its membership, assignments
 // and leases.
 func (s *Server) rotateToken(w http.ResponseWriter, r *http.Request) error {
@@ -1245,13 +1304,16 @@ func (s *Server) rotateToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if _, err := s.mintOwner(r); err != nil {
+		return err
+	}
 	a := actor(r)
 	var raw string
 	var info *control.TokenInfo
 	if a.Can(model.ScopeAdmin) {
-		raw, info, err = ctl.RotateToken(a.Workspace, r.PathValue("id"), credential(r))
+		raw, info, err = ctl.RotateToken(a.Workspace, r.PathValue("id"))
 	} else {
-		raw, info, err = ctl.RotateOwnedToken(a.Workspace, r.PathValue("id"), a.Name, a.Scope, credential(r))
+		raw, info, err = ctl.RotateOwnedToken(a.Workspace, r.PathValue("id"), a.Name, a.Scope)
 	}
 	if err != nil {
 		return err

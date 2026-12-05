@@ -37,6 +37,10 @@ type env struct {
 	reg   *tenant.Registry
 	ws    string
 	dir   string // data dir: system.db, blobs/
+	// insecure is the same service behind a server that allows insecure
+	// token minting (insecureDo).
+	insecure    *httptest.Server
+	viaInsecure bool
 }
 
 // newEnv is a workspace with one project, T.
@@ -110,7 +114,11 @@ func (e *env) doErr(tok, method, path string, body any, hdr ...string) (resp, er
 			rd = bytes.NewReader(buf)
 		}
 	}
-	req, _ := http.NewRequest(method, e.srv.URL+path, rd)
+	base := e.srv.URL
+	if e.viaInsecure {
+		base = e.insecureServer().URL
+	}
+	req, _ := http.NewRequest(method, base+path, rd)
 	if tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
@@ -126,6 +134,48 @@ func (e *env) doErr(tok, method, path string, body any, hdr ...string) (resp, er
 	r := resp{code: res.StatusCode, raw: string(raw), header: res.Header}
 	_ = json.Unmarshal(raw, &r.body)
 	return r, nil
+}
+
+// insecureServer is e.svc behind a server with insecure token minting on
+// (qt serve --insecure-token-minting), started on first use.
+func (e *env) insecureServer() *httptest.Server {
+	if e.insecure == nil {
+		e.insecure = httptest.NewServer((&api.Server{Svc: e.svc, InsecureTokenMinting: true}).Handler())
+		e.t.Cleanup(e.insecure.Close)
+	}
+	return e.insecure
+}
+
+// insecureDo is do against insecureServer: how tests about something other
+// than who may mint still mint over HTTP with a token.
+func (e *env) insecureDo(tok, method, path string, body any, hdr ...string) resp {
+	e.t.Helper()
+	e.viaInsecure = true
+	defer func() { e.viaInsecure = false }()
+	return e.do(tok, method, path, body, hdr...)
+}
+
+// withInsecureMinting makes e's own server allow insecure token minting.
+func (e *env) withInsecureMinting() *env {
+	e.srv.Close()
+	e.srv = httptest.NewServer((&api.Server{Svc: e.svc, InsecureTokenMinting: true}).Handler())
+	return e
+}
+
+// sso signs principal in through OIDC, as an invited person of scope, and
+// returns the session id the cookie carries (control.SessionFromIdentity:
+// the session an OIDC sign-in makes, without the provider round trip).
+func (e *env) sso(principal string, scope model.Scope) string {
+	e.t.Helper()
+	id, err := e.svc.Ctl.CreateIdentity(e.ws, principal+"@example.com", principal, scope)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	sess, _, err := e.svc.Ctl.SessionFromIdentity(id.ID)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return sess
 }
 
 func (r resp) errCode() string {

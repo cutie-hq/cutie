@@ -562,6 +562,11 @@ hot-path regressions in "Benchmarks".
   sign-in (RFC 8628 shape): the CLI shows a code, a signed-in browser
   approves it at `/device`, and the CLI gets an ordinary `cutie_` token owned
   by that person (§12, "CLI device login").
+- **Tokens never create tokens.** Only a browser signed in through OIDC, or
+  the server's `qt admin token add|rotate`, mints or rotates a token or
+  approves a device or MCP sign-in; a bearer token or a token sign-in is
+  refused unless the server opts in with `--insecure-token-minting` (§12,
+  "Only sessions mint tokens").
 
 ---
 
@@ -1777,39 +1782,47 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
   principal (`ci-bot`), owned by the admin. Someone else's token is
   `not_found` to a non-admin. Tokens made on the server (`qt admin`) have no
   owner and only admins see them. **A token minted with a token** (as the
-  bearer, or through a token sign-in) records it as `parent` and is revoked
-  with it, down the chain (found in review): otherwise a leaked token could
-  mint replacements that outlive its revocation. An OIDC session's mints
-  have no parent; removing the person covers them. **Removing a person**
-  deletes their identity and sessions and revokes the tokens they own and
-  those minted with them, in one transaction. **Since T-129** it is member
+  bearer, or through a token sign-in) used to record it as `parent` and be
+  revoked with it, down the chain; **T-169 replaced that**: tokens no longer
+  mint tokens at all (below), and there is no lineage. **Removing a person**
+  deletes their identity and sessions and revokes the tokens they own, in
+  one transaction. **Since T-129** it is member
   removal (§12, "Workspace membership"): every token acting as that
   principal goes too, ownerless ones included (before, those stayed). The
   `/v1/tokens` routes stopped being admin-only on purpose
   (`TestOpenAPIScopes`); the handlers apply the rules above.
-- **Design goal: token lineage is a security boundary (T-165, brendan).**
-  Every credential derived through another credential, whether minted or
-  rotated, is that credential's child and dies with it, so a leaked token can
-  never produce a replacement that outlives its revocation. This holds when an
-  admin, using a token, rotates someone else's token: the replacement is the
-  admin's token's child, and removing that admin later revokes it too. That
-  cost is accepted. Admin-minted tokens already work this way, an admin signed
-  in through OIDC has no token behind the request (the old parent is kept),
-  and the owner can rotate it again to move it under their own lineage. A
-  change that lets any derived credential escape its parent breaks this goal.
+- **Design goal: tokens never create tokens (T-169, brendan; replaces
+  T-165's "token lineage is a security boundary").** Only a session (an OIDC
+  sign-in) or the server's admin CLI (`qt admin token add|rotate`) mints or
+  rotates a token, so a leaked token can never produce another credential.
+  The goal it replaces made every derived credential its parent's child, dying
+  with it; that lineage kept producing edge cases and security questions (the
+  T-165 rotation lineage, T-162's parent-cascade trigger, the T-168 lockout),
+  and it isn't how other apps work: in GitHub, Linear and most others you
+  create a token from a signed-in session, and tokens don't create tokens. A
+  credential is a credential: revoking it revokes exactly it. **The one
+  deliberate exception** is `qt serve --insecure-token-minting`
+  (`CUTIE_INSECURE_TOKEN_MINTING=1`), off by default and logged as `INSECURE`
+  at startup, for deployments (mainly without OIDC) that accept the risk:
+  there a bearer token, or a browser signed in with one, mints, rotates and
+  approves device sign-ins and MCP clients as before T-169. What it accepts:
+  **a leaked token can mint tokens that outlive its own revocation**, until
+  its owner's tokens are revoked. Such a token is owned by the minting
+  token's owner (its principal when it has none, as for a `qt admin` token),
+  so cleaning up after a leak means revoking everything that owner owns
+  (removing them as a member does it in one step). A change that lets a token
+  mint without that opt-in breaks this goal.
 - **Rotation replaces a credential (T-165).** `POST /v1/tokens/{id}/rotate`
   (Settings → Agent tokens → Rotate; `qt admin token rotate <workspace> <id>`
   on the data dir) is the way to replace a token, routinely or after a leak.
-  It is authorized as revoke is (your own up to your scope, any as admin), and
-  one control transaction mints a token with the old one's principal, owner,
-  scope and name, **re-points the old one's children** (the tokens minted
-  with it) to the new one, and revokes the old one. Nothing cascades, and the
-  auth cache is cleared. A rotation is a mint, so it keeps mint's lineage: the
-  new token's parent is the token the request came with (the bearer, or a
-  token sign-in's), so a leaked token can't rotate its owner's other tokens
-  and keep them past its own revocation, and a CI token can't rotate at all.
-  A token rotating itself, or a request with no token behind it (an OIDC
-  sign-in, `qt admin`), keeps the old one's parent. The new token is returned
+  Which tokens you may rotate is as for revoke (your own up to your scope, any
+  as admin); who may rotate is as for a mint (an SSO sign-in, or a token only
+  under `--insecure-token-minting`; T-169), and a CI token never does. One
+  control transaction mints a token with the old one's principal, owner,
+  scope and name and revokes the old one. Nothing cascades, and the auth
+  cache is cleared. (Until T-169 a rotation also re-pointed the old token's
+  children to the new one and made the new token a child of the token the
+  request came with; with lineage gone, neither applies.) The new token is returned
   once, with a new id, because ids are hash prefixes. Sessions signed in with
   the old token end as on revoke: if they moved over, a session made from a
   leaked token would outlive the rotation. Rotation writes nothing to the
@@ -1819,9 +1832,8 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
   (reconnect) and CI tokens (one per job) are `invalid` with a hint.
   **Why not revoke, then mint:** revoking first leaves the principal with no
   credential, and under T-162 it removes a service principal and unassigns
-  its open tickets. It also revokes every token minted with the old one.
-  Minting first and revoking second keeps the principal, but still takes the
-  children down with the old token.
+  its open tickets. Minting first and revoking second, in one transaction,
+  keeps the principal.
 - **Tests.** Go: an in-test provider (go-oidc's `oidctest` for discovery
   and keys, plus authorize and token endpoints that check the client
   secret and PKCE) drives binding, rebinding by subject, not-invited,
@@ -1829,6 +1841,65 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
   state, a wrong nonce, a cancelled sign-in, unsafe `next`, a provider that
   is down then up, and revocation of every source. Playwright: a fake
   provider in global setup (`web/e2e/oidc-issuer.ts`).
+
+### Only sessions mint tokens (T-169)
+
+The design goal is in the T-114 section above ("tokens never create
+tokens"); this is how it is built.
+
+- **One guard.** `api.(*Server).mintOwner` decides, for minting
+  (`POST /v1/tokens`), rotating (`POST /v1/tokens/{id}/rotate`) and
+  approving a device sign-in or an MCP client, and is the only place the
+  opt-in is read. `control.MintOwner` reports what stands behind the
+  request's credential (a bearer token, a token sign-in or an OIDC
+  sign-in) and who would own what it mints, recording nothing. An OIDC
+  session passes, as the person. A bearer token or a token sign-in is
+  `forbidden` (the hint names an SSO sign-in, `qt admin token add` and the
+  flag) unless `qt serve --insecure-token-minting`
+  (`CUTIE_INSECURE_TOKEN_MINTING=1`) is on. A CI token never passes.
+  Deny and revoke stay open: neither makes a credential. The device poll
+  and the OAuth exchange mint for whoever approved and don't re-check: a
+  grant a token sign-in approved just before the upgrade can still
+  complete within its few-minute window (accepted, brendan).
+- **Ownership under the opt-in.** A token minted through a token is owned
+  by that token's owner, or by its principal when it has none (a `qt admin`
+  token, the usual way into a non-OIDC deployment), so people see and
+  revoke their own self-minted tokens, and cleaning up after a leak is
+  revoking what that owner owns. A rotation keeps the old token's owner.
+  "Revoke every token X owns" as one admin action is out of scope (People →
+  Remove does it, with the membership).
+- **The UI follows the server.** `Me.can_mint` (omitted when false, so
+  agents pay nothing) on `/v1/me`, `POST /v1/session` and the snapshot
+  comes from the same guard. Without it, Settings → Agent tokens explains
+  that tokens are created from an SSO sign-in and hides Mint and Rotate
+  (Revoke stays), and the approve card on `/device` and `/oauth/authorize`
+  explains instead of offering Approve (Deny stays).
+- **MCP OAuth needs someone able to approve:** it is offered (metadata,
+  registration, the `/mcp` 401 challenge, the authorize routes) when the
+  server has OIDC sign-in or the opt-in, and is `not_found` otherwise.
+  Device login stays OIDC-only.
+- **No lineage.** Migration 0004 drops `tokens.parent`; `revokeMinted`, the
+  revoke cascade and rotation's re-parenting are gone, so revoking a token
+  revokes exactly it, in both modes. Removing a person still revokes every
+  token they own or that acts as them.
+- **Existing data (release note).** Tokens minted with a token before the
+  upgrade keep working, but **no longer die with the token that minted
+  them**. An admin lists them (Settings → Agent tokens → All, or
+  `qt admin token ls <workspace>`) and revokes any no longer wanted
+  (`qt admin token rm`).
+- **Dev tools** (`qtsim`, `qtload`, `qtchaos`, `make dev`) mint their agents'
+  tokens with `qt admin token add` and run in the default mode, so dev
+  matches real deployments. `qtsim` and `qtload` take `-data` (the server's
+  data directory) and `-qt`, so `qtload` runs where the server's data
+  directory is. In `make dev` the Vite proxy signs the UI in with the admin
+  bearer, so Agent tokens shows the explanation there.
+- **Tests.** `TestTokenMintingModes` runs every refusal (bearer mint and
+  rotate; token sign-in mint, rotate, device and OAuth approval) with the
+  flag off (`forbidden`) and on (succeeds), plus SSO in both modes, the
+  ownership rules, the no-cascade revoke and `can_mint`;
+  `TestUpgradeDropsTokenLineage` upgrades a version-3 system.db holding a
+  parent → child pair and revokes the parent. Insecure mode has no UI smoke
+  step: the suite stays one step per interaction.
 
 ### Workspace membership (T-129)
 
@@ -1858,8 +1929,9 @@ control DB, so for them the log is the only place membership can live.
   open tickets unassigned and its leases released. Done and cancelled
   tickets keep it.
   - **Triggers:** `DELETE /v1/tokens/{id}`, `DELETE /v1/ci/policies/{id}`,
-    and their cascades: the tokens minted with a revoked token, and a
-    removed member's tokens, such as the service tokens an admin minted.
+    and a removed member's tokens, such as the service tokens an admin
+    minted. (The cascade to the tokens minted with a revoked token went with
+    token lineage in T-169.)
     `Service.RevokeSweep` takes `CredentialedPrincipals` (invite ∪
     unrevoked token ∪ CI policy, the same set the load-time sync adds from)
     before the revoke and again after it. Every principal that dropped out
@@ -1889,9 +1961,6 @@ control DB, so for them the log is the only place membership can live.
     - The offline `qt admin token rm` and `qt admin invite rm` can't write
       `member.removed`. `token rm` prints a hint naming `qt member rm <p>`
       for each principal it left with no credential.
-    - Signing in again on a device (`qt auth login`) or reconnecting an MCP
-      client replaces the old token inside an unauthenticated exchange. That
-      revokes the tokens minted with the old one without the sweep.
     - An interruption between a revoke and its sweep leaves a member
       without credentials.
 
@@ -1915,8 +1984,8 @@ control DB, so for them the log is the only place membership can live.
     `DELETE /v1/members/{principal}` / `qt member rm` (and
     `DELETE /v1/identities/{id}`).
     1. One control transaction deletes the invite and sessions and revokes
-       every token whose principal **or owner** is that principal, plus the
-       tokens minted with those, then clears the auth cache.
+       every token whose principal **or owner** is that principal, then
+       clears the auth cache.
     2. Then `member.removed` in one commit with ordinary `ticket.updated`
        events that unassign the principal's todo/active tickets, and
        `lease.released` (reason `member_removed`) for their leases. Done
@@ -2113,8 +2182,10 @@ through `qt auth login`), and
      polling until the code expires.
 - **Approval takes a browser session.** `POST
   /v1/auth/device/{code}/approve|deny` accepts only the session cookie, so
-  the same-origin check applies, and refuses a bearer token. Any scope may
-  approve. The token's scope defaults to write (or the approver's own, if
+  the same-origin check applies, and refuses a bearer token. Approving makes
+  a credential, so since T-169 it takes an SSO sign-in (a token sign-in is
+  `forbidden` unless the server runs with `--insecure-token-minting`);
+  denying doesn't. Any scope may approve. The token's scope defaults to write (or the approver's own, if
   lower), at most their own, so the admin option appears only for admins.
   A leaked laptop token can't manage people or tokens unless admin was
   chosen on purpose.
@@ -2127,15 +2198,17 @@ through `qt auth login`), and
   device and user codes are kept as sha256 hashes (control table
   `device_grants`), and the token exists only in the poll's response.
 - **The credential is an ordinary owned token** (`tokens.kind = 'device'`):
-  - owner and principal are the approver;
+  - owner and principal are the approver (under `--insecure-token-minting`,
+    a token sign-in's token is owned by that token's owner, or its
+    principal when it has none, as for any token-made token; T-169);
   - it is named `<device> <client>`, e.g. `ann@laptop qt-cli`;
-  - its parent is the session's token for a token sign-in, and none for
-    OIDC, as for any mint (T-114's cascade);
   - it is listed and revoked in Settings → Agent tokens, `/v1/tokens` and
     `qt admin token`; revoking it signs the CLI out.
 - **Signing in again from the same device replaces its token.** A
-  device token with the same owner and name is revoked, with its
-  descendants, in the minting transaction. Hand-made tokens with that name
+  device token with the same owner, principal and name is revoked in the
+  minting transaction, so a service principal's sign-in from a machine (a
+  token sign-in under `--insecure-token-minting`, owned by its token's owner)
+  never takes the owner's own token from it. Hand-made tokens with that name
   are left alone.
 - **90 days idle.** A device token unused for `DeviceIdleTTL` stops
   authenticating. `last_used_at` is written on an auth-cache miss, at most
@@ -2362,8 +2435,9 @@ Clients that take only a URL (claude.ai custom connectors) can't run
 spec (2026-07-28 at build time). qt is its own minimal authorization server
 for them: one grant (authorization code + PKCE S256), public clients, no
 refresh tokens, no JWTs. The access token is an ordinary owned `cutie_` token,
-so `/mcp`'s bearer check is unchanged. It works with or without OIDC:
-approval runs under any browser session. Code: `internal/api/oauth.go`,
+so `/mcp`'s bearer check is unchanged. Approval takes an OIDC sign-in, or
+any browser session when the server runs with `--insecure-token-minting`;
+with neither, MCP OAuth isn't offered (T-169). Code: `internal/api/oauth.go`,
 `internal/control/oauth.go`, `web/src/routes/oauth/authorize`.
 
 - **Endpoints.** The issuer is the request's origin (Host + TLS /
@@ -2419,12 +2493,17 @@ approval runs under any browser session. Code: `internal/api/oauth.go`,
   9700 §4.11.2). `scope` only sets the
   default access (read if the client asked only for read, else write,
   never admin); the person picks at most their own. Signed out, the page
-  goes through `/signin` and back with the query, as `/device` does, so a
-  server without OIDC uses the token sign-in. The page shows the client's
+  goes through `/signin` and back with the query, as `/device` does. Since
+  T-169 only an SSO sign-in approves, so a server without OIDC offers MCP
+  OAuth (metadata, registration, the `/mcp` 401 challenge, the authorize
+  routes) only with `--insecure-token-minting`, where a token sign-in
+  approves; otherwise authorize is `not_found` and a client is given a
+  `qt admin token add` token instead. The page shows the client's
   self-asserted name and, prominently, the redirect host (with a note for a
   loopback one), and never approves by itself. It shares its card
   (`ApproveCard.svelte`) with `/device`.
-- **Approval takes a browser session** (same-origin, never a bearer) and
+- **Approval takes a browser session** (same-origin, never a bearer),
+  signed in with SSO unless the server allows insecure minting (T-169), and
   records a code: random, stored as sha256 with the client, redirect URI,
   challenge, scope, token name and approving session; it lasts 2 minutes.
 - **The exchange mints the token**, as T-115's poll does, as whoever the
@@ -2433,9 +2512,9 @@ approval runs under any browser session. Code: `internal/api/oauth.go`,
   - Owner and principal are the approver; the name is `<client> (<redirect
     host>)`, e.g. `Claude (claude.ai)`; kind `oauth`, which lapses after 90
     days unused exactly like `device` (`last_used_at`, `expires_at`).
-  - Its parent is the session's token for a token sign-in, so revoking that
-    token disconnects the client; an OIDC session's mint has none (removing
-    the person covers it).
+  - Removing the person revokes it. (Until T-169 its parent was a token
+    sign-in's token, so revoking that disconnected the client; with lineage
+    gone, revoking the client's own token does.)
   - A code works once. Any mismatch (client, redirect URI, verifier) burns
     it, and presenting a used code revokes the token it gave (OAuth 2.1
     §4.1.3). The reply is `{access_token, token_type, scope}`, `no-store`.
@@ -2463,11 +2542,13 @@ approval runs under any browser session. Code: `internal/api/oauth.go`,
   own spec client (`auth.AuthorizationCodeHandler`: discovery, DCR, PKCE,
   `resource`) connects, calls a tool, and after the token is revoked asks
   for approval again. The smoke suite approves a client signed out → token
-  sign-in → approve → code → token. Claude Code 2.1.330 was checked by hand
+  sign-in → approve → code → token (since T-169: an IdP sign-in instead of
+  a token sign-in). Claude Code 2.1.330 was checked by hand
   in a sandboxed config (`claude mcp login --no-browser` in a terminal):
   it registers through DCR with a `localhost` loopback redirect, connects,
   and is disconnected by revoking its token, its parent sign-in token, or
-  (on an OIDC server) the person.
+  (on an OIDC server) the person. (Since T-169 the parent sign-in token no
+  longer disconnects it.)
 
 ### CI federation: job OIDC tokens for short-lived qt tokens (T-133)
 

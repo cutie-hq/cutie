@@ -203,7 +203,7 @@ func (c *Control) Workspaces() ([]Workspace, error) {
 // server's qt admin). The raw token is returned once and only its hash is
 // stored.
 func (c *Control) CreateToken(workspaceID, principal string, scope model.Scope) (string, *TokenInfo, error) {
-	return c.MintToken(workspaceID, principal, scope, "", "", "")
+	return c.MintToken(workspaceID, principal, scope, "", "")
 }
 
 // MaxTokenName bounds a token's label.
@@ -219,12 +219,10 @@ func CheckTokenName(name string) error {
 }
 
 // MintToken mints a token owned by owner (a principal; "" for none) with
-// an optional label. with is the raw credential the request came with (a
-// token or a session id; "" for none). When a token stands behind it,
-// directly or as the token a session signed in with, the new token is
-// revoked with that one, so a leaked token can't mint its way past its
-// own revocation. Who may mint what is the caller's check.
-func (c *Control) MintToken(workspaceID, principal string, scope model.Scope, owner, name, with string) (string, *TokenInfo, error) {
+// an optional label. Who may mint what is the caller's check: only an OIDC
+// session or the server's qt admin mints (design.md §12, T-169), never a
+// token.
+func (c *Control) MintToken(workspaceID, principal string, scope model.Scope, owner, name string) (string, *TokenInfo, error) {
 	if err := ValidPrincipal(principal); err != nil {
 		return "", nil, err
 	}
@@ -238,18 +236,7 @@ func (c *Control) MintToken(workspaceID, principal string, scope model.Scope, ow
 	if _, err := c.Workspace(workspaceID); err != nil {
 		return "", nil, err
 	}
-	parent, err := c.tokenBehind(with)
-	if err != nil {
-		return "", nil, err
-	}
-	if parent != "" {
-		if ci, err := c.isCIToken(parent); err != nil {
-			return "", nil, err
-		} else if ci {
-			return "", nil, errCIToken
-		}
-	}
-	return insertToken(c.db, workspaceID, principal, scope, owner, name, parent, "")
+	return insertToken(c.db, workspaceID, principal, scope, owner, name, "")
 }
 
 // execer is a *sql.DB or a *sql.Tx.
@@ -257,10 +244,9 @@ type execer interface {
 	Exec(query string, args ...any) (sql.Result, error)
 }
 
-// insertToken stores a new token and returns it raw, once. parent is the
-// hash of the token it was minted with ("" for none); kind is "",
+// insertToken stores a new token and returns it raw, once. kind is "",
 // "device" or "oauth".
-func insertToken(q execer, workspaceID, principal string, scope model.Scope, owner, name, parent, kind string) (string, *TokenInfo, error) {
+func insertToken(q execer, workspaceID, principal string, scope model.Scope, owner, name, kind string) (string, *TokenInfo, error) {
 	raw := randID(TokenPrefix, 32)
 	h := hashToken(raw)
 	now := time.Now().UTC()
@@ -268,18 +254,10 @@ func insertToken(q execer, workspaceID, principal string, scope model.Scope, own
 	if idleLapses(kind) {
 		lastUsed = now.UnixNano()
 	}
-	// One statement, so a parent revoked since the request authenticated
-	// can't leave a live child behind.
-	res, err := q.Exec(`INSERT INTO tokens(hash, workspace_id, principal, scope, created_at, owner, name, parent, kind, last_used_at)
-		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM tokens WHERE hash = ? AND revoked_at IS NOT NULL)`,
-		h, workspaceID, principal, scope, now.UnixNano(), nullable(owner), nullable(name), nullable(parent), nullable(kind), lastUsed, parent)
-	if err != nil {
+	if _, err := q.Exec(`INSERT INTO tokens(hash, workspace_id, principal, scope, created_at, owner, name, kind, last_used_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		h, workspaceID, principal, scope, now.UnixNano(), nullable(owner), nullable(name), nullable(kind), lastUsed); err != nil {
 		return "", nil, err
-	}
-	if n, err := res.RowsAffected(); err != nil {
-		return "", nil, err
-	} else if n == 0 {
-		return "", nil, model.Errf(model.CodeUnauthorized, "invalid or revoked token")
 	}
 	ti := &TokenInfo{ID: h[:12], Principal: principal, Scope: scope.String(), Owner: owner, Name: name, CreatedAt: now}
 	if idleLapses(kind) {
@@ -287,36 +265,6 @@ func insertToken(q execer, workspaceID, principal string, scope model.Scope, own
 		ti.ExpiresAt = &exp
 	}
 	return raw, ti, nil
-}
-
-// tokenBehind is the hash of the token behind a raw credential: the token
-// itself, or the one a session signed in with ("" for an OIDC session, or
-// no credential).
-func (c *Control) tokenBehind(raw string) (string, error) {
-	switch {
-	case strings.HasPrefix(raw, TokenPrefix):
-		return hashToken(raw), nil
-	case strings.HasPrefix(raw, SessionPrefix):
-		var h sql.NullString
-		err := c.db.QueryRow(`SELECT token_hash FROM sessions WHERE hash = ?`, hashToken(raw)).Scan(&h)
-		if errors.Is(err, sql.ErrNoRows) {
-			return "", model.Errf(model.CodeUnauthorized, "session expired or signed out").WithHint("sign in again")
-		}
-		return h.String, err
-	}
-	return "", nil
-}
-
-// revokeMinted revokes every live token minted with a revoked one,
-// however long the chain (MintToken's parent).
-func revokeMinted(tx *sql.Tx, now int64) error {
-	_, err := tx.Exec(`
-		WITH RECURSIVE gone(hash) AS (
-			SELECT hash FROM tokens WHERE revoked_at IS NOT NULL
-			UNION SELECT t.hash FROM tokens t JOIN gone ON t.parent = gone.hash
-		)
-		UPDATE tokens SET revoked_at = ? WHERE revoked_at IS NULL AND hash IN (SELECT hash FROM gone)`, now)
-	return err
 }
 
 func nullable(s string) any {
@@ -368,8 +316,8 @@ func (c *Control) tokens(where string, args ...any) ([]TokenInfo, error) {
 }
 
 // RevokeToken revokes by token id (a unique hex prefix of the hash), any
-// owner's (admin), and every token minted with it. The local auth cache is
-// cleared, so revocation is immediate on this node.
+// owner's (admin): that token only. The local auth cache is cleared, so
+// revocation is immediate on this node.
 func (c *Control) RevokeToken(workspaceID, id string) error {
 	return c.revokeToken(workspaceID, id, "", model.ScopeAdmin)
 }
@@ -396,9 +344,6 @@ func (c *Control) revokeToken(workspaceID, id, owner string, upTo model.Scope) e
 	}
 	now := time.Now().UnixNano()
 	if _, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE hash = ?`, now, h); err != nil {
-		return err
-	}
-	if err := revokeMinted(tx, now); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -434,42 +379,28 @@ func findToken(tx *sql.Tx, workspaceID, id, owner string, upTo model.Scope) (str
 }
 
 // RotateToken replaces a token's secret (any owner's: admin, qt admin).
-// with is the raw credential the request came with, as for MintToken. See
-// rotateToken.
-func (c *Control) RotateToken(workspaceID, id, with string) (string, *TokenInfo, error) {
-	return c.rotateToken(workspaceID, id, "", model.ScopeAdmin, with)
+// See rotateToken.
+func (c *Control) RotateToken(workspaceID, id string) (string, *TokenInfo, error) {
+	return c.rotateToken(workspaceID, id, "", model.ScopeAdmin)
 }
 
 // RotateOwnedToken rotates one of owner's tokens of at most scope, on the
 // same terms as RevokeOwnedToken.
-func (c *Control) RotateOwnedToken(workspaceID, id, owner string, scope model.Scope, with string) (string, *TokenInfo, error) {
+func (c *Control) RotateOwnedToken(workspaceID, id, owner string, scope model.Scope) (string, *TokenInfo, error) {
 	if owner == "" {
 		return "", nil, model.NotFound("no active token %q", id)
 	}
-	return c.rotateToken(workspaceID, id, owner, scope, with)
+	return c.rotateToken(workspaceID, id, owner, scope)
 }
 
 // rotateToken mints a token with the old one's principal, owner, scope and
-// name, moves the tokens minted with the old one to it, and revokes the old
-// one, in one transaction. Nothing cascades, and nothing in the workspace
-// changes: membership, assignments and leases stay. Sessions signed in with
-// the old token end, as on revoke. Only static tokens rotate: device,
-// MCP-client and CI tokens are replaced by their own flows. A rotation is a
-// mint, so it keeps MintToken's lineage: a CI token can't rotate, and the
-// new token is revoked with the token behind with. The raw token is
-// returned once; its id is new (ids are hash prefixes).
-func (c *Control) rotateToken(workspaceID, id, owner string, upTo model.Scope, with string) (string, *TokenInfo, error) {
-	behind, err := c.tokenBehind(with)
-	if err != nil {
-		return "", nil, err
-	}
-	if behind != "" {
-		if ci, err := c.isCIToken(behind); err != nil {
-			return "", nil, err
-		} else if ci {
-			return "", nil, errCIToken
-		}
-	}
+// name and revokes the old one, in one transaction. Nothing in the
+// workspace changes: membership, assignments and leases stay. Sessions
+// signed in with the old token end, as on revoke. Only static tokens
+// rotate: device, MCP-client and CI tokens are replaced by their own
+// flows. Who may rotate is the caller's check, as for MintToken. The raw
+// token is returned once; its id is new (ids are hash prefixes).
+func (c *Control) rotateToken(workspaceID, id, owner string, upTo model.Scope) (string, *TokenInfo, error) {
 	tx, err := c.db.Begin()
 	if err != nil {
 		return "", nil, err
@@ -479,10 +410,10 @@ func (c *Control) rotateToken(workspaceID, id, owner string, upTo model.Scope, w
 	if err != nil {
 		return "", nil, err
 	}
-	var principal, tokOwner, name, parent, kind string
+	var principal, tokOwner, name, kind string
 	var sc model.Scope
-	if err := tx.QueryRow(`SELECT principal, scope, coalesce(owner, ''), coalesce(name, ''), coalesce(parent, ''), coalesce(kind, '') FROM tokens WHERE hash = ?`, old).
-		Scan(&principal, &sc, &tokOwner, &name, &parent, &kind); err != nil {
+	if err := tx.QueryRow(`SELECT principal, scope, coalesce(owner, ''), coalesce(name, ''), coalesce(kind, '') FROM tokens WHERE hash = ?`, old).
+		Scan(&principal, &sc, &tokOwner, &name, &kind); err != nil {
 		return "", nil, err
 	}
 	switch kind {
@@ -496,20 +427,8 @@ func (c *Control) rotateToken(workspaceID, id, owner string, upTo model.Scope, w
 	default:
 		return "", nil, model.Invalid("a %s token doesn't rotate", kind)
 	}
-	// Revoked with the token the request came with, as any mint is, so a
-	// leaked token can't rotate its way past its own revocation. A token
-	// rotating itself, or a request with none behind it (an OIDC sign-in,
-	// qt admin), keeps the old one's parent. (A token minted with the old one
-	// that rotates it ends up its new parent's child too: each then revokes
-	// the other, and revokeMinted's UNION ends the walk.)
-	if behind != "" && behind != old {
-		parent = behind
-	}
-	raw, info, err := insertToken(tx, workspaceID, principal, sc, tokOwner, name, parent, "")
+	raw, info, err := insertToken(tx, workspaceID, principal, sc, tokOwner, name, "")
 	if err != nil {
-		return "", nil, err
-	}
-	if _, err := tx.Exec(`UPDATE tokens SET parent = ? WHERE parent = ?`, hashToken(raw), old); err != nil {
 		return "", nil, err
 	}
 	if _, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE hash = ?`, time.Now().UnixNano(), old); err != nil {

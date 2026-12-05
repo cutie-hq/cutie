@@ -438,6 +438,11 @@ func TestUIRoutes(t *testing.T) {
 	if code, ct := get("/v1/nope"); code != 404 || !strings.HasPrefix(ct, "application/json") {
 		t.Fatalf("/v1/nope: %d %s", code, ct)
 	}
+	// So does discovery: a server not offering MCP OAuth (T-169) must not
+	// answer an MCP client's metadata probe with the app's HTML.
+	if code, ct := get("/.well-known/oauth-authorization-server"); code != 404 || !strings.HasPrefix(ct, "application/json") {
+		t.Fatalf("/.well-known: %d %s", code, ct)
+	}
 	// Without a UI mounted, / is an API 404 as before.
 	if r := e.do("", "GET", "/board", nil); r.code != 404 {
 		t.Fatalf("no UI: %d", r.code)

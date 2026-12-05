@@ -169,7 +169,7 @@ func serveCmd(dataDir *string) *cobra.Command {
 	var addr, internalAddr, level, syncMode, backupDir, localDB string
 	var idle, backupEvery, idleExit, handoffHold time.Duration
 	var backupKeep int
-	var enablePprof, noUI, create, s3PathStyle, hooksAllowPrivate bool
+	var enablePprof, noUI, create, s3PathStyle, hooksAllowPrivate, insecureMinting bool
 	var blobBucket string
 	var oidcIssuer, oidcClientID, oidcName string
 	var ciIssuers []string
@@ -330,9 +330,14 @@ func serveCmd(dataDir *string) *cobra.Command {
 					return fmt.Errorf("--ci-issuer %q is not an http(s) URL", iss)
 				}
 			}
-			srv := &api.Server{Svc: svc, Log: log, Metrics: m, MCP: mcp.Handler(svc, log), Version: version, OIDC: oidcCfg, CIIssuers: ciIssuers}
+			srv := &api.Server{Svc: svc, Log: log, Metrics: m, MCP: mcp.Handler(svc, log), Version: version, OIDC: oidcCfg, CIIssuers: ciIssuers,
+				InsecureTokenMinting: insecureMinting}
 			if oidcCfg != nil {
 				log.Info("oidc sign-in", "issuer", oidcCfg.Issuer, "client_id", oidcCfg.ClientID)
+			}
+			if insecureMinting {
+				log.Warn("INSECURE: --insecure-token-minting is on: tokens, and browsers signed in with one, can mint and rotate tokens and approve device sign-ins and MCP clients. " +
+					"A leaked token's tokens outlive its revocation until its owner's tokens are revoked")
 			}
 			if !noUI {
 				srv.UI = ui.Handler()
@@ -363,6 +368,9 @@ func serveCmd(dataDir *string) *cobra.Command {
 	cmd.Flags().StringVar(&level, "log-level", envOr("CUTIE_LOG_LEVEL", "info"), "debug, info, warn, error")
 	cmd.Flags().BoolVar(&hooksAllowPrivate, "hooks-allow-private", os.Getenv("CUTIE_HOOKS_ALLOW_PRIVATE") == "1",
 		"let outbound webhooks reach loopback, private and link-local addresses, e.g. a self-hosted GitLab on the LAN (env CUTIE_HOOKS_ALLOW_PRIVATE=1)")
+	cmd.Flags().BoolVar(&insecureMinting, "insecure-token-minting", os.Getenv("CUTIE_INSECURE_TOKEN_MINTING") == "1",
+		"INSECURE: let a token, or a browser signed in with one, mint and rotate tokens and approve device sign-ins and MCP clients, "+
+			"as without OIDC you otherwise can't; a leaked token's tokens then outlive its revocation until its owner's tokens are revoked (env CUTIE_INSECURE_TOKEN_MINTING=1)")
 	cmd.Flags().DurationVar(&idle, "idle-evict", 30*time.Minute, "unload workspaces idle this long")
 	cmd.Flags().StringVar(&backupDir, "backup-dir", envOr("CUTIE_BACKUP_DIR", ""), "write periodic consistent snapshots of active workspaces here (ship with rclone/aws s3 sync)")
 	cmd.Flags().DurationVar(&backupEvery, "backup-every", 15*time.Minute, "snapshot interval")
@@ -635,8 +643,8 @@ func adminTokenCmd(dataDir *string) *cobra.Command {
 		&cobra.Command{
 			Use:   "rotate <workspace> <token-id>",
 			Short: "Replace a token's secret (the new token is printed once)",
-			Long: "Mints a token with the same principal, owner, scope and name, moves the tokens minted with the old one to it, " +
-				"and revokes the old one, in one transaction. Membership, assignments and leases are untouched, so it works with " +
+			Long: "Mints a token with the same principal, owner, scope and name and revokes the old one, " +
+				"in one transaction. Membership, assignments and leases are untouched, so it works with " +
 				"the server running or not. Use it, not rm then add, to replace a credential.",
 			Args: cobra.ExactArgs(2),
 			RunE: func(_ *cobra.Command, args []string) error {
@@ -649,7 +657,7 @@ func adminTokenCmd(dataDir *string) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				raw, info, err := ctl.RotateToken(w.ID, args[1], "")
+				raw, info, err := ctl.RotateToken(w.ID, args[1])
 				// A device, MCP-client or CI token is refused with a hint that
 				// says what replaces it instead; print it, as invite does.
 				var me *model.Error

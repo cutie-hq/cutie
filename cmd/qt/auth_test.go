@@ -226,11 +226,31 @@ func withOIDC(s *api.Server) {
 	s.OIDC = &api.OIDCConfig{Issuer: "http://127.0.0.1:1", ClientID: "qt", ClientSecret: "s"}
 }
 
+// rootSSO is a hostedEnv option: it invites root and signs them in as an
+// OIDC sign-in would, storing the session id in *sess. Only such a
+// browser approves a device sign-in (T-169).
+func rootSSO(t *testing.T, sess *string) func(*api.Server) {
+	return func(s *api.Server) {
+		w, err := s.Svc.Ctl.Workspace("acme")
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := s.Svc.Ctl.CreateIdentity(w.ID, "root@example.com", "root", model.ScopeAdmin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if *sess, _, err = s.Svc.Ctl.SessionFromIdentity(id.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // qt auth login with no token signs in through the browser: it prints a
 // link and code, and once someone signed in to the web UI approves the
 // code, saves a token of its own.
 func TestAuthLoginDevice(t *testing.T) {
-	srvURL, tok := hostedEnv(t, withOIDC)
+	var sess string
+	srvURL, tok := hostedEnv(t, withOIDC, rootSSO(t, &sess))
 	defer func(d time.Duration) { control.DevicePollInterval = d }(control.DevicePollInterval)
 	control.DevicePollInterval = time.Second
 	opened := ""
@@ -248,7 +268,7 @@ func TestAuthLoginDevice(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- cmd.Execute() }()
 
-	approveDevice(t, srvURL, tok, &stderr, &opened)
+	approveDevice(t, srvURL, sess, &stderr, &opened)
 
 	select {
 	case err := <-done:
@@ -281,12 +301,11 @@ func TestAuthLoginDevice(t *testing.T) {
 }
 
 // approveDevice waits for the device link and code on stderr, checks the
-// browser was opened at it, and approves the code as tok's person signed
-// in to the web UI.
-func approveDevice(t *testing.T, srvURL, tok string, stderr *syncBuffer, opened *string) {
+// browser was opened at it, and approves the code in the web UI as the
+// browser session sess (rootSSO).
+func approveDevice(t *testing.T, srvURL, sess string, stderr *syncBuffer, opened *string) {
 	t.Helper()
-	// The person opens the link, signs in (a token sign-in here) and
-	// approves the code.
+	// The person opens the link, signed in, and approves the code.
 	// (Waiting... comes after the browser is opened.)
 	code := regexp.MustCompile(`Open (\S+)/device and enter ([A-Z]{4}-[A-Z]{4})\n(?:.*\n)?Waiting for approval`)
 	var m []string
@@ -302,18 +321,7 @@ func approveDevice(t *testing.T, srvURL, tok string, stderr *syncBuffer, opened 
 	}
 	browser := client.New(srvURL, "")
 	same := client.Req{Headers: map[string]string{"Sec-Fetch-Site": "same-origin"}}
-	req, _ := http.NewRequest("POST", srvURL+"/v1/session", strings.NewReader(`{"token":"`+tok+`"}`))
-	req.Header.Set("Sec-Fetch-Site", "same-origin")
-	res, err := http.DefaultClient.Do(req)
-	if err != nil || res.StatusCode != 200 {
-		t.Fatalf("browser sign-in: %v %v", res, err)
-	}
-	res.Body.Close()
-	c, err := http.ParseSetCookie(res.Header.Get("Set-Cookie"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	browser.Header = http.Header{"Cookie": {c.Name + "=" + c.Value}}
+	browser.Header = http.Header{"Cookie": {api.SessionCookie + "=" + sess}}
 	if err := browser.Do(context.Background(), "POST", "/v1/auth/device/"+m[2]+"/approve", map[string]string{}, nil, same); err != nil {
 		t.Fatal(err)
 	}

@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"math/rand"
 	"os"
+	"os/exec"
 	"slices"
 	"sort"
 	"strings"
@@ -48,7 +49,9 @@ func (h *hist) report(name string) {
 
 func main() {
 	url := flag.String("url", envOr("CUTIE_URL", "http://127.0.0.1:8080"), "server URL")
-	token := flag.String("token", os.Getenv("CUTIE_TOKEN"), "ADMIN token for the target workspace (used to mint agent tokens)")
+	token := flag.String("token", os.Getenv("CUTIE_TOKEN"), "ADMIN token for the target workspace")
+	data := flag.String("data", os.Getenv("CUTIE_DATA"), "the server's data directory: agent tokens are minted there with qt admin token add (env CUTIE_DATA)")
+	qt := flag.String("qt", "bin/qt", "the qt binary that mints agent tokens")
 	agents := flag.Int("agents", 32, "concurrent agents")
 	tickets := flag.Int("tickets", 5000, "tickets to create")
 	chain := flag.Int("chain", 5, "dependency chain length (1 = independent tickets)")
@@ -61,8 +64,15 @@ func main() {
 	if *token == "" {
 		fatal(errors.New("need -token (admin) or CUTIE_TOKEN"))
 	}
+	if *data == "" {
+		fatal(errors.New("need -data or CUTIE_DATA: the server's data directory, where agent tokens are minted (tokens don't mint tokens)"))
+	}
 	ctx := context.Background()
 	admin := client.New(*url, *token)
+	var me struct {
+		Workspace string `json:"workspace"`
+	}
+	fatal(admin.Do(ctx, "GET", "/v1/me", nil, &me))
 	// A ticket needs a project and there is no default; make ours before the
 	// cursor below, so the verified log holds only the run's events.
 	var ps struct {
@@ -132,11 +142,7 @@ func main() {
 
 	toks := make([]string, *agents)
 	for i := range toks {
-		var res struct {
-			Token string `json:"token"`
-		}
-		fatal(admin.Do(ctx, "POST", "/v1/tokens", map[string]string{"principal": fmt.Sprintf("load-agent-%d", i), "scope": "write"}, &res))
-		toks[i] = res.Token
+		toks[i] = mint(*qt, *data, me.Workspace, fmt.Sprintf("load-agent-%d", i))
 	}
 
 	var ackMu sync.Mutex
@@ -330,4 +336,25 @@ func fatal(err error) {
 		fmt.Fprintln(os.Stderr, "qtload:", err)
 		os.Exit(1)
 	}
+}
+
+// mint mints an agent's token with the server's qt admin, as an operator
+// would: tokens don't mint tokens (T-169), so qtload runs where the
+// server's data directory is.
+func mint(qt, data, workspace, principal string) string {
+	out, err := exec.Command(qt, "admin", "--data", data, "token", "add", workspace, principal, "--scope", "write").Output()
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		err = fmt.Errorf("%w: %s", err, ee.Stderr)
+	}
+	var res struct {
+		Token string `json:"token"`
+	}
+	if err == nil {
+		err = json.Unmarshal(out, &res)
+	}
+	if err != nil {
+		fatal(fmt.Errorf("qt admin token add %s: %w", principal, err))
+	}
+	return res.Token
 }

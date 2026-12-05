@@ -9,7 +9,8 @@ import (
 )
 
 // approvedDevice runs a device sign-in for device, approved by a token
-// sign-in as tok, and returns the minted token.
+// sign-in as tok, and returns the minted token. (Whether a token sign-in
+// may approve is the API's check, mintOwner; control mints either way.)
 func approvedDevice(t *testing.T, c *Control, tok, device string, scope model.Scope) (string, *TokenInfo) {
 	t.Helper()
 	st, err := c.StartDevice(device, "qt-cli", "192.0.2.1")
@@ -101,9 +102,15 @@ func TestDeviceReloginReplaces(t *testing.T) {
 	c := open(t)
 	w, _ := c.CreateWorkspace("acme")
 	ann, _, _ := c.CreateToken(w.ID, "ann", model.ScopeWrite)
-	old, _ := approvedDevice(t, c, ann, "ann@laptop", model.ScopeWrite)
-	// A token minted with the old device token dies with it.
-	child, _, err := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "script", old)
+	old, oldInfo := approvedDevice(t, c, ann, "ann@laptop", model.ScopeWrite)
+	// Approved through a token sign-in (as insecure minting allows), the
+	// token is owned by that token's owner, or its principal when it has
+	// none (T-169).
+	if oldInfo.Owner != "ann" {
+		t.Fatalf("owner: %+v", oldInfo)
+	}
+	// Another of ann's tokens has nothing to do with the device's.
+	script, _, err := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "script")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,38 +120,47 @@ func TestDeviceReloginReplaces(t *testing.T) {
 	if ti.Scope != "write" {
 		t.Fatalf("scope above the approver's: %+v", ti)
 	}
-	for tok, want := range map[string]bool{old: false, child: false, other: true, fresh: true} {
+	for tok, want := range map[string]bool{old: false, script: true, other: true, fresh: true} {
 		if _, err := c.Authenticate(tok); (err == nil) != want {
 			t.Errorf("%s: live=%v, want %v", maskRaw(tok), err == nil, want)
 		}
 	}
 	// A token named like a device but minted by hand is not replaced.
-	hand, _, _ := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "ann@laptop qt-cli", "")
+	hand, _, _ := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "ann@laptop qt-cli")
 	laptop, _ := approvedDevice(t, c, ann, "ann@laptop", model.ScopeWrite)
 	if _, err := c.Authenticate(hand); err != nil {
 		t.Fatalf("hand-made token was replaced: %v", err)
 	}
-
-	// A browser signed in with the laptop's token can't approve the
-	// laptop's next sign-in, which would revoke that very token.
-	st, _ := c.StartDevice("ann@laptop", "qt-cli", "")
-	sess, _, _ := c.SessionFromToken(laptop)
-	if err := c.ApproveDevice(st.UserCode, sess, model.ScopeWrite); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := c.PollDevice(st.DeviceCode); code(err) != model.CodeAccessDenied {
-		t.Fatalf("approved with the token it replaces: %v", err)
-	}
-	if _, err := c.Authenticate(laptop); err != nil {
-		t.Fatalf("refused sign-in revoked the old token: %v", err)
-	}
-
-	// A device token dies with the token the approving browser signed in with.
+	// A device token doesn't die with the token the approving browser
+	// signed in with: tokens have no lineage.
 	if err := c.RevokeToken(w.ID, hashToken(ann)[:12]); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Authenticate(laptop); code(err) != model.CodeUnauthorized {
-		t.Fatalf("device token outlived its approver's token: %v", err)
+	if _, err := c.Authenticate(laptop); err != nil {
+		t.Fatalf("device token went with its approver's token: %v", err)
+	}
+
+	// Approved through a sign-in with root's service token, the device
+	// token acts as the service principal and is root's. It replaces only
+	// ci-bot's token from that device, never root's own from it.
+	root, _, _ := c.CreateToken(w.ID, "root", model.ScopeAdmin)
+	roots, _ := approvedDevice(t, c, root, "bot@runner", model.ScopeWrite)
+	bot, _, _ := c.MintToken(w.ID, "ci-bot", model.ScopeWrite, "root", "")
+	if _, ti := approvedDevice(t, c, bot, "bot@runner", model.ScopeWrite); ti.Principal != "ci-bot" || ti.Owner != "root" {
+		t.Fatalf("service sign-in: %+v", ti)
+	}
+	if _, err := c.Authenticate(roots); err != nil {
+		t.Fatalf("a service sign-in replaced its owner's own device token: %v", err)
+	}
+	// Approved through SSO, it is the person's.
+	id, _ := c.CreateIdentity(w.ID, "bob@example.com", "bob", model.ScopeWrite)
+	sso, _, _ := c.SessionFromIdentity(id.ID)
+	st, _ := c.StartDevice("bob@laptop", "qt-cli", "")
+	if err := c.ApproveDevice(st.UserCode, sso, model.ScopeWrite); err != nil {
+		t.Fatal(err)
+	}
+	if _, ti, err := c.PollDevice(st.DeviceCode); err != nil || ti.Owner != "bob" || ti.Principal != "bob" {
+		t.Fatalf("SSO sign-in: %+v %v", ti, err)
 	}
 }
 

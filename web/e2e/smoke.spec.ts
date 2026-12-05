@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Page, WebSocketRoute } from '@playwright/test';
-import { card, column, expect, newTicket, panel, search, tag, test, tokens } from './fixtures';
-import { seed, ssoEmail } from './global-setup';
+import { card, column, expect, newTicket, panel, search, tag, test, tokens, viaProvider } from './fixtures';
+import { seed, ssoAdminEmail, ssoEmail } from './global-setup';
 
 /*
  * Board and live updates, plus the pinned read-only and reconnect failures.
@@ -38,13 +38,11 @@ test('sign in with a token and see the seeded board', async ({ page }) => {
  * cross-site redirect chain: the board loads signed in, with no reload.
  */
 test('sign in through the identity provider, sign out; the uninvited are turned away', async ({ page }) => {
-	const viaProvider = async (email: string) => {
+	const signInAs = async (email: string) => {
 		await page.goto('/signin');
-		await page.getByRole('link', { name: 'Sign in with Test IdP' }).click();
-		await page.getByLabel('Email').fill(email);
-		await page.getByRole('button', { name: 'Continue' }).click();
+		await viaProvider(page, email);
 	};
-	await viaProvider(ssoEmail);
+	await signInAs(ssoEmail);
 	await expect(page).toHaveURL(/\/board$/);
 	await expect(card(page, 'SMK-1')).toContainText(seed[0].title);
 
@@ -52,7 +50,7 @@ test('sign in through the identity provider, sign out; the uninvited are turned 
 	await expect(page).toHaveURL(/\/signin/);
 	expect((await page.request.get('/v1/me')).status()).toBe(401);
 
-	await viaProvider('nobody@example.test');
+	await signInAs('nobody@example.test');
 	await expect(page.getByRole('heading', { name: 'Not invited' })).toBeVisible();
 	expect((await page.request.get('/v1/me')).status()).toBe(401);
 });
@@ -69,9 +67,7 @@ test('approve a CLI sign-in after signing in through the identity provider', asy
 
 	await page.goto(start.verification_uri_complete);
 	await expect(page).toHaveURL(/\/signin\?next=/);
-	await page.getByRole('link', { name: 'Sign in with Test IdP' }).click();
-	await page.getByLabel('Email').fill(ssoEmail);
-	await page.getByRole('button', { name: 'Continue' }).click();
+	await viaProvider(page, ssoEmail);
 
 	await expect(page).toHaveURL(/\/device\?code=/);
 	await expect(page.getByText(device)).toBeVisible();
@@ -91,14 +87,14 @@ test('approve a CLI sign-in after signing in through the identity provider', asy
 });
 
 /*
- * A URL-only MCP client (a claude.ai connector), on the server's token
- * sign-in (the path a server without OIDC has): its authorization link,
- * opened signed out, goes through sign-in and back to the approve page;
- * approving returns the browser to the client with a code it trades for a
- * token as the approver. The client side is played through the API (Go
- * tests drive a real MCP client).
+ * A URL-only MCP client (a claude.ai connector): its authorization link,
+ * opened signed out, goes through sign-in (the identity provider: only an
+ * SSO sign-in approves, T-169) and back to the approve page; approving
+ * returns the browser to the client with a code it trades for a token as
+ * the approver. The client side is played through the API (Go tests drive a
+ * real MCP client).
  */
-test('connect a URL-only MCP client after signing in with a token', async ({ page, playwright, baseURL }) => {
+test('connect a URL-only MCP client after signing in through the identity provider', async ({ page, playwright, baseURL }) => {
 	const app = await playwright.request.newContext({ baseURL });
 	const redirect = 'http://127.0.0.1:9/callback';
 	const name = `App ${tag()}`;
@@ -121,9 +117,7 @@ test('connect a URL-only MCP client after signing in with a token', async ({ pag
 
 	await page.goto(`/oauth/authorize?${q}`);
 	await expect(page).toHaveURL(/\/signin\?next=/);
-	await page.getByRole('button', { name: 'Use an API token instead' }).click();
-	await page.getByLabel('API token').fill(tokens.admin);
-	await page.getByRole('button', { name: 'Sign in' }).click();
+	await viaProvider(page, ssoAdminEmail);
 
 	await expect(page).toHaveURL(/\/oauth\/authorize\?/);
 	await expect(page.getByText(`${name} wants to use cutie as you`)).toBeVisible();
@@ -143,7 +137,7 @@ test('connect a URL-only MCP client after signing in with a token', async ({ pag
 	const { access_token, scope } = await res.json();
 	expect(scope).toBe('write');
 	const me = await (await app.get('/v1/me', { headers: { Authorization: `Bearer ${access_token}` } })).json();
-	expect(me).toMatchObject({ principal: 'e2e-admin', scope: 'write' });
+	expect(me).toMatchObject({ principal: 'e2e-sso-admin', scope: 'write' });
 	await app.dispose();
 });
 

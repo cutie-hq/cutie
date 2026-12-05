@@ -178,10 +178,12 @@ func main() {
 	// --- workload ------------------------------------------------------------
 	led := &ledger{created: map[string]string{}, comments: map[string]string{}, versions: map[string]uint64{}}
 	for i := 0; i < *writers; i++ {
+		// Agent tokens come from qt admin, as an operator mints them:
+		// tokens don't mint tokens (T-169).
 		var res struct {
 			Token string `json:"token"`
 		}
-		must(direct.Do(context.Background(), "POST", "/v1/tokens", map[string]string{"principal": fmt.Sprintf("agent-%d", i), "scope": "write"}, &res))
+		must(json.Unmarshal(run(bin, "admin", "--data", data, "token", "add", "chaos", fmt.Sprintf("agent-%d", i), "--scope", "write"), &res))
 		c := client.New("http://"+wp.addr(), res.Token)
 		c.HTTP.Timeout = 5 * time.Second
 		w := &writer{c: c, admin: client.New("http://"+wp.addr(), tok.Token), led: led, rnd: rand.New(rand.NewPCG(*seed, uint64(i))), name: fmt.Sprintf("agent-%d", i)}

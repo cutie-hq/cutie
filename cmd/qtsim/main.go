@@ -7,10 +7,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"os/exec"
 	"os/signal"
 	"strings"
 	"sync"
@@ -108,7 +111,9 @@ func newTicket(r *rand.Rand) map[string]any {
 
 func main() {
 	url := flag.String("url", envOr("CUTIE_URL", "http://127.0.0.1:8080"), "server URL")
-	token := flag.String("token", os.Getenv("CUTIE_TOKEN"), "ADMIN token for the workspace (mints agent tokens)")
+	token := flag.String("token", os.Getenv("CUTIE_TOKEN"), "ADMIN token for the workspace")
+	data := flag.String("data", os.Getenv("CUTIE_DATA"), "the server's data directory: agent tokens are minted there with qt admin token add (env CUTIE_DATA)")
+	qt := flag.String("qt", "bin/qt", "the qt binary that mints agent tokens")
 	tickets := flag.Int("tickets", 5000, "tickets to seed (0 = none)")
 	agents := flag.Int("agents", 6, "simulated agents (two thirds implement, one third review)")
 	speed := flag.Float64("speed", 1, "time multiplier for agent pacing")
@@ -122,6 +127,11 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	admin := client.New(*url, *token)
+	var me struct {
+		Workspace string `json:"workspace"`
+	}
+	fatal(admin.Do(ctx, "GET", "/v1/me", nil, &me))
+	tokens := minter{qt: *qt, data: *data, workspace: me.Workspace}
 	r := rand.New(rand.NewPCG(*seed, 1))
 	projects, err := ensureProjects(ctx, admin)
 	fatal(err)
@@ -139,6 +149,9 @@ func main() {
 	if *seedOnly || *agents == 0 {
 		return
 	}
+	if *data == "" {
+		fatal(fmt.Errorf("agents need the server's data directory (-data or CUTIE_DATA) to mint their tokens"))
+	}
 
 	var wg sync.WaitGroup
 	for i := 0; i < *agents; i++ {
@@ -150,14 +163,14 @@ func main() {
 		if i >= 10 {
 			principal = fmt.Sprintf("%s-%d", principal, i)
 		}
-		c := client.New(*url, mint(ctx, admin, principal))
+		c := client.New(*url, tokens.mint(principal))
 		wg.Add(1)
 		go func(seed uint64) {
 			defer wg.Done()
 			(&agent{c: c, name: principal, role: role, speed: *speed, r: rand.New(rand.NewPCG(seed, 2))}).run(ctx)
 		}(*seed + uint64(i))
 	}
-	triage := client.New(*url, mint(ctx, admin, "triage-bot"))
+	triage := client.New(*url, tokens.mint("triage-bot"))
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -380,11 +393,26 @@ func dedupe(xs []string) []string {
 	return out
 }
 
-func mint(ctx context.Context, admin *client.Client, principal string) string {
+// minter mints agent tokens with the server's qt admin, as an operator
+// would: tokens don't mint tokens (T-169), so this runs where the server's
+// data directory is.
+type minter struct{ qt, data, workspace string }
+
+func (m minter) mint(principal string) string {
+	out, err := exec.Command(m.qt, "admin", "--data", m.data, "token", "add", m.workspace, principal, "--scope", "write").Output()
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		err = fmt.Errorf("%w: %s", err, ee.Stderr)
+	}
 	var res struct {
 		Token string `json:"token"`
 	}
-	fatal(admin.Do(ctx, "POST", "/v1/tokens", map[string]string{"principal": principal, "scope": "write"}, &res))
+	if err == nil {
+		err = json.Unmarshal(out, &res)
+	}
+	if err != nil {
+		fatal(fmt.Errorf("qt admin token add %s: %w", principal, err))
+	}
 	return res.Token
 }
 

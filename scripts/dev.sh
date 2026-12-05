@@ -48,7 +48,7 @@ bin/qt serve --data "$DATA" --addr "127.0.0.1:$PORT" --internal-addr "" --no-ui 
 pids+=($!)
 until curl -sf "$URL/healthz" >/dev/null; do sleep 0.2; done
 
-bin/qtsim -url "$URL" -token "$TOKEN" -tickets "$seed" -speed "$SPEED" &
+bin/qtsim -url "$URL" -token "$TOKEN" -data "$DATA" -tickets "$seed" -speed "$SPEED" &
 pids+=($!)
 
 echo

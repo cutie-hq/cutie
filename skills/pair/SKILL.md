@@ -14,11 +14,18 @@ changes; they look at the running app and decide. Two common entries:
 - **Before the work starts:** the ticket names a problem (often UI) with no clear
   solution. You prototype options in the live app until the human picks one.
 
+**Started by a commander?** It holds the lease and moves the ticket: don't
+claim, heartbeat, advance or release. Skip *Set up* step 2 and the advances in
+*Hand on*. Post the outcome comment as below, then send `Pairing done on T-12
+(comment N)` to the commander's address from your brief, the way the brief
+says (under Herdr, `herdr agent prompt <address> "<message>"` without
+`--wait`). Pairing that nobody started from a commander runs as written.
+
 ## Set up
 
 1. **Read the ticket** with its comments (`fields: "+body,+comments"`). Decision
    comments override the body.
-2. **Claim it:** `claim(ids: ["T-12"], ttl_seconds: 1800)`, then
+2. **Claim it** (not under a commander): `claim(ids: ["T-12"], ttl_seconds: 1800)`, then
    `advance(T-12, to: <the Active column>, hold: true)` (the first active status
    that isn't a review or QA stage), which moves it and keeps your lease. A done
    ticket refuses a claim: reopen it with a plain `advance(T-12, to: <the Active
@@ -74,7 +81,8 @@ changes; they look at the running app and decide. Two common entries:
 ## Hand on
 
 When the human says they're done, run the repo's checks (its instruction file),
-then post **one outcome comment** and move the ticket:
+then post **one outcome comment** and move the ticket (under a commander,
+send it the hand-on message instead of moving it):
 
 - **Built** (the change is meant to ship): the comment names the commits, the
   checks with counts, and `Review BASE: <BASE>`. Then

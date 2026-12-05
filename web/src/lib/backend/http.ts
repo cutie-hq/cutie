@@ -23,11 +23,14 @@ import type {
 	OAuthDecision,
 	OAuthRedirect,
 	OAuthRequest,
+	CIPoliciesResponse,
+	CIPolicy,
 	IdentitiesResponse,
 	Identity,
 	IdentityRequest,
 	PeopleResponse,
 	Person,
+	RemoveRequest,
 	RemoveResult,
 	SessionInfo,
 	SessionsResponse,
@@ -639,6 +642,10 @@ export class HttpBackend implements Backend {
 		return this.req<TokenCreated>('POST', `/v1/tokens/${encodeURIComponent(id)}/rotate`);
 	}
 
+	async ciPolicies(): Promise<CIPolicy[]> {
+		return (await this.req<CIPoliciesResponse>('GET', '/v1/ci/policies')).policies;
+	}
+
 	async identities(): Promise<Identity[]> {
 		return (await this.req<IdentitiesResponse>('GET', '/v1/identities')).identities;
 	}
@@ -647,16 +654,16 @@ export class HttpBackend implements Backend {
 		return this.req<Identity, IdentityRequest>('POST', '/v1/identities', body);
 	}
 
-	async removeIdentity(id: string) {
-		await this.req<void>('DELETE', `/v1/identities/${encodeURIComponent(id)}`);
+	async removeIdentity(id: string, transferTo?: string) {
+		await this.req<void, RemoveRequest>('DELETE', `/v1/identities/${encodeURIComponent(id)}`, transferTo ? { transfer_to: transferTo } : undefined);
 	}
 
 	async people(all: boolean): Promise<Person[]> {
 		return (await this.req<PeopleResponse>('GET', all ? '/v1/people?all=true' : '/v1/people')).people;
 	}
 
-	async removeMember(principal: string): Promise<RemoveResult> {
-		return this.req<RemoveResult>('DELETE', `/v1/members/${encodeURIComponent(principal)}`);
+	async removeMember(principal: string, transferTo?: string): Promise<RemoveResult> {
+		return this.req<RemoveResult, RemoveRequest>('DELETE', `/v1/members/${encodeURIComponent(principal)}`, transferTo ? { transfer_to: transferTo } : undefined);
 	}
 
 	async sessions(): Promise<SessionInfo[]> {

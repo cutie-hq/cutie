@@ -529,25 +529,33 @@ with a new id, and kills the old one. Tokens minted with the old one keep
 working, and nothing about the principal changes. As with minting, the new
 token is revoked with the token you rotated it with, unless that is the one
 rotated. Don't revoke and then re-mint a service principal's token: in
-between the principal has no credential, and the revoke takes every token
-minted with the old one with it. Device sign-in tokens are replaced by `qt auth login`, not rotated. Admins also get **People** (who may sign in)
+between the principal has no credential, so it leaves the workspace (its
+open tickets unassigned), and the revoke takes every token minted with the
+old one with it. Device sign-in tokens are replaced by `qt auth login`, not rotated. Admins also get **People** (who may sign in)
 and **Sessions** (end another browser's session; it is signed out at once).
 
 **Members.** A workspace's members are the principals that can be
 assigned: everyone invited, every service principal an admin mints a token
 for, and anyone whose token writes. Membership lives in the workspace's
-event log (`member.added` / `member.removed`) and ends only on removal:
-revoking tokens, even someone's last, removes nobody.
+event log (`member.added` / `member.removed`). A person stays a member
+until removed: revoking their tokens removes nobody. A service principal
+(no invite) leaves when a revoke takes its last credential: its last token
+(directly or through the token it was minted with) or its last CI trust
+policy. It is removed as `qt member rm` would remove it, open tickets
+unassigned. Revoking your own token never removes you. To hand a service
+principal's open tickets to someone, remove it with `--to`. To replace a
+credential, rotate it.
 
 ```sh
 qt member ls [--all]       # GET /v1/people: members (--all: former ones too)
 qt member add ci-bot       # admin, POST /v1/members: a member with no credentials (or re-add a former one)
 qt member rm ci-bot        # admin, DELETE /v1/members/ci-bot
+qt member rm ci-bot --to maya  # same, but maya takes over its open tickets ({"transfer_to": "maya"})
 ```
 
 Removing a member revokes their invite, sessions and every token acting as
-them or minted by them, then unassigns their open tickets and releases
-their leases. You can't remove yourself or the last admin. A removed
+them or minted by them, then unassigns their open tickets (or, with
+`--to`, reassigns them) and releases their leases. You can't remove yourself or the last admin. A removed
 principal's name isn't reused by a new invite; `qt member add` brings the
 same person back first. On a local board, whoever writes first joins, and
 `qt member add` names a teammate who hasn't acted yet.

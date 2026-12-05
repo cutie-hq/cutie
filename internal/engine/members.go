@@ -106,18 +106,27 @@ func (tx *Tx) AddMember(p string) (added bool) {
 type RemoveResult struct {
 	Removed    bool     `json:"removed,omitempty"`
 	Unassigned []string `json:"unassigned,omitempty"`
-	Released   []string `json:"released,omitempty"`
+	// Transferred lists the open tickets handed to the transfer target
+	// (then nothing is unassigned).
+	Transferred []string `json:"transferred,omitempty"`
+	Released    []string `json:"released,omitempty"`
 }
 
 // RemoveMember ends p's membership: member.removed, then, in the same
-// commit, p is unassigned from every open (todo or active) ticket with an
-// ordinary ticket.updated, and p's leases are released. Done and cancelled
-// tickets keep their assignee. A no-op unless p is a current member.
-func (tx *Tx) RemoveMember(p string) (*RemoveResult, error) {
+// commit, p's open (todo or active) tickets go to the member to (see
+// TransferTarget; "" unassigns) with ordinary ticket.updated events, and
+// p's leases are released. Done and cancelled tickets keep their assignee.
+// A bad target is refused before anything changes. A no-op unless p is a
+// current member.
+func (tx *Tx) RemoveMember(p, to string) (*RemoveResult, error) {
 	s := tx.s
 	res := &RemoveResult{}
 	if !s.IsMember(p) {
 		return res, nil
+	}
+	to, err := s.TransferTarget(to, tx.actor.Name, p)
+	if err != nil {
+		return nil, err
 	}
 	tx.setMember(p, false)
 	tx.emit(model.EvMemberRemoved, 0, map[string]any{"principal": p})
@@ -126,12 +135,15 @@ func (tx *Tx) RemoveMember(p string) (*RemoveResult, error) {
 		open := s.byCat[model.Todo].Clone()
 		open.Or(s.byCat[model.Active])
 		open.And(b)
-		none := ""
 		for _, n := range open.ToArray() {
-			if _, err := tx.update(nil, n, &UpdateInput{Assignee: &none}); err != nil {
+			if _, err := tx.update(nil, n, &UpdateInput{Assignee: &to}); err != nil {
 				return nil, err
 			}
-			res.Unassigned = append(res.Unassigned, s.id(n))
+			if to == "" {
+				res.Unassigned = append(res.Unassigned, s.id(n))
+			} else {
+				res.Transferred = append(res.Transferred, s.id(n))
+			}
 		}
 	}
 	var held []uint32
@@ -165,18 +177,44 @@ func (tx *Tx) assignee(raw, cur string) (string, error) {
 	if name == "" || name == cur {
 		return name, nil
 	}
+	return name, tx.s.assignable(name)
+}
+
+// TransferTarget resolves where removing member p sends p's open tickets:
+// me is actor, "" and "-" unassign, and any other name must be a current
+// member other than p (unknown_assignee otherwise).
+func (s *State) TransferTarget(raw, actor, p string) (string, error) {
+	name := strings.TrimSpace(raw)
+	switch name {
+	case "me":
+		name = actor
+	case "-":
+		name = ""
+	}
+	if name == "" {
+		return "", nil
+	}
+	if name == p {
+		return "", model.Errf(model.CodeUnknownAssignee, "%s is the member being removed", name).
+			With("assignee", name).WithHint("transfer to another member, or leave the target out to unassign; GET /v1/people lists members")
+	}
+	return name, s.assignable(name)
+}
+
+// assignable refuses a name that isn't a current member (unknown_assignee).
+func (s *State) assignable(name string) error {
 	if len(name) > MaxPrincipal { // before the near-match search, which is quadratic in it
-		return "", model.Invalid("assignee longer than %d characters: no member has a name that long", MaxPrincipal)
+		return model.Invalid("assignee longer than %d characters: no member has a name that long", MaxPrincipal)
 	}
-	switch tx.s.Membership(name) {
+	switch s.Membership(name) {
 	case CurrentMember:
-		return name, nil
+		return nil
 	case FormerMember:
-		return "", model.Errf(model.CodeUnknownAssignee, "%s is no longer a member of this workspace", name).
-			With("assignee", name).WithHint(tx.s.memberHint(name))
+		return model.Errf(model.CodeUnknownAssignee, "%s is no longer a member of this workspace", name).
+			With("assignee", name).WithHint(s.memberHint(name))
 	}
-	return "", model.Errf(model.CodeUnknownAssignee, "no member named %q in this workspace", name).
-		With("assignee", name).WithHint(tx.s.memberHint(name))
+	return model.Errf(model.CodeUnknownAssignee, "no member named %q in this workspace", name).
+		With("assignee", name).WithHint(s.memberHint(name))
 }
 
 // memberHint suggests the current member closest to name, if any is close.

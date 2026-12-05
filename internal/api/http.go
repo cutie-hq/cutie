@@ -1193,25 +1193,26 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	// A service principal joins before its first credential exists (an
-	// admin minting for a former member re-adds them, deliberately). The
-	// name is checked first, so a refused mint adds nobody.
-	if principal != a.Name {
-		if err := control.CheckTokenName(in.Name); err != nil {
-			return err
-		}
-		if err := s.Svc.join(r.Context(), a, principal, true); err != nil {
-			return err
-		}
-	}
 	raw, info, err := ctl.MintToken(a.Workspace, principal, sc, a.Name, in.Name, credential(r))
 	if err != nil {
 		return err
+	}
+	// A service principal joins once its credential exists (an admin
+	// minting for a former member re-adds them, deliberately), so a refused
+	// mint adds nobody. Joining after the mint, not before, keeps a revoke
+	// of its last other credential racing this mint from sweeping it away
+	// with the new token live (RevokeSweep).
+	if principal != a.Name {
+		if err := s.Svc.join(r.Context(), a, principal, true); err != nil {
+			return err
+		}
 	}
 	writeJSON(w, 201, tokenCreated{Token: raw, Info: *info})
 	return nil
 }
 
+// revokeToken revokes a token and the tokens minted with it. A service
+// principal left with no credential leaves the workspace (RevokeSweep).
 func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &struct{}{}); err != nil {
 		return err
@@ -1221,12 +1222,12 @@ func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	a := actor(r)
-	if a.Can(model.ScopeAdmin) {
-		err = ctl.RevokeToken(a.Workspace, r.PathValue("id"))
-	} else {
-		err = ctl.RevokeOwnedToken(a.Workspace, r.PathValue("id"), a.Name, a.Scope)
-	}
-	if err != nil {
+	if err := s.Svc.RevokeSweep(r.Context(), a, func() error {
+		if a.Can(model.ScopeAdmin) {
+			return ctl.RevokeToken(a.Workspace, r.PathValue("id"))
+		}
+		return ctl.RevokeOwnedToken(a.Workspace, r.PathValue("id"), a.Name, a.Scope)
+	}); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -1305,7 +1306,8 @@ func (s *Server) createIdentity(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) deleteIdentity(w http.ResponseWriter, r *http.Request) error {
-	if err := decode(r, &struct{}{}); err != nil {
+	var in removeReq
+	if err := decode(r, &in); err != nil {
 		return err
 	}
 	ctl, err := s.ctl()
@@ -1316,7 +1318,7 @@ func (s *Server) deleteIdentity(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.Svc.RemoveMember(r.Context(), actor(r), principal); err != nil {
+	if _, err := s.Svc.RemoveMember(r.Context(), actor(r), principal, in.TransferTo); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

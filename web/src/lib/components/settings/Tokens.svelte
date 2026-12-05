@@ -40,8 +40,41 @@
 		return () => (board.holdSignOut = false);
 	});
 
+	/**
+	 * Set when the token being revoked is a service principal's last credential: the server then removes the principal
+	 * and unassigns its open tickets (`open` of them), and the dialog says so.
+	 */
+	let lastOf = $state<{ principal: string; open: number } | null>(null);
+
 	// A device sign-in's token (qt auth login) lapses unused: past expires_at it no longer works.
 	const active = $derived((rows ?? []).filter((t) => !t.revoked_at && !(t.expires_at && Date.parse(t.expires_at) <= Date.now())));
+
+	/**
+	 * Opens the revoke dialog. For an admin revoking a service principal's token (a current member with no invite, not
+	 * them) it first checks whether any other credential is left: an unrevoked token (as the server counts them) or a
+	 * CI trust policy.
+	 */
+	async function askRevoke(t: TokenInfo) {
+		revoking = t;
+		lastOf = null;
+		const p = t.principal;
+		if (board.isAdmin && p !== board.me && board.members.includes(p) && !board.people.find((x) => x.principal === p)?.email) {
+			try {
+				const [every, policies] = await Promise.all([board.backend.tokens(true), board.backend.ciPolicies()]);
+				if (!every.some((x) => x.id !== t.id && x.principal === p && !x.revoked_at) && !policies.some((x) => x.principal === p)) {
+					let open = 0;
+					for (const k of board.tickets.values()) {
+						const cat = k.assignee === p ? board.statusById.get(k.status_id)?.category : undefined;
+						if (cat === 'todo' || cat === 'active') open++;
+					}
+					lastOf = { principal: p, open };
+				}
+			} catch {
+				// unknown: the dialog states no consequence
+			}
+		}
+		confirmOpen = true;
+	}
 
 	async function load() {
 		try {
@@ -188,7 +221,7 @@
 									class="rounded p-1 text-muted-ink hover:bg-accent hover:text-destructive"
 									title="Revoke"
 									aria-label="Revoke {t.name || t.id}"
-									onclick={() => ((revoking = t), (confirmOpen = true))}><Trash class="size-3.5" /></button
+									onclick={() => askRevoke(t)}><Trash class="size-3.5" /></button
 								>
 							</td>
 						</tr>
@@ -230,7 +263,19 @@
 <ConfirmDialog
 	bind:open={confirmOpen}
 	title="Revoke {revoking?.name || revoking?.id || 'token'}?"
-	description="Anything using it stops working at once, and so do the tokens and sign-ins made with it. This cannot be undone."
+	description="Anything using it stops working at once, and so do the tokens and sign-ins made with it. A service principal left with no credential leaves the workspace. This cannot be undone."
 	confirmLabel="Revoke token"
 	onconfirm={revoke}
-/>
+>
+	{#if lastOf}
+		{@const p = lastOf.principal}
+		<p class="text-[13px]">
+			{#if lastOf.open}
+				This is {p}’s last credential: {p} will be removed and {lastOf.open} open {lastOf.open === 1 ? 'ticket' : 'tickets'} unassigned. To
+				reassign them instead, use People → Remove.
+			{:else}
+				This is {p}’s last credential: {p} will be removed from the workspace.
+			{/if}
+		</p>
+	{/if}
+</ConfirmDialog>

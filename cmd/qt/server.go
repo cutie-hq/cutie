@@ -612,7 +612,24 @@ func adminTokenCmd(dataDir *string) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return ctl.RevokeToken(w.ID, args[1])
+				before, err := ctl.CredentialedPrincipals(w.ID)
+				if err != nil {
+					return err
+				}
+				if err := ctl.RevokeToken(w.ID, args[1]); err != nil {
+					return err
+				}
+				// Against the server, a service principal left with no
+				// credential leaves the workspace (design.md §12). This offline
+				// tool can't write member.removed, so say how.
+				gone, err := ctl.Uncredentialed(w.ID, before)
+				if err != nil {
+					return err
+				}
+				for _, p := range gone {
+					fmt.Fprintf(os.Stderr, "%s has no credential left, but this offline tool can't remove it from the workspace: it stays assignable and on its open tickets until `qt member rm %s` (as an admin, against the server)\n", p, p)
+				}
+				return nil
 			},
 		},
 		&cobra.Command{

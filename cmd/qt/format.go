@@ -353,7 +353,7 @@ func peopleText(w io.Writer, r *struct {
 	}
 }
 
-func memberRemovedText(w io.Writer, p string, r *engine.RemoveResult) {
+func memberRemovedText(w io.Writer, p, to string, r *engine.RemoveResult) {
 	if !r.Removed {
 		fmt.Fprintf(w, "%s is not a member\n", p)
 		return
@@ -361,6 +361,9 @@ func memberRemovedText(w io.Writer, p string, r *engine.RemoveResult) {
 	fmt.Fprintf(w, "removed %s", p)
 	if len(r.Unassigned) > 0 {
 		fmt.Fprintf(w, "; unassigned %s", strings.Join(r.Unassigned, " "))
+	}
+	if len(r.Transferred) > 0 {
+		fmt.Fprintf(w, "; reassigned %s to %s", strings.Join(r.Transferred, " "), to)
 	}
 	if len(r.Released) > 0 {
 		fmt.Fprintf(w, "; released %s", strings.Join(r.Released, " "))

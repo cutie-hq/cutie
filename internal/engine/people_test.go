@@ -151,7 +151,7 @@ func TestAssigneeMustBeMember(t *testing.T) {
 
 	// A former member: refused, and said so.
 	must0(t, assign(id, "ann"))
-	must(do(t, tn, admin, func(tx *Tx) (*RemoveResult, error) { return tx.RemoveMember("ann") }))
+	must(do(t, tn, admin, func(tx *Tx) (*RemoveResult, error) { return tx.RemoveMember("ann", "") }))
 	if err := assign(id, "ann"); code(err) != model.CodeUnknownAssignee || !strings.Contains(err.Error(), "ann is no longer a member") {
 		t.Fatalf("former member: %v", err)
 	}

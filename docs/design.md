@@ -1847,10 +1847,55 @@ control DB, so for them the log is the only place membership can live.
   table (migration 0010), part of the snapshot that `qt admin verify`
   compares with a replay. The board snapshot carries `members` (current
   principals), and the web store follows `member.*` live.
-- **Membership ends only on explicit removal**, for people and service
-  principals alike. Revoking tokens, even a principal's last one, removes
-  nobody. A member without credentials is still a member: assignable and
-  listed.
+- **Membership ends by removal, or with a service principal's last
+  credential (T-162, brendan).** A person stays a member until removed:
+  revoking their tokens, even their last, removes nobody. A **service
+  principal** (a principal with no invite) exists only through its
+  credentials. It joins when an admin mints its token, creates its CI
+  policy or its token first writes, and it **leaves when a revoke takes its
+  last live credential**: no unrevoked token and no CI trust policy. It is
+  removed exactly as People → Remove would, with `member.removed`, its
+  open tickets unassigned and its leases released. Done and cancelled
+  tickets keep it.
+  - **Triggers:** `DELETE /v1/tokens/{id}`, `DELETE /v1/ci/policies/{id}`,
+    and their cascades: the tokens minted with a revoked token, and a
+    removed member's tokens, such as the service tokens an admin minted.
+    `Service.RevokeSweep` takes `CredentialedPrincipals` (invite ∪
+    unrevoked token ∪ CI policy, the same set the load-time sync adds from)
+    before the revoke and again after it. Every principal that dropped out
+    is removed in one commit. The writer re-reads the control DB, so a
+    token minted for it meanwhile keeps it. A revoke that leaves everyone a
+    credential writes nothing. Member removal runs the same sweep in its own
+    commit.
+  - **Never removed:** people, because an invite is a credential, and **the
+    revoker**: revoking your own token only revokes it, as you can't
+    remove yourself. On a token-only server (no OIDC invites), every
+    principal counts as a service principal.
+  - **Why automatic, not opt-in:** the first build of T-162 asked first
+    (`remove_member`, a checkbox). Rotation (T-165) made that unnecessary:
+    replacing a credential is `POST /v1/tokens/{id}/rotate`, which never
+    leaves the principal without one. Nothing else has a reason to keep a
+    credential-less service principal around. To hand its open tickets to
+    someone instead, use People → Remove with "Reassign open tickets to"
+    (`transfer_to`), which revokes the credentials too.
+  - **The revoke dialog** in Settings → Agent tokens states the
+    consequence, for an admin revoking a service principal's token when no
+    other unrevoked token or CI policy acts as it: "This is <p>'s last
+    credential: <p> will be removed and N open tickets unassigned. To
+    reassign them instead, use People → Remove."
+  - **Accepted gaps:**
+    - A token that **expires** rather than being revoked removes nobody, and
+      until it is revoked it still counts as a credential.
+    - The offline `qt admin token rm` and `qt admin invite rm` can't write
+      `member.removed`. `token rm` prints a hint naming `qt member rm <p>`
+      for each principal it left with no credential.
+    - Signing in again on a device (`qt auth login`) or reconnecting an MCP
+      client replaces the old token inside an unauthenticated exchange. That
+      revokes the tokens minted with the old one without the sweep.
+    - An interruption between a revoke and its sweep leaves a member
+      without credentials.
+
+    In each case People → Remove finishes the job.
 - **Two databases, one safe in-between state.** Every operation that
   touches both is ordered so an interruption leaves only "a member without
   credentials", which is harmless, and a retry finishes the job.
@@ -1877,6 +1922,22 @@ control DB, so for them the log is the only place membership can live.
        `lease.released` (reason `member_removed`) for their leases. Done
        and cancelled tickets keep their assignee.
 
+    **Transfer (T-162).** Both routes take an optional body
+    `{"transfer_to": "<member>"}` (`qt member rm <p> --to <member>`; the
+    People remove dialogs' "Reassign open tickets to", default Unassigned).
+    The same `ticket.updated` events then set that member instead of
+    clearing the assignee, so there is no new event type and replay is
+    unchanged; the result lists them as `transferred` instead of
+    `unassigned`. Leases are still released: a lease is who is working
+    *now*. The target must be a current member other than the one leaving
+    (`me` works); anything else is `unknown_assignee`, checked before the
+    credentials go and again in the writer, so a bad target removes
+    nobody. So is a service principal whose last credential goes with
+    theirs (its only token is one they minted): the sweep would remove it
+    in the same commit and unassign what it was handed. A rolled-back run
+    of the control removal (`CredentialedAfterRemoving`) finds it first,
+    and the writer sweeps before it transfers.
+
     It's idempotent: run again, it finishes an interrupted removal. The
     response says what it unassigned and released. A principal that held
     credentials but isn't in the log yet (a `qt admin token add` token
@@ -1884,10 +1945,10 @@ control DB, so for them the log is the only place membership can live.
     `member.removed` in that commit, so its open tickets are unassigned
     and it is former.
   - **A side effect of `owner`:** removing an admin also revokes the
-    service tokens they minted (e.g. `ci-bot`, owned by that admin). The
-    service principal stays a member without credentials, keeping its
-    assignments; an admin re-mints to restore it. This matches T-114's
-    person removal, kept on purpose.
+    service tokens they minted (e.g. `ci-bot`, owned by that admin). This
+    matches T-114's person removal, kept on purpose. A service principal
+    left with no credential by it leaves in the same commit, unassigned
+    (T-162, above). An admin re-mints to restore it.
 - **Lockout guards.** You can't remove yourself (local boards too, where
   it would lock your own `--as` name out). On a server, a removal that
   would leave no admin credential is refused: no other principal may hold
@@ -1936,6 +1997,10 @@ control DB, so for them the log is the only place membership can live.
   - `describe_workspace` / `/v1/vocabulary` carry `members` (current
     principals); there is no separate MCP tool.
   - `qt member ls [--all]`.
+  - The board's assignee filter lists current members plus anyone an open
+    (todo/active) ticket still names or a lease holds, so a removed member
+    drops out once unassigned (T-162). Filtering history by a former
+    member isn't offered.
 - **Moved to T-128** (done there, see People on tickets): the assignee
   integrity check in `qt admin verify` and Settings → People's
   service-principal rows and Remove action.

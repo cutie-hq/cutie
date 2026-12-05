@@ -393,8 +393,8 @@ func (s *Server) routes() []route {
 		{
 			Method: "DELETE", Path: "/v1/identities/{id}", Handler: s.deleteIdentity, Scope: model.ScopeAdmin,
 			Tag: "access", ID: "deleteIdentity", Summary: "Remove a person",
-			Desc:   "Removes them as a member: the same as `DELETE /v1/members/{principal}` for their principal.",
-			Status: http.StatusNoContent,
+			Desc: "Removes them as a member: the same as `DELETE /v1/members/{principal}` for their principal, `transfer_to` included.",
+			Body: removeReq{}, Status: http.StatusNoContent,
 		},
 		{
 			Method: "GET", Path: "/v1/people", Handler: s.listPeople,
@@ -415,9 +415,12 @@ func (s *Server) routes() []route {
 			Method: "DELETE", Path: "/v1/members/{principal}", Handler: s.removeMember, Scope: model.ScopeAdmin,
 			Tag: "access", ID: "removeMember", Summary: "Remove a member",
 			Desc: "Deletes their invite, ends their sessions and revokes every token acting as them or owned by them (with the tokens minted with those), " +
-				"then unassigns their open tickets and releases their leases. Done and cancelled tickets keep the assignee. " +
-				"Revoking tokens never removes anyone; this does. You can't remove yourself or the last admin. Running it again finishes an interrupted removal.",
-			Resp: engine.RemoveResult{},
+				"then unassigns their open tickets (or, with `transfer_to`, reassigns them to that member) and releases their leases. Done and cancelled tickets keep the assignee. " +
+				"A `transfer_to` that isn't a current member other than them, or that would lose its last credential with theirs (a service principal whose only token they minted), is refused (`unknown_assignee`) before anything changes. " +
+				"Any service principal this leaves with no credential (one they minted a token for) is removed too, its open tickets unassigned. " +
+				"To hand a service principal's open tickets to someone, remove it here with `transfer_to` rather than revoking its last credential. " +
+				"You can't remove yourself or the last admin. Running it again finishes an interrupted removal.",
+			Body: removeReq{}, Resp: engine.RemoveResult{},
 		},
 		{
 			Method: "GET", Path: "/v1/sessions", Handler: s.listSessions, Scope: model.ScopeAdmin,
@@ -449,7 +452,8 @@ func (s *Server) routes() []route {
 		{
 			Method: "DELETE", Path: "/v1/ci/policies/{id}", Handler: s.deleteCIPolicy, Scope: model.ScopeAdmin,
 			Tag: "access", ID: "deleteCIPolicy", Summary: "Remove a CI trust policy",
-			Desc:   "Also revokes the live tokens exchanged under it. Removing the policy's principal as a member removes its policies too.",
+			Desc: "Also revokes the live tokens exchanged under it. Removing the policy's principal as a member removes its policies too. " +
+				"If this was its principal's last credential (no invite, token or other policy), the principal is removed from the workspace: its open tickets are unassigned and its leases released.",
 			Status: http.StatusNoContent,
 		},
 		{
@@ -531,7 +535,10 @@ func (s *Server) routes() []route {
 		{
 			Method: "DELETE", Path: "/v1/tokens/{id}", Handler: s.revokeToken,
 			Tag: "tokens", ID: "revokeToken", Summary: "Revoke a token",
-			Desc:   "One of yours, at most your own scope; an admin may revoke any. Also revokes the tokens minted with it. Takes effect immediately, including open WebSocket streams.",
+			Desc: "One of yours, at most your own scope; an admin may revoke any. Also revokes the tokens minted with it. Takes effect immediately, including open WebSocket streams. " +
+				"A service principal (one with no invite) left with no credential, by this token or the ones minted with it, is removed from the workspace " +
+				"as `DELETE /v1/members/{principal}` would: its open tickets are unassigned and its leases released; done and cancelled tickets keep it. " +
+				"People are never removed this way, and neither are you. To replace a credential, rotate it; to hand the open tickets to someone, use `DELETE /v1/members/{principal}` with `transfer_to`.",
 			Status: http.StatusNoContent,
 		},
 		{

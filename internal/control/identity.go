@@ -3,6 +3,7 @@ package control
 import (
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -132,16 +133,46 @@ func (c *Control) IdentityPrincipal(workspaceID, id string) (string, error) {
 // control-DB half of removing a member, run before the member.removed
 // event, so an interruption leaves a member without credentials (T-129).
 // Revoking a token someone owns also revokes service tokens they minted
-// for another principal; that principal stays a member. changed reports
-// whether anything was deleted or revoked.
+// for another principal; the service layer removes such a principal when
+// that was its last credential (Uncredentialed). changed reports whether
+// anything was deleted or revoked.
 func (c *Control) RemoveMember(workspaceID, principal string) (changed bool, err error) {
 	tx, err := c.db.Begin()
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
+	n, err := removeCredentials(tx, workspaceID, principal)
+	if err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	c.clearCache()
+	return n > 0, nil
+}
+
+// CredentialedAfterRemoving is CredentialedPrincipals as it would stand
+// after RemoveMember(principal): the same statements, rolled back. It
+// names, before anything changes, a principal whose last credential would
+// go with principal's (a service principal they minted the only token of).
+func (c *Control) CredentialedAfterRemoving(workspaceID, principal string) ([]string, error) {
+	tx, err := c.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if _, err := removeCredentials(tx, workspaceID, principal); err != nil {
+		return nil, err
+	}
+	return principals(tx, credentialedSQL, workspaceID)
+}
+
+// removeCredentials is RemoveMember's work in tx; n counts what it deleted
+// or revoked directly.
+func removeCredentials(tx *sql.Tx, workspaceID, principal string) (n int64, err error) {
 	now := time.Now().UnixNano()
-	var n int64
 	for _, q := range []struct {
 		sql  string
 		args []any
@@ -156,28 +187,45 @@ func (c *Control) RemoveMember(workspaceID, principal string) (changed bool, err
 	} {
 		res, err := tx.Exec(q.sql, q.args...)
 		if err != nil {
-			return false, err
+			return 0, err
 		}
 		k, _ := res.RowsAffected()
 		n += k
 	}
-	if err := revokeMinted(tx, now); err != nil {
-		return false, err
-	}
-	if err := tx.Commit(); err != nil {
-		return false, err
-	}
-	c.clearCache()
-	return n > 0, nil
+	return n, revokeMinted(tx, now)
 }
 
 // CredentialedPrincipals lists the principals that hold an invite, an
 // unrevoked token or a CI policy in the workspace, sorted. The load-time membership sync
 // adds any of them who isn't a current member.
 func (c *Control) CredentialedPrincipals(workspaceID string) ([]string, error) {
-	return c.principals(`SELECT principal FROM identities WHERE workspace_id = ?1
+	return principals(c.db, credentialedSQL, workspaceID)
+}
+
+const credentialedSQL = `SELECT principal FROM identities WHERE workspace_id = ?1
 		UNION SELECT principal FROM tokens WHERE workspace_id = ?1 AND revoked_at IS NULL
-		UNION SELECT principal FROM ci_policies WHERE workspace_id = ?1 ORDER BY 1`, workspaceID)
+		UNION SELECT principal FROM ci_policies WHERE workspace_id = ?1 ORDER BY 1`
+
+// Uncredentialed returns the principals among those given that no longer
+// hold a credential (CredentialedPrincipals) in the workspace. Taken
+// before and after a revoke, it names the principals the revoke left with
+// none, however it reached them: the token itself, the tokens minted with
+// it, a CI policy, a removed member's tokens.
+func (c *Control) Uncredentialed(workspaceID string, among []string) ([]string, error) {
+	if len(among) == 0 {
+		return nil, nil
+	}
+	live, err := c.CredentialedPrincipals(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, p := range among {
+		if !slices.Contains(live, p) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
 }
 
 // AdminPrincipals lists the principals with an admin credential in the
@@ -186,14 +234,16 @@ func (c *Control) CredentialedPrincipals(workspaceID string) ([]string, error) {
 // as them and tokens they own don't count. (Tokens minted with those are
 // revoked too; that rare chain is not followed.)
 func (c *Control) AdminPrincipals(workspaceID, except string) ([]string, error) {
-	return c.principals(`SELECT principal FROM identities WHERE workspace_id = ?1 AND scope = ?2 AND principal <> ?3
+	return principals(c.db, `SELECT principal FROM identities WHERE workspace_id = ?1 AND scope = ?2 AND principal <> ?3
 		UNION SELECT principal FROM tokens WHERE workspace_id = ?1 AND scope = ?2 AND revoked_at IS NULL
 		  AND principal <> ?3 AND (owner IS NULL OR owner <> ?3) ORDER BY 1`,
 		workspaceID, model.ScopeAdmin, except)
 }
 
-func (c *Control) principals(q string, args ...any) ([]string, error) {
-	rows, err := c.db.Query(q, args...)
+func principals(db interface {
+	Query(string, ...any) (*sql.Rows, error)
+}, q string, args ...any) ([]string, error) {
+	rows, err := db.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}

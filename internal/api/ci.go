@@ -134,11 +134,14 @@ func (s *Server) createCIPolicy(w http.ResponseWriter, r *http.Request) error {
 			WithHint("allowed: " + strings.Join(s.ciTrust().allowed, ", ") + "; the operator adds a self-hosted one with qt serve --ci-issuer")
 	}
 	a := actor(r)
-	if err := s.Svc.join(r.Context(), a, p.Principal, true); err != nil {
-		return err
-	}
 	out, err := ctl.CreatePolicy(a.Workspace, p, a.Name)
 	if err != nil {
+		return err
+	}
+	// The principal joins once the policy exists, as for a minted token,
+	// so a revoke sweeping its last other credential meanwhile can't
+	// leave it removed with this policy live.
+	if err := s.Svc.join(r.Context(), a, p.Principal, true); err != nil {
 		return err
 	}
 	writeJSON(w, 201, out)
@@ -153,7 +156,10 @@ func (s *Server) deleteCIPolicy(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := ctl.DeletePolicy(actor(r).Workspace, r.PathValue("id")); err != nil {
+	// Its live CI tokens go with it; a principal left with no credential
+	// leaves the workspace.
+	a := actor(r)
+	if err := s.Svc.RevokeSweep(r.Context(), a, func() error { return ctl.DeletePolicy(a.Workspace, r.PathValue("id")) }); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

@@ -666,8 +666,8 @@ func TestLocalAttach(t *testing.T) {
 }
 
 // qt member on a local board: the first write adds its actor, add and rm
-// need no credentials, rm unassigns, and a removed actor is refused until
-// re-added (T-129).
+// need no credentials, rm unassigns (or reassigns, with --to), and a
+// removed actor is refused until re-added (T-129).
 func TestLocalMembers(t *testing.T) {
 	repo, _ := initBoard(t)
 	qtIn(t, repo, nil, "", "new", "a", "--assignee", "impl-1", "--as", "impl-1").ok(t, "new")
@@ -690,6 +690,12 @@ func TestLocalMembers(t *testing.T) {
 	}
 	qtIn(t, repo, nil, "", "member", "add", "impl-1", "--as", "brendan").ok(t, "re-add")
 	qtIn(t, repo, nil, "", "new", "b", "--as", "impl-1").ok(t, "re-added actor's write")
+	// --to hands the open tickets to another member instead (T-162).
+	qtIn(t, repo, nil, "", "new", "c", "--assignee", "impl-1", "--as", "impl-1").ok(t, "new c")
+	r = qtIn(t, repo, nil, "", "member", "rm", "impl-1", "--to", "maya", "--as", "brendan").ok(t, "member rm --to")
+	if r.out != "removed impl-1; reassigned T-3 to maya\n" {
+		t.Fatalf("member rm --to: %q", r.out)
+	}
 	qtIn(t, repo, nil, "", "admin", "verify").ok(t, "verify")
 }
 

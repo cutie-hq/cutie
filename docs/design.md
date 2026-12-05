@@ -1870,10 +1870,13 @@ tokens"); this is how it is built.
   Remove does it, with the membership).
 - **The UI follows the server.** `Me.can_mint` (omitted when false, so
   agents pay nothing) on `/v1/me`, `POST /v1/session` and the snapshot
-  comes from the same guard. Without it, Settings → Agent tokens explains
-  that tokens are created from an SSO sign-in and hides Mint and Rotate
-  (Revoke stays), and the approve card on `/device` and `/oauth/authorize`
-  explains instead of offering Approve (Deny stays).
+  comes from the same guard. Without it, Settings → Agent tokens hides Mint
+  and Rotate (Revoke stays) and says how to get a token instead: the
+  `qt admin token add <workspace> <principal>` command filled in, with a
+  copy button; an SSO sign-in link when the server has one; and the
+  `--insecure-token-minting` flag. The approve card on `/device` and
+  `/oauth/authorize` offers the same in place of Approve (Deny stays). The
+  API's refusal hints name the same three, the command first.
 - **MCP OAuth needs someone able to approve:** it is offered (metadata,
   registration, the `/mcp` 401 challenge, the authorize routes) when the
   server has OIDC sign-in or the opt-in, and is `not_found` otherwise.
@@ -1892,7 +1895,7 @@ tokens"); this is how it is built.
   matches real deployments. `qtsim` and `qtload` take `-data` (the server's
   data directory) and `-qt`, so `qtload` runs where the server's data
   directory is. In `make dev` the Vite proxy signs the UI in with the admin
-  bearer, so Agent tokens shows the explanation there.
+  bearer, so Agent tokens shows those instructions there.
 - **Tests.** `TestTokenMintingModes` runs every refusal (bearer mint and
   rotate; token sign-in mint, rotate, device and OAuth approval) with the
   flag off (`forbidden`) and on (succeeds), plus SSO in both modes, the

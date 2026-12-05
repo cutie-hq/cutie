@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { Button } from '$lib/components/ui/button';
+	import MintHelp from '$lib/components/MintHelp.svelte';
 	import type { Me } from '$lib/api/types';
 	import type { Scope } from '$lib/types';
 
@@ -80,10 +81,9 @@
 		{:else if request}
 			{@render request(access)}
 			{#if !me.can_mint}
-				<p class="mt-4 text-[13px] text-muted-ink" role="note">
-					Sign-ins are approved from an SSO sign-in. You signed in with a token, so you can't approve this here. An admin can
-					run <code class="font-mono text-[12.5px]">qt admin token add</code> on the server instead.
-				</p>
+				<div class="mt-4">
+					<MintHelp workspace={me.workspace} principal={me.principal} approve />
+				</div>
 			{/if}
 			<div class="mt-5 flex gap-2">
 				{#if me.can_mint}

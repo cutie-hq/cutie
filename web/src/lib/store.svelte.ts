@@ -227,6 +227,8 @@ class BoardStore {
 	rev = $state(0);
 	seq = $state(0);
 	link = $state<LinkState>('connecting');
+	/** A shown-once secret (a new token) is on screen: a sign-out waits until it is dismissed. */
+	holdSignOut = $state(false);
 	now = $state(Date.now());
 
 	// filters

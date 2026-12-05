@@ -279,6 +279,10 @@ func TestOpenAPIConformance(t *testing.T) {
 	r = call("POST /v1/tokens", e.admin, "/v1/tokens", `{"principal":"bot","scope":"write"}`, 201)
 	call("GET /v1/tokens", e.admin, "/v1/tokens", "", 200)
 	tokID := r.body["info"].(map[string]any)["id"].(string)
+	noBody(e.admin, "POST", "/v1/tokens/"+tokID+"/rotate", "x")
+	r = call("POST /v1/tokens/{id}/rotate", e.admin, "/v1/tokens/"+tokID+"/rotate", "", 200)
+	call("POST /v1/tokens/{id}/rotate", e.admin, "/v1/tokens/"+tokID+"/rotate", "", 404)
+	tokID = r.body["info"].(map[string]any)["id"].(string)
 	noBody(e.admin, "DELETE", "/v1/tokens/"+tokID, "x")
 	call("DELETE /v1/tokens/{id}", e.admin, "/v1/tokens/"+tokID, "", 204)
 
@@ -573,12 +577,12 @@ func TestOpenAPIScopes(t *testing.T) {
 	}
 	// Every other mutating route needs write or admin, so a POST, PATCH,
 	// PUT or DELETE that forgot Scope fails here. These run at read on purpose:
-	//   - /v1/tokens: every scope manages its own tokens (T-114, TestTokenOwnership);
+	//   - /v1/tokens: every scope manages (mints, rotates, revokes) its own tokens (T-114, T-165);
 	//   - device approve/deny and oauth authorize: browser sessions only,
 	//     enforced in the handler.
 	readWrites := []string{
 		"DELETE /v1/tokens/{id}", "POST /v1/auth/device/{code}/approve", "POST /v1/auth/device/{code}/deny",
-		"POST /v1/oauth/authorize", "POST /v1/tokens",
+		"POST /v1/oauth/authorize", "POST /v1/tokens", "POST /v1/tokens/{id}/rotate",
 	}
 	var gotAdmin, gotPublic, gotReadWrites []string
 	below := map[string][]string{"write": {e.read}, "admin": {e.read, e.agent}}

@@ -1782,6 +1782,41 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
   principal goes too, ownerless ones included (before, those stayed). The
   `/v1/tokens` routes stopped being admin-only on purpose
   (`TestOpenAPIScopes`); the handlers apply the rules above.
+- **Design goal: token lineage is a security boundary (T-165, brendan).**
+  Every credential derived through another credential, whether minted or
+  rotated, is that credential's child and dies with it, so a leaked token can
+  never produce a replacement that outlives its revocation. This holds when an
+  admin, using a token, rotates someone else's token: the replacement is the
+  admin's token's child, and removing that admin later revokes it too. That
+  cost is accepted. Admin-minted tokens already work this way, an admin signed
+  in through OIDC has no token behind the request (the old parent is kept),
+  and the owner can rotate it again to move it under their own lineage. A
+  change that lets any derived credential escape its parent breaks this goal.
+- **Rotation replaces a credential (T-165).** `POST /v1/tokens/{id}/rotate`
+  (Settings → Agent tokens → Rotate; `qt admin token rotate <workspace> <id>`
+  on the data dir) is the way to replace a token, routinely or after a leak.
+  It is authorized as revoke is (your own up to your scope, any as admin), and
+  one control transaction mints a token with the old one's principal, owner,
+  scope and name, **re-points the old one's children** (the tokens minted
+  with it) to the new one, and revokes the old one. Nothing cascades, and the
+  auth cache is cleared. A rotation is a mint, so it keeps mint's lineage: the
+  new token's parent is the token the request came with (the bearer, or a
+  token sign-in's), so a leaked token can't rotate its owner's other tokens
+  and keep them past its own revocation, and a CI token can't rotate at all.
+  A token rotating itself, or a request with no token behind it (an OIDC
+  sign-in, `qt admin`), keeps the old one's parent. The new token is returned
+  once, with a new id, because ids are hash prefixes. Sessions signed in with
+  the old token end as on revoke: if they moved over, a session made from a
+  leaked token would outlive the rotation. Rotation writes nothing to the
+  workspace log, so membership, assignments and leases are untouched. Only
+  static tokens rotate.
+  Device tokens (`qt auth login` replaces them), MCP clients' OAuth tokens
+  (reconnect) and CI tokens (one per job) are `invalid` with a hint.
+  **Why not revoke, then mint:** revoking first leaves the principal with no
+  credential, and under T-162 it removes a service principal and unassigns
+  its open tickets. It also revokes every token minted with the old one.
+  Minting first and revoking second keeps the principal, but still takes the
+  children down with the old token.
 - **Tests.** Go: an in-test provider (go-oidc's `oidctest` for discovery
   and keys, plus authorize and token endpoints that check the client
   secret and PKCE) drives binding, rebinding by subject, not-invited,

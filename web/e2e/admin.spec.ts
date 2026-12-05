@@ -60,21 +60,29 @@ test('first run: a workspace with no projects creates one and lands on the board
 	await expect.poll(async () => (await page.request.get('/v1/projects')).text()).toContain('"FRS"');
 });
 
-test('mint a token and revoke it; invite a person; remove a member; end another browser\'s session', async ({ page, signIn, playwright, baseURL }) => {
+test('mint a token, rotate it and revoke it; invite a person; remove a member; end another browser\'s session', async ({ page, signIn, playwright, baseURL }) => {
 	await signIn(tokens.admin);
 	await page.goto('/settings');
 	const me = (tok: string) => page.request.get('/v1/me', { headers: { Authorization: `Bearer ${tok}` } });
 
-	// Agent tokens: shown once, works, revoked.
+	// Agent tokens: shown once, works, rotated (the old one dies), revoked.
 	const name = tag();
 	const tokens_ = page.locator('#tokens');
 	await tokens_.getByLabel("New token's name").fill(name);
 	await tokens_.getByRole('button', { name: 'Mint token' }).click();
-	const minted = await page.getByLabel('New token', { exact: true }).inputValue();
-	expect(minted).toMatch(/^cutie_/);
-	expect((await me(minted)).status()).toBe(200);
+	const first = await page.getByLabel('New token', { exact: true }).inputValue();
+	expect(first).toMatch(/^cutie_/);
+	expect((await me(first)).status()).toBe(200);
 	await tokens_.getByRole('button', { name: 'Done', exact: true }).click();
 	await expect(page.getByLabel('New token', { exact: true })).toHaveCount(0);
+	await tokens_.getByRole('button', { name: `Rotate ${name}` }).click();
+	await page.getByRole('button', { name: 'Rotate token' }).click();
+	const minted = await page.getByLabel('New token', { exact: true }).inputValue();
+	expect(minted).toMatch(/^cutie_/);
+	expect(minted).not.toBe(first);
+	expect((await me(first)).status()).toBe(401);
+	expect((await me(minted)).status()).toBe(200);
+	await tokens_.getByRole('button', { name: 'Done', exact: true }).click();
 	await tokens_.getByRole('button', { name: `Revoke ${name}` }).click();
 	await page.getByRole('button', { name: 'Revoke token' }).click();
 	await expect(tokens_.getByRole('button', { name: `Revoke ${name}` })).toHaveCount(0);

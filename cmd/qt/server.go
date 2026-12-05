@@ -579,7 +579,7 @@ func adminTokenCmd(dataDir *string) *cobra.Command {
 		},
 	}
 	add.Flags().StringVar(&scope, "scope", "write", "read, write or admin")
-	return group(&cobra.Command{Use: "token", Short: "List, mint and revoke API tokens", SuggestFor: []string{"create-token", "revoke-token"}},
+	return group(&cobra.Command{Use: "token", Short: "List, mint, rotate and revoke API tokens", SuggestFor: []string{"create-token", "revoke-token"}},
 		&cobra.Command{
 			Use: "ls <workspace>", Short: "List tokens", Args: cobra.ExactArgs(1),
 			RunE: func(_ *cobra.Command, args []string) error {
@@ -613,6 +613,36 @@ func adminTokenCmd(dataDir *string) *cobra.Command {
 					return err
 				}
 				return ctl.RevokeToken(w.ID, args[1])
+			},
+		},
+		&cobra.Command{
+			Use:   "rotate <workspace> <token-id>",
+			Short: "Replace a token's secret (the new token is printed once)",
+			Long: "Mints a token with the same principal, owner, scope and name, moves the tokens minted with the old one to it, " +
+				"and revokes the old one, in one transaction. Membership, assignments and leases are untouched, so it works with " +
+				"the server running or not. Use it, not rm then add, to replace a credential.",
+			Args: cobra.ExactArgs(2),
+			RunE: func(_ *cobra.Command, args []string) error {
+				ctl, err := openControl(*dataDir)
+				if err != nil {
+					return err
+				}
+				defer ctl.Close()
+				w, err := ctl.Workspace(args[0])
+				if err != nil {
+					return err
+				}
+				raw, info, err := ctl.RotateToken(w.ID, args[1], "")
+				// A device, MCP-client or CI token is refused with a hint that
+				// says what replaces it instead; print it, as invite does.
+				var me *model.Error
+				if errors.As(err, &me) && me.Hint != "" {
+					return fmt.Errorf("%w\nhint: %s", err, me.Hint)
+				}
+				if err != nil {
+					return err
+				}
+				return printValue(map[string]any{"token": raw, "info": info, "workspace": w.ID})
 			},
 		})
 }

@@ -635,3 +635,115 @@ func TestResolveIdentityName(t *testing.T) {
 		t.Fatalf("capped: %q (%d bytes)", got, len(got))
 	}
 }
+
+// Rotation (T-165) swaps a token's secret in one transaction: the new one
+// keeps everything but the id, the tokens minted with the old one move to it
+// rather than being revoked, and the old one dies at once.
+func TestRotateToken(t *testing.T) {
+	c := open(t)
+	w, _ := c.CreateWorkspace("acme")
+	parent, pInfo, err := c.MintToken(w.ID, "ci-bot", model.ScopeWrite, "root", "ci", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, _, err := c.MintToken(w.ID, "ci-bot", model.ScopeRead, "root", "", parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Authenticate(parent); err != nil { // cached as valid
+		t.Fatal(err)
+	}
+
+	raw, info, err := c.RotateToken(w.ID, pInfo.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.ID == pInfo.ID || info.Principal != "ci-bot" || info.Scope != "write" || info.Owner != "root" || info.Name != "ci" {
+		t.Fatalf("rotated: %+v (was %+v)", info, pInfo)
+	}
+	if a, err := c.Authenticate(raw); err != nil || a.Name != "ci-bot" || a.Scope != model.ScopeWrite {
+		t.Fatalf("new token: %+v %v", a, err)
+	}
+	if _, err := c.Authenticate(parent); code(err) != model.CodeUnauthorized {
+		t.Fatalf("old token still works: %v", err)
+	}
+	if _, err := c.Authenticate(child); err != nil {
+		t.Fatalf("child after rotation: %v", err)
+	}
+	if _, _, err := c.RotateToken(w.ID, pInfo.ID, ""); code(err) != model.CodeNotFound {
+		t.Fatalf("rotating a revoked token: %v", err)
+	}
+	if _, _, err := c.RotateToken(w.ID, "short", ""); code(err) != model.CodeInvalid {
+		t.Fatalf("bad id: %v", err)
+	}
+	// The child now hangs off the new token: revoking that takes it too.
+	if err := c.RevokeToken(w.ID, info.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Authenticate(child); code(err) != model.CodeUnauthorized {
+		t.Fatalf("child outlived its new parent: %v", err)
+	}
+
+	// Owned rotation is held to what revoke allows.
+	mine, mInfo, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "", "")
+	strong, sInfo, _ := c.MintToken(w.ID, "ann", model.ScopeAdmin, "ann", "", "")
+	for _, tc := range []struct {
+		id, owner string
+		scope     model.Scope
+	}{{mInfo.ID, "bob", model.ScopeAdmin}, {sInfo.ID, "ann", model.ScopeWrite}, {mInfo.ID, "", model.ScopeAdmin}} {
+		if _, _, err := c.RotateOwnedToken(w.ID, tc.id, tc.owner, tc.scope, ""); code(err) != model.CodeNotFound {
+			t.Fatalf("rotate %+v: want not_found, got %v", tc, err)
+		}
+	}
+	for _, raw := range []string{mine, strong} {
+		if _, err := c.Authenticate(raw); err != nil {
+			t.Fatalf("token rotated by a refused request: %v", err)
+		}
+	}
+	if _, _, err := c.RotateOwnedToken(w.ID, mInfo.ID, "ann", model.ScopeWrite, ""); err != nil {
+		t.Fatalf("own rotation: %v", err)
+	}
+
+	// A rotation is a mint: the new token is revoked with the token that asked
+	// for it, so a leaked token can't rotate its way past its own revocation.
+	// A token rotating itself keeps its parent.
+	leaked, lInfo, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "", "")
+	_, oInfo, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "", "")
+	byLeaked, _, err := c.RotateOwnedToken(w.ID, oInfo.ID, "ann", model.ScopeWrite, leaked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	self, selfInfo, _ := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "", leaked)
+	bySelf, _, err := c.RotateOwnedToken(w.ID, selfInfo.ID, "ann", model.ScopeRead, self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RevokeToken(w.ID, lInfo.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{byLeaked, bySelf} {
+		if _, err := c.Authenticate(raw); code(err) != model.CodeUnauthorized {
+			t.Fatalf("rotated token outlived the revoked token behind it: %v", err)
+		}
+	}
+	// A CI token can't rotate, as it can't mint: it would outlast its job.
+	ci, _, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "", "")
+	if _, err := c.db.Exec(`UPDATE tokens SET kind = ? WHERE hash = ?`, TokenCI, hashToken(ci)); err != nil {
+		t.Fatal(err)
+	}
+	_, tInfo, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "", "")
+	if _, _, err := c.RotateOwnedToken(w.ID, tInfo.ID, "ann", model.ScopeWrite, ci); code(err) != model.CodeForbidden {
+		t.Fatalf("CI token rotated a token: %v", err)
+	}
+
+	// Device, MCP-client and CI tokens are replaced by their own flows.
+	for _, kind := range []string{TokenDevice, TokenOAuth, TokenCI} {
+		raw, ti, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "", "")
+		if _, err := c.db.Exec(`UPDATE tokens SET kind = ? WHERE hash = ?`, kind, hashToken(raw)); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := c.RotateToken(w.ID, ti.ID, ""); code(err) != model.CodeInvalid {
+			t.Fatalf("rotate a %s token: %v", kind, err)
+		}
+	}
+}

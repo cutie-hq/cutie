@@ -43,6 +43,7 @@ func TestCommandTree(t *testing.T) {
 		{"admin token ls w", "qt admin token ls"},
 		{"admin token add w p", "qt admin token add"},
 		{"admin token rm w id", "qt admin token rm"},
+		{"admin token rotate w id", "qt admin token rotate"},
 		{"admin healthcheck", "qt admin healthcheck"},
 		{"admin verify", "qt admin verify"},
 	} {
@@ -107,8 +108,19 @@ func TestAdminCommands(t *testing.T) {
 	if r := qtIn(t, dir, nil, "", "admin", "token", "ls", "w", "--data", data).ok(t, "token ls"); !strings.Contains(r.out, tok.Info.ID) {
 		t.Fatalf("token ls: %s", r.out)
 	}
-	qtIn(t, dir, nil, "", "admin", "token", "rm", "w", tok.Info.ID, "--data", data).ok(t, "token rm")
-	if r := qtIn(t, dir, nil, "", "admin", "token", "ls", "w", "--data", data).ok(t, "token ls"); !strings.Contains(r.out, `"revoked`) {
+	r = qtIn(t, dir, nil, "", "admin", "token", "rotate", "w", tok.Info.ID, "--data", data).ok(t, "token rotate")
+	var rot struct {
+		Token string
+		Info  struct{ ID, Principal string }
+	}
+	if err := json.Unmarshal([]byte(r.out), &rot); err != nil || !strings.HasPrefix(rot.Token, "cutie_") || rot.Info.ID == tok.Info.ID || rot.Info.Principal != "bot" {
+		t.Fatalf("token rotate: %v %s", err, r.out)
+	}
+	if r := qtIn(t, dir, nil, "", "admin", "token", "ls", "w", "--data", data).ok(t, "token ls"); !strings.Contains(r.out, rot.Info.ID) || strings.Count(r.out, `"revoked`) != 1 {
+		t.Fatalf("token ls after rotate: %s", r.out)
+	}
+	qtIn(t, dir, nil, "", "admin", "token", "rm", "w", rot.Info.ID, "--data", data).ok(t, "token rm")
+	if r := qtIn(t, dir, nil, "", "admin", "token", "ls", "w", "--data", data).ok(t, "token ls"); strings.Count(r.out, `"revoked`) != 2 {
 		t.Fatalf("token ls after rm: %s", r.out)
 	}
 }

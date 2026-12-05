@@ -1,4 +1,4 @@
-import { expect, newTicket, panel, search, tag, test, tokens } from './fixtures';
+import { expect, fitsWidth, newTicket, panel, search, tag, test, tokens } from './fixtures';
 
 /*
  * Views and navigation: list, graph, the /tickets/<id> deep link and the
@@ -58,6 +58,30 @@ test('the list renders, and a label filter (menu or pinned chip) or Reported by 
 	await page.keyboard.press('x');
 	await expect(chip).toHaveAttribute('aria-pressed', 'false');
 	await expect(page.locator('#search')).toHaveValue('');
+});
+
+test('phone: the list groups by status; a label filter chip narrows it and removes; a row opens its ticket', async ({ api, phone }) => {
+	const t = tag();
+	const labelled = await newTicket(api, { title: `Phone labelled ${t}`, labels: ['smoke:phone'] });
+	await newTicket(api, { title: `Phone plain ${t}`, status: 'backlog' });
+	const page = await phone(tokens.admin);
+	await page.goto('/list');
+	const row = (title: string) => page.getByRole('button', { name: new RegExp(`${title}$`) });
+
+	await page.getByRole('button', { name: 'Search' }).click();
+	const sheet = page.getByRole('dialog', { name: 'Filters' });
+	await sheet.getByRole('searchbox').fill(t);
+	await sheet.getByRole('button', { name: 'smoke:phone' }).click();
+	await sheet.getByRole('button', { name: /^Show 1 ticket$/ }).click();
+	await expect(page.getByRole('button', { name: /^Todo/, expanded: true })).toBeVisible();
+	await expect(row(`Phone labelled ${t}`)).toBeVisible();
+	await expect(row(`Phone plain ${t}`)).toHaveCount(0);
+	await fitsWidth(page);
+
+	await page.getByRole('button', { name: 'Remove filter smoke:phone' }).click();
+	await expect(row(`Phone plain ${t}`)).toBeVisible();
+	await row(`Phone labelled ${t}`).click();
+	await expect(page.getByLabel(`${labelled} details`)).toBeVisible();
 });
 
 test('the graph renders nodes and a dependency edge', async ({ page, api }) => {

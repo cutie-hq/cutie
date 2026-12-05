@@ -268,4 +268,16 @@ func TestRotateToken(t *testing.T) {
 	if r := e.do(e.agent, "POST", "/v1/tokens/"+mine+"/rotate", `{"x":1}`); r.code != 400 {
 		t.Fatalf("rotate with a body: %d %s", r.code, r.raw)
 	}
+
+	// As a mint: the new token is revoked with the token that rotated it.
+	r = e.do(e.agent, "POST", "/v1/tokens", `{"scope":"write"}`)
+	rotator, rotatorID := r.body["token"].(string), r.body["info"].(map[string]any)["id"].(string)
+	r = e.do(e.agent, "POST", "/v1/tokens", `{"scope":"write"}`)
+	rotated, _ := rotate(rotator, r.body["info"].(map[string]any)["id"].(string), 200)
+	if r := e.do(e.agent, "DELETE", "/v1/tokens/"+rotatorID, nil); r.code != 204 {
+		t.Fatalf("revoke the rotating token: %d %s", r.code, r.raw)
+	}
+	if r := e.do(rotated, "GET", "/v1/me", nil); r.code != 401 {
+		t.Fatalf("rotated token outlived the token that rotated it: %d", r.code)
+	}
 }

@@ -79,8 +79,8 @@ export interface Backend {
 	tokens(all: boolean): Promise<TokenInfo[]>;
 	/** The raw token is in the result once, never again. */
 	mintToken(req: TokenRequest): Promise<TokenCreated>;
-	/** removeMember (admin): also remove the token's service principal, as removeMember(principal). */
-	revokeToken(id: string, removeMember?: boolean): Promise<void>;
+	/** A service principal (no invite) left with no credential is removed, as removeMember(principal); never the caller. */
+	revokeToken(id: string): Promise<void>;
 	/** A new secret for the same principal, scope and owner, with a new id; the old token stops working. The raw token is in the result once. */
 	rotateToken(id: string): Promise<TokenCreated>;
 	/** Admin: the CI trust policies; each is a live credential for its principal. */

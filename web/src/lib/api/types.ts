@@ -76,8 +76,6 @@ export type PeopleResponse = S['PeopleResponse'];
 export type RemoveResult = S['RemoveResult'];
 /** DELETE /v1/members/{principal} and /v1/identities/{id}: where their open tickets go. */
 export type RemoveRequest = S['RemoveRequest'];
-/** DELETE /v1/tokens/{id}: remove_member also removes the token's service principal. */
-export type RevokeRequest = S['RevokeRequest'];
 export type SessionInfo = S['SessionInfo'];
 export type SessionsResponse = S['SessionsResponse'];
 /** GET /v1/vocabulary: statuses, labels and settings (incl. ready_status) read together. */

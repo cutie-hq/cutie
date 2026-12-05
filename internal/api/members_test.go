@@ -69,8 +69,9 @@ func (e *env) newTicket(tok string, body map[string]any) string {
 }
 
 // A token-only server: the load-time sync makes every token principal a
-// member; an admin minting a service token adds it; revoking a principal's
-// only token removes nobody; removing a member unassigns its open tickets,
+// member; an admin minting a service token adds it; an offline revoke
+// (control, as `qt admin token rm`) of a principal's only token removes
+// nobody; removing a member unassigns its open tickets,
 // releases its leases and revokes all its tokens.
 func TestMembersTokenOnly(t *testing.T) {
 	e := newEnv(t)
@@ -113,7 +114,7 @@ func TestMembersTokenOnly(t *testing.T) {
 		t.Fatalf("re-minting should re-add ci-bot: %q", got)
 	}
 
-	// Revoking root's only token leaves root a member, with its assignment.
+	// Revoking root's only token offline (no sweep) leaves root a member, with its assignment.
 	// (An admin token made on the server acts from here on.)
 	rootTicket := e.newTicket(e.admin, map[string]any{"title": "root's", "assignee": "root"})
 	ops, _, _ := e.svc.Ctl.CreateToken(e.ws, "ops", model.ScopeAdmin)
@@ -340,9 +341,9 @@ func TestMembersLockoutGuards(t *testing.T) {
 }
 
 // Removing an admin revokes the service tokens they minted (they own
-// them): the service principal stays a member without credentials, and
-// keeps its assignments. An admin re-mints to restore it.
-func TestMembersRemovingAdminRevokesTheirServiceTokens(t *testing.T) {
+// them): a service principal left with no credential leaves with them, in
+// the same commit, unassigned (T-162). An admin re-mints to restore it.
+func TestMembersRemovingAdminRemovesTheirServicePrincipals(t *testing.T) {
 	e := newEnv(t)
 	ann := e.mint("ann", "admin")
 	r := e.do(ann, "POST", "/v1/tokens", map[string]string{"principal": "ci-bot", "scope": "write"})
@@ -357,8 +358,12 @@ func TestMembersRemovingAdminRevokesTheirServiceTokens(t *testing.T) {
 	if r := e.do(bot, "GET", "/v1/me", nil); r.code != 401 {
 		t.Fatalf("ci-bot's token (owned by ann) after removing ann: %d", r.code)
 	}
-	if !strings.Contains(e.people(false), "ci-bot") || e.assignee(ticket) != "ci-bot" {
-		t.Fatalf("ci-bot: people %q, assignee %q", e.people(false), e.assignee(ticket))
+	if !strings.Contains(e.people(true), "ci-bot~") || e.assignee(ticket) != "" {
+		t.Fatalf("ci-bot: people %q, assignee %q", e.people(true), e.assignee(ticket))
+	}
+	e.mint("ci-bot", "write")
+	if !strings.Contains(e.people(false), "ci-bot") {
+		t.Fatalf("re-minting should re-add ci-bot: %q", e.people(false))
 	}
 }
 
@@ -482,54 +487,91 @@ func (e *env) mintInfo(tok, principal string) (string, string) {
 	return r.body["token"].(string), r.body["info"].(map[string]any)["id"].(string)
 }
 
-// Revoking a service principal's token removes it only when asked
-// (remove_member): then it is former, unassigned from its open tickets and
-// left with no credential. Asking is refused, revoking nothing, for a token
-// acting as its owner, for an invited person and for a non-admin.
-func TestMembersRevokeRemovesWhenAsked(t *testing.T) {
-	e := newEnv(t)
-	bot, botID := e.mintInfo(e.admin, "ci-bot")
-	bot2, bot2ID := e.mintInfo(e.admin, "ci-bot")
-	open := e.newTicket(bot, map[string]any{"title": "open", "assignee": "ci-bot"})
-	done := e.newTicket(bot, map[string]any{"title": "done", "assignee": "ci-bot", "status": "done"})
-
-	// A plain revoke, even of the last token, removes no one.
-	if r := e.do(e.admin, "DELETE", "/v1/tokens/"+bot2ID, nil); r.code != 204 {
-		t.Fatalf("revoke: %d %s", r.code, r.raw)
-	}
-	if e.do(bot2, "GET", "/v1/me", nil).code != 401 || !strings.Contains(e.people(false), "ci-bot") || e.assignee(open) != "ci-bot" {
-		t.Fatalf("after a plain revoke: people %q, assignee %q", e.people(false), e.assignee(open))
-	}
-
-	// Refusals revoke nothing.
-	own, ownID := e.mintInfo(e.agent, "")
-	if r := e.do(e.agent, "DELETE", "/v1/tokens/"+ownID, map[string]any{"remove_member": true}); r.code != 403 {
-		t.Fatalf("non-admin remove_member: %d %s", r.code, r.raw)
-	}
-	if r := e.do(e.admin, "DELETE", "/v1/tokens/"+ownID, map[string]any{"remove_member": true}); r.code != 400 || !strings.Contains(r.raw, "acts as its owner") {
-		t.Fatalf("remove_member on a token acting as its owner: %d %s", r.code, r.raw)
-	}
-	if r := e.do(e.admin, "POST", "/v1/identities", map[string]string{"email": "ann@example.com", "principal": "ann", "scope": "write"}); r.code != 201 {
-		t.Fatalf("invite: %d %s", r.code, r.raw)
-	}
-	ann, annID := e.mintInfo(e.admin, "ann")
-	if r := e.do(e.admin, "DELETE", "/v1/tokens/"+annID, map[string]any{"remove_member": true}); r.code != 400 || !strings.Contains(r.raw, "invite") {
-		t.Fatalf("remove_member on an invited person's token: %d %s", r.code, r.raw)
-	}
-	for _, tok := range []string{own, ann, bot} {
-		if r := e.do(tok, "GET", "/v1/me", nil); r.code != 200 {
-			t.Fatalf("a refused remove_member revoked a token: %d", r.code)
+// A service principal exists only through its credentials (T-162): a
+// revoke that leaves one with none removes it, its open tickets unassigned
+// and its done ones kept, whether the revoke took its token, its last CI
+// policy or a token its own was minted with. People and the revoker stay.
+func TestMembersLastCredentialRemoves(t *testing.T) {
+	e, is, _ := ciEnv(t)
+	former := func(p string) bool { return strings.Contains(e.people(true), p+"~") }
+	revoke := func(tok, id string) {
+		t.Helper()
+		if r := e.do(tok, "DELETE", "/v1/tokens/"+id, nil); r.code != 204 {
+			t.Fatalf("revoke %s: %d %s", id, r.code, r.raw)
 		}
 	}
 
-	if r := e.do(e.admin, "DELETE", "/v1/tokens/"+botID, map[string]any{"remove_member": true}); r.code != 204 {
-		t.Fatalf("revoke with remove_member: %d %s", r.code, r.raw)
+	// A token: one of two keeps ci-bot; the last removes it.
+	bot, botID := e.mintInfo(e.admin, "ci-bot")
+	_, bot2ID := e.mintInfo(e.admin, "ci-bot")
+	open := e.newTicket(bot, map[string]any{"title": "open", "assignee": "ci-bot"})
+	done := e.newTicket(bot, map[string]any{"title": "done", "assignee": "ci-bot", "status": "done"})
+	revoke(e.admin, bot2ID)
+	if former("ci-bot") || e.assignee(open) != "ci-bot" {
+		t.Fatalf("one token left: people %q, assignee %q", e.people(true), e.assignee(open))
 	}
-	if e.do(bot, "GET", "/v1/me", nil).code != 401 {
-		t.Fatal("ci-bot's token survived")
+	revoke(e.admin, botID)
+	if !former("ci-bot") || e.assignee(open) != "" || e.assignee(done) != "ci-bot" {
+		t.Fatalf("last token: people %q, open %q, done %q", e.people(true), e.assignee(open), e.assignee(done))
 	}
-	if !strings.Contains(e.people(true), "ci-bot~") || e.assignee(open) != "" || e.assignee(done) != "ci-bot" {
-		t.Fatalf("after revoke with remove_member: people %q, open %q, done %q", e.people(true), e.assignee(open), e.assignee(done))
+
+	// A CI policy: deleting the last removes its principal; one with a
+	// token left stays.
+	r := e.addPolicy(e.admin, map[string]any{"issuer": is.srv.URL})
+	if r.code != 201 {
+		t.Fatalf("policy: %d %s", r.code, r.raw)
+	}
+	ciPolicy := r.body["id"].(string)
+	ciTicket := e.newTicket(e.admin, map[string]any{"title": "ci's", "assignee": "gitlab-ci"})
+	r = e.addPolicy(e.admin, map[string]any{"issuer": is.srv.URL, "principal": "gh-ci", "subject": "project_path:acme/other:ref_type:branch:ref:main"})
+	if r.code != 201 {
+		t.Fatalf("policy: %d %s", r.code, r.raw)
+	}
+	ghPolicy := r.body["id"].(string)
+	e.mint("gh-ci", "write")
+	for _, id := range []string{ciPolicy, ghPolicy} {
+		if r := e.do(e.admin, "DELETE", "/v1/ci/policies/"+id, nil); r.code != 204 {
+			t.Fatalf("delete policy: %d %s", r.code, r.raw)
+		}
+	}
+	if !former("gitlab-ci") || e.assignee(ciTicket) != "" || former("gh-ci") {
+		t.Fatalf("after deleting the policies: people %q, assignee %q", e.people(true), e.assignee(ciTicket))
+	}
+
+	// A cascade: ops (an admin service token) mints deploy-bot's only
+	// token; revoking ops's token revokes deploy-bot's and removes both.
+	r = e.do(e.admin, "POST", "/v1/tokens", map[string]string{"principal": "ops", "scope": "admin"})
+	if r.code != 201 {
+		t.Fatalf("mint ops: %d %s", r.code, r.raw)
+	}
+	ops, opsID := r.body["token"].(string), r.body["info"].(map[string]any)["id"].(string)
+	deploy, _ := e.mintInfo(ops, "deploy-bot")
+	deployTicket := e.newTicket(deploy, map[string]any{"title": "deploy's", "assignee": "deploy-bot"})
+	revoke(e.admin, opsID)
+	if !former("deploy-bot") || !former("ops") || e.assignee(deployTicket) != "" {
+		t.Fatalf("after the cascade: people %q, assignee %q", e.people(true), e.assignee(deployTicket))
+	}
+
+	// People never: an invited person's last token goes, and they stay.
+	if r := e.do(e.admin, "POST", "/v1/identities", map[string]string{"email": "ann@example.com", "principal": "ann", "scope": "write"}); r.code != 201 {
+		t.Fatalf("invite: %d %s", r.code, r.raw)
+	}
+	_, annID := e.mintInfo(e.admin, "ann")
+	revoke(e.admin, annID)
+	if former("ann") {
+		t.Fatalf("an invited person was removed: %q", e.people(true))
+	}
+
+	// Nor the revoker: solo revokes its own (and only) token.
+	solo, _, err := e.svc.Ctl.MintToken(e.ws, "solo", model.ScopeWrite, "solo", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.newTicket(solo, map[string]any{"title": "solo's", "assignee": "solo"})
+	soloID := e.do(solo, "GET", "/v1/tokens", nil).body["tokens"].([]any)[0].(map[string]any)["id"].(string)
+	revoke(solo, soloID)
+	if former("solo") || !strings.Contains(e.people(false), "solo") {
+		t.Fatalf("revoking your own last token removed you: %q", e.people(true))
 	}
 }
 

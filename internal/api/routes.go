@@ -417,7 +417,9 @@ func (s *Server) routes() []route {
 			Desc: "Deletes their invite, ends their sessions and revokes every token acting as them or owned by them (with the tokens minted with those), " +
 				"then unassigns their open tickets (or, with `transfer_to`, reassigns them to that member) and releases their leases. Done and cancelled tickets keep the assignee. " +
 				"A `transfer_to` that isn't a current member other than them is refused (`unknown_assignee`) before anything changes. " +
-				"Revoking a token removes no one unless asked (`remove_member`). You can't remove yourself or the last admin. Running it again finishes an interrupted removal.",
+				"Any service principal this leaves with no credential (one they minted a token for) is removed too, its open tickets unassigned. " +
+				"To hand a service principal's open tickets to someone, remove it here with `transfer_to` rather than revoking its last credential. " +
+				"You can't remove yourself or the last admin. Running it again finishes an interrupted removal.",
 			Body: removeReq{}, Resp: engine.RemoveResult{},
 		},
 		{
@@ -450,7 +452,8 @@ func (s *Server) routes() []route {
 		{
 			Method: "DELETE", Path: "/v1/ci/policies/{id}", Handler: s.deleteCIPolicy, Scope: model.ScopeAdmin,
 			Tag: "access", ID: "deleteCIPolicy", Summary: "Remove a CI trust policy",
-			Desc:   "Also revokes the live tokens exchanged under it. Removing the policy's principal as a member removes its policies too.",
+			Desc: "Also revokes the live tokens exchanged under it. Removing the policy's principal as a member removes its policies too. " +
+				"If this was its principal's last credential (no invite, token or other policy), the principal is removed from the workspace: its open tickets are unassigned and its leases released.",
 			Status: http.StatusNoContent,
 		},
 		{
@@ -533,9 +536,10 @@ func (s *Server) routes() []route {
 			Method: "DELETE", Path: "/v1/tokens/{id}", Handler: s.revokeToken,
 			Tag: "tokens", ID: "revokeToken", Summary: "Revoke a token",
 			Desc: "One of yours, at most your own scope; an admin may revoke any. Also revokes the tokens minted with it. Takes effect immediately, including open WebSocket streams. " +
-				"It removes no one: a service principal whose last token goes stays a member, assignable and on its tickets. " +
-				"With `remove_member` (admin), the token's service principal is removed instead, exactly as `DELETE /v1/members/{principal}`: all its credentials, this one included, then its open tickets unassigned and leases released.",
-			Body: revokeReq{}, Status: http.StatusNoContent,
+				"A service principal (one with no invite) left with no credential, by this token or the ones minted with it, is removed from the workspace " +
+				"as `DELETE /v1/members/{principal}` would: its open tickets are unassigned and its leases released; done and cancelled tickets keep it. " +
+				"People are never removed this way, and neither are you. To replace a credential, rotate it; to hand the open tickets to someone, use `DELETE /v1/members/{principal}` with `transfer_to`.",
+			Status: http.StatusNoContent,
 		},
 		{
 			Method: "POST", Path: "/v1/tokens/{id}/rotate", Handler: s.rotateToken,
@@ -651,10 +655,6 @@ type tokenReq struct {
 	Name  string `json:"name,omitempty" jsonschema:"a label for listing and revoking, e.g. laptop or claude-code (at most 64 bytes)"`
 	// Principal defaults to the caller's own.
 	Principal string `json:"principal,omitempty" jsonschema:"who acts with this token; default you. Another principal (a service token) needs admin"`
-}
-
-type revokeReq struct {
-	RemoveMember bool `json:"remove_member,omitempty" jsonschema:"admin: also remove the token's service principal from the workspace (DELETE /v1/members/{principal}); refused for a token acting as its owner or as an invited person"`
 }
 
 type tokensQuery struct {

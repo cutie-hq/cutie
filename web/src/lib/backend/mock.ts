@@ -248,17 +248,13 @@ export class MockBackend implements Backend {
 		return { token: 'cutie_mock' + this.hex(40), info: { ...info } };
 	}
 
-	async revokeToken(id: string, removeMember?: boolean) {
+	async revokeToken(id: string) {
 		await this.latency();
 		const t = this.accessTokens.find((x) => x.id === id && !x.revoked_at);
 		if (!t) throw new ApiError('not_found', `no active token "${id}"`);
-		if (removeMember) {
-			if (t.principal === t.owner) throw new ApiError('invalid', `this token acts as its owner, ${t.principal}: revoking it never removes them`);
-			if (this.invites.some((x) => x.principal === t.principal)) throw new ApiError('invalid', `${t.principal} is a person with an invite, not a service principal`);
-			this.leave(t.principal);
-			return;
-		}
+		const before = this.credentialed();
 		t.revoked_at = new Date().toISOString();
+		this.sweep(before);
 	}
 
 	async rotateToken(id: string): Promise<TokenCreated> {
@@ -313,17 +309,38 @@ export class MockBackend implements Backend {
 		return this.leave(principal, transferTo);
 	}
 
-	/** The server's removal: a bad target is refused first; then credentials go, member.removed, open tickets unassigned (or handed to `to`), leases released. */
+	/**
+	 * The server's removal: a bad target is refused first; then credentials go, member.removed, open tickets unassigned
+	 * (or handed to `to`), leases released, and any service principal its tokens' revocation left with no credential leaves too.
+	 */
 	private leave(principal: string, to?: string): RemoveResult {
 		if (principal === this.me) throw new ApiError('forbidden', "you can't remove yourself", 'another admin removes you');
 		const target = to === 'me' ? this.me : to?.trim();
 		if (target && target === principal) throw new ApiError('unknown_assignee', `${target} is the member being removed`);
 		if (target) this.assignee(this.me, target);
+		const before = this.credentialed();
 		const now = new Date().toISOString();
 		this.invites = this.invites.filter((x) => x.principal !== principal);
 		for (const t of this.accessTokens) if ((t.owner === principal || t.principal === principal) && !t.revoked_at) t.revoked_at = now;
 		this.browserSessions = this.browserSessions.filter((s) => s.principal !== principal);
-		if (!this.members.includes(principal)) return {};
+		const res = this.members.includes(principal) ? this.drop(principal, target) : {};
+		this.sweep(before);
+		return res;
+	}
+
+	/** Who holds a credential: an invite or an unrevoked token (the simulator has no CI trust policies). */
+	private credentialed(): Set<string> {
+		return new Set([...this.invites.map((x) => x.principal), ...this.accessTokens.filter((t) => !t.revoked_at).map((t) => t.principal)]);
+	}
+
+	/** The server's sweep after a revoke: a member it left with no credential leaves, unassigned; never me. */
+	private sweep(before: Set<string>) {
+		const now = this.credentialed();
+		for (const p of before) if (p !== this.me && !now.has(p) && this.members.includes(p)) this.drop(p);
+	}
+
+	/** member.removed for a current member: open tickets unassigned (or handed to `target`), leases released. */
+	private drop(principal: string, target?: string): RemoveResult {
 		this.setMember(principal, false);
 		const res: RemoveResult = { removed: true };
 		const moved: string[] = [];

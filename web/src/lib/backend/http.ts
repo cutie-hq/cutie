@@ -32,7 +32,6 @@ import type {
 	Person,
 	RemoveRequest,
 	RemoveResult,
-	RevokeRequest,
 	SessionInfo,
 	SessionsResponse,
 	TokenCreated,
@@ -635,8 +634,8 @@ export class HttpBackend implements Backend {
 		return this.req<TokenCreated, TokenRequest>('POST', '/v1/tokens', body);
 	}
 
-	async revokeToken(id: string, removeMember?: boolean) {
-		await this.req<void, RevokeRequest>('DELETE', `/v1/tokens/${encodeURIComponent(id)}`, removeMember ? { remove_member: true } : undefined);
+	async revokeToken(id: string) {
+		await this.req<void>('DELETE', `/v1/tokens/${encodeURIComponent(id)}`);
 	}
 
 	async rotateToken(id: string): Promise<TokenCreated> {

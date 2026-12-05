@@ -82,7 +82,9 @@ func (s *Service) join(ctx context.Context, a model.Actor, p string, readd bool)
 // RemoveMember ends p's membership as admin a: credentials first (invite,
 // sessions, every token acting as p or owned by p), then member.removed,
 // which hands p's open tickets to the member to ("" unassigns them) and
-// releases p's leases. Running it again finishes an interrupted removal.
+// releases p's leases. A service principal left with no credential by it
+// (p minted its token) leaves in the same commit, unassigned. Running it
+// again finishes an interrupted removal.
 func (s *Service) RemoveMember(ctx context.Context, a model.Actor, p, to string) (*engine.RemoveResult, error) {
 	if !a.Can(model.ScopeAdmin) {
 		return nil, model.Forbidden("removing a member needs admin scope")
@@ -96,7 +98,12 @@ func (s *Service) RemoveMember(ctx context.Context, a model.Actor, p, to string)
 		return nil, err
 	}
 	changed := false
+	var before []string
 	if s.Ctl != nil {
+		var err error
+		if before, err = s.Ctl.CredentialedPrincipals(a.Workspace); err != nil {
+			return nil, err
+		}
 		admins, err := s.Ctl.AdminPrincipals(a.Workspace, p)
 		if err != nil {
 			return nil, err
@@ -119,12 +126,69 @@ func (s *Service) RemoveMember(ctx context.Context, a model.Actor, p, to string)
 			// so it leaves like one, unassigned and former.
 			tx.AddMember(p)
 		}
-		return tx.RemoveMember(p, to)
+		res, err := tx.RemoveMember(p, to)
+		if err != nil {
+			return nil, err
+		}
+		return res, s.dropUncredentialed(tx, a, before)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return res.Value.(*engine.RemoveResult), nil
+}
+
+// A service principal exists only through its credentials (design.md §12,
+// T-162): it joins on its first write and leaves when a revoke takes its
+// last one. RevokeSweep runs revoke as a, then removes, unassigned, every
+// principal the revoke left with no credential (no invite, live token or CI
+// policy), except a: revoking your own token only revokes it. People hold
+// an invite, so they never qualify. A revoke that leaves everyone a
+// credential writes nothing to the workspace.
+func (s *Service) RevokeSweep(ctx context.Context, a model.Actor, revoke func() error) error {
+	before, err := s.Ctl.CredentialedPrincipals(a.Workspace)
+	if err != nil {
+		return err
+	}
+	if err := revoke(); err != nil {
+		return err
+	}
+	gone, err := s.Ctl.Uncredentialed(a.Workspace, before)
+	if err != nil {
+		return err
+	}
+	if len(gone) == 0 || len(gone) == 1 && gone[0] == a.Name {
+		return nil
+	}
+	// The revoke was the authorization; a non-admin's can only leave
+	// themselves with none.
+	_, err = s.Write(ctx, a, model.ScopeRead, "", func(tx *engine.Tx) (any, error) {
+		return nil, s.dropUncredentialed(tx, a, gone)
+	})
+	return err
+}
+
+// dropUncredentialed removes, in tx, the members among candidates
+// that hold no credential, except a. It reads the control DB inside the
+// writer, as ReconcileMembers does, so a token minted for one of them in
+// the meantime keeps it.
+func (s *Service) dropUncredentialed(tx *engine.Tx, a model.Actor, candidates []string) error {
+	if s.Ctl == nil {
+		return nil
+	}
+	gone, err := s.Ctl.Uncredentialed(a.Workspace, candidates)
+	if err != nil {
+		return err
+	}
+	for _, p := range gone {
+		if p == a.Name {
+			continue
+		}
+		if _, err := tx.RemoveMember(p, ""); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ReconcileMembers is the load-time membership sync (tenant.Options.OnLoad).

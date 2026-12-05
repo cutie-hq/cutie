@@ -153,7 +153,10 @@ func (s *Server) deleteCIPolicy(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := ctl.DeletePolicy(actor(r).Workspace, r.PathValue("id")); err != nil {
+	// Its live CI tokens go with it; a principal left with no credential
+	// leaves the workspace.
+	a := actor(r)
+	if err := s.Svc.RevokeSweep(r.Context(), a, func() error { return ctl.DeletePolicy(a.Workspace, r.PathValue("id")) }); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

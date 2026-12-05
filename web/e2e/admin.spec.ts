@@ -109,12 +109,12 @@ test('mint a token, rotate it and revoke it; invite a person; remove a member; e
 	await expect(people.getByRole('button', { name: `Remove ${svc}` })).toHaveCount(0);
 	expect((await (await page.request.get(`/v1/tickets/${svcTicket}`, { headers: bearer })).json()).assignee).toBe('e2e-admin');
 
-	// Revoking a service principal's last token offers its removal, pre-checked.
+	// Revoking a service principal's last token removes it, and the dialog says so first.
 	const bot = `bot-${name}`;
 	expect((await page.request.post('/v1/tokens', { data: { principal: bot, scope: 'write', name: bot }, headers: bearer })).ok()).toBe(true);
 	await page.reload();
 	await tokens_.getByRole('button', { name: `Revoke ${bot}` }).click();
-	await expect(page.getByRole('dialog').getByLabel(`Also remove ${bot} from the workspace`)).toBeChecked();
+	await expect(page.getByRole('dialog')).toContainText(`This is ${bot}’s last credential: ${bot} will be removed`);
 	await page.getByRole('button', { name: 'Revoke token' }).click();
 	await expect(tokens_.getByRole('button', { name: `Revoke ${bot}` })).toHaveCount(0);
 	expect(await (await page.request.get('/v1/people', { headers: bearer })).text()).not.toContain(`"${bot}"`);

@@ -3,6 +3,7 @@ package control
 import (
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -125,14 +126,6 @@ func (c *Control) IdentityPrincipal(workspaceID, id string) (string, error) {
 	return principal, err
 }
 
-// Invited reports whether principal has an invite in the workspace: a
-// person, as opposed to a service principal that acts through tokens only.
-func (c *Control) Invited(workspaceID, principal string) (bool, error) {
-	var n int
-	err := c.db.QueryRow(`SELECT count(*) FROM identities WHERE workspace_id = ? AND principal = ?`, workspaceID, principal).Scan(&n)
-	return n > 0, err
-}
-
 // RemoveMember takes away every credential that acts as principal in the
 // workspace, in one transaction: their invite, their sessions, every token
 // with that principal (owned or not) and every token they own, plus the
@@ -140,8 +133,9 @@ func (c *Control) Invited(workspaceID, principal string) (bool, error) {
 // control-DB half of removing a member, run before the member.removed
 // event, so an interruption leaves a member without credentials (T-129).
 // Revoking a token someone owns also revokes service tokens they minted
-// for another principal; that principal stays a member. changed reports
-// whether anything was deleted or revoked.
+// for another principal; the service layer removes such a principal when
+// that was its last credential (Uncredentialed). changed reports whether
+// anything was deleted or revoked.
 func (c *Control) RemoveMember(workspaceID, principal string) (changed bool, err error) {
 	tx, err := c.db.Begin()
 	if err != nil {
@@ -186,6 +180,28 @@ func (c *Control) CredentialedPrincipals(workspaceID string) ([]string, error) {
 	return c.principals(`SELECT principal FROM identities WHERE workspace_id = ?1
 		UNION SELECT principal FROM tokens WHERE workspace_id = ?1 AND revoked_at IS NULL
 		UNION SELECT principal FROM ci_policies WHERE workspace_id = ?1 ORDER BY 1`, workspaceID)
+}
+
+// Uncredentialed returns the principals among those given that no longer
+// hold a credential (CredentialedPrincipals) in the workspace. Taken
+// before and after a revoke, it names the principals the revoke left with
+// none, however it reached them: the token itself, the tokens minted with
+// it, a CI policy, a removed member's tokens.
+func (c *Control) Uncredentialed(workspaceID string, among []string) ([]string, error) {
+	if len(among) == 0 {
+		return nil, nil
+	}
+	live, err := c.CredentialedPrincipals(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, p := range among {
+		if !slices.Contains(live, p) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
 }
 
 // AdminPrincipals lists the principals with an admin credential in the

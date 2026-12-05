@@ -1212,9 +1212,10 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// revokeToken revokes a token and the tokens minted with it. A service
+// principal left with no credential leaves the workspace (RevokeSweep).
 func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request) error {
-	var in revokeReq
-	if err := decode(r, &in); err != nil {
+	if err := decode(r, &struct{}{}); err != nil {
 		return err
 	}
 	ctl, err := s.ctl()
@@ -1222,15 +1223,12 @@ func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	a := actor(r)
-	if in.RemoveMember {
-		return s.revokeAndRemove(w, r, ctl, a)
-	}
-	if a.Can(model.ScopeAdmin) {
-		err = ctl.RevokeToken(a.Workspace, r.PathValue("id"))
-	} else {
-		err = ctl.RevokeOwnedToken(a.Workspace, r.PathValue("id"), a.Name, a.Scope)
-	}
-	if err != nil {
+	if err := s.Svc.RevokeSweep(r.Context(), a, func() error {
+		if a.Can(model.ScopeAdmin) {
+			return ctl.RevokeToken(a.Workspace, r.PathValue("id"))
+		}
+		return ctl.RevokeOwnedToken(a.Workspace, r.PathValue("id"), a.Name, a.Scope)
+	}); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -1260,34 +1258,6 @@ func (s *Server) rotateToken(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	writeJSON(w, 200, tokenCreated{Token: raw, Info: *info})
-	return nil
-}
-
-// revokeAndRemove is a revoke with remove_member: the token's service
-// principal leaves the workspace. Removal revokes this token with the
-// rest of its credentials, and its refusals come before any revocation.
-func (s *Server) revokeAndRemove(w http.ResponseWriter, r *http.Request, ctl *control.Control, a model.Actor) error {
-	if !a.Can(model.ScopeAdmin) {
-		return model.Forbidden("remove_member needs admin scope").WithHint("leave it out to revoke the token only")
-	}
-	tok, err := ctl.ActiveToken(a.Workspace, r.PathValue("id"))
-	if err != nil {
-		return err
-	}
-	if tok.Principal == tok.Owner {
-		return model.Invalid("this token acts as its owner, %s: revoking it never removes them", tok.Principal).
-			WithHint("leave out remove_member; to remove a person, DELETE /v1/members/" + tok.Principal)
-	}
-	if invited, err := ctl.Invited(a.Workspace, tok.Principal); err != nil {
-		return err
-	} else if invited {
-		return model.Invalid("%s is a person with an invite, not a service principal", tok.Principal).
-			WithHint("leave out remove_member; to remove them, DELETE /v1/members/" + tok.Principal)
-	}
-	if _, err := s.Svc.RemoveMember(r.Context(), a, tok.Principal, ""); err != nil {
-		return err
-	}
-	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 

@@ -529,17 +529,22 @@ with a new id, and kills the old one. Tokens minted with the old one keep
 working, and nothing about the principal changes. As with minting, the new
 token is revoked with the token you rotated it with, unless that is the one
 rotated. Don't revoke and then re-mint a service principal's token: in
-between the principal has no credential, and the revoke takes every token
-minted with the old one with it. Device sign-in tokens are replaced by `qt auth login`, not rotated. Admins also get **People** (who may sign in)
+between the principal has no credential, so it leaves the workspace (its
+open tickets unassigned), and the revoke takes every token minted with the
+old one with it. Device sign-in tokens are replaced by `qt auth login`, not rotated. Admins also get **People** (who may sign in)
 and **Sessions** (end another browser's session; it is signed out at once).
 
 **Members.** A workspace's members are the principals that can be
 assigned: everyone invited, every service principal an admin mints a token
 for, and anyone whose token writes. Membership lives in the workspace's
-event log (`member.added` / `member.removed`) and ends only on removal:
-revoking tokens, even someone's last, removes nobody unless asked
-(`DELETE /v1/tokens/{id}` with `{"remove_member": true}`, or the checkbox
-in Settings → Agent tokens, for a service principal's token).
+event log (`member.added` / `member.removed`). A person stays a member
+until removed: revoking their tokens removes nobody. A service principal
+(no invite) leaves when a revoke takes its last credential: its last token
+(directly or through the token it was minted with) or its last CI trust
+policy. It is removed as `qt member rm` would remove it, open tickets
+unassigned. Revoking your own token never removes you. To hand a service
+principal's open tickets to someone, remove it with `--to`. To replace a
+credential, rotate it.
 
 ```sh
 qt member ls [--all]       # GET /v1/people: members (--all: former ones too)

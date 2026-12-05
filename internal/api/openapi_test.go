@@ -285,8 +285,6 @@ func TestOpenAPIConformance(t *testing.T) {
 	tokID = r.body["info"].(map[string]any)["id"].(string)
 	noBody(e.admin, "DELETE", "/v1/tokens/"+tokID, "x")
 	call("DELETE /v1/tokens/{id}", e.admin, "/v1/tokens/"+tokID, "", 204)
-	r = call("POST /v1/tokens", e.admin, "/v1/tokens", `{"principal":"bot","scope":"write"}`, 201)
-	call("DELETE /v1/tokens/{id}", e.admin, "/v1/tokens/"+r.body["info"].(map[string]any)["id"].(string), `{"remove_member":true}`, 204)
 
 	// CI trust (T-133). No issuer is reachable here: the exchange's success
 	// path is TestCITokenExchange's.

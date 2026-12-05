@@ -171,12 +171,19 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   accepted on `/v1/*` and `/v1/ws` only; **`/mcp` is bearer-only**.
 - **CLI device login** (`qt auth login`, OIDC servers only): the CLI polls
   `/v1/auth/device/token`; a browser *session* (never a bearer) approves
-  at `/device`; the poll mints a `kind='device'` token as the approving
-  session's person, write by default, lapsing after 90 days idle, and
-  replacing that device's previous one.
+  at `/device` (an OIDC session, per the rule below); the poll mints a
+  `kind='device'` token as the approving session's person, write by
+  default, lapsing after 90 days idle, and replacing that device's previous
+  one.
 - Tokens are owned by the person who minted them and act as them; any scope
-  manages its own, admins everyone's. Removing a person revokes their tokens,
-  and revoking a token revokes the tokens minted with it (`tokens.parent`).
+  manages its own, admins everyone's. Removing a person revokes their tokens.
+- **Tokens never create tokens** (T-169): only an OIDC session or the server's
+  `qt admin token add|rotate` mints or rotates, or approves a device or MCP
+  sign-in. `api.(*Server).mintOwner` is the one guard and the only reader of
+  `qt serve --insecure-token-minting` (`CUTIE_INSECURE_TOKEN_MINTING=1`), the
+  opt-in that lets a token or token sign-in do it, owning the result as the
+  minting token's owner (else its principal); a CI token never mints. There is
+  no lineage: revoking a token revokes exactly it. `Me.can_mint` tells the UI.
 - OIDC tests use an in-test provider (`internal/api/oidc_test.go`,
   `web/e2e/oidc-issuer.ts`), never a real one.
 - Cookie-authenticated unsafe methods and WebSocket upgrades must pass

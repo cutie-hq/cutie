@@ -114,8 +114,8 @@ qt auth logout           # forgets the login (doesn't revoke the token)
 
 On a server with [OIDC sign-in](#sign-in-with-an-identity-provider-oidc),
 `qt auth login` prints a link and a code (and opens the link on a desktop);
-you approve it in the web UI, signed in, and the CLI saves a token of its
-own: named for the machine (`ann@laptop qt-cli`), acting as you, write
+you approve it in the web UI, signed in through the identity provider, and
+the CLI saves a token of its own: named for the machine (`ann@laptop qt-cli`), acting as you, write
 access unless you pick otherwise (admins can choose admin). It shows up in
 Settings → Agent tokens, where revoking it signs the CLI out; it also stops
 working after 90 days unused, and signing in again from the same machine
@@ -266,16 +266,17 @@ Clients that take only a URL, such as claude.ai custom connectors, connect
 through the MCP authorization flow, with cutie as the authorization server. Add
 `https://cutie.example.com/mcp` as the connector's URL and leave the OAuth client
 fields empty, then click Connect. The browser opens cutie's approve page (signed
-out, it goes through sign-in first: the identity provider, or a token on a
-server without OIDC). It shows the app's name and where approving sends the
-access; choose the access (write by default) and Approve. Nothing is pasted
-into the client.
+out, it goes through sign-in first). Approving takes a sign-in through the
+identity provider: a server without OIDC offers this flow only with
+`--insecure-token-minting` (see Agent tokens below); otherwise give the client
+a token from `qt admin token add`. The page shows the app's name and where
+approving sends the access; choose the access (write by default) and Approve.
+Nothing is pasted into the client.
 
 The app gets an ordinary token that acts as you, named after it (e.g.
 `Claude (claude.ai)`). It appears in Settings → Agent tokens, and stops
 working after 90 days unused. Revoking it disconnects the app, which asks to
-connect again; so does revoking the token you signed in with. There are no
-refresh tokens. qt must be reachable over https from where the client runs
+connect again. There are no refresh tokens. qt must be reachable over https from where the client runs
 (Anthropic's servers, for claude.ai). Command-launched clients are simpler
 with `qt mcp setup`.
 
@@ -519,20 +520,40 @@ confirm), needs `admin`. A `write` scope can delete its own comments.
 Settings → **Agent tokens** is where anyone mints tokens for their agents,
 CLIs and scripts: at most their own scope, shown once, and acting as them
 (so their agents' work shows up under their name). Each person lists and
-revokes their own (revoking a token also revokes any minted with it); admins
-see everyone's, revoke any, and can mint a service token that acts as
-another principal (`ci-bot`). **Rotate** is how to replace a token, routinely
-or after a leak (`POST /v1/tokens/{id}/rotate`, or
+revokes their own (revoking a token revokes only that token); admins see
+everyone's, revoke any, and can mint a service token that acts as another
+principal (`ci-bot`). **Rotate** is how to replace a token, routinely or
+after a leak (`POST /v1/tokens/{id}/rotate`, or
 `qt admin token rotate <workspace> <id>` on the server). In one step it
 issues a new secret for the same principal, owner and scope, shows it once
-with a new id, and kills the old one. Tokens minted with the old one keep
-working, and nothing about the principal changes. As with minting, the new
-token is revoked with the token you rotated it with, unless that is the one
-rotated. Don't revoke and then re-mint a service principal's token: in
-between the principal has no credential, so it leaves the workspace (its
-open tickets unassigned), and the revoke takes every token minted with the
-old one with it. Device sign-in tokens are replaced by `qt auth login`, not rotated. Admins also get **People** (who may sign in)
-and **Sessions** (end another browser's session; it is signed out at once).
+with a new id, and kills the old one; nothing about the principal changes.
+Don't revoke and then re-mint a service principal's token: in between the
+principal has no credential, so it leaves the workspace (its open tickets
+unassigned). Device sign-in tokens are replaced by `qt auth login`, not
+rotated. Admins also get **People** (who may sign in) and **Sessions** (end
+another browser's session; it is signed out at once).
+
+**Tokens never create tokens.** Minting and rotating tokens, and approving a
+device or MCP sign-in, take a browser signed in through the identity
+provider; on the server, `qt admin token add|rotate` always works. A token,
+or a browser signed in with one, is refused (`forbidden`), and Agent tokens
+says so instead of offering Mint and Rotate. So a leaked token can never
+produce another credential. A server without OIDC, where people sign in with
+tokens, can accept the risk instead:
+
+```sh
+bin/qt serve --insecure-token-minting   # or CUTIE_INSECURE_TOKEN_MINTING=1; logged as INSECURE at startup
+```
+
+With it, a token or a token sign-in mints, rotates and approves as an SSO
+sign-in would. **What that accepts:** a leaked token can mint tokens that
+outlive its own revocation, until its owner's tokens are revoked. A token made
+this way is owned by the minting token's owner (its principal when it has
+none, as for a `qt admin` token), so after a leak revoke everything that owner
+owns, or remove them as a member. A CI job's token never mints. Tokens minted
+with a token before this rule keep working after an upgrade but no longer die
+with the token that minted them; an admin lists them in Agent tokens → All
+(or `qt admin token ls`) and revokes any not wanted.
 
 **Members.** A workspace's members are the principals that can be
 assigned: everyone invited, every service principal an admin mints a token
@@ -540,8 +561,7 @@ for, and anyone whose token writes. Membership lives in the workspace's
 event log (`member.added` / `member.removed`). A person stays a member
 until removed: revoking their tokens removes nobody. A service principal
 (no invite) leaves when a revoke takes its last credential: its last token
-(directly or through the token it was minted with) or its last CI trust
-policy. It is removed as `qt member rm` would remove it, open tickets
+or its last CI trust policy. It is removed as `qt member rm` would remove it, open tickets
 unassigned. Revoking your own token never removes you. To hand a service
 principal's open tickets to someone, remove it with `--to`. To replace a
 credential, rotate it.
@@ -554,7 +574,7 @@ qt member rm ci-bot --to maya  # same, but maya takes over its open tickets ({"t
 ```
 
 Removing a member revokes their invite, sessions and every token acting as
-them or minted by them, then unassigns their open tickets (or, with
+them or owned by them, then unassigns their open tickets (or, with
 `--to`, reassigns them) and releases their leases. You can't remove yourself or the last admin. A removed
 principal's name isn't reused by a new invite; `qt member add` brings the
 same person back first. On a local board, whoever writes first joins, and
@@ -576,7 +596,9 @@ qt ls --reporter me        # what you filed
 ### Sign in with an identity provider (OIDC)
 
 Give `qt serve` an OpenID Connect provider and people sign in with it
-instead of pasting tokens. Without these settings nothing changes.
+instead of pasting tokens. Only such a sign-in mints tokens in the web UI
+(see Agent tokens); without these settings, tokens come from
+`qt admin token add` (or `--insecure-token-minting`).
 
 ```sh
 export CUTIE_OIDC_CLIENT_SECRET=...          # environment only, never a flag
@@ -774,13 +796,14 @@ jobs:
 ```
 
 Without a policy, the same jobs work with a masked `CUTIE_TOKEN` CI variable: a
-service token an admin mints (`POST /v1/tokens` with a `principal`, or
-`qt admin token add` on the server).
+service token an admin mints (Settings → Agent tokens with "Acts as", signed
+in through the identity provider, or `qt admin token add` on the server).
 
 ## Load & correctness
 
 ```sh
-bin/qtload -url http://localhost:8080 -token $ADMIN_TOKEN -agents 32 -tickets 5000 -chain 5
+bin/qtload -url http://localhost:8080 -token $ADMIN_TOKEN -data ./data -agents 32 -tickets 5000 -chain 5
+                           # mints its agents with qt admin token add in the server's data dir
 bin/qt admin verify acme   # event replay == stored projections
 
 # Chaos: SIGKILL/SIGTERM/SIGSTOP the server and drop/truncate/slow connections

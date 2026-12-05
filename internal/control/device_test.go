@@ -141,10 +141,16 @@ func TestDeviceReloginReplaces(t *testing.T) {
 	}
 
 	// Approved through a sign-in with root's service token, the device
-	// token acts as the service principal and is root's.
+	// token acts as the service principal and is root's. It replaces only
+	// ci-bot's token from that device, never root's own from it.
+	root, _, _ := c.CreateToken(w.ID, "root", model.ScopeAdmin)
+	roots, _ := approvedDevice(t, c, root, "bot@runner", model.ScopeWrite)
 	bot, _, _ := c.MintToken(w.ID, "ci-bot", model.ScopeWrite, "root", "")
 	if _, ti := approvedDevice(t, c, bot, "bot@runner", model.ScopeWrite); ti.Principal != "ci-bot" || ti.Owner != "root" {
 		t.Fatalf("service sign-in: %+v", ti)
+	}
+	if _, err := c.Authenticate(roots); err != nil {
+		t.Fatalf("a service sign-in replaced its owner's own device token: %v", err)
 	}
 	// Approved through SSO, it is the person's.
 	id, _ := c.CreateIdentity(w.ID, "bob@example.com", "bob", model.ScopeWrite)

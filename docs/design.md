@@ -2205,8 +2205,10 @@ through `qt auth login`), and
   - it is listed and revoked in Settings → Agent tokens, `/v1/tokens` and
     `qt admin token`; revoking it signs the CLI out.
 - **Signing in again from the same device replaces its token.** A
-  device token with the same owner and name is revoked in the minting
-  transaction. Hand-made tokens with that name
+  device token with the same owner, principal and name is revoked in the
+  minting transaction, so a service principal's sign-in from a machine (a
+  token sign-in under `--insecure-token-minting`, owned by its token's owner)
+  never takes the owner's own token from it. Hand-made tokens with that name
   are left alone.
 - **90 days idle.** A device token unused for `DeviceIdleTTL` stops
   authenticating. `last_used_at` is written on an auth-cache miss, at most
@@ -2433,8 +2435,9 @@ Clients that take only a URL (claude.ai custom connectors) can't run
 spec (2026-07-28 at build time). qt is its own minimal authorization server
 for them: one grant (authorization code + PKCE S256), public clients, no
 refresh tokens, no JWTs. The access token is an ordinary owned `cutie_` token,
-so `/mcp`'s bearer check is unchanged. It works with or without OIDC:
-approval runs under any browser session. Code: `internal/api/oauth.go`,
+so `/mcp`'s bearer check is unchanged. Approval takes an OIDC sign-in, or
+any browser session when the server runs with `--insecure-token-minting`;
+with neither, MCP OAuth isn't offered (T-169). Code: `internal/api/oauth.go`,
 `internal/control/oauth.go`, `web/src/routes/oauth/authorize`.
 
 - **Endpoints.** The issuer is the request's origin (Host + TLS /

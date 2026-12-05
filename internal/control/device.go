@@ -266,9 +266,10 @@ func (c *Control) PollDevice(deviceCode string) (string, *TokenInfo, error) {
 	}
 	scope = min(scope, a.Scope)
 	name := device + " " + client
-	// Signing in again from the same device replaces its token.
-	res, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE workspace_id = ? AND owner = ? AND name = ? AND kind = ? AND revoked_at IS NULL`,
-		now.UnixNano(), a.Workspace, owner, name, TokenDevice)
+	// Signing in again from the same device replaces its token: the same
+	// principal's, so a service sign-in from it never takes its owner's own.
+	res, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE workspace_id = ? AND owner = ? AND principal = ? AND name = ? AND kind = ? AND revoked_at IS NULL`,
+		now.UnixNano(), a.Workspace, owner, a.Name, name, TokenDevice)
 	if err != nil {
 		return "", nil, err
 	}

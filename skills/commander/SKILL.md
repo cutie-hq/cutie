@@ -241,7 +241,12 @@ Below, *the repo's instruction file* means the one your agents read
 ## 3. Review, then QA (only when routed)
 
 When a worker reports, read its outcome (its report and its comment on the
-ticket) and check its commits are on the branch. Then you decide:
+ticket) and check its commits are on the branch. When implement reports, also
+judge the built change's size and spread (`git diff --stat START..HEAD`)
+against the ticket and the approved plan, as you judged the plan: work nobody
+asked for (a refactor, an extra feature, a speculative option) goes back to
+the worker to cut before review, or to the human when it can't be cut. Then
+you decide:
 
 - **Stage passed:** hand off to the next stage (*Leases*), **start** the next
   stage's fresh worker in the same worktree, and only then **stop** the finished

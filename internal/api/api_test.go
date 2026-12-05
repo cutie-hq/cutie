@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"github.com/cutie-hq/cutie/internal/engine"
 	"io"
 	"net/http"
@@ -88,6 +89,17 @@ type resp struct {
 
 func (e *env) do(tok, method, path string, body any, hdr ...string) resp {
 	e.t.Helper()
+	r, err := e.doErr(tok, method, path, body, hdr...)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return r
+}
+
+// doErr is do without the test dependency: a transport failure is returned,
+// not Fatal'd, so a goroutine spawned by a test can hand the error back to
+// the test goroutine — t.Fatal is only safe there (T-156).
+func (e *env) doErr(tok, method, path string, body any, hdr ...string) (resp, error) {
 	var rd io.Reader
 	if body != nil {
 		switch b := body.(type) {
@@ -107,13 +119,13 @@ func (e *env) do(tok, method, path string, body any, hdr ...string) resp {
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		e.t.Fatal(err)
+		return resp{}, err
 	}
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(res.Body)
 	r := resp{code: res.StatusCode, raw: string(raw), header: res.Header}
 	_ = json.Unmarshal(raw, &r.body)
-	return r
+	return r, nil
 }
 
 func (r resp) errCode() string {
@@ -205,12 +217,26 @@ func TestHTTPFlow(t *testing.T) {
 		t.Fatalf("body patch echoed: %d %d bytes %s", r.code, len(r.raw), r.raw)
 	}
 
-	// Long-poll: get cursor, then complete in the background.
+	// Long-poll: get cursor, then complete in the background. The goroutine
+	// reports transport and HTTP failures over errc and the deferred receive
+	// joins it on every exit path, ahead of the cleanup that closes the
+	// server — so it can neither outlive the test nor Fatal outside the
+	// test goroutine.
 	r = e.do(e.agent, "GET", "/v1/changes", nil)
 	cursor := int(r.body["cursor"].(float64))
+	errc := make(chan error, 1)
 	go func() {
 		time.Sleep(50 * time.Millisecond)
-		e.do(e.agent, "POST", "/v1/tickets/T-2/complete", nil, "Idempotency-Key", "done-2")
+		r, err := e.doErr(e.agent, "POST", "/v1/tickets/T-2/complete", nil, "Idempotency-Key", "done-2")
+		if err == nil && r.code != 200 {
+			err = fmt.Errorf("complete: %d %s", r.code, r.raw)
+		}
+		errc <- err
+	}()
+	defer func() {
+		if err := <-errc; err != nil {
+			t.Errorf("background complete: %v", err)
+		}
 	}()
 	r = e.do(e.agent, "GET", "/v1/changes?wait=5s&types=ticket&since="+itoa(cursor), nil)
 	evs := r.body["events"].([]any)

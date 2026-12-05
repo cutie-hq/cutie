@@ -633,6 +633,12 @@ func adminTokenCmd(dataDir *string) *cobra.Command {
 					return err
 				}
 				raw, info, err := ctl.RotateToken(w.ID, args[1], "")
+				// A device, MCP-client or CI token is refused with a hint that
+				// says what replaces it instead; print it, as invite does.
+				var me *model.Error
+				if errors.As(err, &me) && me.Hint != "" {
+					return fmt.Errorf("%w\nhint: %s", err, me.Hint)
+				}
 				if err != nil {
 					return err
 				}

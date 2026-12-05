@@ -1233,6 +1233,32 @@ func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// rotateToken replaces a token's secret (control.RotateToken). It writes
+// nothing to the workspace: the principal keeps its membership, assignments
+// and leases.
+func (s *Server) rotateToken(w http.ResponseWriter, r *http.Request) error {
+	if err := decode(r, &struct{}{}); err != nil {
+		return err
+	}
+	ctl, err := s.ctl()
+	if err != nil {
+		return err
+	}
+	a := actor(r)
+	var raw string
+	var info *control.TokenInfo
+	if a.Can(model.ScopeAdmin) {
+		raw, info, err = ctl.RotateToken(a.Workspace, r.PathValue("id"))
+	} else {
+		raw, info, err = ctl.RotateOwnedToken(a.Workspace, r.PathValue("id"), a.Name, a.Scope)
+	}
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, tokenCreated{Token: raw, Info: *info})
+	return nil
+}
+
 func (s *Server) listIdentities(w http.ResponseWriter, r *http.Request) error {
 	ctl, err := s.ctl()
 	if err != nil {

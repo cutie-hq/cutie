@@ -385,31 +385,17 @@ func (c *Control) RevokeOwnedToken(workspaceID, id, owner string, scope model.Sc
 }
 
 func (c *Control) revokeToken(workspaceID, id, owner string, upTo model.Scope) error {
-	id = strings.ToLower(id)
-	if len(id) < 8 || len(id) > 64 || strings.Trim(id, "0123456789abcdef") != "" {
-		return model.Invalid("token id must be 8-64 hex characters")
-	}
 	tx, err := c.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	var matches int
-	// owner "" matches every token; otherwise only that owner's, up to upTo.
-	const mine = ` AND (? = '' OR (owner = ? AND scope <= ?))`
-	if err := tx.QueryRow(`SELECT count(*) FROM tokens WHERE workspace_id = ? AND substr(hash, 1, ?) = ? AND revoked_at IS NULL`+mine,
-		workspaceID, len(id), id, owner, owner, upTo).Scan(&matches); err != nil {
+	h, err := findToken(tx, workspaceID, id, owner, upTo)
+	if err != nil {
 		return err
 	}
-	switch {
-	case matches == 0:
-		return model.NotFound("no active token %q", id)
-	case matches > 1:
-		return model.Invalid("token id %q matches %d tokens; use a longer prefix", id, matches)
-	}
 	now := time.Now().UnixNano()
-	if _, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE workspace_id = ? AND substr(hash, 1, ?) = ? AND revoked_at IS NULL`+mine,
-		now, workspaceID, len(id), id, owner, owner, upTo); err != nil {
+	if _, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE hash = ?`, now, h); err != nil {
 		return err
 	}
 	if err := revokeMinted(tx, now); err != nil {
@@ -420,6 +406,97 @@ func (c *Control) revokeToken(workspaceID, id, owner string, upTo model.Scope) e
 	}
 	c.clearCache()
 	return nil
+}
+
+// findToken resolves a token id (a unique hex prefix of the hash) to the
+// hash of a live token in workspace. owner "" matches every token;
+// otherwise only that owner's, up to upTo (anyone else's is not found).
+func findToken(tx *sql.Tx, workspaceID, id, owner string, upTo model.Scope) (string, error) {
+	id = strings.ToLower(id)
+	if len(id) < 8 || len(id) > 64 || strings.Trim(id, "0123456789abcdef") != "" {
+		return "", model.Invalid("token id must be 8-64 hex characters")
+	}
+	const where = `FROM tokens WHERE workspace_id = ? AND substr(hash, 1, ?) = ? AND revoked_at IS NULL AND (? = '' OR (owner = ? AND scope <= ?))`
+	args := []any{workspaceID, len(id), id, owner, owner, upTo}
+	var matches int
+	if err := tx.QueryRow(`SELECT count(*) `+where, args...).Scan(&matches); err != nil {
+		return "", err
+	}
+	switch {
+	case matches == 0:
+		return "", model.NotFound("no active token %q", id)
+	case matches > 1:
+		return "", model.Invalid("token id %q matches %d tokens; use a longer prefix", id, matches)
+	}
+	var h string
+	err := tx.QueryRow(`SELECT hash `+where, args...).Scan(&h)
+	return h, err
+}
+
+// RotateToken replaces a token's secret (any owner's: admin, qt admin). See
+// rotateToken.
+func (c *Control) RotateToken(workspaceID, id string) (string, *TokenInfo, error) {
+	return c.rotateToken(workspaceID, id, "", model.ScopeAdmin)
+}
+
+// RotateOwnedToken rotates one of owner's tokens of at most scope, on the
+// same terms as RevokeOwnedToken.
+func (c *Control) RotateOwnedToken(workspaceID, id, owner string, scope model.Scope) (string, *TokenInfo, error) {
+	if owner == "" {
+		return "", nil, model.NotFound("no active token %q", id)
+	}
+	return c.rotateToken(workspaceID, id, owner, scope)
+}
+
+// rotateToken mints a token with the old one's principal, owner, scope,
+// name and parent, moves the tokens minted with the old one to it, and
+// revokes the old one, in one transaction. Nothing cascades, and nothing in
+// the workspace changes: membership, assignments and leases stay. Sessions
+// signed in with the old token end, as on revoke. Only static tokens
+// rotate: device, MCP-client and CI tokens are replaced by their own flows.
+// The raw token is returned once; its id is new (ids are hash prefixes).
+func (c *Control) rotateToken(workspaceID, id, owner string, upTo model.Scope) (string, *TokenInfo, error) {
+	tx, err := c.db.Begin()
+	if err != nil {
+		return "", nil, err
+	}
+	defer tx.Rollback()
+	old, err := findToken(tx, workspaceID, id, owner, upTo)
+	if err != nil {
+		return "", nil, err
+	}
+	var principal, tokOwner, name, parent, kind string
+	var sc model.Scope
+	if err := tx.QueryRow(`SELECT principal, scope, coalesce(owner, ''), coalesce(name, ''), coalesce(parent, ''), coalesce(kind, '') FROM tokens WHERE hash = ?`, old).
+		Scan(&principal, &sc, &tokOwner, &name, &parent, &kind); err != nil {
+		return "", nil, err
+	}
+	switch kind {
+	case "":
+	case TokenDevice:
+		return "", nil, model.Invalid("a device sign-in's token doesn't rotate").WithHint("run qt auth login again on that device: it replaces the token")
+	case TokenOAuth:
+		return "", nil, model.Invalid("an MCP client's token doesn't rotate").WithHint("revoke it and connect the client again")
+	case TokenCI:
+		return "", nil, model.Invalid("a CI job's token doesn't rotate").WithHint("it lapses within minutes; the next job exchanges a new one")
+	default:
+		return "", nil, model.Invalid("a %s token doesn't rotate", kind)
+	}
+	raw, info, err := insertToken(tx, workspaceID, principal, sc, tokOwner, name, parent, "")
+	if err != nil {
+		return "", nil, err
+	}
+	if _, err := tx.Exec(`UPDATE tokens SET parent = ? WHERE parent = ?`, hashToken(raw), old); err != nil {
+		return "", nil, err
+	}
+	if _, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE hash = ?`, time.Now().UnixNano(), old); err != nil {
+		return "", nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", nil, err
+	}
+	c.clearCache()
+	return raw, info, nil
 }
 
 // Authenticate resolves a bearer token to an actor.

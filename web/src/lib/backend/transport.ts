@@ -79,6 +79,8 @@ export interface Backend {
 	/** The raw token is in the result once, never again. */
 	mintToken(req: TokenRequest): Promise<TokenCreated>;
 	revokeToken(id: string): Promise<void>;
+	/** A new secret for the same principal, scope and owner, with a new id; the old token stops working. The raw token is in the result once. */
+	rotateToken(id: string): Promise<TokenCreated>;
 	/** Admin: people invited to sign in through OIDC. */
 	identities(): Promise<Identity[]>;
 	invite(req: IdentityRequest): Promise<Identity>;

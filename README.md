@@ -521,7 +521,15 @@ CLIs and scripts: at most their own scope, shown once, and acting as them
 (so their agents' work shows up under their name). Each person lists and
 revokes their own (revoking a token also revokes any minted with it); admins
 see everyone's, revoke any, and can mint a service token that acts as
-another principal (`ci-bot`). Admins also get **People** (who may sign in)
+another principal (`ci-bot`). **Rotate** is how to replace a token, routinely
+or after a leak (`POST /v1/tokens/{id}/rotate`, or
+`qt admin token rotate <workspace> <id>` on the server). In one step it
+issues a new secret for the same principal, owner and scope, shows it once
+with a new id, and kills the old one. Tokens minted with the old one keep
+working, and nothing about the principal changes. Don't revoke and then
+re-mint a service principal's token: in between the principal has no
+credential, and the revoke takes every token minted with the old one with
+it. Device sign-in tokens are replaced by `qt auth login`, not rotated. Admins also get **People** (who may sign in)
 and **Sessions** (end another browser's session; it is signed out at once).
 
 **Members.** A workspace's members are the principals that can be
@@ -838,8 +846,8 @@ and `/healthz` stay on the unpublished internal port 9090, and the image's
 `$CUTIE_DATA_DIR/backups`; ship them off the host. `run --rm` starts a one-off
 container on the image's `qt` entrypoint against the same data directory
 (about 0.3 s). It is a separate process from the server, so a
-`qt admin token rm` takes effect within the server's 30 s auth cache TTL rather
-than immediately.
+`qt admin token rm` (or `rotate`) takes effect within the server's 30 s auth
+cache TTL rather than immediately.
 
 Without Compose:
 

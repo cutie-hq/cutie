@@ -635,6 +635,10 @@ export class HttpBackend implements Backend {
 		await this.req<void>('DELETE', `/v1/tokens/${encodeURIComponent(id)}`);
 	}
 
+	async rotateToken(id: string): Promise<TokenCreated> {
+		return this.req<TokenCreated>('POST', `/v1/tokens/${encodeURIComponent(id)}/rotate`);
+	}
+
 	async identities(): Promise<Identity[]> {
 		return (await this.req<IdentitiesResponse>('GET', '/v1/identities')).identities;
 	}

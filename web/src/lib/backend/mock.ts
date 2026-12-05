@@ -254,6 +254,16 @@ export class MockBackend implements Backend {
 		t.revoked_at = new Date().toISOString();
 	}
 
+	async rotateToken(id: string): Promise<TokenCreated> {
+		await this.latency();
+		const t = this.accessTokens.find((x) => x.id === id && !x.revoked_at);
+		if (!t) throw new ApiError('not_found', `no active token "${id}"`);
+		t.revoked_at = new Date().toISOString();
+		const info: TokenInfo = { ...t, id: this.hex(12), created_at: new Date().toISOString(), revoked_at: undefined };
+		this.accessTokens.push(info);
+		return { token: 'cutie_mock' + this.hex(40), info: { ...info } };
+	}
+
 	async identities(): Promise<Identity[]> {
 		await this.latency();
 		return this.invites.map((p) => ({ ...p }));

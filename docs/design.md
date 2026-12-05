@@ -1782,6 +1782,25 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
   principal goes too, ownerless ones included (before, those stayed). The
   `/v1/tokens` routes stopped being admin-only on purpose
   (`TestOpenAPIScopes`); the handlers apply the rules above.
+- **Rotation replaces a credential (T-165).** `POST /v1/tokens/{id}/rotate`
+  (Settings → Agent tokens → Rotate; `qt admin token rotate <workspace> <id>`
+  on the data dir) is the way to replace a token, routinely or after a leak.
+  It is authorized as revoke is (your own up to your scope, any as admin), and
+  one control transaction mints a token with the old one's principal, owner,
+  scope, name and parent, **re-points the old one's children** (the tokens
+  minted with it) to the new one, and revokes the old one. Nothing cascades,
+  and the auth cache is cleared. The new token is returned once, with a new
+  id, because ids are hash prefixes. Sessions signed in with the old token end
+  as on revoke: if they moved over, a session made from a leaked token would
+  outlive the rotation. Rotation writes nothing to the workspace log, so
+  membership, assignments and leases are untouched. Only static tokens rotate.
+  Device tokens (`qt auth login` replaces them), MCP clients' OAuth tokens
+  (reconnect) and CI tokens (one per job) are `invalid` with a hint.
+  **Why not revoke, then mint:** revoking first leaves the principal with no
+  credential, and under T-162 it removes a service principal and unassigns
+  its open tickets. It also revokes every token minted with the old one.
+  Minting first and revoking second keeps the principal, but still takes the
+  children down with the old token.
 - **Tests.** Go: an in-test provider (go-oidc's `oidctest` for discovery
   and keys, plus authorize and token endpoints that check the client
   secret and PKCE) drives binding, rebinding by subject, not-invited,

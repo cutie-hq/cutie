@@ -1165,6 +1165,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tokens/{id}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rotate a token
+         * @description Replaces a token's secret in one step: the way to replace a credential, routinely or after a leak. Who may rotate is as for revoke: one of yours, at most your own scope; an admin may rotate any. The new token keeps the old one's principal, owner, scope and name, and the tokens minted with the old one move to it and keep working. The old token stops working at once, and so do sign-ins made with it. Membership, assignments and leases are untouched. The raw token is returned once, with a new id (ids come from the secret). Device sign-in, MCP client and CI tokens don't rotate (`invalid`): their own flows replace them.
+         *
+         *     Requires `read` scope.
+         */
+        post: operations["rotateToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/vocabulary": {
         parameters: {
             query?: never;
@@ -3883,6 +3905,30 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    rotateToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Token id from GET /v1/tokens */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenCreated"];
+                };
             };
             default: components["responses"]["Error"];
         };

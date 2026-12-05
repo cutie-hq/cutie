@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/cutie-hq/cutie/internal/model"
@@ -176,5 +177,95 @@ func TestMintedTokensAreRevokedWithTheirParent(t *testing.T) {
 	}
 	if r := e.do(unrelated, "GET", "/v1/me", nil); r.code != 200 {
 		t.Fatalf("unrelated token: %d", r.code)
+	}
+}
+
+// Rotating a token (T-165) replaces its secret in one call: the new token
+// acts as the same principal with the same scope and owner, the old one is
+// dead at once, tokens minted with it keep working, and the workspace is
+// untouched: no event, so membership, assignments and leases stay put.
+func TestRotateToken(t *testing.T) {
+	e := newEnv(t)
+	rotate := func(tok, id string, want int) (string, map[string]any) {
+		t.Helper()
+		r := e.do(tok, "POST", "/v1/tokens/"+id+"/rotate", nil)
+		if r.code != want {
+			t.Fatalf("rotate %s: %d %s", id, r.code, r.raw)
+		}
+		if want != 200 {
+			return "", nil
+		}
+		return r.body["token"].(string), r.body["info"].(map[string]any)
+	}
+	seq := func() float64 {
+		t.Helper()
+		return e.do(e.read, "GET", "/v1/snapshot", nil).body["seq"].(float64)
+	}
+
+	r := e.do(e.admin, "POST", "/v1/tokens", `{"scope":"write","principal":"ci-bot","name":"ci"}`)
+	if r.code != 201 {
+		t.Fatalf("mint: %d %s", r.code, r.raw)
+	}
+	bot, botInfo := r.body["token"].(string), r.body["info"].(map[string]any)
+	r = e.do(bot, "POST", "/v1/tokens", `{"scope":"read"}`)
+	if r.code != 201 {
+		t.Fatalf("mint child: %d %s", r.code, r.raw)
+	}
+	child := r.body["token"].(string)
+	ticket := e.newTicket(bot, map[string]any{"title": "bot's", "assignee": "ci-bot"})
+	if r := e.do(bot, "POST", "/v1/claim", map[string]any{}); r.code != 200 {
+		t.Fatalf("claim: %d %s", r.code, r.raw)
+	}
+	before := seq()
+
+	raw, info := rotate(e.admin, botInfo["id"].(string), 200)
+	if info["id"] == botInfo["id"] || info["principal"] != "ci-bot" || info["scope"] != "write" || info["owner"] != "root" || info["name"] != "ci" {
+		t.Fatalf("rotated: %v (was %v)", info, botInfo)
+	}
+	if r := e.do(raw, "GET", "/v1/me", nil); r.code != 200 || r.body["principal"] != "ci-bot" || r.body["scope"] != "write" {
+		t.Fatalf("new token: %d %s", r.code, r.raw)
+	}
+	if r := e.do(bot, "GET", "/v1/me", nil); r.code != 401 {
+		t.Fatalf("old token after rotation: %d", r.code)
+	}
+	if r := e.do(child, "GET", "/v1/me", nil); r.code != 200 {
+		t.Fatalf("token minted with the old one: %d", r.code)
+	}
+	if after := seq(); after != before {
+		t.Fatalf("rotation wrote to the workspace: seq %v -> %v", before, after)
+	}
+	if got := e.people(false); !strings.Contains(" "+got+" ", " ci-bot ") {
+		t.Fatalf("ci-bot is no longer a member: %q", got)
+	}
+	if r := e.do(e.read, "GET", "/v1/tickets/"+ticket+"?fields=lease", nil); e.assignee(ticket) != "ci-bot" || !strings.Contains(r.raw, `"holder":"ci-bot"`) {
+		t.Fatalf("assignment or lease changed: assignee %q, %s", e.assignee(ticket), r.raw)
+	}
+	r = e.do(e.admin, "GET", "/v1/tokens?all=true", nil)
+	listed := map[string]map[string]any{}
+	for _, x := range r.body["tokens"].([]any) {
+		m := x.(map[string]any)
+		listed[m["id"].(string)] = m
+	}
+	if n := listed[info["id"].(string)]; n == nil || n["principal"] != "ci-bot" || n["scope"] != "write" || n["owner"] != "root" || n["revoked_at"] != nil {
+		t.Fatalf("new token listed as %v", n)
+	}
+	if o := listed[botInfo["id"].(string)]; o == nil || o["revoked_at"] == nil {
+		t.Fatalf("old token listed as %v", o)
+	}
+
+	// As revoke: a non-admin can't rotate someone else's token, but can rotate
+	// their own.
+	rotate(e.agent, info["id"].(string), 404)
+	if r := e.do(raw, "GET", "/v1/me", nil); r.code != 200 {
+		t.Fatalf("token rotated by a refused request: %d", r.code)
+	}
+	r = e.do(e.agent, "POST", "/v1/tokens", `{"scope":"write"}`)
+	mine := r.body["info"].(map[string]any)["id"].(string)
+	if _, info := rotate(e.agent, mine, 200); info["principal"] != "agent-1" || info["owner"] != "agent-1" {
+		t.Fatalf("own rotation: %v", info)
+	}
+	rotate(e.agent, mine, 404) // the old id is gone
+	if r := e.do(e.agent, "POST", "/v1/tokens/"+mine+"/rotate", `{"x":1}`); r.code != 400 {
+		t.Fatalf("rotate with a body: %d %s", r.code, r.raw)
 	}
 }

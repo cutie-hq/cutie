@@ -29,7 +29,7 @@ import (
 func localEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	for _, k := range []string{"CUTIE_URL", "CUTIE_TOKEN", "CUTIE_DB", "CUTIE_AS", "CUTIE_TEST_VERSION"} {
+	for _, k := range []string{"CUTIE_URL", "CUTIE_TOKEN", "CUTIE_DB", "CUTIE_AS", "CUTIE_TEST_VERSION", "CUTIE_TEST_SOCK_DIR"} {
 		t.Setenv(k, "")
 	}
 	t.Setenv("CUTIE_DAEMON_IDLE", "1m")
@@ -279,7 +279,7 @@ func TestLocalDaemonLifecycle(t *testing.T) {
 func TestLocalLongPathSocket(t *testing.T) {
 	localEnv(t)
 	run := t.TempDir()
-	t.Setenv("XDG_RUNTIME_DIR", run)
+	t.Setenv("CUTIE_TEST_SOCK_DIR", run)
 	repo := longRepo(t)
 	db := boardDB(repo)
 	sock := sockPath(db)
@@ -308,6 +308,37 @@ func TestLocalLongPathSocket(t *testing.T) {
 	qtIn(t, repo, nil, "", "admin", "verify").ok(t, "verify")
 	if r := qtIn(t, repo, nil, "", "ls").ok(t, "ls after idle exit"); !strings.Contains(r.out, "far away") {
 		t.Fatalf("respawn: %s", r.out)
+	}
+}
+
+// T-158: a long path's socket doesn't depend on the environment, so a qt
+// started without XDG_RUNTIME_DIR (Codex's qt mcp) reaches the daemon a
+// shell's qt started, and the reverse: one daemon serves both.
+func TestLocalLongPathSocketAcrossEnvs(t *testing.T) {
+	for _, first := range []string{"set", "unset"} {
+		t.Run("first="+first, func(t *testing.T) {
+			localEnv(t) // CUTIE_TEST_SOCK_DIR empty: the real socket dir
+			set, unset := "XDG_RUNTIME_DIR="+t.TempDir(), "XDG_RUNTIME_DIR="
+			a, b := set, unset
+			if first == "unset" {
+				a, b = unset, set
+			}
+			repo := longRepo(t)
+			db := boardDB(repo)
+			t.Cleanup(func() { stopDaemon(db) })
+			qtIn(t, repo, []string{a}, "", "init", "--yes").ok(t, "init")
+			before, err := getInfo(sockPath(db))
+			if err != nil {
+				t.Fatal(err)
+			}
+			qtIn(t, repo, []string{b}, "", "new", "from the other env").ok(t, "new")
+			if r := qtIn(t, repo, []string{a}, "", "ls").ok(t, "ls"); !strings.Contains(r.out, "from the other env") {
+				t.Fatalf("ls: %s", r.out)
+			}
+			if after, err := getInfo(sockPath(db)); err != nil || after.PID != before.PID {
+				t.Fatalf("daemon after both envs: %+v %v, want pid %d", after, err, before.PID)
+			}
+		})
 	}
 }
 
@@ -347,7 +378,7 @@ func TestLocalReinit(t *testing.T) {
 	for _, long := range []bool{false, true} {
 		t.Run(fmt.Sprintf("long=%v", long), func(t *testing.T) {
 			localEnv(t)
-			t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+			t.Setenv("CUTIE_TEST_SOCK_DIR", t.TempDir())
 			repo := newRepo(t, "")
 			if long {
 				repo = longRepo(t)
@@ -387,7 +418,7 @@ func TestLocalDaemonExitsWhenBoardGone(t *testing.T) {
 	for _, long := range []bool{false, true} {
 		t.Run(fmt.Sprintf("long=%v", long), func(t *testing.T) {
 			localEnv(t)
-			t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+			t.Setenv("CUTIE_TEST_SOCK_DIR", t.TempDir())
 			repo := newRepo(t, "")
 			if long {
 				repo = longRepo(t)
@@ -432,7 +463,7 @@ func TestLocalFailedInitCleansUp(t *testing.T) {
 	}
 
 	// The daemon can't bind: its runtime-dir socket path is too long too.
-	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(t.TempDir(), strings.Repeat("r", 120)))
+	t.Setenv("CUTIE_TEST_SOCK_DIR", filepath.Join(t.TempDir(), strings.Repeat("r", 120)))
 	long := longRepo(t)
 	for _, try := range []string{"init", "init again"} {
 		r := qtIn(t, long, nil, "", "init", "--yes")

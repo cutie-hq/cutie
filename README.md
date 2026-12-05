@@ -55,7 +55,9 @@ The first command starts a small daemon (`qt serve --db`) that serves the
 board on a Unix socket next to it (`.cutie/db.sock`, mode 0600; its lock is
 `.cutie/db.lock`, its log `.cutie/db.log`, and attachment bytes go in
 `.cutie/blobs/`). When that socket path is too long for a Unix socket, the
-socket goes in `$XDG_RUNTIME_DIR/cutie-<uid>/` (else the user cache dir) instead.
+socket goes in `/run/user/<uid>/cutie-<uid>/` (else `~/.cache/cutie-<uid>/`)
+instead — chosen without reading the environment, so an agent harness that
+starts `qt mcp` with a scrubbed one reaches the same daemon as your shell.
 Every `qt` process and `qt mcp`
 session goes through it, so claims stay atomic across processes. It needs no
 token: the socket's file mode is the boundary, every caller is an admin, and

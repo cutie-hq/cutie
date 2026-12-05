@@ -68,25 +68,39 @@ func blobDir(db string) string {
 const defaultIdleExit = 15 * time.Minute
 
 // sockPath is the daemon's socket for db: next to it, or, when that path is
-// too long for a Unix socket (about 104 bytes), in a per-user runtime dir
-// under a name derived from db. Never the shared temp dir while the user
-// has a home: another user could create cutie-<uid> there first and swap in
-// their own socket.
+// too long for a Unix socket (about 104 bytes), in a per-user dir under a
+// name derived from db.
 func sockPath(db string) string {
 	if p := db + ".sock"; len(p) < 100 {
 		return p
 	}
-	base := os.Getenv("XDG_RUNTIME_DIR")
-	if base == "" {
-		var err error
-		if base, err = os.UserCacheDir(); err != nil {
-			base = os.TempDir()
-		}
-	}
-	dir := filepath.Join(base, fmt.Sprintf("cutie-%d", os.Getuid()))
+	dir := filepath.Join(sockBase(), fmt.Sprintf("cutie-%d", os.Getuid()))
 	_ = os.MkdirAll(dir, 0o700)
 	h := sha256.Sum256([]byte(db))
 	return filepath.Join(dir, hex.EncodeToString(h[:8])+".sock")
+}
+
+// sockBase is where a long path's socket dir goes (a var: tests move it).
+var sockBase = defaultSockBase
+
+// defaultSockBase is the user's runtime dir, /run/user/<uid>, when it is
+// there and private to them, else ~/.cache: the same answer in every
+// process of the user's, whatever its environment. XDG_RUNTIME_DIR is not
+// read: a harness that starts qt mcp without it (Codex) would otherwise
+// compute a different socket than the shell's qt and miss its daemon
+// (T-158). Never the shared temp dir while the user has a home: another
+// user could create cutie-<uid> there first and swap in their own socket.
+func defaultSockBase() string {
+	run := fmt.Sprintf("/run/user/%d", os.Getuid())
+	if fi, err := os.Stat(run); err == nil && fi.IsDir() && fi.Mode().Perm()&0o077 == 0 {
+		if st, ok := fi.Sys().(*syscall.Stat_t); ok && st.Uid == uint32(os.Getuid()) {
+			return run
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(home, ".cache")
+	}
+	return os.TempDir()
 }
 
 // canonDB is db as an absolute path with symlinks resolved in its deepest

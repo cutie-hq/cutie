@@ -875,10 +875,15 @@ draft above. Where they conflict, this section wins.
     and `make dev`'s workspaces (`run/`, `dev/`). The `qt.` prefix is gone
     because the directory names the owner. When `.cutie/db.sock` is too long
     for a Unix socket (about 104 bytes), the socket goes in
-    `$XDG_RUNTIME_DIR/cutie-<uid>/` (else the user cache dir) under a name
+    `/run/user/<uid>/cutie-<uid>/` when that runtime dir exists and is the
+    user's own with mode 0700, else `~/.cache/cutie-<uid>/`, under a name
     hashed from the db path, and never the shared temp dir while the user
     has a home (world-writable, and a socket orphaned there isn't tied to
-    its board).
+    its board). The choice reads no environment variable (as GnuPG's
+    socket dir doesn't): `XDG_RUNTIME_DIR` made a harness that starts
+    `qt mcp` without it (Codex) compute a different socket than the shell's
+    `qt` and miss its daemon (T-158). On systemd machines the path is the
+    one `XDG_RUNTIME_DIR` gave, so running daemons survive the change.
   - *Identity:* no token; the socket's file mode is the boundary and every
     caller is an admin. The actor (lease holder, author, event actor) is
     `X-Cutie-As`, from `--as`, `CUTIE_AS` or `$USER`, so `qt mcp --as impl-7`

@@ -1193,20 +1193,19 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	// A service principal joins before its first credential exists (an
-	// admin minting for a former member re-adds them, deliberately). The
-	// name is checked first, so a refused mint adds nobody.
-	if principal != a.Name {
-		if err := control.CheckTokenName(in.Name); err != nil {
-			return err
-		}
-		if err := s.Svc.join(r.Context(), a, principal, true); err != nil {
-			return err
-		}
-	}
 	raw, info, err := ctl.MintToken(a.Workspace, principal, sc, a.Name, in.Name, credential(r))
 	if err != nil {
 		return err
+	}
+	// A service principal joins once its credential exists (an admin
+	// minting for a former member re-adds them, deliberately), so a refused
+	// mint adds nobody. Joining after the mint, not before, keeps a revoke
+	// of its last other credential racing this mint from sweeping it away
+	// with the new token live (RevokeSweep).
+	if principal != a.Name {
+		if err := s.Svc.join(r.Context(), a, principal, true); err != nil {
+			return err
+		}
 	}
 	writeJSON(w, 201, tokenCreated{Token: raw, Info: *info})
 	return nil

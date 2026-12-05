@@ -1935,6 +1935,12 @@ member (it has a token), and is assignable.
   bot. The check is `control.ValidPrincipal`, `invalid` with a hint.
   Existing data isn't rewritten: a `system` token, invite or member
   made before this keeps working.
+- **Assignee filters take a list (T-163).** The `assignee` filter on
+  `query`, `claim_next`, `qt ls` and `qt claim --next` is a comma list of
+  principals, `me` and `-`; a ticket matches any of them. `me,-` ("mine or
+  unassigned") is what `commander auto` fills its slots from, so one
+  person's commander never starts another person's ticket. The wire type
+  stays a string; the compiler ORs the `byAssignee` bitmaps.
 - **Assignees must be current members** (decided: an easy typo
   otherwise).
   - Checked in the writer under the `Tenant` lock against the engine's

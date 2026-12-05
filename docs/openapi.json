@@ -2029,7 +2029,7 @@
           {
             "name": "assignee",
             "in": "query",
-            "description": "principal, me, or - for unassigned",
+            "description": "comma list of me, - (unassigned) and principal names; any matches, e.g. me,-",
             "schema": {
               "type": "string"
             }
@@ -4098,7 +4098,7 @@
           },
           "assignee": {
             "type": "string",
-            "description": "me, - (unassigned) or a principal name"
+            "description": "comma list of me, - (unassigned) and principal names; any matches, e.g. me,-"
           },
           "parent": {
             "type": "string"

@@ -457,12 +457,16 @@ else (pipeline, briefs, gates, close-out) is the same per ticket.
 
 - **Slots:** up to N tickets in flight (default 5). Propose fewer if the repo's
   dev server or e2e lane can't run twice at once.
-- **Filling a slot:** `query_tickets(ready: true, order: "priority", labels)`,
-  skip ids in flight and ids you've passed over this run, and claim the top one
+- **Filling a slot:** `query_tickets(ready: true, order: "priority", labels,
+  assignee: "me,-")`, skip ids in flight and ids you've passed over this run, and claim the top one
   (`claim(ids: ["T-n"], ttl_seconds: 1800)`; if it's refused, take the next). Then intake and *Per ticket* as
   usual. A ticket that turns out not to be startable (unclear "Done when"):
   comment why, `release` it, add it to your passed-over list, and fill the slot
   again. Without that list you'd claim the same ticket straight back.
+- **Only yours or nobody's.** Auto never claims a ticket assigned to another
+  principal: `assignee: "me,-"` keeps the queue to tickets assigned to you
+  (`me` is your token's principal, which your workers share) or unassigned.
+  Hand-picked ids are taken as named, whoever they're assigned to.
 - **A slot frees** when its ticket finishes close-out or goes back to the ready
   status. A ticket you sent back goes on the passed-over list too: it needs a
   human's look before another attempt, not an immediate retry. `watch.sh` (one job, every live worker) is what wakes you to refill; stay in this one

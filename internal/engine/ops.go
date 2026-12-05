@@ -78,7 +78,7 @@ type ClaimInput struct {
 	Project  string        `json:"project,omitempty" jsonschema:"only this project's tickets (prefix, e.g. AUTH); default: the whole workspace"`
 	Status   string        `json:"status,omitempty" jsonschema:"status queue to claim from (default: the ready status)"`
 	Labels   []string      `json:"labels,omitempty" jsonschema:"all must match; key:* matches any value"`
-	Assignee string        `json:"assignee,omitempty" jsonschema:"me, - (unassigned) or a principal name"` // "me", "-" (unassigned) or a name
+	Assignee string        `json:"assignee,omitempty" jsonschema:"comma list of me, - (unassigned) and principal names; any matches, e.g. me,-"`
 	Parent   string        `json:"parent,omitempty"`
 	TTL      time.Duration `json:"-"`
 }
@@ -777,13 +777,7 @@ func (tx *Tx) Claim(in *ClaimInput) (*ClaimResult, error) {
 		statusID = st.ID
 	}
 	q := &Query{Project: in.Project, Statuses: []string{s.statusName(statusID)}, Labels: in.Labels, Parent: in.Parent}
-	switch in.Assignee {
-	case "":
-	case "me":
-		q.Assignee = tx.actor.Name
-	default:
-		q.Assignee = in.Assignee
-	}
+	q.Assignee = ResolveMe(in.Assignee, tx.actor.Name)
 	cand, err := s.compile(q)
 	if err != nil {
 		return nil, err

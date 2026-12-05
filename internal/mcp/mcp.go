@@ -333,7 +333,7 @@ type claimIn struct {
 	Project    string   `json:"project,omitempty" jsonschema:"only this project's tickets (its prefix, e.g. AUTH); default: the session's default project, else the whole workspace; * for every project"`
 	Status     string   `json:"status,omitempty" jsonschema:"stage queue to claim from (default: the ready status)"`
 	Labels     []string `json:"labels,omitempty" jsonschema:"all must match; key:* matches any value"`
-	Assignee   string   `json:"assignee,omitempty" jsonschema:"me, - (unassigned) or a principal name"`
+	Assignee   string   `json:"assignee,omitempty" jsonschema:"comma list of me, - (unassigned) and principal names; any matches, e.g. me,-"`
 	Parent     string   `json:"parent,omitempty" jsonschema:"only children of this ticket"`
 	TTLSeconds int      `json:"ttl_seconds,omitempty" jsonschema:"lease length, 5-3600 (default 300); heartbeats renew by it"`
 }
@@ -410,7 +410,7 @@ type queryIn struct {
 	Status   []string `json:"status,omitempty" jsonschema:"any of these statuses"`
 	Category []string `json:"category,omitempty" jsonschema:"any of todo, active, done, cancelled"`
 	Labels   []string `json:"labels,omitempty" jsonschema:"all must match; key:* matches any value"`
-	Assignee string   `json:"assignee,omitempty" jsonschema:"principal name, me, or - for unassigned"`
+	Assignee string   `json:"assignee,omitempty" jsonschema:"comma list of me, - (unassigned) and principal names; any matches, e.g. me,-"`
 	Reporter string   `json:"reporter,omitempty" jsonschema:"who created the ticket: principal name or me"`
 	Parent   string   `json:"parent,omitempty" jsonschema:"direct children of this ticket"`
 	Ready    *bool    `json:"ready,omitempty" jsonschema:"claimable now"`

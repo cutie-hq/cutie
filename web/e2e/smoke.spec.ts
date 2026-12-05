@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Page, WebSocketRoute } from '@playwright/test';
-import { card, column, expect, fitsWidth, longPress, newTicket, panel, search, tag, test, tokens, viaProvider } from './fixtures';
+import { card, column, expect, fitsWidth, longPress, newTicket, panel, search, swipe, tag, test, tokens, viaProvider } from './fixtures';
 import { seed, ssoAdminEmail, ssoEmail } from './global-setup';
 
 /*
@@ -183,7 +183,7 @@ test('drag a card to another status; it persists, priority unchanged', async ({ 
 	expect((await (await api.get('/v1/tickets/SMK-2')).json()).priority).toBe(seed[1].priority);
 });
 
-test('phone: switch status tabs, long-press a card and Move to; status changes, priority stays, the tab is remembered', async ({ api, phone }) => {
+test('phone: swipe between statuses, long-press a card and Move to; status changes, priority stays, the status is remembered', async ({ api, phone }) => {
 	const t = tag();
 	const id = await newTicket(api, { title: `${t} on a phone`, priority: 2 });
 	const page = await phone(tokens.admin);
@@ -191,7 +191,10 @@ test('phone: switch status tabs, long-press a card and Move to; status changes, 
 	await page.getByRole('button', { name: 'Search' }).click();
 	await page.getByRole('searchbox', { name: 'Search title, body or ID' }).fill(t);
 	await page.getByRole('button', { name: /^Show 1 ticket$/ }).click();
-	await page.getByRole('tab', { name: /^Todo/ }).click();
+	// A fresh browser opens on the first active status; swiping right goes back to Todo.
+	await expect(page.getByRole('tab', { name: /^In progress/ })).toHaveAttribute('aria-selected', 'true');
+	await swipe(page, page.getByRole('tabpanel'), 220);
+	await expect(page.getByRole('tab', { name: /^Todo/ })).toHaveAttribute('aria-selected', 'true');
 	await fitsWidth(page);
 
 	await longPress(page, card(page, id));

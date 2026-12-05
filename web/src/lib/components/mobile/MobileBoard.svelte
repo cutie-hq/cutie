@@ -154,7 +154,7 @@
 				{board.filtering ? 'Nothing here matches the filters.' : 'No tickets in this status.'}
 			</p>
 		{/if}
-		<VirtualList bind:scroller keys={ids} rowHeight={CARD_ROW} pad={COLUMN_PAD} class="absolute inset-0 px-3">
+		<VirtualList bind:scroller keys={ids} rowHeight={CARD_ROW} pad={COLUMN_PAD} class="absolute inset-0 touch-pan-y px-3">
 			{#snippet row(n)}
 				<TicketCard {n} phone />
 			{/snippet}

@@ -80,6 +80,19 @@ export async function longPress(page: Page, target: ReturnType<Page['locator']>)
 	await page.mouse.up();
 }
 
+/** A real touch swipe across the middle of `target` (Chromium's touch events, so the browser's touch-action applies). */
+export async function swipe(page: Page, target: ReturnType<Page['locator']>, dx: number) {
+	const box = await target.boundingBox();
+	if (!box) throw new Error('no box to swipe');
+	const cdp = await page.context().newCDPSession(page);
+	const x0 = box.x + box.width / 2 - dx / 2;
+	const y = box.y + Math.min(box.height / 2, 120);
+	await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y }] });
+	for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (dx * i) / 8, y }] });
+	await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+	await cdp.detach();
+}
+
 export const test = base.extend<{
 	api: APIRequestContext;
 	signIn: (token: string) => Promise<void>;

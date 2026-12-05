@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import * as Popover from '$lib/components/ui/popover';
 	import * as Command from '$lib/components/ui/command';
 	import { board } from '$lib/store.svelte';
@@ -8,7 +9,20 @@
 	import { pins } from '$lib/pins.svelte';
 
 	/** pinnable: each label gets a pin toggle (your quick filters, kept in this browser). */
-	let { value, onchange, pinnable = false }: { value: string[]; onchange: (names: string[]) => void; pinnable?: boolean } = $props();
+	let {
+		value,
+		onchange,
+		pinnable = false,
+		trigger,
+		triggerClass = 'inline-flex h-6 items-center gap-1 rounded-full border border-dashed border-hairline px-2 text-[12px] text-muted-ink hover:border-muted-ink hover:text-ink'
+	}: {
+		value: string[];
+		onchange: (names: string[]) => void;
+		pinnable?: boolean;
+		/** Replaces the trigger's content (the phone's field tile, T-166). */
+		trigger?: Snippet;
+		triggerClass?: string;
+	} = $props();
 
 	let open = $state(false);
 	let q = $state('');
@@ -22,10 +36,8 @@
 </script>
 
 <Popover.Root bind:open>
-	<Popover.Trigger
-		class="inline-flex h-6 items-center gap-1 rounded-full border border-dashed border-hairline px-2 text-[12px] text-muted-ink hover:border-muted-ink hover:text-ink"
-	>
-		<Plus class="size-3" /> Label
+	<Popover.Trigger class={triggerClass}>
+		{#if trigger}{@render trigger()}{:else}<Plus class="size-3" /> Label{/if}
 	</Popover.Trigger>
 	<Popover.Content class="w-64 p-0" align="start">
 		<Command.Root>

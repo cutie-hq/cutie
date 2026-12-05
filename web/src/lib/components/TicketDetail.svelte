@@ -31,13 +31,19 @@
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import PencilLine from '@lucide/svelte/icons/pencil-line';
 	import Paperclip from '@lucide/svelte/icons/paperclip';
+	import Ellipsis from '@lucide/svelte/icons/ellipsis';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import * as Popover from '$lib/components/ui/popover';
+	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
+	import { phoneUi } from '$lib/phone.svelte';
+	import { toast } from 'svelte-sonner';
 
 	/**
 	 * Everything about one ticket: header, fields, description, comments and
 	 * history. The side panel stacks it; the full view lays it out in two
 	 * columns (body left, metadata right).
 	 */
-	let { n, view }: { n: number; view: 'panel' | 'full' } = $props();
+	let { n, view, phone }: { n: number; view: 'panel' | 'full'; /** The phone layout (T-166): in the ticket sheet, or as the /tickets/<id> page. */ phone?: 'sheet' | 'page' } = $props();
 
 	const t = $derived(board.tickets.get(n));
 	const status = $derived(t ? board.statusById.get(t.status_id) : undefined);
@@ -345,38 +351,52 @@
 		return true;
 	}
 
+	const PRIORITY_NAMES = ['urgent', 'high', 'normal', 'low'];
+	async function copyLink() {
+		try {
+			await navigator.clipboard.writeText(`${location.origin}/tickets/${fmtId(n)}`);
+			toast.success('Link copied');
+		} catch {
+			toast.error('Could not copy the link');
+		}
+	}
+
 	const field = 'grid grid-cols-[104px_minmax(0,1fr)] items-start gap-3 py-1.5';
 	const key = 'pt-1 text-[12.5px] text-muted-ink';
 	const iconBtn = 'rounded p-1.5 text-muted-ink hover:bg-accent hover:text-ink';
 </script>
 
 {#if t}
-	<header class="flex h-12 shrink-0 items-center gap-2 border-b border-hairline px-4">
-		<span class="h-3.5 w-[3px] rounded-full" style:background="var(--cat-{status?.category})"></span>
-		<TicketId {n} class="font-medium" />
-		<span class="text-muted-ink">v{t.version}</span>
-		{#if board.pending.has(n)}<span class="text-[12px] text-signal">Saving...</span>{/if}
-		<div class="ml-auto flex items-center gap-0.5">
-			{#if view === 'panel'}
-				<button onclick={() => board.openTicket(n, 'full')} class={iconBtn} title="Open full view (f)" aria-label="Open full view">
-					<Maximize class="size-4" />
+	{#if phone}
+		{@render phoneHead()}
+	{:else}
+		<header class="flex h-12 shrink-0 items-center gap-2 border-b border-hairline px-4">
+			<span class="h-3.5 w-[3px] rounded-full" style:background="var(--cat-{status?.category})"></span>
+			<TicketId {n} class="font-medium" />
+			<span class="text-muted-ink">v{t.version}</span>
+			{#if board.pending.has(n)}<span class="text-[12px] text-signal">Saving...</span>{/if}
+			<div class="ml-auto flex items-center gap-0.5">
+				{#if view === 'panel'}
+					<button onclick={() => board.openTicket(n, 'full')} class={iconBtn} title="Open full view (f)" aria-label="Open full view">
+						<Maximize class="size-4" />
+					</button>
+				{:else}
+					<button onclick={() => (board.view = 'panel')} class={iconBtn} title="Show in the side panel (f)" aria-label="Show in the side panel">
+						<Minimize class="size-4" />
+					</button>
+				{/if}
+				<!-- After the view toggle: opening the full view focuses its first button, which must not be this one. -->
+				{#if board.isAdmin}
+					<button onclick={() => (confirmDelete = true)} class="{iconBtn} hover:!text-destructive" title="Delete ticket" aria-label="Delete ticket">
+						<Trash2 class="size-4" />
+					</button>
+				{/if}
+				<button onclick={() => board.closeTicket()} class={iconBtn} title="Close (Esc)" aria-label="Close">
+					<X class="size-4" />
 				</button>
-			{:else}
-				<button onclick={() => (board.view = 'panel')} class={iconBtn} title="Show in the side panel (f)" aria-label="Show in the side panel">
-					<Minimize class="size-4" />
-				</button>
-			{/if}
-			<!-- After the view toggle: opening the full view focuses its first button, which must not be this one. -->
-			{#if board.isAdmin}
-				<button onclick={() => (confirmDelete = true)} class="{iconBtn} hover:!text-destructive" title="Delete ticket" aria-label="Delete ticket">
-					<Trash2 class="size-4" />
-				</button>
-			{/if}
-			<button onclick={() => board.closeTicket()} class={iconBtn} title="Close (Esc)" aria-label="Close">
-				<X class="size-4" />
-			</button>
-		</div>
-	</header>
+			</div>
+		</header>
+	{/if}
 
 	{#snippet titleBlock()}
 		{#if crumbs.length}
@@ -426,6 +446,86 @@
 				Blocked by {blocked.length} open {blocked.length === 1 ? 'ticket' : 'tickets'}. Agents can’t claim it until they’re done.
 			</div>
 		{/if}
+	{/snippet}
+
+	{#snippet relations()}
+		<div class={field}>
+			<span class={key}>Depends on</span>
+			<div class="flex flex-col gap-1">
+				{#each t.depends_on ?? [] as d (d)}
+					{@const dt = board.tickets.get(d)}
+					{@const ds = dt ? board.statusById.get(dt.status_id) : undefined}
+					<div class="group flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-accent/60">
+						<span class="size-2 shrink-0 rounded-full" style:background="var(--cat-{ds?.category})" title={ds ? statusLabel(ds) : ''}></span>
+						<button class="tnum shrink-0 text-muted-ink hover:text-ink hover:underline" onclick={() => board.openTicket(d)}><TicketId n={d} /></button>
+						<span class="truncate" class:text-muted-ink={board.satisfies(dt?.status_id ?? 0)}>{dt?.title}</span>
+						{#if board.canWrite}
+							<button
+								class="ml-auto rounded p-0.5 text-muted-ink opacity-0 group-hover:opacity-100 hover:text-ink"
+								onclick={() => board.patch(n, { depends_on: (t.depends_on ?? []).filter((x) => x !== d) })}
+								aria-label="Remove dependency on {fmtId(d)}"><X class="size-3.5" /></button
+							>
+						{/if}
+					</div>
+				{/each}
+				{#if !board.canWrite}
+					{#if !t.depends_on?.length}<span class="pt-1 text-muted-ink">None</span>{/if}
+				{:else}
+				<TicketPicker
+					exclude={[n, ...(t.depends_on ?? [])]}
+					onpick={(d) => board.patch(n, { depends_on: [...(t.depends_on ?? []), d] })}
+				>
+					{#snippet trigger()}
+						<span class="inline-flex h-7 items-center gap-1 px-1.5 text-[12.5px] text-muted-ink hover:text-ink">
+							<Plus class="size-3.5" /> Add dependency
+						</span>
+					{/snippet}
+				</TicketPicker>
+				{/if}
+			</div>
+		</div>
+
+		{#if dependents.length}
+			<div class={field}>
+				<span class={key}>Unblocks</span>
+				<div class="flex flex-wrap gap-1.5 pt-1">
+					{#each dependents.slice(0, 12) as d (d)}
+						{@const dp = board.tickets.get(d)?.parent}
+						{@const other = dp !== undefined && dp !== t.parent && dp !== n}
+						<button
+							class="tnum inline-flex items-center gap-1 text-[12.5px] text-muted-ink hover:text-ink hover:underline"
+							title={other ? `In epic ${fmtId(dp!)} ${board.tickets.get(dp!)?.title ?? ''}` : undefined}
+							onclick={() => board.openTicket(d)}><TicketId n={d} />{#if other}<Layers class="size-3" />{/if}</button
+						>
+					{/each}
+					{#if dependents.length > 12}<span class="text-[12.5px] text-muted-ink">and {dependents.length - 12} more</span>{/if}
+				</div>
+			</div>
+		{/if}
+
+		{#if links.length}
+			<div class={field}>
+				<span class={key}>Links</span>
+				<div class="flex min-w-0 flex-col gap-1 pt-1">
+					{#each links as l (l.type + (l.url ?? l.id))}
+						{@const ln = parseId(l.id)}
+						<div class="flex min-w-0 items-center gap-1.5 text-[12.5px]">
+							<span class="shrink-0 text-muted-ink">{l.type}</span>
+							{#if l.url}
+								<a href={l.url} target="_blank" rel="noopener noreferrer" title={l.url} class="min-w-0 truncate hover:underline">{l.url}</a>
+							{:else if ln}
+								<button class="tnum text-muted-ink hover:text-ink hover:underline" onclick={() => board.openTicket(ln)}><TicketId n={ln} /></button>
+							{/if}
+						</div>
+					{/each}
+				</div>
+			</div>
+		{/if}
+
+		<div class="{field} text-[12.5px] text-muted-ink">
+			<span>Created</span>
+			<span>{new Date(t.created_at).toLocaleString()}, last changed {ago(t.updated_at, board.now) === 'now' ? 'just now' : `${ago(t.updated_at, board.now)} ago`}</span>
+		</div>
 	{/snippet}
 
 	{#snippet fieldsBlock()}
@@ -563,83 +663,7 @@
 				</div>
 			</div>
 
-			<div class={field}>
-				<span class={key}>Depends on</span>
-				<div class="flex flex-col gap-1">
-					{#each t.depends_on ?? [] as d (d)}
-						{@const dt = board.tickets.get(d)}
-						{@const ds = dt ? board.statusById.get(dt.status_id) : undefined}
-						<div class="group flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-accent/60">
-							<span class="size-2 shrink-0 rounded-full" style:background="var(--cat-{ds?.category})" title={ds ? statusLabel(ds) : ''}></span>
-							<button class="tnum shrink-0 text-muted-ink hover:text-ink hover:underline" onclick={() => board.openTicket(d)}><TicketId n={d} /></button>
-							<span class="truncate" class:text-muted-ink={board.satisfies(dt?.status_id ?? 0)}>{dt?.title}</span>
-							{#if board.canWrite}
-								<button
-									class="ml-auto rounded p-0.5 text-muted-ink opacity-0 group-hover:opacity-100 hover:text-ink"
-									onclick={() => board.patch(n, { depends_on: (t.depends_on ?? []).filter((x) => x !== d) })}
-									aria-label="Remove dependency on {fmtId(d)}"><X class="size-3.5" /></button
-								>
-							{/if}
-						</div>
-					{/each}
-					{#if !board.canWrite}
-						{#if !t.depends_on?.length}<span class="pt-1 text-muted-ink">None</span>{/if}
-					{:else}
-					<TicketPicker
-						exclude={[n, ...(t.depends_on ?? [])]}
-						onpick={(d) => board.patch(n, { depends_on: [...(t.depends_on ?? []), d] })}
-					>
-						{#snippet trigger()}
-							<span class="inline-flex h-7 items-center gap-1 px-1.5 text-[12.5px] text-muted-ink hover:text-ink">
-								<Plus class="size-3.5" /> Add dependency
-							</span>
-						{/snippet}
-					</TicketPicker>
-					{/if}
-				</div>
-			</div>
-
-			{#if dependents.length}
-				<div class={field}>
-					<span class={key}>Unblocks</span>
-					<div class="flex flex-wrap gap-1.5 pt-1">
-						{#each dependents.slice(0, 12) as d (d)}
-							{@const dp = board.tickets.get(d)?.parent}
-							{@const other = dp !== undefined && dp !== t.parent && dp !== n}
-							<button
-								class="tnum inline-flex items-center gap-1 text-[12.5px] text-muted-ink hover:text-ink hover:underline"
-								title={other ? `In epic ${fmtId(dp!)} ${board.tickets.get(dp!)?.title ?? ''}` : undefined}
-								onclick={() => board.openTicket(d)}><TicketId n={d} />{#if other}<Layers class="size-3" />{/if}</button
-							>
-						{/each}
-						{#if dependents.length > 12}<span class="text-[12.5px] text-muted-ink">and {dependents.length - 12} more</span>{/if}
-					</div>
-				</div>
-			{/if}
-
-			{#if links.length}
-				<div class={field}>
-					<span class={key}>Links</span>
-					<div class="flex min-w-0 flex-col gap-1 pt-1">
-						{#each links as l (l.type + (l.url ?? l.id))}
-							{@const ln = parseId(l.id)}
-							<div class="flex min-w-0 items-center gap-1.5 text-[12.5px]">
-								<span class="shrink-0 text-muted-ink">{l.type}</span>
-								{#if l.url}
-									<a href={l.url} target="_blank" rel="noopener noreferrer" title={l.url} class="min-w-0 truncate hover:underline">{l.url}</a>
-								{:else if ln}
-									<button class="tnum text-muted-ink hover:text-ink hover:underline" onclick={() => board.openTicket(ln)}><TicketId n={ln} /></button>
-								{/if}
-							</div>
-						{/each}
-					</div>
-				</div>
-			{/if}
-
-			<div class="{field} text-[12.5px] text-muted-ink">
-				<span>Created</span>
-				<span>{new Date(t.created_at).toLocaleString()}, last changed {ago(t.updated_at, board.now) === 'now' ? 'just now' : `${ago(t.updated_at, board.now)} ago`}</span>
-			</div>
+			{@render relations()}
 		</div>
 	{/snippet}
 
@@ -806,7 +830,28 @@
 		{/if}
 	{/snippet}
 
-	{#snippet activityBlock()}
+	{#snippet composer()}
+	<div class="mt-4">
+		<Textarea
+			bind:value={() => draft, (v) => drafts.setComment(n, v)}
+			rows={3}
+			placeholder="Leave a note for the next agent or person"
+			onkeydown={(e) => {
+				if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) post();
+			}}
+		/>
+		<div class="mt-2 flex items-center justify-end gap-3 text-[12px] text-muted-ink">
+			{#if unkept.get(commentForm(n))}<span class="mr-auto text-expiring"
+					>{unkept.get(commentForm(n)) === 'too-big' ? 'Too large to keep across a reload' : 'Browser storage unavailable: lost on reload'}</span
+				>{/if}
+			<span>⌘↵ to post</span>
+			{#if draft}<Button size="sm" variant="outline" onclick={() => drafts.setComment(n, '')}>Discard</Button>{/if}
+			<Button size="sm" disabled={!draft.trim() || posting} onclick={post}>Comment</Button>
+		</div>
+	</div>
+	{/snippet}
+
+	{#snippet activityBlock(pinned = false)}
 		<div class="mt-5 flex items-center gap-4 border-b border-hairline text-[13px]">
 			{#each [['comments', `Comments ${comments.length || ''}`], ['history', 'History']] as [k, label] (k)}
 				<button
@@ -836,25 +881,8 @@
 					<li class="text-[12.5px] text-muted-ink">No comments yet.</li>
 				{/each}
 			</ol>
-			{#if board.canWrite}
-			<div class="mt-4">
-				<Textarea
-					bind:value={() => draft, (v) => drafts.setComment(n, v)}
-					rows={3}
-					placeholder="Leave a note for the next agent or person"
-					onkeydown={(e) => {
-						if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) post();
-					}}
-				/>
-				<div class="mt-2 flex items-center justify-end gap-3 text-[12px] text-muted-ink">
-					{#if unkept.get(commentForm(n))}<span class="mr-auto text-expiring"
-							>{unkept.get(commentForm(n)) === 'too-big' ? 'Too large to keep across a reload' : 'Browser storage unavailable: lost on reload'}</span
-						>{/if}
-					<span>⌘↵ to post</span>
-					{#if draft}<Button size="sm" variant="outline" onclick={() => drafts.setComment(n, '')}>Discard</Button>{/if}
-					<Button size="sm" disabled={!draft.trim() || posting} onclick={post}>Comment</Button>
-				</div>
-			</div>
+			{#if board.canWrite && !pinned}
+			{@render composer()}
 			{/if}
 		{:else}
 			<ol class="mt-3 flex flex-col">
@@ -870,7 +898,148 @@
 		{/if}
 	{/snippet}
 
-	{#if view === 'panel'}
+	{#snippet phoneHead()}
+		<!-- Phone (T-166): status (opens "Move to…"), id, open as a page, more. -->
+		<div class="flex shrink-0 items-center gap-2 px-4 pt-1 pb-1">
+			<button
+				class="flex h-[34px] items-center gap-1.5 rounded-full border border-signal/30 bg-signal-wash pr-2.5 pl-2.5 text-[14px] font-semibold text-signal disabled:opacity-100"
+				disabled={!board.canWrite}
+				onclick={() => (phoneUi.move = n)}
+				aria-label="Status: {status ? statusLabel(status) : ''}{board.canWrite ? '. Move to another status' : ''}"
+			>
+				<span class="size-2 rounded-full" style:background="var(--cat-{status?.category})"></span>
+				{status ? statusLabel(status) : ''}
+				{#if board.canWrite}<ChevronDown class="size-3.5" />{/if}
+			</button>
+			<TicketId {n} class="text-[14px] text-muted-ink" />
+			{#if board.pending.has(n)}<span class="text-[12px] text-signal">Saving...</span>{/if}
+			<span class="flex-1"></span>
+			{#if phone === 'sheet'}
+				<button class="grid size-10 place-items-center text-muted-ink" onclick={() => board.openTicket(n, 'full')} aria-label="Open as a page">
+					<Maximize class="size-[19px]" />
+				</button>
+			{/if}
+			<DropdownMenu.Root>
+				<DropdownMenu.Trigger class="grid size-10 place-items-center text-muted-ink" aria-label="More actions">
+					<Ellipsis class="size-5" />
+				</DropdownMenu.Trigger>
+				<DropdownMenu.Content align="end" class="w-52">
+					<DropdownMenu.Item onclick={copyLink}><Link2 class="size-4" /> Copy link</DropdownMenu.Item>
+					{#if board.isAdmin}
+						<DropdownMenu.Item class="text-destructive" onclick={() => (confirmDelete = true)}><Trash2 class="size-4" /> Delete ticket</DropdownMenu.Item>
+					{/if}
+				</DropdownMenu.Content>
+			</DropdownMenu.Root>
+		</div>
+	{/snippet}
+
+	{#snippet phoneFields()}
+		{@const tile = 'flex min-h-[58px] w-full min-w-0 flex-col items-start gap-0.5 rounded-[10px] border border-hairline bg-surface px-3 py-2 text-left'}
+		{#if t.lease}
+			<div class="mt-3 rounded-xl bg-signal-wash px-3.5 py-3">
+				<LeaseBar {n} lease={t.lease} />
+				<div class="mt-2 flex items-center text-[13px] text-muted-ink">
+					{ago(t.lease.acquired_at, board.now) === 'now' ? 'Claimed just now' : `Claimed ${ago(t.lease.acquired_at, board.now)} ago`}
+					{#if board.canWrite}
+						<button class="ml-auto h-8 font-semibold text-ink" onclick={() => board.release(n)}>Release</button>
+					{/if}
+				</div>
+			</div>
+		{/if}
+		<div class="mt-3 grid grid-cols-2 gap-2">
+			{#snippet tileBody(label: string, value: string, muted = false)}
+				<span class="text-[13px] text-muted-ink">{label}</span>
+				<span class="w-full truncate text-[15px] font-semibold" class:text-muted-ink={muted} class:font-normal={muted}>{value}</span>
+			{/snippet}
+			{#if board.canWrite}
+				<Popover.Root>
+					<Popover.Trigger class={tile} aria-label="Priority: P{t.priority}">
+						<span class="text-[13px] text-muted-ink">Priority</span>
+						<span class="flex items-center gap-1.5 text-[15px] font-semibold"><PriorityGlyph p={t.priority} />P{t.priority}, {PRIORITY_NAMES[t.priority]}</span>
+					</Popover.Trigger>
+					<Popover.Content class="w-56 p-1" align="start">
+						<div role="radiogroup" aria-label="Priority">
+							{#each PRIORITIES as p (p)}
+								<button
+									role="radio"
+									aria-checked={t.priority === p}
+									class="flex h-11 w-full items-center gap-2 rounded-md px-2 text-left text-[15px] aria-checked:font-semibold"
+									onclick={() => board.patch(n, { priority: p })}
+								>
+									<PriorityGlyph {p} />P{p}, {PRIORITY_NAMES[p]}
+								</button>
+							{/each}
+						</div>
+					</Popover.Content>
+				</Popover.Root>
+				<AssigneePicker value={t.assignee} onchange={(p) => board.patch(n, { assignee: p })} triggerClass={tile}>
+					{#snippet trigger()}{@render tileBody('Assignee', t.assignee ? board.nameOf(t.assignee) : 'Unassigned', !t.assignee)}{/snippet}
+				</AssigneePicker>
+				<TicketPicker
+					exclude={[...board.descendants(n), ...(t.parent ? [t.parent] : [])]}
+					placeholder="Find the epic by ID or title"
+					onpick={(p) => board.patch(n, { parent: p })}
+					triggerClass={tile}
+				>
+					{#snippet trigger()}{@render tileBody('Epic', t.parent ? (board.tickets.get(t.parent)?.title ?? fmtId(t.parent)) : 'None', !t.parent)}{/snippet}
+				</TicketPicker>
+				<LabelPicker pinnable value={labelNames} onchange={(names) => board.patch(n, { labels: names })} triggerClass={tile}>
+					{#snippet trigger()}{@render tileBody('Labels', labelNames.join(', ') || 'None', !labelNames.length)}{/snippet}
+				</LabelPicker>
+			{:else}
+				<div class={tile}><span class="text-[13px] text-muted-ink">Priority</span><span class="flex items-center gap-1.5 text-[15px] font-semibold"><PriorityGlyph p={t.priority} />P{t.priority}, {PRIORITY_NAMES[t.priority]}</span></div>
+				<div class={tile}>{@render tileBody('Assignee', t.assignee ? board.nameOf(t.assignee) : 'Unassigned', !t.assignee)}</div>
+				<div class={tile}>{@render tileBody('Epic', t.parent ? (board.tickets.get(t.parent)?.title ?? fmtId(t.parent)) : 'None', !t.parent)}</div>
+				<div class={tile}>{@render tileBody('Labels', labelNames.join(', ') || 'None', !labelNames.length)}</div>
+			{/if}
+		</div>
+		{#if t.parent && board.canWrite}
+			<button class="mt-1 h-9 text-[13px] text-muted-ink" onclick={() => board.patch(n, { parent: 0 })}>Remove from {fmtId(t.parent)}</button>
+		{/if}
+		<div class="mt-2 text-[14px]">
+			{#if t.reporter}
+				<div class={field}><span class={key}>Reporter</span><span class="pt-0.5">{board.nameOf(t.reporter)}</span></div>
+			{/if}
+			{@render relations()}
+		</div>
+	{/snippet}
+
+	{#snippet phoneComposer()}
+		<!-- Pinned at the bottom (T-166): the comment box and "Move to…". -->
+		<div class="flex items-end gap-2">
+			<textarea
+				bind:value={() => draft, (v) => drafts.setComment(n, v)}
+				rows="1"
+				aria-label="Comment"
+				placeholder="Add a comment"
+				class="max-h-32 min-h-11 min-w-0 flex-1 resize-none rounded-[22px] border border-hairline bg-transparent px-4 py-[10px] [field-sizing:content] text-[16px] leading-snug placeholder:text-muted-ink focus:border-signal focus:outline-none"
+			></textarea>
+			{#if draft.trim()}
+				<button class="h-11 shrink-0 rounded-[22px] bg-signal px-4 text-[15px] font-semibold text-white disabled:opacity-60" disabled={posting} onclick={post}>Post</button>
+			{:else}
+				<button class="h-11 shrink-0 rounded-[22px] bg-primary px-4 text-[15px] font-semibold text-primary-foreground" onclick={() => (phoneUi.move = n)}>Move to…</button>
+			{/if}
+		</div>
+		{#if unkept.get(commentForm(n))}
+			<p class="mt-1 text-[12px] text-expiring">{unkept.get(commentForm(n)) === 'too-big' ? 'Too large to keep across a reload' : 'Browser storage unavailable: lost on reload'}</p>
+		{/if}
+	{/snippet}
+
+	{#if phone}
+		<div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-1 pb-6">
+			{@render titleBlock()}
+			{@render phoneFields()}
+			{@render planBlock()}
+			{@render descriptionBlock()}
+			{@render attachmentsBlock()}
+			{@render activityBlock(true)}
+		</div>
+		{#if board.canWrite}
+			<div class="shrink-0 border-t border-hairline bg-surface px-4 pt-2.5 pb-[max(14px,env(safe-area-inset-bottom))]">
+				{@render phoneComposer()}
+			</div>
+		{/if}
+	{:else if view === 'panel'}
 		<div class="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-8">
 			{@render titleBlock()}
 			{@render fieldsBlock()}

@@ -24,6 +24,8 @@
 	import ProjectSheet from '$lib/components/mobile/ProjectSheet.svelte';
 	import FilterSheet from '$lib/components/mobile/FilterSheet.svelte';
 	import MoveSheet from '$lib/components/mobile/MoveSheet.svelte';
+	import TicketSheet from '$lib/components/mobile/TicketSheet.svelte';
+	import TicketPage from '$lib/components/mobile/TicketPage.svelte';
 
 	let { children } = $props();
 
@@ -182,7 +184,13 @@
 	</div>
 {/if}
 
-{#if board.ready && board.open !== null}
+{#if board.ready && board.open !== null && phone.current}
+	{#if board.view === 'full'}
+		<TicketPage n={board.open} />
+	{:else}
+		<TicketSheet n={board.open} />
+	{/if}
+{:else if board.ready && board.open !== null}
 	{#if board.view === 'full'}
 		<TicketFull n={board.open} />
 	{:else}

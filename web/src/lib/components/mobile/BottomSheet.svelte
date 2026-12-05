@@ -18,6 +18,7 @@
 		snap = 'auto',
 		expanded = $bindable(false),
 		autofocus = false,
+		bare = false,
 		class: className = '',
 		header,
 		footer,
@@ -35,6 +36,8 @@
 		expanded?: boolean;
 		/** Focus the first field on open; off by default so the keyboard doesn't jump up. */
 		autofocus?: boolean;
+		/** The content lays itself out (scroll area and footer of its own): no padding, no scroller. */
+		bare?: boolean;
 		class?: string;
 		header?: Snippet;
 		footer?: Snippet;
@@ -122,9 +125,13 @@
 			{:else if title}
 				<Dialog.Title class="shrink-0 px-5 text-[22px] leading-tight font-bold tracking-[-0.01em]">{title}</Dialog.Title>
 			{/if}
-			<div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[max(20px,env(safe-area-inset-bottom))]" class:pb-3={!!footer}>
-				{@render children()}
-			</div>
+			{#if bare}
+				<div class="flex min-h-0 flex-1 flex-col">{@render children()}</div>
+			{:else}
+				<div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[max(20px,env(safe-area-inset-bottom))]" class:pb-3={!!footer}>
+					{@render children()}
+				</div>
+			{/if}
 			{#if footer}
 				<div class="shrink-0 border-t border-hairline bg-surface px-4 pt-2.5 pb-[max(16px,env(safe-area-inset-bottom))]">
 					{@render footer()}

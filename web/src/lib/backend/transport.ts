@@ -2,6 +2,12 @@ import type {
 	Attachment,
 	Change,
 	CIPolicy,
+	CIPolicyInput,
+	Hook,
+	HookCreateInput,
+	HookCreated,
+	HookPatch,
+	HookReset,
 	Link,
 	Comment,
 	Identity,
@@ -85,6 +91,21 @@ export interface Backend {
 	rotateToken(id: string): Promise<TokenCreated>;
 	/** Admin: the CI trust policies; each is a live credential for its principal. */
 	ciPolicies(): Promise<CIPolicy[]>;
+	/** Admin: trust a CI provider's jobs; the principal joins the workspace. */
+	createCIPolicy(req: CIPolicyInput): Promise<CIPolicy>;
+	/** Admin: its live CI tokens stop; a principal left with no credential is removed, as revokeToken. */
+	deleteCIPolicy(id: string): Promise<void>;
+	/** Admin: the workspace's webhooks. */
+	hooks(): Promise<Hook[]>;
+	/** The URL and signing secret are in the result once. */
+	createHook(req: HookCreateInput): Promise<HookCreated>;
+	/** enabled: true resumes a paused (failing) hook from its cursor. */
+	patchHook(id: string, patch: HookPatch): Promise<Hook>;
+	/** Skips everything not yet sent: the cursor moves to now. */
+	resetHook(id: string): Promise<HookReset>;
+	/** A new signing secret, returned once; the old one stops verifying at once. */
+	rotateHookSecret(id: string): Promise<string>;
+	deleteHook(id: string): Promise<void>;
 	/** Admin: people invited to sign in through OIDC. */
 	identities(): Promise<Identity[]>;
 	invite(req: IdentityRequest): Promise<Identity>;

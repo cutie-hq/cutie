@@ -13,6 +13,8 @@
 	import Tokens from '$lib/components/settings/Tokens.svelte';
 	import People from '$lib/components/settings/People.svelte';
 	import Sessions from '$lib/components/settings/Sessions.svelte';
+	import CIPolicies from '$lib/components/settings/CIPolicies.svelte';
+	import Hooks from '$lib/components/settings/Hooks.svelte';
 	import { phone } from '$lib/phone.svelte';
 	import PhoneSettings from '$lib/components/mobile/settings/PhoneSettings.svelte';
 
@@ -328,6 +330,8 @@
 			{#if board.isAdmin}
 				<People onchange={() => authRev++} />
 				<Sessions rev={authRev} />
+				<CIPolicies onchange={() => authRev++} />
+				<Hooks />
 			{/if}
 
 			<section id="about" class="mt-4 rounded-lg border border-hairline bg-surface">

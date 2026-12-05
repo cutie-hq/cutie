@@ -91,7 +91,9 @@ export default async function globalSetup() {
 			CUTIE_OIDC_ISSUER: issuer.url,
 			CUTIE_OIDC_CLIENT_ID: CLIENT_ID,
 			CUTIE_OIDC_CLIENT_SECRET: CLIENT_SECRET,
-			CUTIE_OIDC_NAME: 'Test IdP'
+			CUTIE_OIDC_NAME: 'Test IdP',
+			// Webhook specs point hooks at loopback addresses (nothing listens there).
+			CUTIE_HOOKS_ALLOW_PRIVATE: '1'
 		}
 	});
 	const teardown = async () => {

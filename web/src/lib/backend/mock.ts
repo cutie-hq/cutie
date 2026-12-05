@@ -15,6 +15,12 @@ import {
 	type Ticket,
 	type TicketPatch,
 	type CIPolicy,
+	type CIPolicyInput,
+	type Hook,
+	type HookCreateInput,
+	type HookCreated,
+	type HookPatch,
+	type HookReset,
 	type Identity,
 	type IdentityRequest,
 	type Person,
@@ -268,10 +274,120 @@ export class MockBackend implements Backend {
 		return { token: 'cutie_mock' + this.hex(40), info: { ...info } };
 	}
 
-	/** The simulator has no CI trust policies. */
+	private policies: CIPolicy[] = [
+		{
+			id: 'pol_' + 'gitlab0001',
+			issuer: 'https://gitlab.com',
+			audience: 'https://cutie.example.ca',
+			subject: 'project_path:acme/cutie:ref_type:branch:ref:main',
+			scope: 'write',
+			principal: 'ci-bot',
+			created_by: 'brendan',
+			created_at: new Date(Date.now() - 864e5 * 3).toISOString()
+		}
+	];
+
 	async ciPolicies(): Promise<CIPolicy[]> {
 		await this.latency();
-		return [];
+		return this.policies.map((p) => ({ ...p }));
+	}
+
+	async createCIPolicy(req: CIPolicyInput): Promise<CIPolicy> {
+		await this.latency();
+		if (!req.subject.trim() || !req.principal.trim()) throw new ApiError('invalid', 'subject and principal are required');
+		const p: CIPolicy = { ...req, id: 'pol_' + this.hex(10), created_by: this.me, created_at: new Date().toISOString() };
+		this.policies.push(p);
+		this.setMember(req.principal, true);
+		return { ...p };
+	}
+
+	async deleteCIPolicy(id: string) {
+		await this.latency();
+		if (!this.policies.some((p) => p.id === id)) throw new ApiError('not_found', `no CI policy "${id}"`);
+		const before = this.credentialed();
+		this.policies = this.policies.filter((p) => p.id !== id);
+		this.sweep(before);
+	}
+
+	// ── webhooks (in memory; nothing is delivered) ────────────────────────
+
+	private hookList: Hook[] = [
+		{ id: 'hk_slack01', dest: 'https://hooks.slack.com', state: 'enabled', cursor: 0, created_by: 'brendan', created_at: new Date(Date.now() - 864e5 * 6).toISOString() },
+		{
+			id: 'hk_ci00002',
+			dest: 'https://ci.acme.dev',
+			filter: { types: ['ticket', 'comment'], project: 'PLAT', exclude_actors: ['triage-bot'] },
+			state: 'failing',
+			cursor: 0,
+			lag: 1204,
+			last_error: '502 Bad Gateway',
+			failing_since: new Date(Date.now() - 36e5 * 2).toISOString(),
+			created_by: 'brendan',
+			created_at: new Date(Date.now() - 864e5 * 2).toISOString()
+		},
+		{ id: 'hk_n8n0003', dest: 'https://n8n.acme.dev', filter: { types: ['lease'] }, state: 'disabled', cursor: 0, created_by: 'brendan', created_at: new Date(Date.now() - 864e5 * 9).toISOString() }
+	];
+
+	async hooks(): Promise<Hook[]> {
+		await this.latency();
+		return this.hookList.map((h) => ({ ...h }));
+	}
+
+	async createHook(req: HookCreateInput): Promise<HookCreated> {
+		await this.latency();
+		let dest: string;
+		try {
+			dest = new URL(req.url).origin;
+		} catch {
+			throw new ApiError('invalid', `url "${req.url}" is not a URL`);
+		}
+		const h: Hook = { id: 'hk_' + this.hex(8), dest, filter: req.filter, state: 'enabled', cursor: 0, created_by: this.me, created_at: new Date().toISOString() };
+		this.hookList.push(h);
+		return { ...h, url: req.url, secret: 'whsec_mock' + this.hex(32) };
+	}
+
+	private hook(id: string): Hook {
+		const h = this.hookList.find((x) => x.id === id);
+		if (!h) throw new ApiError('not_found', `no hook "${id}"`);
+		return h;
+	}
+
+	async patchHook(id: string, patch: HookPatch): Promise<Hook> {
+		await this.latency();
+		const h = this.hook(id);
+		if (patch.url) h.dest = new URL(patch.url).origin;
+		if (patch.filter) h.filter = patch.filter;
+		if (patch.enabled !== undefined) {
+			h.state = patch.enabled ? 'enabled' : 'disabled';
+			if (patch.enabled) h.lag = undefined;
+			h.last_error = undefined;
+			h.failing_since = undefined;
+		}
+		return { ...h };
+	}
+
+	async resetHook(id: string): Promise<HookReset> {
+		await this.latency();
+		const h = this.hook(id);
+		const from = h.cursor;
+		h.cursor += h.lag ?? 0;
+		h.lag = undefined;
+		h.state = 'enabled';
+		h.last_error = undefined;
+		h.failing_since = undefined;
+		return { from, cursor: h.cursor };
+	}
+
+	async rotateHookSecret(id: string): Promise<string> {
+		await this.latency();
+		this.hook(id);
+		return 'whsec_mock' + this.hex(32);
+	}
+
+	async deleteHook(id: string) {
+		await this.latency();
+		this.hook(id);
+		this.hookList = this.hookList.filter((h) => h.id !== id);
 	}
 
 	async identities(): Promise<Identity[]> {
@@ -335,7 +451,11 @@ export class MockBackend implements Backend {
 
 	/** Who holds a credential: an invite or an unrevoked token (the simulator has no CI trust policies). */
 	private credentialed(): Set<string> {
-		return new Set([...this.invites.map((x) => x.principal), ...this.accessTokens.filter((t) => !t.revoked_at).map((t) => t.principal)]);
+		return new Set([
+			...this.invites.map((x) => x.principal),
+			...this.accessTokens.filter((t) => !t.revoked_at).map((t) => t.principal),
+			...this.policies.map((p) => p.principal)
+		]);
 	}
 
 	/** The server's sweep after a revoke: a member it left with no credential leaves, unassigned; never me. */

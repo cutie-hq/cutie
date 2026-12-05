@@ -713,12 +713,17 @@ draft above. Where they conflict, this section wins.
   shipped skills carry nothing about this repo: they install into any
   repository with a board.
 - **`pair` is an implement stage a human steers.** The pairing agent runs
-  where the human talks to it, owns its dev stack, claims and moves the
-  ticket itself, and hands it on either built (to review, its outcome
-  comment naming `Review BASE`) or decided (back to the ready status, with a
-  decision comment). The commander offers it at close-out for visible
-  changes and at the plan gate for problems without a clear solution, and
-  picks the ticket up again from either end.
+  where the human talks to it, owns its dev stack, and hands the ticket on
+  either built (to review, its outcome comment naming `Review BASE`) or
+  decided (back to the ready status, with a decision comment). The commander
+  offers it at close-out for visible changes and at the plan gate for
+  problems without a clear solution. Started by a human, the pairing agent
+  claims and moves the ticket itself, and the commander picks it up again
+  from either end. Started by the commander, it works like every other stage
+  worker (T-167): the commander keeps the lease and makes every move, and
+  the agent, at hand-on, sends `Pairing done on T-n (comment N)` to the
+  commander's address instead of advancing. It isn't watched as a worker,
+  since it rests while the human looks.
 - **`auto` means the commander decides routine gates** (T-153). Hand-picked
   tickets (`commander T-4 T-7`) are often the hard ones, so their plans go
   to the human with the commander's recommendation. Under `auto`, with ids

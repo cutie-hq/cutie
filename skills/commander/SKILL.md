@@ -176,7 +176,8 @@ Below, *the repo's instruction file* means the one your agents read
   picked ticket is claimed when any `advance` or `complete` of yours lists it in
   `unblocked` (on a board that marks review `satisfies_deps`, that's the advance
   into review).
-- **Back from pairing** (*Pairing*): a ticket in a review stage whose latest
+- **Back from pairing** you didn't start (a human's own `pair T-12`; one you
+  started comes back through step 3 of `pairing.md`): a ticket in a review stage whose latest
   outcome comment names `Review BASE`. Claim it there, use its existing worktree,
   take that BASE as `START`, and begin at *Review*. A ticket in the ready status
   with a kept prototype branch starts at implement on that branch, with `START` =
@@ -437,18 +438,9 @@ app, in an agent they talk to directly. Offer it:
 - **at intake or the plan gate**, when a ticket names a problem (often UI)
   without a clear solution, as an alternative to approving a plan.
 
-When the human takes it up:
-1. **stop** the ticket's workers and `release` its lease. The pairing agent
-   claims the ticket and moves it itself.
-2. **start** an agent named `pair-<id>` (`pair-t12`) at the Implement
-   setting, in build (not plan) mode, in the ticket's worktree when one exists
-   (after close-out, create one on the branch and run *Worktree setup* in it,
-   as in step 2 of *Per ticket*). **send** it "Use the pair skill from the
-   cutie MCP server: pair on T-n", focus it for the human, and drop the
-   ticket from `watch.sh` (re-arm without it).
-3. The pairing ends with the ticket in a review stage (built, `Review BASE` in
-   its outcome comment) or back in the ready status (decided). Either way,
-   `commander T-n` picks it up from there (*Intake*).
+When the human takes it up, read `pairing.md` beside this file and follow it.
+You keep the lease and make every move; the pairing agent reports back to your
+address, and isn't watched as a worker.
 
 ## Auto mode
 

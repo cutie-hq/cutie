@@ -103,21 +103,22 @@
 	});
 
 	const ft = $derived(focus === null ? undefined : board.tickets.get(focus));
+	// `via` is the level-0 ticket a level-1 one is reached through: a diamond lists a ticket under each path, so it keys the row.
 	const needs = $derived.by(() => {
 		if (!ft) return [];
-		const out: { n: number; depth: number }[] = [];
+		const out: { n: number; depth: number; via: number }[] = [];
 		for (const d of ft.depends_on ?? []) {
-			out.push({ n: d, depth: 0 });
-			for (const dd of board.tickets.get(d)?.depends_on ?? []) out.push({ n: dd, depth: 1 });
+			out.push({ n: d, depth: 0, via: 0 });
+			for (const dd of board.tickets.get(d)?.depends_on ?? []) out.push({ n: dd, depth: 1, via: d });
 		}
 		return out;
 	});
 	const unblocks = $derived.by(() => {
 		if (focus === null) return [];
-		const out: { n: number; depth: number }[] = [];
+		const out: { n: number; depth: number; via: number }[] = [];
 		for (const d of board.dependents(focus)) {
-			out.push({ n: d, depth: 0 });
-			for (const dd of board.dependents(d)) out.push({ n: dd, depth: 1 });
+			out.push({ n: d, depth: 0, via: 0 });
+			for (const dd of board.dependents(d)) out.push({ n: dd, depth: 1, via: d });
 		}
 		return out;
 	});
@@ -166,7 +167,7 @@
 			<div class="relative mt-4 pl-[26px]">
 				<span class="absolute top-3 bottom-3 left-[9px] w-0.5 bg-hairline"></span>
 				<h2 class="mb-1.5 text-[13px] font-semibold text-muted-ink">Needs</h2>
-				{#each needs as x (x.depth + ':' + x.n)}
+				{#each needs as x (x.via + '>' + x.n)}
 					{@const r = board.tickets.get(x.n)}
 					{#if r}
 						{@const s = standing(x.n)}
@@ -206,7 +207,7 @@
 				</div>
 
 				<h2 class="mb-1.5 text-[13px] font-semibold text-muted-ink">Unblocks</h2>
-				{#each unblocks as x (x.depth + ':' + x.n)}
+				{#each unblocks as x (x.via + '>' + x.n)}
 					{@const r = board.tickets.get(x.n)}
 					{#if r}
 						{@const others = (r.depends_on ?? []).filter((d) => d !== focus && !board.satisfies(board.tickets.get(d)?.status_id ?? 0))}

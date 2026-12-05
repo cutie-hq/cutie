@@ -57,6 +57,8 @@
 		}
 		try {
 			const [every, policies] = await Promise.all([board.backend.tokens(true), board.backend.ciPolicies()]);
+			// Another rule was opened meanwhile: its own lookup answers for it.
+			if (sel !== p) return;
 			if (every.some((t) => t.principal === who && !t.revoked_at) || policies.some((x) => x.id !== p.id && x.principal === who)) {
 				lastOf = null;
 				return;
@@ -68,7 +70,7 @@
 			}
 			lastOf = { open };
 		} catch {
-			lastOf = null;
+			if (sel === p) lastOf = null;
 		}
 	}
 

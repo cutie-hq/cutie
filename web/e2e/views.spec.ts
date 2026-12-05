@@ -96,6 +96,30 @@ test('the graph renders nodes and a dependency edge', async ({ page, api }) => {
 	await expect(page.locator('path.edge').first()).toBeAttached();
 });
 
+test('phone: the graph shows an epic in waves, says what runs after what, its longest chain and one ticket\'s chain', async ({ api, phone }) => {
+	const t = tag();
+	const epic = await newTicket(api, { title: `Phone epic ${t}` });
+	const first = await newTicket(api, { title: `First ${t}`, parent: epic });
+	const second = await newTicket(api, { title: `Second ${t}`, parent: epic, depends_on: [first] });
+	const page = await phone(tokens.admin);
+	await page.goto('/graph');
+	await page.getByRole('button', { name: /^Epic: .*Pick another$/ }).click();
+	const sheet = page.getByRole('dialog', { name: 'Pick an epic' });
+	await sheet.getByRole('searchbox', { name: 'Find an epic' }).fill(t);
+	await sheet.getByRole('button', { name: new RegExp(`${epic}`) }).click();
+
+	const wave = (n: number) => page.getByRole('region', { name: `Wave ${n}` });
+	await expect(wave(1).getByRole('button', { name: new RegExp(`^${first} `) })).toBeVisible();
+	await expect(wave(2).getByRole('button', { name: new RegExp(`^${second} `) })).toContainText(`after ${first}`);
+	await page.getByRole('button', { name: 'Longest chain' }).click();
+	await expect(page.getByText('Longest chain: 2 tickets.')).toBeVisible();
+	await fitsWidth(page);
+
+	await wave(2).getByRole('button', { name: new RegExp(`^${second} `) }).click();
+	await expect(page.getByRole('heading', { name: `What ${second} waits on` })).toBeVisible();
+	await expect(page.getByRole('button', { name: new RegExp(`${first}.*First ${t}`) })).toBeVisible();
+});
+
 test('a /tickets/<id> link opens the full ticket', async ({ page, api }) => {
 	const t = tag();
 	const id = await newTicket(api, { title: `Linked ${t}`, body: 'Reached by its link.' });

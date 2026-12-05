@@ -20,7 +20,7 @@
 	}
 </script>
 
-<BottomSheet open={n !== null && !!t && board.canWrite} onclose={() => (phoneUi.move = null)} label="Move {n === null ? 'ticket' : fmtId(n)}" title="Move {n === null ? '' : fmtId(n)} to">
+<BottomSheet stacked open={n !== null && !!t && board.canWrite} onclose={() => (phoneUi.move = null)} label="Move {n === null ? 'ticket' : fmtId(n)}" title="Move {n === null ? '' : fmtId(n)} to">
 	{#if t}
 		{#if t.lease}
 			<p class="mt-1 text-[14px] text-muted-ink">Moving it releases {board.nameOf(t.lease.holder)}’s lease. The next stage claims it from there.</p>

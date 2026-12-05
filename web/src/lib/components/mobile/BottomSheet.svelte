@@ -15,6 +15,7 @@
 		label,
 		title,
 		dismissable = true,
+		stacked = false,
 		snap = 'auto',
 		expanded = $bindable(false),
 		autofocus = false,
@@ -31,6 +32,12 @@
 		/** A visible heading; omit to render none (the content then has its own). */
 		title?: string;
 		dismissable?: boolean;
+		/**
+		 * Opens over another sheet (Move to… from the ticket sheet): one layer up. A
+		 * sheet's portal sits where the sheet was mounted, not where it was opened, so
+		 * a sheet mounted early (in the layout) would otherwise open behind a later one.
+		 */
+		stacked?: boolean;
 		/** `auto` fits its content (up to the screen); `half` opens half height and pulls up to full. */
 		snap?: 'auto' | 'half';
 		expanded?: boolean;
@@ -86,7 +93,7 @@
 	bind:open={() => open, (o) => (o ? (open = true) : close())}
 >
 	<Dialog.Portal>
-		<Dialog.Overlay class="fixed inset-0 z-50 bg-ink/45 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
+		<Dialog.Overlay class="fixed inset-0 {stacked ? 'z-[60]' : 'z-50'} bg-ink/45 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
 		<Dialog.Content
 			aria-label={label}
 			interactOutsideBehavior={dismissable ? 'close' : 'ignore'}
@@ -97,8 +104,9 @@
 				(e.currentTarget as HTMLElement | null)?.focus?.();
 			}}
 			class={cn(
-				'fixed inset-x-0 bottom-0 z-50 flex max-h-[calc(100dvh-24px)] flex-col rounded-t-[20px] bg-surface text-ink shadow-[0_-1px_0_var(--hairline)] outline-none',
+				'fixed inset-x-0 bottom-0 flex max-h-[calc(100dvh-24px)] flex-col rounded-t-[20px] bg-surface text-ink shadow-[0_-1px_0_var(--hairline)] outline-none',
 				'data-open:animate-in data-open:slide-in-from-bottom-10 data-closed:animate-out data-closed:fade-out-0 data-closed:slide-out-to-bottom-10',
+				stacked ? 'z-[60]' : 'z-50',
 				snap === 'half' && (expanded ? 'h-[calc(100dvh-24px)]' : 'h-[62dvh]'),
 				snap === 'half' && 'transition-[height] duration-200 ease-out motion-reduce:transition-none',
 				className

@@ -48,7 +48,7 @@
 	const live = (t: TokenInfo) => !t.revoked_at && !(t.expires_at && Date.parse(t.expires_at) <= Date.now());
 	const active = $derived((rows ?? []).filter(live));
 
-	/** Opens the revoke dialog. For a service principal's token the removal box is offered, pre-checked when no other live token acts as it. */
+	/** Opens the revoke dialog. For a service principal's token the removal box is offered, pre-checked when it holds no other live credential (token or CI trust policy). */
 	async function askRevoke(t: TokenInfo) {
 		revoking = t;
 		alsoRemove = false;
@@ -60,8 +60,9 @@
 			!board.people.find((p) => p.principal === t.principal)?.email;
 		if (removeOffer) {
 			try {
-				const every = await board.backend.tokens(true);
-				alsoRemove = !every.some((x) => x.id !== t.id && x.principal === t.principal && live(x));
+				const [every, policies] = await Promise.all([board.backend.tokens(true), board.backend.ciPolicies()]);
+				alsoRemove =
+					!every.some((x) => x.id !== t.id && x.principal === t.principal && live(x)) && !policies.some((p) => p.principal === t.principal);
 			} catch {
 				// unknown: leave the box unchecked
 			}
@@ -265,7 +266,7 @@
 			<input type="checkbox" bind:checked={alsoRemove} class="mt-0.5" />
 			<span>
 				Also remove {revoking.principal} from the workspace
-				<span class="block text-muted-ink">Its other tokens are revoked, its open tickets unassigned and its leases released.</span>
+				<span class="block text-muted-ink">Its other tokens and CI trust policies are revoked, its open tickets unassigned and its leases released.</span>
 			</span>
 		</label>
 	{/if}

@@ -23,6 +23,8 @@ import type {
 	OAuthDecision,
 	OAuthRedirect,
 	OAuthRequest,
+	CIPoliciesResponse,
+	CIPolicy,
 	IdentitiesResponse,
 	Identity,
 	IdentityRequest,
@@ -639,6 +641,10 @@ export class HttpBackend implements Backend {
 
 	async rotateToken(id: string): Promise<TokenCreated> {
 		return this.req<TokenCreated>('POST', `/v1/tokens/${encodeURIComponent(id)}/rotate`);
+	}
+
+	async ciPolicies(): Promise<CIPolicy[]> {
+		return (await this.req<CIPoliciesResponse>('GET', '/v1/ci/policies')).policies;
 	}
 
 	async identities(): Promise<Identity[]> {

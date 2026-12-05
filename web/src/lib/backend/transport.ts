@@ -1,6 +1,7 @@
 import type {
 	Attachment,
 	Change,
+	CIPolicy,
 	Link,
 	Comment,
 	Identity,
@@ -82,6 +83,8 @@ export interface Backend {
 	revokeToken(id: string, removeMember?: boolean): Promise<void>;
 	/** A new secret for the same principal, scope and owner, with a new id; the old token stops working. The raw token is in the result once. */
 	rotateToken(id: string): Promise<TokenCreated>;
+	/** Admin: the CI trust policies; each is a live credential for its principal. */
+	ciPolicies(): Promise<CIPolicy[]>;
 	/** Admin: people invited to sign in through OIDC. */
 	identities(): Promise<Identity[]>;
 	invite(req: IdentityRequest): Promise<Identity>;

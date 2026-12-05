@@ -14,6 +14,7 @@ import {
 	type Status,
 	type Ticket,
 	type TicketPatch,
+	type CIPolicy,
 	type Identity,
 	type IdentityRequest,
 	type Person,
@@ -268,6 +269,12 @@ export class MockBackend implements Backend {
 		const info: TokenInfo = { ...t, id: this.hex(12), created_at: new Date().toISOString(), revoked_at: undefined };
 		this.accessTokens.push(info);
 		return { token: 'cutie_mock' + this.hex(40), info: { ...info } };
+	}
+
+	/** The simulator has no CI trust policies. */
+	async ciPolicies(): Promise<CIPolicy[]> {
+		await this.latency();
+		return [];
 	}
 
 	async identities(): Promise<Identity[]> {

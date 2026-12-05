@@ -1860,7 +1860,8 @@ control DB, so for them the log is the only place membership can live.
   never removes you) and for a principal with an invite (a person: remove
   them under People). Settings → Agent tokens offers it as a checkbox in
   the revoke dialog for an admin revoking a service principal's token,
-  **pre-checked only when no other live token acts as it**. Why opt-in, not
+  **pre-checked only when no other live token or CI trust policy acts as
+  it**. Why opt-in, not
   automatic: rotating a token by revoking the old one first must never
   unassign its open tickets by accident. The CLI has no flag for it:
   `qt member rm <principal>` already is the one call, and `qt admin token

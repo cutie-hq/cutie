@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Button } from '$lib/components/ui/button';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import MintHelp from '$lib/components/MintHelp.svelte';
 	import { board } from '$lib/store.svelte';
 	import { ago } from '$lib/utils';
 	import type { Scope, TokenCreated, TokenInfo } from '$lib/types';
@@ -168,10 +169,9 @@
 	</header>
 
 	{#if !board.canMint}
-		<p class="border-b border-hairline bg-accent/40 px-5 py-3 text-[13px]" role="note">
-			Tokens are created from an SSO sign-in. You signed in with a token, so you can't create or rotate tokens here. An admin
-			can run <code class="font-mono text-[12.5px]">qt admin token add</code> on the server.
-		</p>
+		<div class="border-b border-hairline bg-accent/40 px-5 py-3">
+			<MintHelp workspace={board.workspace} principal={board.me} />
+		</div>
 	{/if}
 
 	{#if minted}

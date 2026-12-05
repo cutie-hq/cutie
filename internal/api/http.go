@@ -549,9 +549,9 @@ func (s *Server) meOf(a model.Actor, cred string) Me {
 
 var (
 	errTokenMints = model.Forbidden("tokens can't create or rotate tokens").
-			WithHint("sign in with SSO and use Settings → Agent tokens, or run qt admin token add on the server; qt serve --insecure-token-minting allows it")
+			WithHint("run qt admin token add <workspace> <name> on the server, or sign in with SSO and use Settings → Agent tokens, or start qt serve with --insecure-token-minting (CUTIE_INSECURE_TOKEN_MINTING=1)")
 	errTokenSessionMints = model.Forbidden("you signed in with a token, which can't create or rotate tokens or approve sign-ins").
-				WithHint("sign in with SSO instead, or run qt admin token add on the server; qt serve --insecure-token-minting allows it")
+				WithHint("run qt admin token add <workspace> <name> on the server, or sign in with SSO instead, or start qt serve with --insecure-token-minting (CUTIE_INSECURE_TOKEN_MINTING=1)")
 )
 
 // mintOwner is the one guard on making credentials (T-169): minting and

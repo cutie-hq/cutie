@@ -66,9 +66,9 @@ test('mint a token, rotate it and revoke it; invite a person; remove a member; e
 	await page.goto('/settings');
 	const me = (tok: string) => page.request.get('/v1/me', { headers: { Authorization: `Bearer ${tok}` } });
 
-	// Signed in with a token, Agent tokens says why it can't mint (T-169).
+	// Signed in with a token, Agent tokens says how to get a token instead (T-169).
 	const tokens_ = page.locator('#tokens');
-	await expect(tokens_.getByRole('note')).toContainText('Tokens are created from an SSO sign-in');
+	await expect(tokens_.getByRole('note')).toContainText('To create a token, run this on the server');
 	await expect(tokens_.getByRole('button', { name: 'Mint token' })).toHaveCount(0);
 
 	// Agent tokens through an SSO sign-in: shown once, works, rotated (the old one dies), revoked.

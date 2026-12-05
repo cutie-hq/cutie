@@ -12,8 +12,15 @@ import (
 // The e2e tests run qt as separate processes: the test binary re-executes
 // itself with CUTIE_TEST_MAIN=1 and runs main(), so a daemon it starts
 // (os.Executable) is this binary too. CUTIE_TEST_VERSION stands in for the
-// build stamp.
+// build stamp; CUTIE_TEST_SOCK_DIR, when set, is where a long path's
+// socket goes instead of the user's runtime dir.
 func TestMain(m *testing.M) {
+	sockBase = func() string {
+		if d := os.Getenv("CUTIE_TEST_SOCK_DIR"); d != "" {
+			return d
+		}
+		return defaultSockBase()
+	}
 	if os.Getenv("CUTIE_TEST_MAIN") == "1" {
 		if v := os.Getenv("CUTIE_TEST_VERSION"); v != "" {
 			version = v

@@ -90,17 +90,18 @@
 <svelte:head><title>Sign in a device · cutie</title></svelte:head>
 
 {#snippet codeEntry()}
-	<form onsubmit={enter} class="mt-5">
-		<label for="code" class="block text-[13px] font-medium">Code shown in your terminal</label>
+	<form onsubmit={enter} class="mt-5 max-md:flex max-md:flex-1 max-md:flex-col">
+		<label for="code" class="block text-[13px] font-medium max-md:text-[15px]">Code shown in your terminal</label>
 		<input
 			id="code"
 			bind:value={typed}
 			placeholder="ABCD-EFGH"
 			autocomplete="off"
 			spellcheck="false"
-			class="mt-1.5 h-9 w-full rounded-md border border-hairline bg-transparent px-3 font-mono text-[14px] tracking-wider uppercase focus:border-signal focus:outline-none"
+			autocapitalize="characters"
+			class="mt-1.5 h-9 w-full rounded-md border border-hairline bg-transparent px-3 font-mono text-[14px] tracking-wider uppercase focus:border-signal focus:outline-none max-md:h-[60px] max-md:rounded-xl max-md:text-[24px] max-md:tracking-[0.15em]"
 		/>
-		<Button type="submit" class="mt-4 w-full" disabled={!typed.trim()}>Continue</Button>
+		<Button type="submit" class="mt-4 w-full max-md:mt-auto max-md:h-[52px] max-md:text-[16px]" disabled={!typed.trim()}>Continue</Button>
 	</form>
 {/snippet}
 
@@ -117,7 +118,7 @@
 			<dt class="text-muted-ink">Asked at</dt>
 			<dd>{asked(req.created_at)}</dd>
 			<dt class="text-muted-ink">From</dt>
-			<dd class="font-mono text-[12.5px]">{req.ip}</dd>
+			<dd class="min-w-0 font-mono text-[12.5px] break-all">{req.ip}</dd>
 			{@render access()}
 		</dl>
 		<p class="mt-3 text-[12.5px] text-muted-ink">

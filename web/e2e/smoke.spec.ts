@@ -86,6 +86,33 @@ test('approve a CLI sign-in after signing in through the identity provider', asy
 	await cli.dispose();
 });
 
+test('phone: sign in with a token, then approve a CLI sign-in; no card, the actions at the bottom', async ({ phone, playwright, baseURL }) => {
+	const page = await phone();
+	await page.goto('/signin');
+	await fitsWidth(page);
+	await page.getByRole('button', { name: 'Use an API token instead' }).click();
+	await page.getByLabel('API token').fill(tokens.read);
+	const submit = page.getByRole('button', { name: 'Sign in', exact: true });
+	expect((await submit.boundingBox())!.y).toBeGreaterThan(600);
+	await submit.click();
+	await expect(page).toHaveURL(/\/board$/);
+
+	const cli = await playwright.request.newContext({ baseURL });
+	const device = `${tag()}@phone`;
+	const start = await (await cli.post('/v1/auth/device', { data: { device } })).json();
+	const approver = await phone();
+	await approver.goto(start.verification_uri_complete);
+	await viaProvider(approver, ssoEmail);
+	await expect(approver.getByLabel('Code')).toHaveText(start.user_code);
+	await fitsWidth(approver);
+	const deny = approver.getByRole('button', { name: 'Deny' });
+	expect((await deny.boundingBox())!.y).toBeGreaterThan(600);
+	await approver.getByRole('button', { name: 'Approve' }).click();
+	await expect(approver.getByRole('heading', { name: 'Device signed in' })).toBeVisible();
+	expect((await cli.post('/v1/auth/device/token', { data: { device_code: start.device_code } })).status()).toBe(200);
+	await cli.dispose();
+});
+
 /*
  * A URL-only MCP client (a claude.ai connector): its authorization link,
  * opened signed out, goes through sign-in (the identity provider: only an

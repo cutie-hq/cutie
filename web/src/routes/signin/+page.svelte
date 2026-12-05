@@ -91,11 +91,11 @@
 
 <svelte:head><title>Sign in · cutie</title></svelte:head>
 
-<div class="flex min-h-dvh items-center justify-center px-4">
-	<form onsubmit={submit} class="w-full max-w-[400px] rounded-xl border border-hairline bg-surface p-6">
-		<div class="flex items-center gap-3">
-			<span class="flex size-9 items-center justify-center rounded-md bg-ink text-[13px] font-bold tracking-tight text-surface">qt</span>
-			<h1 class="text-[17px] font-semibold">Sign in to cutie</h1>
+<div class="flex min-h-dvh items-center justify-center px-4 max-md:items-stretch max-md:px-0">
+	<form onsubmit={submit} class="w-full max-w-[400px] rounded-xl border border-hairline bg-surface p-6 max-md:flex max-md:max-w-none max-md:flex-col max-md:rounded-none max-md:border-0 max-md:px-6 max-md:pt-[18dvh] max-md:pb-[max(28px,env(safe-area-inset-bottom))]">
+		<div class="flex items-center gap-3 max-md:flex-col max-md:items-start max-md:gap-5">
+			<span class="flex size-9 items-center justify-center rounded-md bg-ink text-[13px] font-bold tracking-tight text-surface max-md:size-12 max-md:rounded-xl max-md:text-[18px]">qt</span>
+			<h1 class="text-[17px] font-semibold max-md:text-[30px] max-md:leading-tight max-md:font-bold max-md:tracking-[-0.02em]">Sign in to cutie</h1>
 		</div>
 		{#if reason === 'not_invited'}
 			<h2 class="mt-5 text-[15px] font-semibold">Not invited</h2>
@@ -112,20 +112,23 @@
 			{/if}
 		{/if}
 		{#if methods && (!sso || showToken)}
-			<label for="token" class="mt-5 block text-[13px] font-medium">API token</label>
+			<label for="token" class="mt-5 block text-[13px] font-medium max-md:text-[15px]">API token</label>
 			<input
 				id="token"
 				type="password"
 				autocomplete="current-password"
 				bind:value={token}
 				placeholder="cutie_..."
-				class="mt-1.5 h-9 w-full rounded-md border border-hairline bg-transparent px-3 text-[13.5px] focus:border-signal focus:outline-none"
+				class="mt-1.5 h-9 w-full rounded-md border border-hairline bg-transparent px-3 text-[13.5px] focus:border-signal focus:outline-none max-md:h-12 max-md:text-[16px]"
 			/>
-			<p class="mt-2 text-[12.5px] text-muted-ink">
-				Ask an admin for one, or mint one on the server with <code>qt admin token add &lt;workspace&gt; &lt;you&gt; --scope admin</code>.
+			<p class="mt-2 text-[12.5px] text-muted-ink max-md:text-[14px]">
+				Ask an admin for one, or mint one on the server with <code class="max-md:break-words"
+					>{#each 'qt admin token add <workspace> <you> --scope admin'.split(' ') as w, i (i)}{#if i}{' '}{/if}<span class="max-md:whitespace-nowrap">{w}</span>{/each}</code
+				>.
 				A read token gives a view-only board.
 			</p>
-			<Button type="submit" variant={sso ? 'outline' : 'default'} class="mt-5 w-full" disabled={!token.trim() || busy}
+			<span class="hidden max-md:block max-md:min-h-6 max-md:flex-1" aria-hidden="true"></span>
+			<Button type="submit" variant={sso ? 'outline' : 'default'} class="mt-5 w-full max-md:mt-auto max-md:h-[52px] max-md:text-[16px]" disabled={!token.trim() || busy}
 				>{busy ? 'Signing in...' : 'Sign in'}</Button
 			>
 		{/if}

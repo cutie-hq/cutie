@@ -883,7 +883,11 @@ draft above. Where they conflict, this section wins.
     socket dir doesn't): `XDG_RUNTIME_DIR` made a harness that starts
     `qt mcp` without it (Codex) compute a different socket than the shell's
     `qt` and miss its daemon (T-158). On systemd machines the path is the
-    one `XDG_RUNTIME_DIR` gave, so running daemons survive the change.
+    one `XDG_RUNTIME_DIR` gave, so a running daemon started with it set
+    survives the upgrade. One an older qt started without it (by Codex)
+    listens under `~/.cache` and is not found: new processes report the
+    lock "held but nothing answers" until it idles out (15 min) or its pid,
+    which the error names, is killed.
   - *Identity:* no token; the socket's file mode is the boundary and every
     caller is an admin. The actor (lease holder, author, event actor) is
     `X-Cutie-As`, from `--as`, `CUTIE_AS` or `$USER`, so `qt mcp --as impl-7`

@@ -18,6 +18,8 @@ const qt = join(root, 'bin/qt');
 
 /** Invited to sign in through the fake identity provider (oidc-issuer.ts). */
 export const ssoEmail = 'sso@example.test';
+/** An admin invited the same way: minting and rotating tokens take an SSO sign-in (T-169). */
+export const ssoAdminEmail = 'sso-admin@example.test';
 
 /** The tickets the specs rely on, in creation order (SMK-1, SMK-2, ...). */
 export const seed = [
@@ -67,10 +69,15 @@ export default async function globalSetup() {
 
 	const data = mkdtempSync(join(tmpdir(), 'cutie-e2e-'));
 	run(qt, ['admin', '--data', data, 'workspace', 'add', 'smoke']);
-	const admin = JSON.parse(run(qt, ['admin', '--data', data, 'token', 'add', 'smoke', 'e2e-admin', '--scope', 'admin', '--json'])).token as string;
+	const add = (ws: string, principal: string, scope: string) =>
+		JSON.parse(run(qt, ['admin', '--data', data, 'token', 'add', ws, principal, '--scope', scope, '--json'])).token as string;
+	// Tokens don't mint tokens (T-169): every token here comes from qt admin.
+	const admin = add('smoke', 'e2e-admin', 'admin');
+	const read = add('smoke', 'e2e-reader', 'read');
+	const bot = add('smoke', 'e2e-bot', 'write');
 	// A second workspace, left without projects, for first-run onboarding.
 	run(qt, ['admin', '--data', data, 'workspace', 'add', 'fresh']);
-	const fresh = JSON.parse(run(qt, ['admin', '--data', data, 'token', 'add', 'fresh', 'e2e-fresh', '--scope', 'admin', '--json'])).token as string;
+	const fresh = add('fresh', 'e2e-fresh', 'admin');
 
 	const url = `http://127.0.0.1:${await freePort()}`;
 	const issuer = await startIssuer(await freePort());
@@ -105,13 +112,14 @@ export default async function globalSetup() {
 			return res.json();
 		};
 		await api('POST', '/v1/projects', { prefix: 'SMK', name: 'Smoke' });
-		const read = (await api('POST', '/v1/tokens', { principal: 'e2e-reader', scope: 'read' })).token as string;
 		for (const t of seed) await api('POST', '/v1/tickets', t);
 		await api('POST', '/v1/identities', { email: ssoEmail, principal: 'e2e-sso', scope: 'write' });
+		await api('POST', '/v1/identities', { email: ssoAdminEmail, principal: 'e2e-sso-admin', scope: 'admin' });
 
 		process.env.CUTIE_E2E_URL = url;
 		process.env.CUTIE_E2E_ADMIN = admin;
 		process.env.CUTIE_E2E_READ = read;
+		process.env.CUTIE_E2E_BOT = bot;
 		process.env.CUTIE_E2E_FRESH = fresh;
 	} catch (e) {
 		await stop(child);

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Page } from '@playwright/test';
-import { column, expect, tag, test, tokens } from './fixtures';
+import { column, expect, tag, test, tokens, viaProvider } from './fixtures';
+import { ssoAdminEmail } from './global-setup';
 
 /*
  * Admin and onboarding: statuses in Settings, agent tokens, people and
@@ -65,9 +66,18 @@ test('mint a token, rotate it and revoke it; invite a person; remove a member; e
 	await page.goto('/settings');
 	const me = (tok: string) => page.request.get('/v1/me', { headers: { Authorization: `Bearer ${tok}` } });
 
-	// Agent tokens: shown once, works, rotated (the old one dies), revoked.
-	const name = tag();
+	// Signed in with a token, Agent tokens says why it can't mint (T-169).
 	const tokens_ = page.locator('#tokens');
+	await expect(tokens_.getByRole('note')).toContainText('Tokens are created from an SSO sign-in');
+	await expect(tokens_.getByRole('button', { name: 'Mint token' })).toHaveCount(0);
+
+	// Agent tokens through an SSO sign-in: shown once, works, rotated (the old one dies), revoked.
+	await page.goto('/signin');
+	await viaProvider(page, ssoAdminEmail);
+	await expect(page).toHaveURL(/\/board$/);
+	await page.goto('/settings');
+	await expect(tokens_.getByRole('note')).toHaveCount(0);
+	const name = tag();
 	await tokens_.getByLabel("New token's name").fill(name);
 	await tokens_.getByRole('button', { name: 'Mint token' }).click();
 	const first = await page.getByLabel('New token', { exact: true }).inputValue();
@@ -111,7 +121,8 @@ test('mint a token, rotate it and revoke it; invite a person; remove a member; e
 
 	// Revoking a service principal's last token removes it, and the dialog says so first.
 	const bot = `bot-${name}`;
-	expect((await page.request.post('/v1/tokens', { data: { principal: bot, scope: 'write', name: bot }, headers: bearer })).ok()).toBe(true);
+	// Minted by this SSO sign-in (the cookie; a bearer can't mint).
+	expect((await page.request.post('/v1/tokens', { data: { principal: bot, scope: 'write', name: bot }, headers: { Origin: baseURL! } })).ok()).toBe(true);
 	await page.reload();
 	await tokens_.getByRole('button', { name: `Revoke ${bot}` }).click();
 	await expect(page.getByRole('dialog')).toContainText(`This is ${bot}’s last credential: ${bot} will be removed`);

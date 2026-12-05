@@ -9,6 +9,8 @@
 	 * authorization (/oauth/authorize): a signed-in person checks a request
 	 * is theirs, picks the access (at most their own scope) and approves or
 	 * denies it. The page loads `me` and the request; this draws the card.
+	 * Approving makes a credential, which takes an SSO sign-in unless the
+	 * server allows tokens to mint (me.can_mint, T-169); denying never does.
 	 */
 
 	const ORDER: Scope[] = ['read', 'write', 'admin'];
@@ -77,8 +79,16 @@
 			{@render entry()}
 		{:else if request}
 			{@render request(access)}
+			{#if !me.can_mint}
+				<p class="mt-4 text-[13px] text-muted-ink" role="note">
+					Sign-ins are approved from an SSO sign-in. You signed in with a token, so you can't approve this here. An admin can
+					run <code class="font-mono text-[12.5px]">qt admin token add</code> on the server instead.
+				</p>
+			{/if}
 			<div class="mt-5 flex gap-2">
-				<Button class="flex-1" disabled={busy} onclick={onapprove}>Approve</Button>
+				{#if me.can_mint}
+					<Button class="flex-1" disabled={busy} onclick={onapprove}>Approve</Button>
+				{/if}
 				<Button variant="outline" class="flex-1" disabled={busy} onclick={ondeny}>Deny</Button>
 			</div>
 		{:else if !error}

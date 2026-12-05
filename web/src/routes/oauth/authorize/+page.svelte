@@ -10,10 +10,11 @@
 
 	/*
 	 * The MCP OAuth authorization endpoint (T-117): an app that connects by
-	 * URL (a claude.ai connector) sends the person here. Signed in (through
-	 * the identity provider or a token; signed out, this goes through sign-in
-	 * and back with the request), they check who is asking and where the
-	 * access goes, and approve. The browser then returns to the app with a
+	 * URL (a claude.ai connector) sends the person here. Signed in (signed
+	 * out, this goes through sign-in and back with the request), they check
+	 * who is asking and where the access goes, and approve: through the
+	 * identity provider, or with a token where the server allows tokens to
+	 * mint (me.can_mint, T-169). The browser then returns to the app with a
 	 * code it trades for a token that acts as them.
 	 */
 

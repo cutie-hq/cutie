@@ -13,6 +13,8 @@
 	 * Agent tokens. Everyone mints, lists, rotates and revokes their own (at
 	 * most their own scope; the token acts as them). Admins can also see
 	 * everyone's and mint a service token that acts as another principal.
+	 * Minting and rotating take an SSO sign-in unless the server allows
+	 * tokens to mint (board.canMint, T-169); revoking never does.
 	 */
 	/** rev: bumped when People or Sessions change who can sign in; onchange: after a revoke. */
 	let { rev = 0, onchange }: { rev?: number; onchange?: () => void } = $props();
@@ -165,6 +167,13 @@
 		{/if}
 	</header>
 
+	{#if !board.canMint}
+		<p class="border-b border-hairline bg-accent/40 px-5 py-3 text-[13px]" role="note">
+			Tokens are created from an SSO sign-in. You signed in with a token, so you can't create or rotate tokens here. An admin
+			can run <code class="font-mono text-[12.5px]">qt admin token add</code> on the server.
+		</p>
+	{/if}
+
 	{#if minted}
 		<div class="border-b border-hairline bg-accent/40 px-5 py-3" role="status">
 			<p class="text-[13px] font-medium">Copy the new token now: it is not shown again.</p>
@@ -209,7 +218,7 @@
 							<td class="tnum px-2 py-1.5 text-right text-muted-ink" title={t.created_at}>{ago(t.created_at)}</td>
 							<td class="whitespace-nowrap px-5 py-1.5 text-right">
 								<!-- Device sign-in and MCP-client tokens (the ones with expires_at) are replaced by their own flows. -->
-								{#if !t.expires_at}
+								{#if !t.expires_at && board.canMint}
 									<button
 										class="rounded p-1 text-muted-ink hover:bg-accent hover:text-ink"
 										title="Rotate: a new secret, same principal and scope"
@@ -231,6 +240,7 @@
 		</div>
 	{/if}
 
+	{#if board.canMint}
 	<footer class="border-t border-hairline px-5 py-3">
 		<form class="flex flex-wrap items-center gap-2" onsubmit={mint}>
 			<input bind:value={name} placeholder="Name, e.g. laptop" maxlength={64} class="h-8 w-48 rounded-md border border-hairline bg-surface px-2 focus:border-signal focus:outline-none" aria-label="New token's name" />
@@ -250,12 +260,13 @@
 			<Button type="submit" variant="ghost" size="sm" disabled={busy}><Plus class="size-4" /> Mint token</Button>
 		</form>
 	</footer>
+	{/if}
 </section>
 
 <ConfirmDialog
 	bind:open={rotateOpen}
 	title="Rotate {rotating?.name || rotating?.id || 'token'}?"
-	description="You get a new token for the same principal and scope, shown once. The old one stops working at once, and so do sign-ins made with it; tokens minted with it keep working. Anything using it must switch to the new one."
+	description="You get a new token for the same principal and scope, shown once. The old one stops working at once, and so do sign-ins made with it. Anything using it must switch to the new one."
 	confirmLabel="Rotate token"
 	onconfirm={rotate}
 />
@@ -263,7 +274,7 @@
 <ConfirmDialog
 	bind:open={confirmOpen}
 	title="Revoke {revoking?.name || revoking?.id || 'token'}?"
-	description="Anything using it stops working at once, and so do the tokens and sign-ins made with it. A service principal left with no credential leaves the workspace. This cannot be undone."
+	description="Anything using it stops working at once, and so do sign-ins made with it. A service principal left with no credential leaves the workspace. This cannot be undone."
 	confirmLabel="Revoke token"
 	onconfirm={revoke}
 >

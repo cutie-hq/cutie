@@ -6,6 +6,9 @@
 	import Zap from '@lucide/svelte/icons/zap';
 	import Unplug from '@lucide/svelte/icons/unplug';
 
+	/** Phone top bar (T-166): the dot and a short label, no cursor. */
+	let { compact = false }: { compact?: boolean } = $props();
+
 	const label = $derived(
 		board.link === 'live'
 			? board.sim.paused
@@ -37,8 +40,12 @@
 				class:bg-muted-ink={board.link === 'live' && board.sim.paused}
 			></span>
 		</span>
-		<span class="font-medium">{label}</span>
-		<span class="tnum text-muted-ink">seq {board.seq.toLocaleString()}</span>
+		{#if compact}
+			<span class="text-[13px] text-muted-ink">{board.link === 'live' ? (board.sim.paused ? 'paused' : 'live') : label}</span>
+		{:else}
+			<span class="font-medium">{label}</span>
+			<span class="tnum text-muted-ink">seq {board.seq.toLocaleString()}</span>
+		{/if}
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content align="end" class="w-64">
 		{#if !board.mock}

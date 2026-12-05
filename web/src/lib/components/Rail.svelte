@@ -10,9 +10,7 @@
 	import Sun from '@lucide/svelte/icons/sun';
 	import Command from '@lucide/svelte/icons/command';
 	import LogOut from '@lucide/svelte/icons/log-out';
-	import { drafts, NEW_TICKET } from '$lib/drafts.svelte';
-	import { clearPrincipal } from '$lib/stash';
-	import { fmtId } from '$lib/types';
+	import { signOut } from '$lib/signout.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 
 	// The rail navigates projects; the TopBar switches the view of the one shown.
@@ -24,23 +22,6 @@
 		board.showProject(id);
 		const p = page.url.pathname;
 		if (p === '/settings' || p.startsWith('/tickets/')) goto(`/${board.lastView}`);
-	}
-
-	/*
-	 * Signing out discards this principal's drafts, from this tab and from the
-	 * browser's storage (a shared machine must not keep them), so ask first
-	 * when there are any. A session that merely expires keeps them.
-	 */
-	let unsaved = $state<string[]>([]);
-	function signOut() {
-		const ids = new Set([...drafts.tickets(), ...drafts.commented()]);
-		unsaved = [...[...ids].sort((a, b) => a - b).map(fmtId), ...(drafts.newTicket ? ['a new ticket'] : [])];
-		if (!unsaved.length) discardAndSignOut();
-	}
-	async function discardAndSignOut() {
-		drafts.clear();
-		clearPrincipal();
-		await board.signOut();
 	}
 </script>
 
@@ -90,7 +71,7 @@
 			{#if mode.current === 'dark'}<Sun class="size-[18px]" />{:else}<Moon class="size-[18px]" />{/if}
 		</button>
 		{#if !board.mock}
-			<button class={btn} onclick={signOut} title="Sign out" aria-label="Sign out">
+			<button class={btn} onclick={() => signOut.start()} title="Sign out" aria-label="Sign out">
 				<LogOut class="size-[18px]" />
 			</button>
 		{/if}
@@ -113,12 +94,12 @@
 	</div>
 </nav>
 <ConfirmDialog
-	bind:open={() => unsaved.length > 0, (o) => !o && (unsaved = [])}
+	bind:open={() => signOut.unsaved.length > 0, (o) => !o && (signOut.unsaved = [])}
 	title="Sign out and discard unsaved drafts?"
-	description="{unsaved.join(', ')} {unsaved.length === 1 ? 'has' : 'have'} unsaved changes. Signing out discards them, here and in this browser's storage."
+	description="{signOut.unsaved.join(', ')} {signOut.unsaved.length === 1 ? 'has' : 'have'} unsaved changes. Signing out discards them, here and in this browser's storage."
 	confirmLabel="Discard and sign out"
 	onconfirm={async () => {
-		await discardAndSignOut();
+		await signOut.discardAndSignOut();
 		return true;
 	}}
 />

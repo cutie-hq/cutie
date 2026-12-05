@@ -7,7 +7,6 @@
 	import { page } from '$app/state';
 	import { board } from '$lib/store.svelte';
 	import SettingsIndex from './SettingsIndex.svelte';
-	import Screen from './Screen.svelte';
 	import Projects from './Projects.svelte';
 	import Statuses from './Statuses.svelte';
 	import Labels from './Labels.svelte';
@@ -33,9 +32,7 @@
 {:else if section === 'about'}
 	<About />
 {:else if section === 'tokens'}
-	<Screen title="Agent tokens">
-		<Tokens rev={authRev} {onchange} />
-	</Screen>
+	<Tokens rev={authRev} {onchange} />
 {:else if section === 'people'}
 	<People {onchange} />
 {:else if section === 'sessions'}

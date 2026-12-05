@@ -1015,7 +1015,7 @@
 				class="max-h-32 min-h-11 min-w-0 flex-1 resize-none rounded-[22px] border border-hairline bg-transparent px-4 py-[10px] [field-sizing:content] text-[16px] leading-snug placeholder:text-muted-ink focus:border-signal focus:outline-none"
 			></textarea>
 			{#if draft.trim()}
-				<button class="h-11 shrink-0 rounded-[22px] bg-signal px-4 text-[15px] font-semibold text-white disabled:opacity-60" disabled={posting} onclick={post}>Post</button>
+				<button class="h-11 shrink-0 rounded-[22px] bg-signal px-4 text-[15px] font-semibold text-primary-foreground disabled:opacity-60" disabled={posting} onclick={post}>Post</button>
 			{:else}
 				<button class="h-11 shrink-0 rounded-[22px] bg-primary px-4 text-[15px] font-semibold text-primary-foreground" onclick={() => (phoneUi.move = n)}>Move to…</button>
 			{/if}

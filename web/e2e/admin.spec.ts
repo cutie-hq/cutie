@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Page } from '@playwright/test';
-import { column, expect, tag, test, tokens, viaProvider } from './fixtures';
+import { column, expect, fitsWidth, tag, test, tokens, viaProvider } from './fixtures';
 import { ssoAdminEmail } from './global-setup';
 
 /*
@@ -141,4 +141,49 @@ test('mint a token, rotate it and revoke it; invite a person; remove a member; e
 	await expect(page.getByRole('button', { name: `End session of e2e-reader (${id})` })).toHaveCount(0);
 	expect((await other.get('/v1/me')).status()).toBe(401);
 	await other.dispose();
+});
+
+test('phone: Settings index, then Agent tokens: mint in a sheet (Done before Copy asks), rotate, revoke', async ({ phone }) => {
+	const page = await phone();
+	const me = (tok: string) => page.request.get('/v1/me', { headers: { Authorization: `Bearer ${tok}` } });
+	await page.goto('/signin');
+	await viaProvider(page, ssoAdminEmail);
+	await expect(page).toHaveURL(/\/board$/);
+	await page.getByRole('navigation', { name: 'Views' }).getByRole('link', { name: 'Settings' }).click();
+	await page.getByRole('link', { name: /^Agent tokens/ }).click();
+	await expect(page).toHaveURL(/#tokens$/);
+	await fitsWidth(page);
+
+	const name = tag();
+	await page.getByRole('button', { name: 'New token' }).click();
+	const mint = page.getByRole('dialog', { name: 'New token' });
+	await mint.getByLabel('Name', { exact: true }).fill(name);
+	await mint.getByRole('button', { name: 'Mint token' }).click();
+	const reveal = page.getByRole('dialog', { name: 'Your new token' });
+	const first = (await reveal.getByLabel('The secret').textContent())!.trim();
+	expect(first).toMatch(/^cutie_/);
+	expect((await me(first)).status()).toBe(200);
+	// Shown once: Escape doesn't close it, and Done before Copy asks first.
+	await page.keyboard.press('Escape');
+	await reveal.getByRole('button', { name: 'Done' }).click();
+	await expect(reveal.getByRole('alert')).toContainText('You haven’t copied it.');
+	await reveal.getByRole('button', { name: 'Close without copying' }).click();
+	await expect(reveal).toHaveCount(0);
+
+	const row = page.getByRole('button', { name: new RegExp(`^Token ${name},`) });
+	await row.click();
+	await page.getByRole('button', { name: /^Rotate A new secret/ }).click();
+	await page.getByRole('button', { name: 'Rotate token' }).click();
+	const rotated = page.getByRole('dialog', { name: `New secret for ${name}` });
+	const second = (await rotated.getByLabel('The secret').textContent())!.trim();
+	expect(second).not.toBe(first);
+	expect((await me(first)).status()).toBe(401);
+	await rotated.getByRole('button', { name: 'Done' }).click();
+	await rotated.getByRole('button', { name: 'Close without copying' }).click();
+
+	await row.click();
+	await page.getByRole('button', { name: /^Revoke Ends it now/ }).click();
+	await page.getByRole('button', { name: 'Revoke token' }).click();
+	await expect(row).toHaveCount(0);
+	expect((await me(second)).status()).toBe(401);
 });

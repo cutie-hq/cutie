@@ -43,7 +43,7 @@
 		<SlidersHorizontal class="size-4" />
 		Filters
 		{#if chips.length}
-			<span class="tnum min-w-[18px] rounded-full bg-signal px-1.5 text-center text-[12px] leading-[18px] text-white">{chips.length}</span>
+			<span class="tnum min-w-[18px] rounded-full bg-signal px-1.5 text-center text-[12px] leading-[18px] text-primary-foreground">{chips.length}</span>
 		{/if}
 	</button>
 	{#each chips as c (c.key)}

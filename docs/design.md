@@ -1782,6 +1782,16 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
   principal goes too, ownerless ones included (before, those stayed). The
   `/v1/tokens` routes stopped being admin-only on purpose
   (`TestOpenAPIScopes`); the handlers apply the rules above.
+- **Design goal: token lineage is a security boundary (T-165, brendan).**
+  Every credential derived through another credential, whether minted or
+  rotated, is that credential's child and dies with it, so a leaked token can
+  never produce a replacement that outlives its revocation. This holds when an
+  admin, using a token, rotates someone else's token: the replacement is the
+  admin's token's child, and removing that admin later revokes it too. That
+  cost is accepted. Admin-minted tokens already work this way, an admin signed
+  in through OIDC has no token behind the request (the old parent is kept),
+  and the owner can rotate it again to move it under their own lineage. A
+  change that lets any derived credential escape its parent breaks this goal.
 - **Rotation replaces a credential (T-165).** `POST /v1/tokens/{id}/rotate`
   (Settings → Agent tokens → Rotate; `qt admin token rotate <workspace> <id>`
   on the data dir) is the way to replace a token, routinely or after a leak.

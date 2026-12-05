@@ -9,9 +9,10 @@ status move; the pairing agent never claims, advances or releases.
 1. **stop** the ticket's workers. **Keep its lease**: the ticket stays in
    `watch.sh`'s `--ids`, which keeps renewing it. After close-out (a done,
    unleased ticket), reopen it with a plain `advance(T-n, to: "<Active
-   column>")` and `claim` it there before step 2. A ticket the pairing will
-   build that isn't in the Active column yet: `advance(T-n, to: "<Active
-   column>", hold: true)`.
+   column>")`, `claim` it there, and arm `watch.sh` with it in `--ids`
+   (close-out stopped it) before step 2. A ticket the pairing will build that
+   isn't in the Active column yet: `advance(T-n, to: "<Active column>", hold:
+   true)`.
 2. **start** an agent named `pair-<id>` (`pair-t12`) at the Implement
    setting, in build (not plan) mode, in the ticket's worktree when one exists
    (after close-out, create one on the branch and run *Worktree setup* in it,
@@ -33,6 +34,8 @@ status move; the pairing agent never claims, advances or releases.
    - **Decided, not built**: **stop** the pairing agent. Then either
      `advance` to the ready status, which queues it for implementation and
      gives up your lease (*Waiting*: stop `watch.sh` first), or, when its
-     implementation was already done (paired on mid-review or after
-     close-out), hold-advance back to the stage it came from and carry on
-     there. Which of the two isn't clear: a gate.
+     implementation was already done, return it: paired on mid-review,
+     hold-advance back to that stage and carry on there; after close-out,
+     close it out again (stop `watch.sh`, then `complete`, or with *Complete
+     on merge* on, a plain `advance` back to its last stage), since a done
+     status can't be held. Which of the two isn't clear: a gate.

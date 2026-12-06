@@ -1,17 +1,16 @@
 <!--
-	The phone's filter row (T-166): a Filters button with the number of active
-	filters, then one removable chip per active filter. It scrolls sideways
-	inside itself, never the page.
+	The phone's filter chips (T-166): one removable chip per active filter,
+	shown only while a filter is on. The Filters button lives in the top bar.
+	The row scrolls sideways inside itself, never the page.
 -->
-<script lang="ts">
+<script lang="ts" module>
 	import { board } from '$lib/store.svelte';
-	import { phoneUi } from '$lib/phone.svelte';
 	import { fmtId } from '$lib/types';
-	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
-	import X from '@lucide/svelte/icons/x';
 
 	type Chip = { key: string; text: string; clear: () => void };
-	const chips = $derived.by(() => {
+
+	/** The active filters, one chip each; the top bar's Filters badge counts them. */
+	export function activeFilters(): Chip[] {
 		const out: Chip[] = [];
 		const q = board.q.trim();
 		if (q) out.push({ key: 'q', text: `“${q}”`, clear: () => (board.q = '') });
@@ -32,20 +31,17 @@
 		if (board.epicFilter !== null) out.push({ key: 'e', text: `In ${fmtId(board.epicFilter)}`, clear: () => (board.epicFilter = null) });
 		if (board.hideEpics) out.push({ key: 'h', text: 'Epics hidden', clear: () => (board.hideEpics = false) });
 		return out;
-	});
+	}
 </script>
 
-<div class="flex shrink-0 gap-2 overflow-x-auto px-4 py-2.5 [scrollbar-width:none]">
-	<button
-		class="flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-muted-ink/40 bg-surface px-3 text-[14px] font-medium"
-		onclick={() => (phoneUi.filters = 'open')}
-	>
-		<SlidersHorizontal class="size-4" />
-		Filters
-		{#if chips.length}
-			<span class="tnum min-w-[18px] rounded-full bg-signal px-1.5 text-center text-[12px] leading-[18px] text-primary-foreground">{chips.length}</span>
-		{/if}
-	</button>
+<script lang="ts">
+	import X from '@lucide/svelte/icons/x';
+
+	const chips = $derived(activeFilters());
+</script>
+
+{#if chips.length}
+<div class="flex shrink-0 gap-2 overflow-x-auto px-4 py-2 [scrollbar-width:none]">
 	{#each chips as c (c.key)}
 		<button
 			class="flex h-9 max-w-[220px] shrink-0 items-center gap-1 rounded-full bg-signal-wash pr-2 pl-3 text-[14px] text-signal"
@@ -57,3 +53,4 @@
 		</button>
 	{/each}
 </div>
+{/if}

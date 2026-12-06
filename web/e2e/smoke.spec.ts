@@ -188,7 +188,7 @@ test('phone: swipe between statuses, long-press a card and Move to; status chang
 	const id = await newTicket(api, { title: `${t} on a phone`, priority: 2 });
 	const page = await phone(tokens.admin);
 	await page.goto('/board');
-	await page.getByRole('button', { name: 'Search' }).click();
+	await page.getByRole('button', { name: 'Filters' }).click();
 	await page.getByRole('searchbox', { name: 'Search title, body or ID' }).fill(t);
 	await page.getByRole('button', { name: /^Show 1 ticket$/ }).click();
 	// A fresh browser opens on the first active status; swiping right goes back to Todo.

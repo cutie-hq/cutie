@@ -68,7 +68,7 @@ test('phone: the list groups by status; a label filter chip narrows it and remov
 	await page.goto('/list');
 	const row = (title: string) => page.getByRole('button', { name: new RegExp(`${title}$`) });
 
-	await page.getByRole('button', { name: 'Search' }).click();
+	await page.getByRole('button', { name: 'Filters' }).click();
 	const sheet = page.getByRole('dialog', { name: 'Filters' });
 	await sheet.getByRole('searchbox').fill(t);
 	await sheet.getByRole('button', { name: 'smoke:phone' }).click();

@@ -53,7 +53,6 @@
 	onclose={() => (phoneUi.filters = false)}
 	label="Filters"
 	title="Filters"
-	autofocus={phoneUi.filters === 'search'}
 	class="h-[calc(100dvh-48px)]"
 >
 	{#snippet footer()}

@@ -20,8 +20,6 @@
 	const ROW = 78;
 	const rows = $derived(board.listRows);
 	const keys = $derived(rows.map((r) => (r.kind === 'group' ? `g${r.status.id}` : `t${r.n}`)));
-	const matching = $derived(rows.reduce((c, r) => (r.kind === 'group' ? c + r.count : c), 0));
-	const sortName = $derived({ priority: 'by priority', updated: 'by last update', id: 'newest first' }[board.listSort]);
 
 	function toggle(id: number) {
 		if (board.listCollapsed.has(id)) board.listCollapsed.delete(id);
@@ -30,15 +28,10 @@
 </script>
 
 <div class="flex h-full flex-col">
-	<div class="flex h-11 shrink-0 items-center border-b border-hairline px-4 text-[15px] font-semibold">
-		{board.filtering ? 'Matching tickets' : 'All tickets'}
-		<span class="tnum ml-2 text-[13px] font-normal text-muted-ink">{matching.toLocaleString()}</span>
-		<span class="flex-1"></span>
-		<button class="text-[14px] font-normal text-muted-ink" onclick={() => (phoneUi.filters = 'open')}>{sortName}</button>
-	</div>
 	<FilterChips />
-	<div class="relative min-h-0 flex-1">
-		<VirtualList {keys} rowHeight={ROW} class="absolute inset-0">
+	<!-- A group row is a 38px gap over its header; the scroller starts 38px up so the first group has no gap. -->
+	<div class="relative min-h-0 flex-1 overflow-hidden">
+		<VirtualList {keys} rowHeight={ROW} class="absolute inset-x-0 -top-[38px] bottom-0">
 			{#snippet row(_k, i)}
 				{@const r = rows[i]}
 				{#if r.kind === 'group'}

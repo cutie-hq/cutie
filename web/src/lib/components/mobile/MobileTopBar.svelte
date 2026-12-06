@@ -1,17 +1,19 @@
 <!--
 	The phone's top bar (T-166) on Board, List and Graph: the workspace (tap
-	to switch project), the live state, search (the Filters sheet with search
-	focused) and Create.
+	to switch project), the live state, Filters (with the number active) and
+	Create.
 -->
 <script lang="ts">
 	import { board } from '$lib/store.svelte';
 	import { phoneUi } from '$lib/phone.svelte';
 	import LiveIndicator from '../LiveIndicator.svelte';
-	import Search from '@lucide/svelte/icons/search';
+	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
+	import { activeFilters } from './FilterChips.svelte';
 	import Plus from '@lucide/svelte/icons/plus';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 
 	const project = $derived(board.projects.length > 1 && board.currentProject !== null ? board.projectById.get(board.currentProject) : undefined);
+	const active = $derived(activeFilters().length);
 	const switchable = $derived(board.projects.length > 1 || board.isAdmin);
 </script>
 
@@ -33,8 +35,14 @@
 	{#if board.ready && !board.canWrite}
 		<span class="rounded-md bg-muted px-2 py-1 text-[12px] text-muted-ink">View only</span>
 	{/if}
-	<button class="grid size-11 place-items-center" aria-label="Search" onclick={() => (phoneUi.filters = 'search')}>
-		<Search class="size-5" />
+	<button class="relative grid size-11 place-items-center" aria-label="Filters" onclick={() => (phoneUi.filters = 'open')}>
+		<SlidersHorizontal class="size-5" />
+		{#if active}
+			<span
+				class="tnum absolute top-1 right-0.5 min-w-[18px] rounded-full bg-signal px-1 text-center text-[11px] leading-[18px] text-primary-foreground"
+				aria-label="{active} active">{active}</span
+			>
+		{/if}
 	</button>
 	{#if board.canCreate}
 		<button

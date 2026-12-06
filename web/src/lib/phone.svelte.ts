@@ -9,8 +9,8 @@ export const phone = new MediaQuery('(max-width: 767px)', false);
 
 /** UI state shared by the phone views: the sheets the shell owns. */
 class PhoneUi {
-	/** The Filters sheet: closed, open, or open with search focused. */
-	filters = $state<false | 'open' | 'search'>(false);
+	/** The Filters sheet: closed or open. */
+	filters = $state<false | 'open'>(false);
 	/** The ticket whose "Move to…" sheet is open. */
 	move = $state<number | null>(null);
 	/** The project switcher sheet. */

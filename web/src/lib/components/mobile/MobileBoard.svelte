@@ -133,7 +133,7 @@
 	<FilterChips />
 
 	{#if status}
-		<div class="flex shrink-0 justify-between px-4 pb-1.5 text-[13px] text-muted-ink">
+		<div class="flex shrink-0 justify-between px-4 py-1.5 text-[13px] text-muted-ink">
 			<span>{board.filtering ? `${ids.length.toLocaleString()} of ${(total?.all ?? 0).toLocaleString()}` : hint}</span>
 			{#if next && next.id !== status.id}<span>Swipe for {statusLabel(next)}</span>{/if}
 		</div>

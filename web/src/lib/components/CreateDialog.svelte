@@ -13,6 +13,8 @@
 	import LabelPicker from './LabelPicker.svelte';
 	import PriorityGlyph from './PriorityGlyph.svelte';
 	import X from '@lucide/svelte/icons/x';
+	import { phone } from '$lib/phone.svelte';
+	import BottomSheet from './mobile/BottomSheet.svelte';
 
 	let project = $state('');
 	let title = $state('');
@@ -105,92 +107,147 @@
 	}
 </script>
 
-<Dialog.Root bind:open={board.creating}>
-	<Dialog.Content class="sm:max-w-[560px]">
-		<Dialog.Header>
-			<Dialog.Title>Create ticket</Dialog.Title>
-			<Dialog.Description>Agents read the description as their spec, so say what done looks like.</Dialog.Description>
-		</Dialog.Header>
-		<form class="flex min-w-0 flex-col gap-3" onsubmit={submit}>
-			<Input bind:value={title} placeholder="Title" aria-label="Title" autofocus />
-			<Textarea
-				bind:value={body}
-				rows={5}
-				class="max-h-[50vh]"
-				placeholder="Description"
-				aria-label="Description"
-				onkeydown={(e) => {
-					if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit();
-				}}
-			/>
+<!-- On a phone (T-166): a full-height sheet where the description, the spec agents read, takes the room. -->
+{#if phone.current}
+	<BottomSheet bind:open={board.creating} label="Create ticket" title="Create ticket" bare autofocus class="h-[calc(100dvh-24px)]">
+		<form id="create-ticket" class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 pt-3 pb-3" onsubmit={submit}>
+			<Input bind:value={title} placeholder="Title" aria-label="Title" class="h-11 text-[16px]" />
+			{@render description(6, 'min-h-[180px] flex-1 resize-none text-[16px]', 'Description: what done looks like. Agents read it as their spec.')}
 			{#if overLimit}<p class="-mt-1.5 text-[12px] text-destructive" role="alert">{BODY_LIMIT_HINT}</p>{/if}
-			<div class="flex flex-wrap items-center gap-2">
-				{#if board.projects.length > 1}
-					<Select.Root type="single" bind:value={project}>
-						<Select.Trigger size="sm" class="w-44" aria-label="Project">
-							<span class="truncate"><span class="font-mono text-[11.5px] text-muted-ink">{proj?.prefix}</span> {proj?.name ?? ''}</span>
-						</Select.Trigger>
-						<Select.Content>
-							{#each board.projects as p (p.id)}
-								<Select.Item value={String(p.id)} label="{p.prefix} {p.name}">
-									<span class="font-mono text-[11.5px] text-muted-ink">{p.prefix}</span> {p.name}
-								</Select.Item>
-							{/each}
-						</Select.Content>
-					</Select.Root>
-				{/if}
-				<Select.Root type="single" bind:value={status}>
-					<Select.Trigger size="sm" class="w-40" aria-label="Status">
-						<span class="flex items-center gap-2">
-							<span class="size-2 rounded-full" style:background="var(--cat-{st?.category})"></span>
-							{st ? statusLabel(st) : ''}
-						</span>
-					</Select.Trigger>
-					<Select.Content>
-						{#each board.ordered as s (s.id)}
-							<Select.Item value={String(s.id)} label={statusLabel(s)}>{statusLabel(s)}</Select.Item>
-						{/each}
-					</Select.Content>
-				</Select.Root>
-				<div class="inline-flex h-8 rounded-md border border-hairline p-0.5" role="radiogroup" aria-label="Priority">
-					{#each PRIORITIES as p (p)}
-						<button
-							type="button"
-							role="radio"
-							aria-checked={priority === p}
-							onclick={() => (priority = p)}
-							class="inline-flex items-center gap-1 rounded px-2 text-[12px] text-muted-ink hover:text-ink"
-							class:!bg-ink={priority === p}
-							class:!text-surface={priority === p}
-						>
-							<PriorityGlyph {p} />P{p}
-						</button>
-					{/each}
-				</div>
+			<div class="grid shrink-0 grid-cols-2 gap-2 [&>*:only-child]:col-span-2">
+				{@render projectField('w-full')}
+				{@render statusField('w-full')}
 			</div>
-			<div class="flex flex-wrap items-center gap-1">
-				{#each labels as l (l)}
-					<span class="inline-flex h-6 items-center gap-1 rounded-full bg-muted pr-1 pl-2 text-[12px]">
-						{l}
-						<button type="button" class="rounded-full p-0.5 text-muted-ink hover:text-ink" onclick={() => (labels = labels.filter((x) => x !== l))} aria-label="Remove {l}">
-							<X class="size-3" />
-						</button>
-					</span>
-				{/each}
-				<LabelPicker value={labels} onchange={(v) => (labels = v)} />
-			</div>
-			<Dialog.Footer class="mt-2 items-center">
-				<label class="mr-auto inline-flex items-center gap-2 text-[12.5px] text-muted-ink">
+			{@render priorityField('flex shrink-0 [&>button]:flex-1 [&>button]:justify-center')}
+			{@render labelsField()}
+		</form>
+		<div class="shrink-0 border-t border-hairline bg-surface px-4 pt-2.5 pb-[max(16px,env(safe-area-inset-bottom))]">
+			<div class="mb-2 flex flex-wrap items-center gap-2">
+				<label class="mr-auto inline-flex items-center gap-2 text-[14px] text-muted-ink">
 					<input type="checkbox" bind:checked={another} class="accent-[var(--signal)]" /> Create another
 				</label>
-				{#if hasText}
-					{#if unkept.get(NEW_TICKET)}<span class="text-[12px] text-expiring"
-							>{unkept.get(NEW_TICKET) === 'too-big' ? 'Too large to keep across a reload' : 'Browser storage unavailable: lost on reload'}</span
-						>{:else if restoredAt}<span class="text-[12px] text-muted-ink">Draft from {when(restoredAt)}</span>{/if}
-					<Button type="button" variant="outline" onclick={discard}>Discard draft</Button>
-				{/if}
-				<Button type="submit" disabled={!title.trim() || saving}>Create ticket</Button>
-			</Dialog.Footer>
-		</form>
-	</Dialog.Content>
-</Dialog.Root>
+				{@render draftState()}
+			</div>
+			<button
+				type="submit"
+				form="create-ticket"
+				class="h-[50px] w-full rounded-xl bg-primary text-[16px] font-semibold text-primary-foreground disabled:opacity-50"
+				disabled={!title.trim() || saving}>Create ticket</button
+			>
+		</div>
+	</BottomSheet>
+{:else}
+	<Dialog.Root bind:open={board.creating}>
+		<Dialog.Content class="sm:max-w-[560px]">
+			<Dialog.Header>
+				<Dialog.Title>Create ticket</Dialog.Title>
+				<Dialog.Description>Agents read the description as their spec, so say what done looks like.</Dialog.Description>
+			</Dialog.Header>
+			<form class="flex min-w-0 flex-col gap-3" onsubmit={submit}>
+				<Input bind:value={title} placeholder="Title" aria-label="Title" autofocus />
+				{@render description(5, 'max-h-[50vh]', 'Description')}
+				{#if overLimit}<p class="-mt-1.5 text-[12px] text-destructive" role="alert">{BODY_LIMIT_HINT}</p>{/if}
+				<div class="flex flex-wrap items-center gap-2">
+					{@render projectField('w-44')}
+					{@render statusField('w-40')}
+					{@render priorityField('inline-flex')}
+				</div>
+				{@render labelsField()}
+				<Dialog.Footer class="mt-2 items-center">
+					<label class="mr-auto inline-flex items-center gap-2 text-[12.5px] text-muted-ink">
+						<input type="checkbox" bind:checked={another} class="accent-[var(--signal)]" /> Create another
+					</label>
+					{@render draftState()}
+					<Button type="submit" disabled={!title.trim() || saving}>Create ticket</Button>
+				</Dialog.Footer>
+			</form>
+		</Dialog.Content>
+	</Dialog.Root>
+{/if}
+
+{#snippet projectField(cls: string)}
+	{#if board.projects.length > 1}
+		<Select.Root type="single" bind:value={project}>
+			<Select.Trigger size="sm" class={cls} aria-label="Project">
+				<span class="truncate"><span class="font-mono text-[11.5px] text-muted-ink">{proj?.prefix}</span> {proj?.name ?? ''}</span>
+			</Select.Trigger>
+			<Select.Content>
+				{#each board.projects as p (p.id)}
+					<Select.Item value={String(p.id)} label="{p.prefix} {p.name}">
+						<span class="font-mono text-[11.5px] text-muted-ink">{p.prefix}</span> {p.name}
+					</Select.Item>
+				{/each}
+			</Select.Content>
+		</Select.Root>
+	{/if}
+{/snippet}
+
+{#snippet statusField(cls: string)}
+	<Select.Root type="single" bind:value={status}>
+		<Select.Trigger size="sm" class={cls} aria-label="Status">
+			<span class="flex items-center gap-2">
+				<span class="size-2 rounded-full" style:background="var(--cat-{st?.category})"></span>
+				{st ? statusLabel(st) : ''}
+			</span>
+		</Select.Trigger>
+		<Select.Content>
+			{#each board.ordered as s (s.id)}
+				<Select.Item value={String(s.id)} label={statusLabel(s)}>{statusLabel(s)}</Select.Item>
+			{/each}
+		</Select.Content>
+	</Select.Root>
+{/snippet}
+
+{#snippet priorityField(cls: string)}
+	<div class="{cls} h-8 rounded-md border border-hairline p-0.5" role="radiogroup" aria-label="Priority">
+		{#each PRIORITIES as p (p)}
+			<button
+				type="button"
+				role="radio"
+				aria-checked={priority === p}
+				onclick={() => (priority = p)}
+				class="inline-flex items-center gap-1 rounded px-2 text-[12px] text-muted-ink hover:text-ink"
+				class:!bg-ink={priority === p}
+				class:!text-surface={priority === p}
+			>
+				<PriorityGlyph {p} />P{p}
+			</button>
+		{/each}
+	</div>
+{/snippet}
+
+{#snippet labelsField()}
+	<div class="flex flex-wrap items-center gap-1">
+		{#each labels as l (l)}
+			<span class="inline-flex h-6 items-center gap-1 rounded-full bg-muted pr-1 pl-2 text-[12px]">
+				{l}
+				<button type="button" class="rounded-full p-0.5 text-muted-ink hover:text-ink" onclick={() => (labels = labels.filter((x) => x !== l))} aria-label="Remove {l}">
+					<X class="size-3" />
+				</button>
+			</span>
+		{/each}
+		<LabelPicker value={labels} onchange={(v) => (labels = v)} />
+	</div>
+{/snippet}
+
+{#snippet draftState()}
+	{#if hasText}
+		{#if unkept.get(NEW_TICKET)}<span class="text-[12px] text-expiring"
+				>{unkept.get(NEW_TICKET) === 'too-big' ? 'Too large to keep across a reload' : 'Browser storage unavailable: lost on reload'}</span
+			>{:else if restoredAt}<span class="text-[12px] text-muted-ink">Draft from {when(restoredAt)}</span>{/if}
+		<Button type="button" variant="outline" onclick={discard}>Discard draft</Button>
+	{/if}
+{/snippet}
+
+{#snippet description(rows: number, cls: string, placeholder: string)}
+	<Textarea
+		bind:value={body}
+		{rows}
+		class={cls}
+		{placeholder}
+		aria-label="Description"
+		onkeydown={(e) => {
+			if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit();
+		}}
+	/>
+{/snippet}

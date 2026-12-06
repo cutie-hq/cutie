@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { card, expect, newTicket, panel, search, tag, test, ticketJson, tokens } from './fixtures';
+import { card, expect, fitsWidth, newTicket, panel, search, tag, test, ticketJson, tokens } from './fixtures';
 
 /*
  * The ticket detail panel: one happy path per interaction, plus the cycle
@@ -113,6 +113,36 @@ test('add a comment, then delete it', async ({ page, api }) => {
 	await page.getByRole('dialog').getByRole('button', { name: 'Delete comment' }).click();
 	await expect(p.getByText(`Smoke note ${t}`)).toHaveCount(0);
 	await expect.poll(comments).not.toContain(`Smoke note ${t}`);
+});
+
+test('phone: the ticket sheet posts a comment from the pinned box, sets priority, and opens as a page', async ({ api, phone }) => {
+	const t = tag();
+	const id = await newTicket(api, { title: `Phone ticket ${t}` });
+	const page = await phone(tokens.admin);
+	await page.goto('/board');
+	await page.getByRole('button', { name: 'Filters' }).click();
+	await page.getByRole('searchbox', { name: 'Search title, body or ID' }).fill(t);
+	await page.getByRole('button', { name: /^Show 1 ticket$/ }).click();
+	await page.getByRole('tab', { name: /^Todo/ }).click();
+	await card(page, id).click();
+	const sheet = page.getByRole('dialog', { name: `${id} details` });
+	await expect(sheet).toBeVisible();
+
+	await sheet.getByRole('button', { name: 'Priority: P3' }).click();
+	await page.getByRole('radio', { name: /^P1/ }).click();
+	await expect.poll(async () => (await ticketJson(api, id)).priority).toBe(1);
+
+	await sheet.getByRole('textbox', { name: 'Comment' }).fill(`From a phone ${t}`);
+	await sheet.getByRole('button', { name: 'Post' }).click();
+	await expect(sheet.getByText(`From a phone ${t}`)).toBeVisible();
+	await expect.poll(async () => (await api.get(`/v1/tickets/${id}/comments`)).text()).toContain(`From a phone ${t}`);
+
+	await sheet.getByRole('button', { name: 'Open as a page' }).click();
+	await expect(page).toHaveURL(new RegExp(`/tickets/${id}$`));
+	await expect(page.getByRole('region', { name: `${id} details` })).toBeVisible();
+	await fitsWidth(page);
+	await page.getByRole('button', { name: 'Board' }).first().click();
+	await expect(page).toHaveURL(/\/board$/);
 });
 
 test('a URL link shows; attach a file, download it, then remove it', async ({ page, api }) => {

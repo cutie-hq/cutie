@@ -18,6 +18,14 @@
 	import FirstProject from '$lib/components/FirstProject.svelte';
 	import IdCopy from '$lib/components/IdCopy.svelte';
 	import IdText from '$lib/components/IdText.svelte';
+	import { phone } from '$lib/phone.svelte';
+	import MobileTopBar from '$lib/components/mobile/MobileTopBar.svelte';
+	import BottomNav from '$lib/components/mobile/BottomNav.svelte';
+	import ProjectSheet from '$lib/components/mobile/ProjectSheet.svelte';
+	import FilterSheet from '$lib/components/mobile/FilterSheet.svelte';
+	import MoveSheet from '$lib/components/mobile/MoveSheet.svelte';
+	import TicketSheet from '$lib/components/mobile/TicketSheet.svelte';
+	import TicketPage from '$lib/components/mobile/TicketPage.svelte';
 
 	let { children } = $props();
 
@@ -133,29 +141,56 @@
 <svelte:window onkeydown={onKey} onbeforeunload={onBeforeUnload} />
 <IdCopy />
 
-<div class="flex h-dvh">
-	<Rail />
-	<main class="flex min-w-0 flex-1 flex-col">
-		<TopBar />
-		<div class="min-h-0 flex-1">
-			{#if board.ready && !board.projects.length && page.url.pathname !== '/settings'}
-				<FirstProject />
-			{:else if board.ready}
-				{@render children()}
-			{:else if board.loadError}
-				<div class="px-4 pt-6">
-					<p class="font-medium">The board could not load.</p>
-					<p class="mt-1 text-muted-ink">{board.loadError}</p>
-					<button class="mt-3 font-medium text-signal hover:underline" onclick={() => location.reload()}>Try again</button>
-				</div>
-			{:else}
-				<p class="px-4 pt-6 text-muted-ink">Loading the board...</p>
-			{/if}
+{#snippet body()}
+	{#if board.ready && !board.projects.length && page.url.pathname !== '/settings'}
+		<FirstProject />
+	{:else if board.ready}
+		{@render children()}
+	{:else if board.loadError}
+		<div class="px-4 pt-6">
+			<p class="font-medium">The board could not load.</p>
+			<p class="mt-1 text-muted-ink">{board.loadError}</p>
+			<button class="mt-3 font-medium text-signal hover:underline" onclick={() => location.reload()}>Try again</button>
 		</div>
-	</main>
-</div>
+	{:else}
+		<p class="px-4 pt-6 text-muted-ink">Loading the board...</p>
+	{/if}
+{/snippet}
 
-{#if board.ready && board.open !== null}
+{#if phone.current}
+	<!-- Phone (T-166): a top bar on the ticket views, the page, and the view switcher at the bottom. Settings draws its own header. -->
+	<div class="flex h-dvh flex-col bg-ground">
+		<Rail />
+		{#if page.url.pathname !== '/settings'}<MobileTopBar />{/if}
+		<main class="min-h-0 flex-1">
+			{@render body()}
+		</main>
+		<BottomNav />
+	</div>
+	{#if board.ready}
+		<ProjectSheet />
+		<FilterSheet />
+		<MoveSheet />
+	{/if}
+{:else}
+	<div class="flex h-dvh">
+		<Rail />
+		<main class="flex min-w-0 flex-1 flex-col">
+			<TopBar />
+			<div class="min-h-0 flex-1">
+				{@render body()}
+			</div>
+		</main>
+	</div>
+{/if}
+
+{#if board.ready && board.open !== null && phone.current}
+	{#if board.view === 'full'}
+		<TicketPage n={board.open} />
+	{:else}
+		<TicketSheet n={board.open} />
+	{/if}
+{:else if board.ready && board.open !== null}
 	{#if board.view === 'full'}
 		<TicketFull n={board.open} />
 	{:else}

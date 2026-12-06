@@ -4,7 +4,24 @@
 import type { BoardRow, Category, Comment, EventType, Priority, Project, Scope, Status } from '$lib/api/types';
 
 export type { Attachment, BoardLease as Lease, Link, Category, Comment, EventType, Priority, Project, Scope, Status } from '$lib/api/types';
-export type { CIPolicy, Identity, IdentityRequest, Person, RemoveResult, SessionInfo, TokenCreated, TokenInfo, TokenRequest } from '$lib/api/types';
+export type {
+	CIPolicy,
+	CIPolicyInput,
+	Hook,
+	HookCreateInput,
+	HookCreated,
+	HookFilter,
+	HookPatch,
+	HookReset,
+	Identity,
+	IdentityRequest,
+	Person,
+	RemoveResult,
+	SessionInfo,
+	TokenCreated,
+	TokenInfo,
+	TokenRequest
+} from '$lib/api/types';
 export { fmtId, idMatcher, internId, linkedId, parseId, prefixOf } from '$lib/ids';
 
 export const CATEGORY_ORDER: Category[] = ['todo', 'active', 'done', 'cancelled'];

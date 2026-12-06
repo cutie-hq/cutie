@@ -12,8 +12,17 @@
 	import Layers from '@lucide/svelte/icons/layers';
 	import PencilLine from '@lucide/svelte/icons/pencil-line';
 	import { drafts } from '$lib/drafts.svelte';
+	import { longpress } from '$lib/longpress';
+	import { phoneUi } from '$lib/phone.svelte';
 
-	let { n }: { n: number } = $props();
+	/** `phone` (T-166): long-press opens "Move to…" instead of drag, which touch can't do. */
+	let { n, phone = false }: { n: number; phone?: boolean } = $props();
+
+	function grab(node: HTMLElement, n: number) {
+		if (!phone) return draggable(node, n);
+		const lp = longpress(node, () => board.canWrite && (phoneUi.move = n));
+		return { update() {}, destroy: lp.destroy };
+	}
 
 	const t = $derived(board.tickets.get(n));
 	const status = $derived(t ? board.statusById.get(t.status_id) : undefined);
@@ -34,7 +43,7 @@
 	<!-- svelte-ignore a11y_click_events_have_key_events -->
 	<div
 		use:registerCard={n}
-		use:draggable={n}
+		use:grab={n}
 		role="button"
 		tabindex="-1"
 		aria-label="{fmtId(n)} {t.title}"
@@ -46,6 +55,7 @@
 		class:opacity-35={dnd.n === n}
 		class:epic={pr !== undefined && board.selected !== n}
 		class:opacity-70={status?.category === 'done' || status?.category === 'cancelled'}
+		style:-webkit-touch-callout={phone ? 'none' : undefined}
 	>
 		{#key touch}
 			<div class="pointer-events-none absolute inset-0" class:agent-touch={touch !== undefined}></div>

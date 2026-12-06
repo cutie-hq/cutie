@@ -1,4 +1,4 @@
-import { expect, newTicket, panel, search, tag, test, tokens } from './fixtures';
+import { expect, fitsWidth, newTicket, panel, search, tag, test, tokens } from './fixtures';
 
 /*
  * Views and navigation: list, graph, the /tickets/<id> deep link and the
@@ -60,6 +60,30 @@ test('the list renders, and a label filter (menu or pinned chip) or Reported by 
 	await expect(page.locator('#search')).toHaveValue('');
 });
 
+test('phone: the list groups by status; a label filter chip narrows it and removes; a row opens its ticket', async ({ api, phone }) => {
+	const t = tag();
+	const labelled = await newTicket(api, { title: `Phone labelled ${t}`, labels: ['smoke:phone'] });
+	await newTicket(api, { title: `Phone plain ${t}`, status: 'backlog' });
+	const page = await phone(tokens.admin);
+	await page.goto('/list');
+	const row = (title: string) => page.getByRole('button', { name: new RegExp(`${title}$`) });
+
+	await page.getByRole('button', { name: 'Filters' }).click();
+	const sheet = page.getByRole('dialog', { name: 'Filters' });
+	await sheet.getByRole('searchbox').fill(t);
+	await sheet.getByRole('button', { name: 'smoke:phone' }).click();
+	await sheet.getByRole('button', { name: /^Show 1 ticket$/ }).click();
+	await expect(page.getByRole('button', { name: /^Todo/, expanded: true })).toBeVisible();
+	await expect(row(`Phone labelled ${t}`)).toBeVisible();
+	await expect(row(`Phone plain ${t}`)).toHaveCount(0);
+	await fitsWidth(page);
+
+	await page.getByRole('button', { name: 'Remove filter smoke:phone' }).click();
+	await expect(row(`Phone plain ${t}`)).toBeVisible();
+	await row(`Phone labelled ${t}`).click();
+	await expect(page.getByLabel(`${labelled} details`)).toBeVisible();
+});
+
 test('the graph renders nodes and a dependency edge', async ({ page, api }) => {
 	const t = tag();
 	const b = await newTicket(api, { title: `Graph prerequisite ${t}` });
@@ -70,6 +94,30 @@ test('the graph renders nodes and a dependency edge', async ({ page, api }) => {
 	await expect(page.getByRole('button', { name: `${a} Graph dependent ${t}` })).toBeVisible();
 	await expect(page.getByRole('button', { name: `${b} Graph prerequisite ${t}` })).toBeVisible();
 	await expect(page.locator('path.edge').first()).toBeAttached();
+});
+
+test('phone: the graph shows an epic in waves, says what runs after what, its longest chain and one ticket\'s chain', async ({ api, phone }) => {
+	const t = tag();
+	const epic = await newTicket(api, { title: `Phone epic ${t}` });
+	const first = await newTicket(api, { title: `First ${t}`, parent: epic });
+	const second = await newTicket(api, { title: `Second ${t}`, parent: epic, depends_on: [first] });
+	const page = await phone(tokens.admin);
+	await page.goto('/graph');
+	await page.getByRole('button', { name: /^Epic: .*Pick another$/ }).click();
+	const sheet = page.getByRole('dialog', { name: 'Pick an epic' });
+	await sheet.getByRole('searchbox', { name: 'Find an epic' }).fill(t);
+	await sheet.getByRole('button', { name: new RegExp(`${epic}`) }).click();
+
+	const wave = (n: number) => page.getByRole('region', { name: `Wave ${n}` });
+	await expect(wave(1).getByRole('button', { name: new RegExp(`^${first} `) })).toBeVisible();
+	await expect(wave(2).getByRole('button', { name: new RegExp(`^${second} `) })).toContainText(`after ${first}`);
+	await page.getByRole('button', { name: 'Longest chain' }).click();
+	await expect(page.getByText('Longest chain: 2 tickets.')).toBeVisible();
+	await fitsWidth(page);
+
+	await wave(2).getByRole('button', { name: new RegExp(`^${second} `) }).click();
+	await expect(page.getByRole('heading', { name: `What ${second} waits on` })).toBeVisible();
+	await expect(page.getByRole('button', { name: new RegExp(`${first}.*First ${t}`) })).toBeVisible();
 });
 
 test('a /tickets/<id> link opens the full ticket', async ({ page, api }) => {

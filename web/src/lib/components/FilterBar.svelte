@@ -12,29 +12,13 @@
 	import { pins } from '$lib/pins.svelte';
 	import { fmtId } from '$lib/types';
 	import TicketId from '$lib/components/TicketId.svelte';
+	import { epicTree } from '$lib/epics';
 
 	const chip =
 		'inline-flex h-8 items-center gap-1.5 rounded-md border border-hairline bg-surface px-2.5 text-[12.5px] text-muted-ink hover:text-ink data-[on=true]:border-ink/40 data-[on=true]:text-ink';
 
 	// Epics in tree order (each followed by its sub-epics), with their depth.
-	const epics = $derived.by(() => {
-		const kids = board.tree.kids;
-		const out: { n: number; depth: number }[] = [];
-		const visit = (n: number, depth: number) => {
-			out.push({ n, depth });
-			for (const k of kids.get(n) ?? []) if (kids.has(k) && depth < 8) visit(k, depth + 1);
-		};
-		// The project in view's epics (with every project shown, all of them).
-		const project = board.currentProject;
-		const roots = [...kids.keys()].filter((n) => {
-			const t = board.tickets.get(n);
-			if (project !== null && t?.project !== project) return false;
-			const p = t?.parent;
-			return !p || !kids.has(p) || (project !== null && board.tickets.get(p)?.project !== project);
-		});
-		for (const n of roots.sort((a, b) => a - b)) visit(n, 0);
-		return out;
-	});
+	const epics = $derived.by(epicTree);
 	const epicText = $derived(board.hideEpics ? 'Epics hidden' : 'Epics');
 
 	const labelText = $derived(

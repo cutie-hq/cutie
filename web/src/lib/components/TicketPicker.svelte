@@ -10,8 +10,9 @@
 		exclude = [],
 		onpick,
 		trigger,
+		triggerClass = 'w-fit',
 		placeholder = 'Search by ID or title'
-	}: { exclude?: number[]; onpick: (n: number) => void; trigger: Snippet; placeholder?: string } = $props();
+	}: { exclude?: number[]; onpick: (n: number) => void; trigger: Snippet; triggerClass?: string; placeholder?: string } = $props();
 
 	let open = $state(false);
 	let q = $state('');
@@ -32,7 +33,7 @@
 </script>
 
 <Popover.Root bind:open>
-	<Popover.Trigger class="w-fit">{@render trigger()}</Popover.Trigger>
+	<Popover.Trigger class={triggerClass}>{@render trigger()}</Popover.Trigger>
 	<Popover.Content class="w-96 p-0" align="start">
 		<Command.Root shouldFilter={false}>
 			<Command.Input {placeholder} bind:value={q} />

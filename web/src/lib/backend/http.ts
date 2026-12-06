@@ -25,6 +25,14 @@ import type {
 	OAuthRequest,
 	CIPoliciesResponse,
 	CIPolicy,
+	CIPolicyInput,
+	Hook,
+	HookCreateInput,
+	HookCreated,
+	HookPatch,
+	HookReset,
+	HookSecret,
+	HooksResponse,
 	IdentitiesResponse,
 	Identity,
 	IdentityRequest,
@@ -645,6 +653,38 @@ export class HttpBackend implements Backend {
 
 	async ciPolicies(): Promise<CIPolicy[]> {
 		return (await this.req<CIPoliciesResponse>('GET', '/v1/ci/policies')).policies;
+	}
+
+	async createCIPolicy(body: CIPolicyInput): Promise<CIPolicy> {
+		return this.req<CIPolicy, CIPolicyInput>('POST', '/v1/ci/policies', body);
+	}
+
+	async deleteCIPolicy(id: string) {
+		await this.req<void>('DELETE', `/v1/ci/policies/${encodeURIComponent(id)}`);
+	}
+
+	async hooks(): Promise<Hook[]> {
+		return (await this.req<HooksResponse>('GET', '/v1/hooks')).hooks;
+	}
+
+	async createHook(body: HookCreateInput): Promise<HookCreated> {
+		return this.req<HookCreated, HookCreateInput>('POST', '/v1/hooks', body);
+	}
+
+	async patchHook(id: string, body: HookPatch): Promise<Hook> {
+		return this.req<Hook, HookPatch>('PATCH', `/v1/hooks/${encodeURIComponent(id)}`, body);
+	}
+
+	async resetHook(id: string): Promise<HookReset> {
+		return this.req<HookReset>('POST', `/v1/hooks/${encodeURIComponent(id)}/reset`);
+	}
+
+	async rotateHookSecret(id: string): Promise<string> {
+		return (await this.req<HookSecret>('POST', `/v1/hooks/${encodeURIComponent(id)}/secret`)).secret;
+	}
+
+	async deleteHook(id: string) {
+		await this.req<void>('DELETE', `/v1/hooks/${encodeURIComponent(id)}`);
 	}
 
 	async identities(): Promise<Identity[]> {

@@ -4,13 +4,25 @@
 	import { board } from '$lib/store.svelte';
 	import Check from '@lucide/svelte/icons/check';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import type { Snippet } from 'svelte';
 
 	/*
 	 * The assignee: a workspace member, or nobody. Only current members are
 	 * offered (the server refuses anyone else, T-128); there is no free text.
 	 * A ticket that already has a non-member assignee shows it until changed.
 	 */
-	let { value, onchange }: { value: string | undefined; onchange: (principal: string) => void } = $props();
+	let {
+		value,
+		onchange,
+		trigger,
+		triggerClass = 'inline-flex h-8 w-48 items-center gap-1 rounded-md border border-transparent px-2 text-left hover:border-hairline focus:border-signal focus:outline-none'
+	}: {
+		value: string | undefined;
+		onchange: (principal: string) => void;
+		/** Replaces the trigger's content (the phone's field tile, T-166). */
+		trigger?: Snippet;
+		triggerClass?: string;
+	} = $props();
 
 	let open = $state(false);
 	function pick(p: string) {
@@ -21,13 +33,14 @@
 
 {#if board.canWrite}
 	<Popover.Root bind:open>
-		<Popover.Trigger
-			id="assignee"
-			class="inline-flex h-8 w-48 items-center gap-1 rounded-md border border-transparent px-2 text-left hover:border-hairline focus:border-signal focus:outline-none"
-		>
-			<span class="truncate" class:text-muted-ink={!value}>{value ? board.nameOf(value) : 'Unassigned'}</span>
-			{#if value && board.nameOf(value) !== value}<span class="shrink-0 text-[11.5px] text-muted-ink">{value}</span>{/if}
-			<ChevronDown class="ml-auto size-3 shrink-0 text-muted-ink" />
+		<Popover.Trigger id="assignee" class={triggerClass}>
+			{#if trigger}
+				{@render trigger()}
+			{:else}
+				<span class="truncate" class:text-muted-ink={!value}>{value ? board.nameOf(value) : 'Unassigned'}</span>
+				{#if value && board.nameOf(value) !== value}<span class="shrink-0 text-[11.5px] text-muted-ink">{value}</span>{/if}
+				<ChevronDown class="ml-auto size-3 shrink-0 text-muted-ink" />
+			{/if}
 		</Popover.Trigger>
 		<Popover.Content class="w-60 p-0" align="start">
 			<Command.Root>

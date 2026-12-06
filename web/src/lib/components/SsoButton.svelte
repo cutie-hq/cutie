@@ -29,7 +29,8 @@
 		{@render themed(p.light, p.dark, p.alt, 'h-10 w-auto')}
 	</a>
 {:else}
-	<Button {href} data-sveltekit-reload variant={p ? 'outline' : 'default'} class="mt-5 flex w-full">
+	<!-- T-147: a long provider name wraps inside the button instead of running off it. -->
+	<Button {href} data-sveltekit-reload variant={p ? 'outline' : 'default'} class="mt-5 flex h-auto min-h-8 w-full py-1 text-center whitespace-normal max-md:min-h-12 max-md:text-[16px]">
 		{#if p?.kind === 'lockup'}
 			Sign in with {@render themed(p.light, p.dark, name, p.size ?? 'h-4 w-auto')}
 		{:else if p}

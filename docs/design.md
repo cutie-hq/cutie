@@ -2970,7 +2970,72 @@ own machine.
 /v1/hooks/{id}`, `POST /v1/hooks/{id}/reset`, `POST /v1/hooks/{id}/secret`.
 The secret is shown only on create and rotate. A create's idempotency
 record holds it for the replay window (24 h), in the same DB as
-`hook_secrets`. No CLI, MCP tool or web UI yet: the API comes first.
+`hook_secrets`. No CLI or MCP tool yet. The web UI has had a Webhooks section
+since T-166 (admin, desktop and phone).
+
+### Mobile views (T-166)
+
+Every page works at phone width (375 px) with no sideways page scroll and
+touch for every main interaction. The design is the "cutie on mobile"
+canvas, agreed on the ticket (decisions 894, 910, 921 and 923).
+
+- **The phone is a separate layout, and desktop is untouched.** Below
+  Tailwind's `md` breakpoint (`(max-width: 767px)`, where the Rail already
+  hid), `phone.current` (`lib/phone.svelte.ts`, Svelte's `MediaQuery`)
+  switches pages to phone components (`lib/components/mobile/`) or to a
+  phone branch of a shared component. At `md` and up the desktop markup
+  renders as before; a DOM diff of every desktop page against `main` on the
+  same data showed only the new Settings sections and phone-only
+  `max-md:` classes.
+- **Same store, same API.** Phone views read the board store's existing
+  deriveds (`columns`, `totals`, `listRows`, `plan`) and call the same
+  backend methods. No route or wire type changed.
+- **Shell.** A top bar (the workspace, which switches project; live state;
+  search; Create) and a bottom bar (Board, List, Graph, Settings). Settings
+  ends with an Account group (theme, sign out), which only the Rail had.
+- **Board.** One status at a time: tabs on top, swipe for the next.
+  - It opens on the status last viewed in this browser, stored per
+    workspace by status id (`cutie.phoneStatus:<workspace>`). A missing or
+    deleted status falls back to the first active one.
+  - Filters live in a sheet and edit the same store filters as the
+    FilterBar. Active filters show as removable chips.
+  - **"Move to…" replaces drag**: long-press a card or row, or use the
+    button in the ticket sheet. It calls `board.moveTo`, so like drag it
+    changes status only, never priority.
+- **List.** Grouped by status in one fixed-height `VirtualList`.
+- **Ticket.** A bottom sheet at half height that pulls up to full. Expand
+  opens `/tickets/<id>` as a page: the existing full-view route, so Back
+  returns. `TicketDetail` gains a phone layout from its own snippets, with
+  the comment box and "Move to…" pinned at the bottom.
+- **Graph.** No canvas and no layout worker. One epic at a time (picker;
+  `cutie.phoneEpic:<workspace>`), its open tickets in `get_plan`'s waves
+  (`board.plan`), each saying what it runs after. "Longest chain" is a DP
+  in wave order (`lib/graph/waves.ts`). Tapping a ticket shows its chain
+  two levels each way.
+- **Settings.** An index; each section is its own screen keyed by the URL
+  hash (`/settings#tokens`). Rows open sheets.
+  - Agent tokens step through one sheet: details, Rotate or Revoke, the new
+    secret. The secret's sheet can't be dismissed, and Done before Copy
+    asks first.
+  - Removing a CI rule says whether its principal stays: since T-162 a
+    principal left with no credential is removed.
+- **Sign-in, /device, /oauth/authorize.** No card on a phone, and actions
+  sit at the bottom. T-147 (a long `--oidc-name` overflowing the SSO
+  button) is fixed at every width: the label wraps.
+- **Frame times.** Measured on the board: 20k tickets, six agents and a
+  triage bot at 20×, 10 s of rAF deltas, production build, Chromium.
+
+  | Profile | Branch | `main` |
+  |---|---|---|
+  | Phone, 375 px, 4× CPU throttle, live | 54.4 fps, p95 33 ms, 9% of frames over 16.7 ms | (no phone view) |
+  | Phone, 4× throttle, scrolling | 52.4 fps, 13% over | |
+  | Desktop, 1440 px, live | 59.8 fps, 0.3% over | 60.0 fps, 0% |
+  | Desktop, scrolling | 59.9 fps, 0.2% over | 60.1 fps, 0% |
+  | Desktop, 4× throttle, live | 46.7 fps, 22% over | 46.4 fps, 22% over |
+
+  The phone view is cheaper than the desktop layout at the same throttle.
+  Its remaining long frames are the store's per-batch rebuild over 20k
+  tickets (`columns`, `totals`), which both layouts share.
 
 ### Skills served over MCP (T-139)
 

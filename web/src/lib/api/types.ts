@@ -69,6 +69,22 @@ export type IdentitiesResponse = S['IdentitiesResponse'];
 /** GET /v1/ci/policies: a CI provider's jobs act as `principal`. */
 export type CIPolicy = S['CIPolicy'];
 export type CIPoliciesResponse = S['CiPoliciesResponse'];
+/** POST /v1/ci/policies (admin): trust a CI provider's jobs; there is no PATCH. */
+export type CIPolicyInput = S['CiPolicyRequest'];
+
+// Webhooks (admin): the API's /v1/hooks
+/** A webhook as listed: the URL shows only as its origin (dest). */
+export type Hook = S['HookView'];
+export type HooksResponse = S['HooksResponse'];
+/** What a hook sends: event type prefixes, one project, actors left out (ids stay API-only in the UI). */
+export type HookFilter = S['HookFilter'];
+export type HookCreateInput = S['HookCreateRequest'];
+/** The created hook with its URL and signing secret, shown once. */
+export type HookCreated = S['HookCreated'];
+export type HookPatch = S['HookPatchRequest'];
+/** POST /v1/hooks/{id}/reset: the cursor skipped from `from` to `cursor`. */
+export type HookReset = S['HookReset'];
+export type HookSecret = S['HookSecretRotated'];
 /** GET /v1/people: a workspace member (or, with all=true, a former one). */
 export type Person = S['Person'];
 export type PeopleResponse = S['PeopleResponse'];

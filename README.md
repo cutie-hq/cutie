@@ -530,8 +530,19 @@ with a new id, and kills the old one; nothing about the principal changes.
 Don't revoke and then re-mint a service principal's token: in between the
 principal has no credential, so it leaves the workspace (its open tickets
 unassigned). Device sign-in tokens are replaced by `qt auth login`, not
-rotated. Admins also get **People** (who may sign in) and **Sessions** (end
-another browser's session; it is signed out at once).
+rotated. Admins also get **People** (who may sign in), **Sessions** (end
+another browser's session; it is signed out at once), **CI jobs** (which CI
+jobs may sign in, and as whom) and **Webhooks** (add, pause and resume,
+rotate the signing secret).
+
+**On a phone** (below 768 px wide) the UI switches to a phone layout:
+- the board shows one status at a time (swipe between them), and long-press
+  or "Move to…" replaces drag;
+- a ticket opens as a bottom sheet;
+- the graph lists one epic's tickets in waves;
+- Settings is a list of sections, each its own screen.
+
+Desktop is unchanged.
 
 **Tokens never create tokens.** Minting and rotating tokens, and approving a
 device or MCP sign-in, take a browser signed in through the identity

@@ -1,0 +1,77 @@
+<!--
+	The phone Settings index (T-166): one list of sections, each its own
+	screen (/settings#<section>). Admin-only sections show for admins, as the
+	API allows. Account holds what the desktop Rail does: theme and sign-out.
+-->
+<script lang="ts">
+	import { toggleMode, mode } from 'mode-watcher';
+	import { board } from '$lib/store.svelte';
+	import { signOut } from '$lib/signout.svelte';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import * as kit from '../kit';
+
+	type Row = { href: string; name: string; sum?: string };
+	const groups = $derived.by(() => {
+		const out: { name: string; rows: Row[] }[] = [
+			{
+				name: 'Workspace',
+				rows: [
+					{ href: '#projects', name: 'Projects', sum: board.projects.map((p) => p.prefix).join(', ') },
+					{ href: '#statuses', name: 'Statuses', sum: `${board.statuses.length} in board order` },
+					{ href: '#labels', name: 'Labels', sum: String(board.labels.length) },
+					{ href: '#about', name: 'About', sum: board.serverVersion }
+				]
+			},
+			{
+				name: 'Access',
+				rows: [
+					...(board.isAdmin ? [{ href: '#people', name: 'People', sum: `${board.members.length} members` }] : []),
+					{ href: '#tokens', name: 'Agent tokens' },
+					...(board.isAdmin
+						? [
+								{ href: '#ci', name: 'CI jobs' },
+								{ href: '#sessions', name: 'Sessions' }
+							]
+						: [])
+				]
+			}
+		];
+		if (board.isAdmin) out.push({ name: 'Integrations', rows: [{ href: '#hooks', name: 'Webhooks' }] });
+		return out;
+	});
+</script>
+
+<div class="h-full overflow-y-auto overscroll-contain pb-8">
+	<div class="flex h-[52px] items-center px-4">
+		<span class="text-[20px] font-bold tracking-[-0.01em]">{board.workspace}</span>
+	</div>
+	<h1 class="px-4 pt-2 text-[28px] leading-[1.1] font-bold tracking-[-0.02em]">Settings</h1>
+	{#each groups as g (g.name)}
+		<h2 class="mx-4 mt-5 mb-2 text-[14px] font-semibold text-muted-ink">{g.name}</h2>
+		<nav class="mx-4 {kit.rows}" aria-label={g.name}>
+			{#each g.rows as r (r.href)}
+				<a href={r.href} class={kit.row}>
+					<span class="flex-1 font-medium">{r.name}</span>
+					{#if r.sum}<span class="max-w-[45%] truncate text-[14px] text-muted-ink">{r.sum}</span>{/if}
+					<ChevronRight class="size-4 shrink-0 text-muted-ink" />
+				</a>
+			{/each}
+		</nav>
+	{/each}
+
+	<h2 class="mx-4 mt-5 mb-2 text-[14px] font-semibold text-muted-ink">Account</h2>
+	<div class="mx-4 {kit.rows}">
+		<button class={kit.row} onclick={toggleMode}>
+			<span class="flex-1 font-medium">Theme</span>
+			<span class="text-[14px] text-muted-ink">{mode.current === 'dark' ? 'Dark' : 'Light'}</span>
+		</button>
+		{#if !board.mock}
+			<button class="{kit.row} text-destructive" onclick={() => signOut.start()}>
+				<span class="flex-1 font-medium">Sign out</span>
+			</button>
+		{/if}
+	</div>
+	<p class="mx-4 mt-4 text-[14px] text-muted-ink">
+		Signed in as {board.me}, {board.scope} access.{#if !board.isAdmin}{' '}Only an admin can change workspace settings.{/if}
+	</p>
+</div>

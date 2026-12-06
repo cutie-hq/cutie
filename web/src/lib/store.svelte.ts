@@ -186,6 +186,18 @@ function storedProject(): number | null {
 		return null;
 	}
 }
+/** The board's filters (not the search text) and the list's sort, remembered per workspace in this browser. */
+const FILTERS = 'cutie.filters:';
+type StoredFilters = {
+	priority?: number;
+	assignee?: string;
+	reportedByMe?: true;
+	labels?: string[];
+	epic?: number;
+	hideEpics?: true;
+	sort?: ListSort;
+};
+
 type View = 'board' | 'list' | 'graph';
 function storedView(): View {
 	try {
@@ -440,6 +452,7 @@ class BoardStore {
 			return;
 		}
 		this.applySnapshot(snap);
+		this.restoreFilters();
 		this.collapsed.clear();
 		for (const s of snap.statuses) {
 			if (s.category === 'done' || s.category === 'cancelled') {
@@ -448,6 +461,9 @@ class BoardStore {
 			}
 		}
 		this.ready = true;
+		$effect.root(() => {
+			$effect(() => this.saveFilters());
+		});
 		this.loadPeople();
 		backend.subscribe(snap.seq, {
 			onChanges: (cs) => this.enqueue(cs),
@@ -1131,6 +1147,51 @@ class BoardStore {
 		this.labelFilter = this.labelFilter.includes(id)
 			? this.labelFilter.filter((x) => x !== id)
 			: [...this.labelFilter, id];
+	}
+
+	/** What `restoreFilters` reads back: only what is set, labels by name (ids are per session). */
+	private storedFilters(): StoredFilters {
+		const f: StoredFilters = {};
+		if (this.priorityFilter !== null) f.priority = this.priorityFilter;
+		if (this.assigneeFilter !== null) f.assignee = this.assigneeFilter;
+		if (this.reporterFilter !== null) f.reportedByMe = true;
+		const labels = this.labelFilter.map((id) => this.labelById.get(id)?.name).filter((n): n is string => !!n);
+		if (labels.length) f.labels = labels;
+		if (this.epicFilter !== null) f.epic = this.epicFilter;
+		if (this.hideEpics) f.hideEpics = true;
+		if (this.listSort !== 'priority') f.sort = this.listSort;
+		return f;
+	}
+
+	private saveFilters() {
+		const f = JSON.stringify(this.storedFilters());
+		try {
+			if (f === '{}') localStorage.removeItem(FILTERS + this.workspace);
+			else localStorage.setItem(FILTERS + this.workspace, f);
+		} catch {
+			// storage unavailable: filters start clear
+		}
+	}
+
+	/** At load: the filters this browser last used on this workspace; whatever no longer exists is dropped. */
+	private restoreFilters() {
+		let f: StoredFilters;
+		try {
+			f = JSON.parse(localStorage.getItem(FILTERS + this.workspace) ?? '{}');
+		} catch {
+			return;
+		}
+		if (typeof f !== 'object' || f === null) return;
+		if (typeof f.priority === 'number' && f.priority >= 0 && f.priority <= 3) this.priorityFilter = f.priority;
+		if (typeof f.assignee === 'string' && (f.assignee === '' || f.assignee === this.me || this.members.includes(f.assignee))) this.assigneeFilter = f.assignee;
+		if (f.reportedByMe === true) this.reporterFilter = this.me;
+		if (Array.isArray(f.labels)) {
+			this.labelFilter = f.labels.map((n) => this.labelByName.get(n)?.id).filter((id): id is number => id !== undefined);
+		}
+		const epic = typeof f.epic === 'number' ? this.tickets.get(f.epic) : undefined;
+		if (epic && (this.currentProject === null || epic.project === this.currentProject)) this.epicFilter = epic.n;
+		if (f.hideEpics === true) this.hideEpics = true;
+		if (f.sort === 'updated' || f.sort === 'id') this.listSort = f.sort;
 	}
 
 	clearFilters() {

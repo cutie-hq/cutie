@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Page, WebSocketRoute } from '@playwright/test';
-import { card, column, expect, newTicket, panel, search, tag, test, tokens, viaProvider } from './fixtures';
+import { card, column, expect, fitsWidth, longPress, newTicket, panel, search, swipe, tag, test, tokens, viaProvider } from './fixtures';
 import { seed, ssoAdminEmail, ssoEmail } from './global-setup';
 
 /*
@@ -86,6 +86,33 @@ test('approve a CLI sign-in after signing in through the identity provider', asy
 	await cli.dispose();
 });
 
+test('phone: sign in with a token, then approve a CLI sign-in; no card, the actions at the bottom', async ({ phone, playwright, baseURL }) => {
+	const page = await phone();
+	await page.goto('/signin');
+	await fitsWidth(page);
+	await page.getByRole('button', { name: 'Use an API token instead' }).click();
+	await page.getByLabel('API token').fill(tokens.read);
+	const submit = page.getByRole('button', { name: 'Sign in', exact: true });
+	expect((await submit.boundingBox())!.y).toBeGreaterThan(600);
+	await submit.click();
+	await expect(page).toHaveURL(/\/board$/);
+
+	const cli = await playwright.request.newContext({ baseURL });
+	const device = `${tag()}@phone`;
+	const start = await (await cli.post('/v1/auth/device', { data: { device } })).json();
+	const approver = await phone();
+	await approver.goto(start.verification_uri_complete);
+	await viaProvider(approver, ssoEmail);
+	await expect(approver.getByLabel('Code')).toHaveText(start.user_code);
+	await fitsWidth(approver);
+	const deny = approver.getByRole('button', { name: 'Deny' });
+	expect((await deny.boundingBox())!.y).toBeGreaterThan(600);
+	await approver.getByRole('button', { name: 'Approve' }).click();
+	await expect(approver.getByRole('heading', { name: 'Device signed in' })).toBeVisible();
+	expect((await cli.post('/v1/auth/device/token', { data: { device_code: start.device_code } })).status()).toBe(200);
+	await cli.dispose();
+});
+
 /*
  * A URL-only MCP client (a claude.ai connector): its authorization link,
  * opened signed out, goes through sign-in (the identity provider: only an
@@ -154,6 +181,30 @@ test('drag a card to another status; it persists, priority unchanged', async ({ 
 	await page.reload();
 	await expect(column(page, 'In progress').getByRole('button', { name: /^SMK-2 / })).toBeVisible();
 	expect((await (await api.get('/v1/tickets/SMK-2')).json()).priority).toBe(seed[1].priority);
+});
+
+test('phone: swipe between statuses, long-press a card and Move to; status changes, priority stays, the status is remembered', async ({ api, phone }) => {
+	const t = tag();
+	const id = await newTicket(api, { title: `${t} on a phone`, priority: 2 });
+	const page = await phone(tokens.admin);
+	await page.goto('/board');
+	await page.getByRole('button', { name: 'Filters' }).click();
+	await page.getByRole('searchbox', { name: 'Search title, body or ID' }).fill(t);
+	await page.getByRole('button', { name: /^Show 1 ticket$/ }).click();
+	// A fresh browser opens on the first active status; swiping right goes back to Todo.
+	await expect(page.getByRole('tab', { name: /^In progress/ })).toHaveAttribute('aria-selected', 'true');
+	await swipe(page, page.getByRole('tabpanel'), 220);
+	await expect(page.getByRole('tab', { name: /^Todo/ })).toHaveAttribute('aria-selected', 'true');
+	await fitsWidth(page);
+
+	await longPress(page, card(page, id));
+	const move = page.getByRole('dialog', { name: `Move ${id}` });
+	await move.getByRole('button', { name: 'In progress' }).click();
+	await expect.poll(async () => (await (await api.get(`/v1/tickets/${id}`)).json()).status).toBe('in_progress');
+	expect((await (await api.get(`/v1/tickets/${id}`)).json()).priority).toBe(2);
+
+	await page.reload();
+	await expect(page.getByRole('tab', { name: /^Todo/ })).toHaveAttribute('aria-selected', 'true');
 });
 
 test('create a ticket from the UI (its draft survives a reload); the API has it', async ({ page, api, signIn }) => {

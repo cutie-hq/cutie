@@ -7,7 +7,7 @@
 	import { board } from '$lib/store.svelte';
 	import { phoneUi } from '$lib/phone.svelte';
 	import LiveIndicator from '../LiveIndicator.svelte';
-	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
+	import Funnel from '@lucide/svelte/icons/funnel';
 	import { activeFilters } from './FilterChips.svelte';
 	import Plus from '@lucide/svelte/icons/plus';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -36,7 +36,7 @@
 		<span class="rounded-md bg-muted px-2 py-1 text-[12px] text-muted-ink">View only</span>
 	{/if}
 	<button class="relative grid size-11 place-items-center" aria-label="Filters" onclick={() => (phoneUi.filters = 'open')}>
-		<SlidersHorizontal class="size-5" />
+		<Funnel class="size-5" />
 		{#if active}
 			<span
 				class="tnum absolute top-1 right-0.5 min-w-[18px] rounded-full bg-signal px-1 text-center text-[11px] leading-[18px] text-primary-foreground"

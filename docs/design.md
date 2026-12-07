@@ -897,7 +897,11 @@ draft above. Where they conflict, this section wins.
     survives the upgrade. One an older qt started without it (by Codex)
     listens under `~/.cache` and is not found: new processes report the
     lock "held but nothing answers" until it idles out (15 min) or its pid,
-    which the error names, is killed.
+    which the error names, is killed. When that path is too long too (no
+    runtime dir of the user's own and a HOME over about 65 bytes), `qt` and
+    the daemon refuse before dialing or binding, with an error naming the
+    path and the fixes (a shorter HOME, a 0700 `/run/user/<uid>`, a shorter
+    repo path) rather than `bind: invalid argument` (T-161).
   - *Identity:* no token; the socket's file mode is the boundary and every
     caller is an admin. The actor (lease holder, author, event actor) is
     `X-Cutie-As`, from `--as`, `CUTIE_AS` or `$USER`, so `qt mcp --as impl-7`

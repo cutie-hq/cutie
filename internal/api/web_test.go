@@ -283,10 +283,27 @@ func TestWebSocketWaitsForInFlightCursor(t *testing.T) {
 
 	// A snapshot can be one group commit ahead of the log. Resuming from
 	// such a cursor waits for the commit rather than resetting.
+	// The goroutine is joined on every exit path, ahead of the cleanup that
+	// closes the server (T-156, T-159).
+	errc := make(chan error, 1)
 	go func() {
 		time.Sleep(300 * time.Millisecond)
-		e.do(e.agent, "POST", "/v1/tickets", map[string]any{"title": "two"})
-		e.do(e.agent, "POST", "/v1/tickets", map[string]any{"title": "three"})
+		for _, title := range []string{"two", "three"} {
+			r, err := e.doErr(e.agent, "POST", "/v1/tickets", map[string]any{"title": title})
+			if err == nil && r.code != 201 {
+				err = fmt.Errorf("create %s: %d %s", title, r.code, r.raw)
+			}
+			if err != nil {
+				errc <- err
+				return
+			}
+		}
+		errc <- nil
+	}()
+	defer func() {
+		if err := <-errc; err != nil {
+			t.Errorf("background create: %v", err)
+		}
 	}()
 	c, _, err := dialWS(t, e.srv.URL, e.read, fmt.Sprintf("?since=%d", last+1), nil)
 	if err != nil {

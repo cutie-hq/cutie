@@ -389,7 +389,21 @@ func TestSSEWatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer res.Body.Close()
-	go e.do(e.agent, "POST", "/v1/tickets", `{"title":"watched"}`)
+	// Joined on every exit path, ahead of the cleanup that closes the server
+	// (T-156, T-159).
+	errc := make(chan error, 1)
+	go func() {
+		r, err := e.doErr(e.agent, "POST", "/v1/tickets", `{"title":"watched"}`)
+		if err == nil && r.code != 201 {
+			err = fmt.Errorf("create: %d %s", r.code, r.raw)
+		}
+		errc <- err
+	}()
+	defer func() {
+		if err := <-errc; err != nil {
+			t.Errorf("background create: %v", err)
+		}
+	}()
 	sc := bufio.NewScanner(res.Body)
 	for sc.Scan() {
 		line := sc.Text()

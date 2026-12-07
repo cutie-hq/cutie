@@ -462,12 +462,13 @@ func TestLocalFailedInitCleansUp(t *testing.T) {
 		t.Fatalf(".cutie/ left behind after a failed project: %v", err)
 	}
 
-	// The daemon can't bind: its runtime-dir socket path is too long too.
+	// The socket fits nowhere: its runtime-dir path is too long too, so qt
+	// says so before binding (T-161).
 	t.Setenv("CUTIE_TEST_SOCK_DIR", filepath.Join(t.TempDir(), strings.Repeat("r", 120)))
 	long := longRepo(t)
 	for _, try := range []string{"init", "init again"} {
 		r := qtIn(t, long, nil, "", "init", "--yes")
-		if r.code == 0 || !strings.Contains(r.err, "bind") {
+		if r.code == 0 || !strings.Contains(r.err, "too long for a Unix socket") || !strings.Contains(r.err, sockPath(boardDB(long))) || strings.Contains(r.err, "bind") {
 			t.Fatalf("%s: %+v", try, r)
 		}
 		if _, err := os.Lstat(filepath.Join(long, boardDir)); !os.IsNotExist(err) {
@@ -733,4 +734,17 @@ func TestLocalHookDelivers(t *testing.T) {
 		t.Fatal("no delivery from the local daemon")
 	}
 	qtIn(t, repo, nil, "", "admin", "verify").ok(t, "verify")
+}
+
+// T-161: sockFits takes a path at the platform's limit and refuses one byte
+// more, naming it.
+func TestSockFits(t *testing.T) {
+	max := len(syscall.RawSockaddrUnix{}.Path) - 1
+	if err := sockFits("/" + strings.Repeat("s", max-1)); err != nil {
+		t.Fatalf("at the limit: %v", err)
+	}
+	long := "/" + strings.Repeat("s", max)
+	if err := sockFits(long); err == nil || !strings.Contains(err.Error(), long) || !strings.Contains(err.Error(), "too long for a Unix socket") {
+		t.Fatalf("over the limit: %v", err)
+	}
 }

@@ -58,6 +58,8 @@ board on a Unix socket next to it (`.cutie/db.sock`, mode 0600; its lock is
 socket goes in `/run/user/<uid>/cutie-<uid>/` (else `~/.cache/cutie-<uid>/`)
 instead — chosen without reading the environment, so an agent harness that
 starts `qt mcp` with a scrubbed one reaches the same daemon as your shell.
+If that path is too long as well (no `/run/user/<uid>` of your own and a long
+HOME), `qt` stops with an error naming the path and the fixes.
 Every `qt` process and `qt mcp`
 session goes through it, so claims stay atomic across processes. It needs no
 token: the socket's file mode is the boundary, every caller is an admin, and

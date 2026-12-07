@@ -80,6 +80,17 @@ func sockPath(db string) string {
 	return filepath.Join(dir, hex.EncodeToString(h[:8])+".sock")
 }
 
+// sockFits refuses a socket path too long for a Unix socket (sun_path less
+// its NUL: 107 bytes on Linux, 103 on macOS), which bind and dial would
+// only report as "invalid argument" (T-161). Only a long-path board with no
+// runtime dir of the user's own and a long HOME gets there.
+func sockFits(sock string) error {
+	if max := len(syscall.RawSockaddrUnix{}.Path) - 1; len(sock) > max {
+		return fmt.Errorf("socket path %s is %d bytes, too long for a Unix socket (max %d): shorten HOME, give the user a 0700 /run/user/%d of their own, or move the repo to a shorter path", sock, len(sock), max, os.Getuid())
+	}
+	return nil
+}
+
 // sockBase is where a long path's socket dir goes (a var: tests move it).
 var sockBase = defaultSockBase
 
@@ -175,6 +186,9 @@ func dialFailed(err error) bool {
 // may create db (qt init).
 func ensureDaemon(db string, replace, create bool) error {
 	sock := sockPath(db)
+	if err := sockFits(sock); err != nil {
+		return err
+	}
 	deadline := time.Now().Add(15 * time.Second)
 	var child <-chan error
 	for {
@@ -302,6 +316,9 @@ func serveLocal(ctx context.Context, db string, create bool, idle time.Duration)
 		}
 	}
 	sock := sockPath(db)
+	if err := sockFits(sock); err != nil {
+		return err
+	}
 	lock, err := takeLock(db+".lock", sock)
 	if errors.Is(err, errLostElection) {
 		return nil

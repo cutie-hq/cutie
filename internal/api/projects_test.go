@@ -3,6 +3,7 @@ package api_test
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -81,9 +82,29 @@ func TestChangesProjectFilter(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer res.Body.Close()
+	// Joined on every exit path, ahead of the cleanup that closes the server
+	// (T-156, T-159).
+	errc := make(chan error, 1)
 	go func() {
-		e.do(e.agent, "POST", "/v1/tickets", map[string]any{"project": "T", "title": "skip"})
-		e.do(e.agent, "POST", "/v1/tickets", map[string]any{"project": "OPS", "title": "watched"})
+		for _, body := range []map[string]any{
+			{"project": "T", "title": "skip"},
+			{"project": "OPS", "title": "watched"},
+		} {
+			r, err := e.doErr(e.agent, "POST", "/v1/tickets", body)
+			if err == nil && r.code != 201 {
+				err = fmt.Errorf("create %v: %d %s", body, r.code, r.raw)
+			}
+			if err != nil {
+				errc <- err
+				return
+			}
+		}
+		errc <- nil
+	}()
+	defer func() {
+		if err := <-errc; err != nil {
+			t.Errorf("background create: %v", err)
+		}
 	}()
 	sc := bufio.NewScanner(res.Body)
 	for sc.Scan() {

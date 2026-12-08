@@ -37,7 +37,7 @@ func (c opencodeClient) plan(s Spot) (*Target, error) {
 		// The board's skills load only with this flag on (off in release
 		// builds for now). The repo's config is the team's to commit, so
 		// setup turns it on there; a user's global config is never
-		// edited — that opt-in is the user's own (README says how).
+		// edited — that opt-in is the user's own (the docs say how).
 		t.flag = &flagEdit{
 			path: []string{"experimental", "mcp_skills"},
 			name: "experimental.mcp_skills",

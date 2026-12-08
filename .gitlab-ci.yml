@@ -80,7 +80,21 @@ test:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
+    # On merge requests, skip when only site/ changed (the marketing site has
+    # its own job). rules:changes has no negation, so these globs spell
+    # "any path not under site/": every root file, then every top-level
+    # directory except site/ itself (character class by character class, so
+    # a directory added later is covered too). The default-branch rule stays
+    # unconditional: release and build-image need this job there.
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: &not-site
+        - "*"
+        - "[!s]*/**/*"
+        - "s[!i]*/**/*"
+        - "si[!t]*/**/*"
+        - "sit[!e]*/**/*"
+        - "site?*/**/*"
+        - "{s,si,sit}/**/*"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 # The web UI: svelte-check and the Playwright smoke suite (make test-web), whose
@@ -121,7 +135,9 @@ test-web:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
+    # Skipped on MRs that only change site/; see the test job.
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: *not-site
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 # Storybook (T-144, dev-only): a build-only check so stories can't rot
@@ -145,6 +161,32 @@ storybook:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - web/**/*
+
+# The public marketing site (site/, T-170): type-check, prerender, and fail if
+# the home page stops being prerendered HTML (the hero headline must be in
+# build/index.html), so a change can't quietly switch it to client-side
+# rendering. Runs only when site/ changes; release doesn't need it, since the
+# site isn't part of qt or its image. Deployment is not defined yet.
+site:
+  stage: test
+  image: node:22-bookworm-slim
+  variables:
+    npm_config_cache: $CI_PROJECT_DIR/.npm
+  cache:
+    key:
+      files: [site/package-lock.json]
+      prefix: site
+    paths: [.npm]
+  script:
+    - cd site && npm ci && npm run check && npm run build
+    - grep -q 'Ticketing for agents. Fast. Simple. Few tokens.' build/index.html
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: [site/**/*]
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes: [site/**/*]
 
 # The real Claude Code, OpenCode and Codex against qt mcp setup (make test-clients,
 # TestRealClients in cmd/qt, T-126): in a sandboxed HOME, setup registers

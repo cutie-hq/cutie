@@ -1,0 +1,141 @@
+/* The docs wear the home page's brutalist one-bit look: Chivo, black on white,
+   lime accent, 3px borders and hard offset shadows. Light only: the dark
+   palette is the light one, so a reader's system setting changes nothing. */
+:root,
+:root[data-theme='light'],
+:root[data-theme='dark'] {
+	--sl-font: 'Chivo', system-ui, sans-serif;
+	--sl-font-mono: 'Chivo Mono', ui-monospace, monospace;
+
+	--sl-color-white: #000;
+	--sl-color-gray-1: #000;
+	--sl-color-gray-2: #1a1a1a;
+	--sl-color-gray-3: #333;
+	--sl-color-gray-4: #555;
+	--sl-color-gray-5: #000;
+	--sl-color-gray-6: #fff;
+	--sl-color-gray-7: #f4f4f4;
+	--sl-color-black: #fff;
+
+	--sl-color-accent-low: #e9fa9c;
+	--sl-color-accent: #000;
+	--sl-color-accent-high: #000;
+	--sl-color-text: #000;
+	--sl-color-text-accent: #000;
+	--sl-color-bg: #fff;
+	--sl-color-bg-nav: #fff;
+	--sl-color-bg-sidebar: #fff;
+	--sl-color-bg-inline-code: var(--lime);
+	--sl-color-hairline: #000;
+	--sl-color-hairline-light: #000;
+	--sl-color-hairline-shade: #000;
+	--sl-color-text-invert: #fff;
+	--sl-color-bg-accent: var(--lime);
+
+	--sl-text-body: 1.0625rem;
+	--sl-line-height: 1.6;
+}
+
+/* Header and sidebar: heavy rules, no soft greys. */
+header.header {
+	border-bottom: 3px solid #000;
+}
+.sidebar-pane {
+	border-inline-end: 3px solid #000;
+}
+.site-title {
+	font-weight: 900;
+	letter-spacing: -0.02em;
+}
+
+/* The current page is a lime block; links light up lime on hover. */
+.sidebar-content a[aria-current='page'] {
+	background: var(--lime);
+	color: #000;
+	font-weight: 900;
+	border: 2px solid #000;
+}
+.sidebar-content a:hover,
+.right-sidebar a:hover,
+.sl-markdown-content a:hover {
+	background: var(--lime);
+	color: #000;
+}
+.sidebar-content summary {
+	font-weight: 900;
+}
+.sl-markdown-content a:not(:where(.not-content *)) {
+	color: #000;
+	text-decoration-thickness: 2px;
+	text-underline-offset: 3px;
+}
+
+/* Headings */
+.sl-markdown-content :is(h1, h2, h3, h4) {
+	font-weight: 900;
+	letter-spacing: -0.02em;
+	color: #000;
+}
+h1#_top {
+	font-size: clamp(2.25rem, 5vw, 3.25rem);
+	letter-spacing: -0.04em;
+	line-height: 1;
+}
+
+/* Code: blocks are boxes with a hard shadow, inline code is lime. */
+.expressive-code .frame {
+	border: 3px solid #000;
+	box-shadow: 4px 4px 0 #000;
+	border-radius: 0;
+}
+.expressive-code .frame pre {
+	border: 0;
+	border-radius: 0;
+}
+.sl-markdown-content :not(pre) > code {
+	border: 2px solid #000;
+	padding: 0 0.3em;
+	border-radius: 0;
+	color: #000;
+}
+
+/* Tables and asides */
+.sl-markdown-content table {
+	border: 3px solid #000;
+	border-collapse: collapse;
+}
+.sl-markdown-content :is(th, td) {
+	border: 2px solid #000;
+	padding: 0.5rem 0.75rem;
+}
+.sl-markdown-content th {
+	background: var(--lime);
+	color: #000;
+}
+.starlight-aside {
+	border: 3px solid #000;
+	border-inline-start-width: 3px;
+	border-radius: 0;
+	background: #fff;
+	box-shadow: 4px 4px 0 #000;
+}
+
+/* Search, cards, focus */
+.pagefind-ui,
+site-search button {
+	border-radius: 0;
+}
+site-search button[data-open-modal] {
+	border: 3px solid #000;
+	background: #fff;
+}
+.card {
+	border: 3px solid #000;
+	border-radius: 0;
+	box-shadow: 4px 4px 0 #000;
+	background: #fff;
+}
+:focus-visible {
+	outline: 3px dashed #000;
+	outline-offset: 3px;
+}

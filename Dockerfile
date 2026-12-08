@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 # Build:  make docker            (or: docker build --build-arg VERSION=$(git describe --always) -t cutie .)
-# Run:    see docker-compose.yml and the README's "Docker" section.
+# Run:    see docker-compose.yml and the docs' Docker page
+#         (site/src/content/docs/docs/deploy/docker.md).
 
 # Web UI: built first, then embedded into the qt binary.
 FROM node:22.19.0-bookworm-slim AS web

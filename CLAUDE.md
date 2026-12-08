@@ -93,6 +93,8 @@ make dev          # qt serve + qtsim agents + Vite on :5180 (scripts/dev.sh)
 make run          # qt serve on a throwaway workspace (.cutie/run); prints URL + admin token
 make openapi      # regenerate docs/openapi.json + web/src/lib/api/schema.d.ts
 make openapi-check  # fail if either generated file is stale
+make site         # marketing site + docs (site/) prerendered into site/build; never embedded in qt
+make site-dev     # marketing site + docs on Astro's dev server :5190 (HOST, default 0.0.0.0)
 
 cd web && npm run check      # svelte-check; must be 0 errors
 cd web && npm run dev:mock   # UI on the in-browser simulator, no server
@@ -126,6 +128,7 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 | `internal/mcpsetup` | `qt mcp setup`'s client adapters: one file per MCP client (Claude Code, OpenCode, Codex) plus the registry |
 | `internal/ui` | `go:embed all:dist` + SPA handler; `dist/` is build output (only `.keep` is committed) |
 | `web/` | SvelteKit + shadcn-svelte admin UI |
+| `site/` | public site: Astro (the marketing home page, with Svelte components) and the Starlight docs at `/docs/`, every page prerendered, own npm package; not embedded in `qt`. User docs are Markdown in `site/src/content/docs/docs/`; `reference/cli.md` is generated (`npm run gen:cli`) |
 | `deploy/tofu` | OpenTofu VM deployment |
 | `docs/adding-a-harness.md` | maintainer procedure for adding an agent harness (Claude Code, OpenCode, Codex so far): every touch point, how to probe it, the live QA |
 
@@ -323,5 +326,5 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   OpenAPI spec. A new route or wire type needs `make openapi` and a call in
   `TestOpenAPIConformance`; a new admin route also goes in the pinned list
   in `TestOpenAPIScopes`. Use named types for bodies, never `map[string]any`.
-- Update `docs/design.md` (§12 or the relevant section) and the README when
-  behaviour or operations change.
+- Update `docs/design.md` (§12 or the relevant section), the README and the user
+  docs (`site/src/content/docs/docs/`) when behaviour or operations change.

@@ -1,0 +1,13 @@
+/* Brutalist one-bit: black, white and lime, 3px borders, hard shadows.
+   Shared by the home page and the docs. */
+@import '@fontsource/chivo/latin-400.css';
+@import '@fontsource/chivo/latin-500.css';
+@import '@fontsource/chivo/latin-700.css';
+@import '@fontsource/chivo/latin-900.css';
+@import '@fontsource/chivo-mono/latin-400.css';
+@import '@fontsource/chivo-mono/latin-500.css';
+@import '@fontsource/chivo-mono/latin-700.css';
+
+:root {
+	--lime: #c6f432;
+}

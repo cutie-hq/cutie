@@ -63,8 +63,8 @@ everything:
 - **The data is tiny, so keep it in memory.** One writer per workspace, reads
   from RAM, an event log as the source of truth, group-committed durability.
   No query planner or ORM on the hot path.
-- **Network distance is the latency floor.** Co-locate with the agents (a
-  Canadian region, for data residency) rather than with the humans.
+- **Network distance is the latency floor.** Co-locate with the agents rather
+  than with the humans.
 - **Measure p99, not averages.** Jira's problem is the 2-second tail.
   Targets: server p99 under 2 ms, same-region round trip p99 under 5 ms,
   1 tool call to pick up and start a ticket.
@@ -177,7 +177,7 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   one.
 - Tokens are owned by the person who minted them and act as them; any scope
   manages its own, admins everyone's. Removing a person revokes their tokens.
-- **Tokens never create tokens** (T-169): only an OIDC session or the server's
+- **Tokens never create tokens**: only an OIDC session or the server's
   `qt admin token add|rotate` mints or rotates, or approves a device or MCP
   sign-in. `api.(*Server).mintOwner` is the one guard and the only reader of
   `qt serve --insecure-token-minting` (`CUTIE_INSECURE_TOKEN_MINTING=1`), the

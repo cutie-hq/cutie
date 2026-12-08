@@ -1,14 +1,76 @@
 # cutie
 
-A hosted, headless ticketing service for teams of agents. Small schema,
-dependency-driven scheduling, atomic claims with leases, and very low
-latency. It also runs with no server at all, as a local board next to a
-repo. Design: [`docs/design.md`](docs/design.md).
+A hosted, headless ticketing service for teams of agents: atomic claims with
+leases, dependency-driven readiness, watch-with-cursor, batch transactions,
+and terse responses. **Simplicity and speed are the product.** One Go binary
+(`qt`) is the CLI, the server (`qt serve`) and the admin tool (`qt admin`); a
+SvelteKit admin UI is embedded in it. It also runs with no server at all, as a
+local board next to a repo. Design: [`docs/design.md`](docs/design.md).
 
 The app is called cutie; `qt` is only the short name of its binary, so the
 commands you type are `qt ...` and everything else (env vars, headers,
 directories, the MCP server) says cutie. Env vars are `CUTIE_*`: the Qt
 toolkit owns `QT_*`.
+
+## Why this exists
+
+It started from frustration with how slow Jira and GitHub Issues are for teams
+of agents, and a goal: an ultra-fast, simple, **hosted** (teams, not
+local-only) ticketing service built for agentic systems. Two findings shaped
+everything:
+
+1. **Agents are slowed by turns and tokens, not server milliseconds.** An
+   agent's time goes to LLM inference, which takes seconds per turn, so 300 ms
+   vs 3 ms per call barely registers. What agents do feel is round trips per
+   task, payload size (every byte is input tokens), and polling. So we
+   optimise in this order: **fewer turns → fewer tokens → lower latency.**
+2. **Raw speed is table stakes; agent-native semantics are the
+   differentiator.** Linear is already fast for humans. What no incumbent has:
+   atomic `claim_next` with leases, compare-and-set writes, batch transactions
+   with temp ids, watch-with-cursor, and token-cheap responses.
+
+### Principles: test every change against these
+
+- **One call per agent intent.** If a common workflow takes several calls
+  (find → read → claim → confirm), add or reshape an operation rather than
+  documenting the sequence. `complete` returns what it unblocked; CAS failures
+  return the current state, so no re-read is needed.
+- **Terse by default.** The default ticket read is about 100 bytes, against a
+  target of under 300 tokens. New fields go behind `fields=`. Never echo
+  request data, and never send nulls or empty values.
+- **Dependencies must drive behaviour, not document intent.** Agents ignore
+  Jira's blocked-by links because nothing rewards keeping them. Here
+  `claim_next` refuses blocked work, `ready` is computed, cycles are rejected
+  at write time with the loop named, and `get_plan` returns parallel waves.
+- **Keep the ticket small.** The fields are title, body, status, assignee,
+  priority, labels, parent, depends_on, links and meta. Extensibility comes
+  from `key:value` labels and `meta`, never from a custom-field engine.
+- **Separate concepts stay separate:**
+  - `parent` (a tree of decomposition) vs `depends_on` (a DAG of ordering);
+  - `assignee` (ownership) vs `lease` (who is working on this stage right
+    now, which expires on its own);
+  - `links` carry no scheduling meaning.
+- **No workflow engine.** There are four fixed categories (todo / active /
+  done / cancelled), and all logic keys off the category. Teams name their own
+  statuses, and many can share a category. Transitions are open, because
+  agents send work backwards. Every status is a claim queue, which is how
+  impl → review → QA hand-offs work. "Blocked" is derived, never a status.
+- **Coarse permissions.** Workspace-level read/write/admin, evaluated in
+  O(1), with no per-ticket ACLs.
+- **The data is tiny, so keep it in memory.** One writer per workspace, reads
+  from RAM, an event log as the source of truth, group-committed durability.
+  No query planner or ORM on the hot path.
+- **Network distance is the latency floor.** Co-locate with the agents rather
+  than with the humans.
+- **Measure p99, not averages.** Jira's problem is the 2-second tail.
+  Targets: server p99 under 2 ms, same-region round trip p99 under 5 ms,
+  1 tool call to pick up and start a ticket.
+- **The API is the product.** The web UI is an admin view over the same API
+  and stream. It must not grow semantics the API lacks.
+
+Non-goals: custom-field engines, workflow designers, plugin systems,
+fine-grained permissions, cross-workspace dependencies, and being a
+human-first product.
 
 ## Build & test
 
@@ -945,3 +1007,7 @@ lock, which would not wait for it.
 for a single EC2 node in `ca-central-1` (Canadian data residency enforced by
 variable validation) with an EBS data volume, Caddy TLS, and snapshot
 shipping to an in-region S3 bucket.
+
+## License
+
+[MIT](LICENSE)

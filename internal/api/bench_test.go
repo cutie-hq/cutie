@@ -1,7 +1,7 @@
 package api_test
 
 // Benchmarks for the basic ticket operations. They run on demand only, via
-// `make bench` (see CLAUDE.md): plain `go test` never runs them, and all
+// `make bench` (see AGENTS.md): plain `go test` never runs them, and all
 // seeding happens inside each Benchmark func so `make test` pays nothing.
 //
 // Each op runs sequentially against a workspace seeded with seedTickets

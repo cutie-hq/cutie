@@ -3,7 +3,7 @@ import { card, expect, fitsWidth, newTicket, panel, search, tag, test, ticketJso
 
 /*
  * The ticket detail panel: one happy path per interaction, plus the cycle
- * rejection (a pinned failure). Policy: CLAUDE.md "Verifying changes".
+ * rejection (a pinned failure). Policy: AGENTS.md "Verifying changes".
  * Every spec makes its own tickets and searches the board down to them.
  */
 

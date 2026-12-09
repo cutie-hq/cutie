@@ -3341,7 +3341,7 @@ Crash test (`kill -9` mid-load): 0 of 512 acknowledged writes lost.
 ### Benchmarks (`make bench`)
 
 Per-operation baseline for spotting hot-path regressions. It runs on demand
-only, never in `make test` or CI (see CLAUDE.md). The benchmarks are in
+only, never in `make test` or CI (see AGENTS.md). The benchmarks are in
 `internal/api/bench_test.go`. Each one seeds a 5,000-ticket workspace (60%
 done, 10% in_progress, 30% todo, chains of 5), then runs one op
 sequentially, so the numbers are per-op, single-request latency with no

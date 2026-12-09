@@ -5,7 +5,7 @@ import { ssoAdminEmail } from './global-setup';
 
 /*
  * Admin and onboarding: statuses in Settings, agent tokens, people and
- * sessions, and a fresh workspace's first project. Policy: CLAUDE.md "Verifying changes". The status spec adds a
+ * sessions, and a fresh workspace's first project. Policy: AGENTS.md "Verifying changes". The status spec adds a
  * board column on the shared server; no other spec depends on the set of
  * columns, only on its own tickets and the stock ones.
  */

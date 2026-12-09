@@ -1,0 +1,32 @@
+# The public marketing site (site/, T-170), the GitHub port of
+# .gitlab-ci.yml's site job. It type-checks, prerenders, and fails if the home
+# page stops being prerendered HTML (the hero headline must be in
+# build/index.html), so a change can't quietly switch it to client-side
+# rendering. It runs only when site/ changes. Release doesn't need it, since
+# the site isn't part of qt or its image. Deployment is not defined yet.
+name: site
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["site/**"]
+  push:
+    branches: [main]
+    paths: ["site/**"]
+
+permissions: {}
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: cd site && npm ci && npm run check && npm run build
+      - run: grep -q 'Ticketing for agents. Fast. Simple. Few tokens.' site/build/index.html

@@ -1,0 +1,86 @@
+# The real Claude Code, OpenCode and Codex against qt mcp setup (make
+# test-clients, TestRealClients in cmd/qt, T-126), the GitHub port of
+# .gitlab-ci.yml's test-clients job. In a sandboxed HOME, setup registers the
+# server, each client runs one prompt on a cheap model with only the cutie
+# tools allowed and capped turns, and the test checks the board.
+#
+# It spends API money, so on GitHub it runs only on the weekly schedule, never
+# on pull requests and with no manual trigger. On demand, run make test-clients
+# locally. The weekly run is unattended on purpose. It installs the latest of
+# each client every time (OpenCode: the newest v2+ tag, since v1 maintenance
+# releases still appear; Codex: the newest non-prerelease), so client drift
+# shows up here first. GitLab's merge-request runs keep the pinned versions.
+#
+# The keys live in the test-clients-weekly Environment, managed by hand
+# (T-179). It has no reviewers and accepts deployments from main only. Its
+# secrets are ANTHROPIC_API_KEY (an API key, or a claude setup-token OAuth
+# token), CODEX_API_KEY (an OpenAI API key) and the OpenCode provider key.
+# Its variables are CUTIE_E2E_CLAUDE_MODEL, CUTIE_E2E_OPENCODE_MODEL,
+# CUTIE_E2E_CODEX_MODEL and CUTIE_E2E_OPENCODE_KEY_VAR, which names the
+# provider key's secret; the job passes that key to OpenCode under that same
+# name. A client missing any of its variables is skipped with a message. Model
+# ids and provider names live only there, never in the repo.
+name: test-clients
+
+on:
+  schedule:
+    # Cron is UTC: Mondays 11:00 UTC, which is 06:00 in Toronto in winter
+    # (07:00 in summer), like GitLab's schedule. Scheduled runs use the
+    # default branch.
+    - cron: "0 11 * * 1"
+
+permissions: {}
+
+concurrency:
+  group: test-clients
+  cancel-in-progress: false
+
+jobs:
+  test-clients:
+    runs-on: ubuntu-latest
+    environment: test-clients-weekly
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26"
+          cache-dependency-path: go.sum
+      # GitLab's install with its "latest" branches. The release lookups send
+      # the job's token, because anonymous api.github.com calls share a limit
+      # of 60 an hour per runner IP.
+      - name: Install the latest clients
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash -s latest
+          OPENCODE_VERSION=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/anomalyco/opencode/releases?per_page=50" | grep -oE '"tag_name": *"v[2-9][0-9]*\.[0-9]+\.[0-9]+"' | head -n 1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
+          arch=$(dpkg --print-architecture | sed 's/amd64/x64/')
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL "https://github.com/anomalyco/opencode/releases/download/v$OPENCODE_VERSION/opencode-linux-$arch.tar.gz" | tar -xz -C "$HOME/.local/bin" opencode
+          CODEX_VERSION=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/openai/codex/releases/latest" | grep -oE '"tag_name": *"rust-v[0-9]+\.[0-9]+\.[0-9]+"' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
+          triple="$(uname -m)-unknown-linux-musl"
+          curl -fsSL "https://github.com/openai/codex/releases/download/rust-v$CODEX_VERSION/codex-$triple.tar.gz" | tar -xz -C "$HOME/.local/bin"
+          mv "$HOME/.local/bin/codex-$triple" "$HOME/.local/bin/codex"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          echo "claude $(claude --version); opencode $(opencode --version); $(codex --version)"
+      # The OpenCode key is exported under the name the variable gives, in this
+      # shell only. TestRealClients hands each client an allowlisted
+      # environment, so OPENCODE_PROVIDER_KEY itself never reaches one.
+      - name: make test-clients
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
+          CUTIE_E2E_CLAUDE_MODEL: ${{ vars.CUTIE_E2E_CLAUDE_MODEL }}
+          CUTIE_E2E_OPENCODE_MODEL: ${{ vars.CUTIE_E2E_OPENCODE_MODEL }}
+          CUTIE_E2E_CODEX_MODEL: ${{ vars.CUTIE_E2E_CODEX_MODEL }}
+          CUTIE_E2E_OPENCODE_KEY_VAR: ${{ vars.CUTIE_E2E_OPENCODE_KEY_VAR }}
+          OPENCODE_PROVIDER_KEY: ${{ secrets[vars.CUTIE_E2E_OPENCODE_KEY_VAR] }}
+        run: |
+          if [ -n "$CUTIE_E2E_OPENCODE_KEY_VAR" ]; then
+            export "$CUTIE_E2E_OPENCODE_KEY_VAR=$OPENCODE_PROVIDER_KEY"
+          fi
+          make test-clients

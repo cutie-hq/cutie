@@ -1,0 +1,41 @@
+# Post-merge ticket completion with no stored secret (T-133), the GitHub port
+# of the templates/qt.yml include in .gitlab-ci.yml. It completes every ticket
+# a push to main brings in (qt done --merged=<before>..<sha>: each merge's
+# branch and the ids in its commits' subjects), using the job's OIDC identity.
+# This is what `qt ci setup github` writes, except that it uses the repo's own
+# actions/setup-qt instead of a vendored copy. It waits for no other job, so a
+# failed test or release never skips it: the merge is the fact.
+#
+# It is inert until the CUTIE_SERVER_URL repository variable (the board's URL,
+# not a secret) is set and an admin has trusted main:
+#   qt ci policy add --issuer https://token.actions.githubusercontent.com \
+#     --audience <board URL> --subject 'repo:cutie-hq/cutie:ref:refs/heads/main' \
+#     --principal github-ci
+# Running the workflow by hand on main retries the tip, which has no before:
+# a ticket that is already done stays done.
+name: qt done
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  qt-done:
+    if: vars.CUTIE_SERVER_URL != '' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./actions/setup-qt
+        with:
+          url: ${{ vars.CUTIE_SERVER_URL }}
+      - run: qt "done" --merged="$BEFORE..$GITHUB_SHA"
+        env:
+          BEFORE: ${{ github.event.before }}

@@ -1,0 +1,169 @@
+# The GitHub port of .gitlab-ci.yml's test, test-web, release and
+# build-image jobs (T-178). Keep the two in step until the move to GitHub is
+# finished. The Makefile sets GOFLAGS=-tags=sqlite_fts5, and ubuntu-latest
+# ships gcc, which CGO (mattn/go-sqlite3) needs.
+#
+# Pull requests against main and pushes to main run it. Feature-branch pushes
+# don't, so a PR's commits are tested once, by its pull_request run (GitLab's
+# double-pipeline fix). A PR that changes only site/ skips it (site.yml covers
+# the site). Pushes to main always run it, because release needs it. No
+# schedule triggers this workflow, so a scheduled run can't test, tag or
+# push an image. GitLab's test-clients job (the real-client suite) has no
+# GitHub port: how it runs there is undecided.
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+    paths-ignore: ["site/**"]
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  # The S3 blob store suite (internal/blob, T-82) runs against SeaweedFS.
+  # CUTIE_TEST_S3_REQUIRE=1 turns a missing or unreachable one into a failure,
+  # not a skip. GitHub service containers can't override the command, so the
+  # job starts `weed mini` itself. On the host network it shares localhost with
+  # the tests, as the GitLab Kubernetes pod does: its ports are S3 8333,
+  # filer 8888, master 9333 and volume 9340, each +10000 for gRPC, and the
+  # tests bind only ephemeral ports. With no identity configured its S3 API is
+  # open, so the key and secret are placeholders, not secrets. Never set AWS_*
+  # here: that would switch every qt serve the tests start to S3.
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      CUTIE_TEST_S3_ENDPOINT: http://127.0.0.1:8333
+      CUTIE_TEST_S3_KEY: cutie-test
+      CUTIE_TEST_S3_SECRET: cutie-test
+      CUTIE_TEST_S3_REQUIRE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26"
+          cache-dependency-path: go.sum
+      - name: Start SeaweedFS
+        run: |
+          docker run -d --name seaweedfs --network host chrislusf/seaweedfs:4.52 \
+            mini -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0 -webdav=false -admin.ui=false \
+            -s3.port.iceberg=0 -s3.port.lance=0 -master.telemetry=false
+          for _ in $(seq 60); do
+            curl -s -o /dev/null http://127.0.0.1:8333 && exit 0
+            sleep 1
+          done
+          docker logs seaweedfs
+          echo "SeaweedFS did not answer on :8333 within 60 s"
+          exit 1
+      - run: test -z "$(gofmt -l internal cmd | tee /dev/stderr)"
+      - run: make vet
+      - run: make test
+
+  # The web UI: svelte-check and the Playwright smoke suite (make test-web),
+  # whose global setup builds qt with the UI and serves a temp workspace. The
+  # Playwright image carries Node, the Chromium that matches the pinned
+  # @playwright/test and its system libraries, so no browser is downloaded.
+  # Keep its tag in step with web/package.json. qt needs Go and CGO: gcc
+  # comes from apt and Go from setup-go.
+  test-web:
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright:v1.63.0-noble
+    permissions:
+      contents: read
+    steps:
+      # git first, so checkout makes a real clone (make stamps git describe).
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends make gcc libc6-dev git ca-certificates >/dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.11"
+          cache-dependency-path: go.sum
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: npm-web-${{ hashFiles('web/package-lock.json') }}
+      - run: cd web && npm ci && npm run check
+      - run: make test-web
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright
+          path: |
+            web/playwright-report/
+            web/test-results/
+          retention-days: 7
+
+  # Release: every push to main is tagged YYYY.MM.DD.N (UTC date; N is the nth
+  # release that day), and the image is then pushed to GHCR as :<tag>,
+  # :<short sha> and :latest. The tag is created through the API at this
+  # commit, so the job needs no push credential. Two runs racing for the same
+  # N is safe: the API refuses a duplicate ref (422), and the loser recounts
+  # and retries. A re-run reuses the tag that already names this commit.
+  # Tagging and the image share one job in the `release` concurrency group, so
+  # runs can't interleave between the two. GitHub keeps only one pending run
+  # per group and has no oldest-first mode, unlike GitLab's resource group.
+  # docs/design.md §12 ("Release versions") says what that costs. Tags made
+  # with GITHUB_TOKEN trigger no workflow, so tagging can't loop. Needing the
+  # test jobs means only a commit that passed them is tagged.
+  release:
+    if: github.event_name == 'push'
+    needs: [test, test-web]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - name: Tag and release
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          day=$(date -u +%Y.%m.%d)
+          tag=$(gh api "repos/$REPO/git/matching-refs/tags/" --paginate \
+            --jq ".[] | select(.object.sha == \"$GITHUB_SHA\") | .ref | ltrimstr(\"refs/tags/\")" \
+            | grep -E '^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]+$' | head -n 1 || true)
+          if [ -n "$tag" ]; then
+            echo "$GITHUB_SHA is already tagged $tag"
+          else
+            for _ in 1 2 3 4 5; do
+              last=$(gh api "repos/$REPO/git/matching-refs/tags/$day." --paginate --jq '.[].ref' \
+                | sed "s|^refs/tags/$day\\.||" | grep -E '^[0-9]+$' | sort -n | tail -n 1 || true)
+              tag="$day.$(( ${last:-0} + 1 ))"
+              # -i puts the status line first, on success and on error alike.
+              out=$(gh api "repos/$REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" -i 2>&1 || true)
+              code=$(printf '%s\n' "$out" | head -n 1 | awk '{print $2}')
+              [ "$code" = 201 ] || [ "$code" = 422 ] || printf '%s\n' "$out"
+              [ "$code" = 201 ] && break
+              [ "$code" = 422 ] || { echo "creating $tag failed: HTTP ${code:-none}"; exit 1; }
+              echo "$tag was taken by a concurrent run; recounting"
+            done
+            [ "$code" = 201 ] || { echo "no free tag for $day after 5 attempts"; exit 1; }
+          fi
+          gh release view "$tag" --repo "$REPO" >/dev/null 2>&1 \
+            || gh release create "$tag" --repo "$REPO" --verify-tag --title "$tag" --notes ""
+          echo "released $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "short=${GITHUB_SHA::8}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          build-args: VERSION=${{ steps.tag.outputs.tag }}+${{ steps.tag.outputs.short }}
+          tags: |
+            ghcr.io/${{ github.repository }}:${{ steps.tag.outputs.tag }}
+            ghcr.io/${{ github.repository }}:${{ steps.tag.outputs.short }}
+            ghcr.io/${{ github.repository }}:latest

@@ -1,0 +1,27 @@
+# Storybook (T-144, dev-only), the GitHub port of .gitlab-ci.yml's storybook
+# job: a build-only check so stories can't rot silently when the components
+# they render change. It runs on pull requests that touch web/, never on main
+# or on a schedule, and release doesn't need it. It uses the same image and
+# npm cache as test-web (Node only, no browser).
+name: storybook
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["web/**"]
+
+permissions: {}
+
+jobs:
+  storybook:
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright:v1.63.0-noble
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: npm-web-${{ hashFiles('web/package-lock.json') }}
+      - run: cd web && npm ci && npm run build-storybook

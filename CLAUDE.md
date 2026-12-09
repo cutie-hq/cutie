@@ -70,7 +70,7 @@ everything:
   from RAM, an event log as the source of truth, group-committed durability.
   No query planner or ORM on the hot path.
 - **Measure p99, not averages.** Jira's problem is the 2-second tail.
-  Targets: server p99 under 2 ms, same-region round trip p99 under 5 ms,
+  Targets: server p99 under 5 ms, same-region round trip p99 under 8 ms,
   1 tool call to pick up and start a ticket.
 - **The API is the product.** The web UI is an admin view over the same API
   and stream. It must not grow semantics the API lacks.

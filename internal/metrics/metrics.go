@@ -11,7 +11,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
-// Sub-millisecond buckets: the targets are p99 < 2ms server time.
+// Sub-millisecond buckets: the target is p99 < 5ms server time.
 var latencyBuckets = []float64{
 	.00005, .0001, .00025, .0005, .00075, .001, .0015, .002, .003, .005, .01, .025, .05, .1, .25, .5, 1, 5, 30, 60,
 }

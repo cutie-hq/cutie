@@ -54,6 +54,7 @@ export default defineConfig({
 				}),
 			],
 			lastUpdated: false,
+			routeMiddleware: './src/routeData.ts',
 			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/cutie-hq/cutie' }],
 			expressiveCode: { themes: ['github-light'], useStarlightUiThemeColors: false },
 			sidebar: [

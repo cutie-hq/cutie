@@ -91,7 +91,8 @@ or host directory there.
 
 By default attachments are stored on disk in `/data/blobs`, and you need to do
 nothing. If you want them in object storage instead, give `qt serve` a bucket
-and credentials. It uses S3 only when both `AWS_ACCESS_KEY_ID` and
+and credentials; [(Optional) S3](/docs/deploy/s3/) has the whole guide,
+including moving attachments you already have. It uses S3 only when both `AWS_ACCESS_KEY_ID` and
 `AWS_SECRET_ACCESS_KEY` are set (only one set is a startup error), and logs
 which store it chose at startup.
 

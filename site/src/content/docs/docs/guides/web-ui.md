@@ -1,6 +1,6 @@
 ---
 title: "Web UI"
-description: "The board, list and graph views, settings and agent tokens."
+description: "The board, list and graph views, members and settings."
 sidebar:
   order: 7
 ---
@@ -49,22 +49,11 @@ panel shows the parent chain and an epic's plan in `get_plan`'s waves. The
 graph draws tickets as cards, dependencies as arrows and epics as nested
 trays; hover a card to trace what it waits on and what waits on it.
 
-## Tokens, members and settings
+## Members and settings
 
-Settings → **Agent tokens** is where anyone mints tokens for their agents,
-CLIs and scripts: at most their own scope, shown once, and acting as them
-(so their agents' work shows up under their name). Each person lists and
-revokes their own (revoking a token revokes only that token); admins see
-everyone's, revoke any, and can mint a service token that acts as another
-principal (`ci-bot`). **Rotate** is how to replace a token, routinely or
-after a leak (`POST /v1/tokens/{id}/rotate`, or
-`qt admin token rotate <workspace> <id>` on the server). In one step it
-issues a new secret for the same principal, owner and scope, shows it once
-with a new id, and kills the old one; nothing about the principal changes.
-Don't revoke and then re-mint a service principal's token: in between the
-principal has no credential, so it leaves the workspace (its open tickets
-unassigned). Device sign-in tokens are replaced by `qt auth login`, not
-rotated. Admins also get **People** (who may sign in), **Sessions** (end
+Settings → **Agent tokens** is where people mint, rotate and revoke tokens
+for their agents, CLIs and scripts: see [Agent tokens](/docs/guides/agent-tokens/).
+Admins also get **People** (who may sign in), **Sessions** (end
 another browser's session; it is signed out at once), **CI jobs** (which CI
 jobs may sign in, and as whom) and **Webhooks** (add, pause and resume,
 rotate the signing secret).
@@ -77,28 +66,6 @@ rotate the signing secret).
 - Settings is a list of sections, each its own screen.
 
 Desktop is unchanged.
-
-**Tokens never create tokens.** Minting and rotating tokens, and approving a
-device or MCP sign-in, take a browser signed in through the identity
-provider; on the server, `qt admin token add|rotate` always works. A token,
-or a browser signed in with one, is refused (`forbidden`), and Agent tokens
-says so instead of offering Mint and Rotate. So a leaked token can never
-produce another credential. A server without OIDC, where people sign in with
-tokens, can accept the risk instead:
-
-```sh
-bin/qt serve --insecure-token-minting   # or CUTIE_INSECURE_TOKEN_MINTING=1; logged as INSECURE at startup
-```
-
-With it, a token or a token sign-in mints, rotates and approves as an SSO
-sign-in would. **What that accepts:** a leaked token can mint tokens that
-outlive its own revocation, until its owner's tokens are revoked. A token made
-this way is owned by the minting token's owner (its principal when it has
-none, as for a `qt admin` token), so after a leak revoke everything that owner
-owns, or remove them as a member. A CI job's token never mints. Tokens minted
-with a token before this rule keep working after an upgrade but no longer die
-with the token that minted them; an admin lists them in Agent tokens → All
-(or `qt admin token ls`) and revokes any not wanted.
 
 **Members.** A workspace's members are the principals that can be
 assigned: everyone invited, every service principal an admin mints a token

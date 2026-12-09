@@ -10,6 +10,7 @@ export const guides = [
 	'docs/guides/complete-on-merge',
 	'docs/guides/webhooks',
 	'docs/guides/web-ui',
+	'docs/guides/agent-tokens',
 	'docs/guides/oidc',
 	'docs/guides/ci-without-secrets'
 ];

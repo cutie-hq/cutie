@@ -85,7 +85,7 @@ through the MCP authorization flow, with cutie as the authorization server. Add
 fields empty, then click Connect. The browser opens cutie's approve page (signed
 out, it goes through sign-in first). Approving takes a sign-in through the
 identity provider: a server without OIDC offers this flow only with
-`--insecure-token-minting` (see [Agent tokens](/docs/guides/web-ui/)); otherwise give the client
+`--insecure-token-minting` (see [Agent tokens](/docs/guides/agent-tokens/)); otherwise give the client
 a token from `qt admin token add`. The page shows the app's name and where
 approving sends the access; choose the access (write by default) and Approve.
 Nothing is pasted into the client.

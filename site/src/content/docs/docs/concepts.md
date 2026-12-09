@@ -99,7 +99,7 @@ wrong events, and the client reloads from a fresh snapshot. The web UI and
 Access is per workspace: `read`, `write` or `admin`. There are no per-ticket
 permissions. Tokens act as the person who minted them, and a token can't mint
 another token unless the operator turns that on. See the
-[Web UI](/docs/guides/web-ui/) and [OIDC](/docs/guides/oidc/) pages.
+[Agent tokens](/docs/guides/agent-tokens/) and [OIDC](/docs/guides/oidc/) pages.
 
 ## Where to go deeper
 

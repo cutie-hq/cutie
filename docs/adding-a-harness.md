@@ -127,8 +127,11 @@ Model defaults it proposes under the new harness, keyed by its kind.
 Every harness is covered here; this step is never optional. Add a
 `realClient` in `cmd/qt/mcpclients_test.go`: its key and model variables,
 a sandboxed environment, and one non-interactive run limited to the cutie
-tools. Add a pinned install to the CI job `test-clients` (`latest` on the
-schedule). Model ids and provider key names live only in CI variables.
+tools. Add a pinned install to the CI job `test-clients` in
+`.gitlab-ci.yml` (`latest` on the schedule), and an install of the latest
+release to `.github/workflows/test-clients.yml`, the weekly GitHub run,
+which pins nothing. Model ids and provider key names live only in CI
+variables.
 
 The harness isn't done until its case has passed once for real:
 
@@ -137,8 +140,10 @@ The harness isn't done until its case has passed once for real:
   agents never handle the key's value.
 - Its first green run is the CI `test-clients` job on the harness's merge
   request (it runs there whenever `internal/mcpsetup` changes), or a local
-  `make test-clients ENV_FILE=...` the human runs. A case still skipped
-  for missing variables isn't a pass.
+  `make test-clients ENV_FILE=...` the human runs. GitHub runs the suite
+  only weekly on `main` (never on pull requests), so a GitHub run can't
+  be a new harness's first green run. A case still skipped for missing
+  variables isn't a pass.
 
 ### 8. Live QA
 

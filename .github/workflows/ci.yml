@@ -8,8 +8,8 @@
 # double-pipeline fix). A PR that changes only site/ skips it (site.yml covers
 # the site). Pushes to main always run it, because release needs it. No
 # schedule triggers this workflow, so a scheduled run can't test, tag or
-# push an image. GitLab's test-clients job (the real-client suite) has no
-# GitHub port: how it runs there is undecided.
+# push an image. The real-client suite (GitLab's test-clients job) is
+# test-clients.yml: weekly only, never on pull requests.
 name: ci
 
 on:

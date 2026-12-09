@@ -279,8 +279,11 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
     `cmd/qt/auth.go`. A weekly schedule on main runs it on the latest
     client versions; the human activates that schedule once this job and
     the deploy job's schedule guard have both merged.
-  - The GitHub workflows (`.github/workflows/`) do not run it. Whether and
-    how it runs on GitHub is an open question.
+  - On GitHub, `.github/workflows/test-clients.yml` runs it only weekly
+    and unattended, on the latest client versions, never on pull requests
+    and with no manual trigger. It runs under the `test-clients-weekly`
+    Environment (no reviewers, `main` only), which holds the variables
+    below, the keys as secrets. On demand, run it locally.
   - CI variables: `ANTHROPIC_API_KEY` (an API key or a `claude setup-token`
     token) with `CUTIE_E2E_CLAUDE_MODEL`; `CUTIE_E2E_OPENCODE_MODEL` with
     `CUTIE_E2E_OPENCODE_KEY_VAR` and the provider key it names;
@@ -321,9 +324,10 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   first test.
 - The repo is moving to GitHub (`origin`). `.github/workflows/` ports
   `.gitlab-ci.yml` (test, test-web, storybook, site, release + image to
-  GHCR, post-merge `qt done`) for pull requests and pushes to main; keep
-  the two in step until the move finishes. Until `origin` takes over, land
-  through GitLab as above; the GitHub push/PR flow is still open.
+  GHCR, post-merge `qt done`, and test-clients weekly) for pull requests,
+  pushes to main and the weekly schedule; keep the two in step until the
+  move finishes. Until `origin` takes over, land through GitLab as above;
+  the GitHub push/PR flow is still open.
 
 ## Conventions
 

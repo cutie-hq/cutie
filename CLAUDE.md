@@ -274,22 +274,16 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 - **Real MCP clients: `make test-clients`** (`TestRealClients`; skipped in
   `make test`). It runs the real `claude`, `opencode` and `codex` against
   `qt mcp setup` on a hosted and a local board, and checks the board.
-  - CI job `test-clients` runs it on MRs touching `cmd/qt/mcp*`,
-    `internal/mcpsetup`, `internal/mcp`, `cmd/qt/target.go` or
-    `cmd/qt/auth.go`. A weekly schedule on main runs it on the latest
-    client versions; the human activates that schedule once this job and
-    the deploy job's schedule guard have both merged.
-  - On GitHub, `.github/workflows/test-clients.yml` runs it only weekly
-    and unattended, on the latest client versions, never on pull requests
+  - `.github/workflows/test-clients.yml` runs it only weekly and
+    unattended, on the latest client versions, never on pull requests
     and with no manual trigger. It runs under the `test-clients-weekly`
     Environment (no reviewers, `main` only), which holds the variables
     below, the keys as secrets. On demand, run it locally.
   - CI variables: `ANTHROPIC_API_KEY` (an API key or a `claude setup-token`
     token) with `CUTIE_E2E_CLAUDE_MODEL`; `CUTIE_E2E_OPENCODE_MODEL` with
     `CUTIE_E2E_OPENCODE_KEY_VAR` and the provider key it names;
-    `CODEX_API_KEY` with `CUTIE_E2E_CODEX_MODEL`. They are
-    deliberately **not protected**, so MR pipelines see them. A client
-    missing any of its variables is skipped.
+    `CODEX_API_KEY` with `CUTIE_E2E_CODEX_MODEL`. A client missing any of
+    its variables is skipped.
   - Locally: `make test-clients ENV_FILE=<path to a .env with those>`.
     Each run spends real money or plan usage, so keep runs few.
   - Model ids and provider key names live only in those variables; never
@@ -317,17 +311,12 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 ## Landing changes
 
 - **Never merge to `main` locally or push to `main` directly.** Work on a
-  branch, push it, and open a merge request on GitLab (`glab mr create`).
-  The project requires a passing pipeline to merge.
-- CI (`.gitlab-ci.yml`) runs gofmt, `make vet` and `make test` on branch
-  pushes and MRs. Run the same checks locally first; CI is the gate, not the
-  first test.
-- The repo is moving to GitHub (`origin`). `.github/workflows/` ports
-  `.gitlab-ci.yml` (test, test-web, storybook, site, release + image to
-  GHCR, post-merge `qt done`, and test-clients weekly) for pull requests,
-  pushes to main and the weekly schedule; keep the two in step until the
-  move finishes. Until `origin` takes over, land through GitLab as above;
-  the GitHub push/PR flow is still open.
+  branch, push it to `origin` (GitHub), and open a pull request
+  (`gh pr create`). Merge only once CI passes.
+- CI (`.github/workflows/`) runs gofmt, `make vet`, `make test` and the UI
+  smoke suite on pull requests and pushes to main, plus storybook, the
+  site, release + image to GHCR and the post-merge `qt done`. Run the same
+  checks locally first; CI is the gate, not the first test.
 
 ## Conventions
 

@@ -69,7 +69,7 @@ design.md, *One-command MCP setup*). Probe:
 Does it load MCP-served skills (SEP-2640) natively, behind a flag, or not
 at all? If not, can it read an MCP resource (`skill://skill/SKILL.md`)?
 That decides how the agent adapter briefs a stage skill. Update the
-README's *Where they load*.
+the docs' *Where they load* (`site/src/content/docs/docs/skills.md`).
 
 ### 3. Commander's agent adapter (`skills/commander/agents/<kind>.md`)
 
@@ -116,9 +116,9 @@ there serves a screen from a file. The backend's own doc
 
 Model defaults it proposes under the new harness, keyed by its kind.
 
-### 6. README and design.md
+### 6. Docs and design.md
 
-- README: the setup scope table, *Where they load*, and the commander row.
+- Docs: the setup scope table (`guides/connect-agents.md`), *Where they load* and the commander row (`skills.md`), under `site/src/content/docs/docs/`.
 - design.md: *One-command MCP setup* (the probed facts), plus a §12
   entry when a decision was made.
 

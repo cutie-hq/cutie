@@ -3,7 +3,7 @@ export GOFLAGS := -tags=sqlite_fts5
 
 BIN := bin
 
-.PHONY: all build web web-build release docker test test-web test-clients test-short race bench eval-search lint vet clean dev run openapi openapi-check
+.PHONY: all build web web-build release docker test test-web test-clients test-short race bench eval-search lint vet clean dev run openapi openapi-check site site-dev
 
 all: build
 
@@ -38,6 +38,17 @@ openapi-check:
 	go test ./internal/api -run '^TestOpenAPIGolden$$' -count=1
 	cd web && npm run gen:api
 	git diff --exit-code -- web/src/lib/api/schema.d.ts
+
+# site builds the public site (site/: the marketing home page and the docs) into
+# site/build: every page prerendered to HTML. It is not embedded in qt and no other target uses it.
+site:
+	cd site && npm ci && npm run build
+
+# site-dev serves the site with Astro's dev server on HOST (default 0.0.0.0), port SITE_PORT
+# (default 5190).
+site-dev:
+	[ -d site/node_modules ] || (cd site && npm ci)
+	cd site && HOST=$(or $(HOST),0.0.0.0) npm run dev
 
 # release is a qt binary with the web UI inside.
 release: web

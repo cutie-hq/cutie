@@ -208,9 +208,10 @@ Agents will invent `bug`, `bugs`, and `defect` in the same afternoon.
 ## 5. Dependencies and work allocation
 
 The goal is that dependencies **drive behaviour**, not just document intent.
-Agents don't maintain Jira's blocked-by links because nothing rewards them for
-it. Here, `claim_next` refuses blocked work, so keeping deps accurate is how an
-agent gets work at all.
+Jira, GitHub and GitLab can record blocked-by links, but finding the most
+urgent unblocked ticket takes many calls to fetch tickets and follow links, and
+calls are what we minimise. Here, `claim_next` refuses blocked work, so keeping
+deps accurate is how an agent gets work at all.
 
 ### 5.1 Graph rules
 

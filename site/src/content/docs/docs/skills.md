@@ -1,0 +1,246 @@
+---
+title: "Agent skills"
+description: "Skills served over MCP that teach agents how to work your board: day-to-day use, commander, review, QA and pair."
+sidebar:
+  order: 3
+---
+
+cutie doesn't just hold your tickets. It teaches your agents how to work them.
+The same server that serves the board's tools serves a set of agent skills
+(Agent Skills format: a `SKILL.md` plus helper files), so an agent that
+connects already knows how to pick up a ticket, hand it on, review a branch,
+run QA and pair with you. `cutie:commander` goes further: it works a whole board,
+with one worktree, one worker agent per stage and one merge request per ticket.
+
+Nothing is installed and nothing drifts. The MCP server serves the skills (the
+MCP Skills extension, protocol 2026-07-28), so a host that supports it loads
+them straight from `/mcp` or `qt mcp`, and they are as current as your server.
+A host names each skill after the server it came from, so with the server
+added as `cutie` (as `qt mcp setup` does) they are `cutie:skill`,
+`cutie:commander` and so on. In Claude Code you run one as a slash command,
+`/cutie:commander T-4`, or ask for it in words.
+
+## The skills
+
+| Skill | What it does |
+|---|---|
+| `cutie:skill` | The everyday one: how an agent uses cutie. Pick up work, carry it out, hand it on, and plan work as tickets with dependencies. |
+| `cutie:commander` | Works a whole board: one worktree per ticket, a fresh worker agent per stage, plan gates, hand-offs and a merge request at the end.<br>`/cutie:commander T-4 T-7` takes hand-picked tickets and sends you the plan gates.<br>`/cutie:commander auto` decides the gates itself.<br>Both are [below](#commander-hand-picked-tickets). |
+| `cutie:review` | One read-only review pass over a diff, findings ranked 🔴🟠🟡🔵. |
+| `cutie:review-loop` | Review → fix → re-review until clean, then files pre-existing defects as linked tickets and hands the ticket on. |
+| `cutie:qa` | Adversarial QA: probes the running app, fixes what the change broke, hands the ticket on. |
+| `cutie:pair` | Pairs with a human on a ticket in the live app: they steer, the agent makes the changes, then hands the ticket on built (to review) or decided (back to the queue). |
+| `cutie:setup` | Sets the skills up for a repo and a machine: drafts `.claude/cutie.md`, installs `cutie:commander`'s scripts. |
+
+The stage skills work on their own or under `cutie:commander`. Commander reads its
+pipeline from the board (`describe_workspace`), so a board with other columns
+needs no edits. The app workers run in is each person's own: commander detects it per
+session (Herdr when `HERDR_ENV=1`), so teammates can use different ones.
+
+## commander: hand-picked tickets
+
+```text
+/cutie:commander T-4 T-7
+```
+
+You name the tickets and you stay the one who approves plans. commander is the
+foreman and never does the work itself: it spawns a worker agent for each
+stage, briefs it, watches it, and decides what happens next. Run it in the
+session of the repo you want the work done in, on a strong model at high
+effort, since it judges plans against your code.
+
+For each ticket:
+
+1. **Intake.** It reads the ticket and its plan (`get_plan`), claims it so no
+   one else can, and orders the picks by their dependencies. A dependency that
+   is outside your list and not done is reported, never skipped. A ticket with
+   no clear "Done when" comes back to you before anything starts.
+2. **Worktree.** It makes a worktree for the ticket's branch (`t-4-fix-login`)
+   from the fresh default branch, runs your worktree setup command, and moves
+   the ticket to the Active column.
+3. **Implement, plan first.** An implementation worker starts in its agent's
+   real plan mode, not just told to plan. It reads the ticket and comes back
+   with a plan.
+4. **Plan gate: you decide.** commander reads the plan against the code it
+   touches and brings it to you with its judgement and a recommendation. You
+   approve, or send changes. Your approval is recorded on the ticket as
+   `Plan (approved by <you>)`, and the worker builds, tests and commits.
+5. **Review.** A fresh worker runs `cutie:review-loop` on the branch until it is
+   clean.
+6. **QA, when routed.** A fresh worker runs `cutie:qa` against the running app. It
+   runs for tickets labelled `qa:required`, for a UI-visible label such as
+   `area:web`, or when you say `with QA`.
+7. **Close-out.** commander checks the worktree is clean and runs the repo's
+   fast checks itself, rebases onto the fresh base, pushes, and opens the merge
+   request the way your repo says to. The description lists the *Calls made*:
+   everything commander decided on your behalf. Then it completes the ticket.
+
+It never waits on you in a blocking prompt: when it needs you, it sends a
+plain message and keeps the other tickets moving. Each worker is a fresh agent
+with zero context, so the board is its memory: workers comment their own
+decisions on the ticket, and commander comments only what they can't know.
+
+| Option | Effect |
+|---|---|
+| `with QA` | Run QA on these tickets whatever their labels say. |
+| `workers: claude`, `opencode` or `codex` | The agent for the workers. The default is the same agent commander is. |
+| `backend: <name>` | The app the workers run in: see [Where workers run](#where-workers-run). The default is the one detected for your session. |
+| `impl: <model> <effort>` | The model and effort for the implementation worker, for this run. |
+
+Models are always explicit. commander starts every worker with both a model and
+an effort, from a built-in table for each agent that your team rules can
+override per stage (implement, QA, review, conflict resolution).
+
+## commander auto: it decides the gates
+
+For the brave: hand commander the plan gates too, and read the results in the
+merge requests. You still merge.
+
+```text
+/cutie:commander auto T-4 T-7
+/cutie:commander auto
+/cutie:commander auto max 3 labels area:web with plan review
+```
+
+`auto` is the same pipeline with one difference: commander makes the calls.
+Instead of sending you each plan, it approves a plan that does what the ticket
+asks, with its own feedback where the plan misreads the code, and answers the
+workers' ordinary questions from the ticket, its comments and the code. It
+records each plan on the ticket as `Plan (approved by commander)` and lists
+every call it made in the merge request, which is your checkpoint.
+
+`auto` comes in two forms:
+
+- **With ticket ids**, `/cutie:commander auto T-4 T-7`: your hand-picked tickets, with
+  the gates decided for you.
+- **Without ids**, `/cutie:commander auto`: it works the queue. It keeps up to N
+  tickets moving at once, filling each free slot with the most urgent ready
+  ticket. A slot frees when a ticket finishes or is sent back. It stops when
+  the queue is empty, when you say so, or when only blocked tickets remain, and
+  then reports what completed, what was sent back, and what it never started.
+
+| Option | Effect |
+|---|---|
+| `max N` | Tickets in flight at once. The default is 5; use fewer if your dev server or end-to-end tests can't run twice at once. |
+| `labels a:b,...` | Only take tickets with these labels. |
+| `with plan review` | Send plan gates to you as usual, and decide everything else. |
+| `with QA`, `workers:`, `backend:`, `impl:` | As above. |
+
+Some things always go to you, in every form:
+
+- a product decision the ticket and the code don't settle, where the options
+  differ in what users get;
+- an irreversible change to user data, anything about money, privacy, security
+  or legal policy, a new external service, or anything that costs money;
+- a plan far more complex than the ticket implies, or a ticket that rests on
+  something false;
+- merging, anything destructive outside the worktrees, and filing tickets
+  beyond a worker's drafts.
+
+commander doesn't stall the session for these. It **parks** the ticket (a
+`hitl` label and a comment) and opens a **liaison**: a separate agent session
+where you decide, with the options and a recommendation, while the other
+tickets keep going. Once you decide, the liaison writes the decision on the
+ticket and the worker carries on from it.
+
+In the queue form, commander only ever claims tickets assigned to you or to
+no one, and a ticket it sends back goes on a passed-over list for the run, so
+it doesn't take the same one again.
+
+## Where workers run
+
+commander doesn't run its workers itself. It runs them inside an app you
+already use, which gives each worker a place to work and lets commander start
+it, send it a brief, see when it finishes or stops at a gate, and close it.
+Nothing new is installed or hosted: it is the app on your machine, driven from
+your session.
+
+| App | Status |
+|---|---|
+| [Herdr](https://herdr.dev) | Supported. It needs `herdr` and `python3` on your `PATH`, and a session started inside Herdr (`HERDR_ENV=1`). |
+| Claude Code Desktop | Coming soon. |
+| Orca | Coming soon. |
+| Others | Coming soon. |
+
+Which app is a personal choice, not a team rule, so one teammate can use Herdr
+while another prefers a desktop app. commander uses the one that is available
+in your session, asks which if several are, and stops and lists the ones it
+supports if none is. If you always want a particular one, say so in your own
+user-level instruction file, not in the repo.
+
+The app is separate from the agent that works in it. Any supported agent can
+be a worker in any supported app, and by default workers are the same agent as
+the commander. Name another with `workers:`.
+
+| Worker agent | `workers:` | Status |
+|---|---|---|
+| Claude Code | `claude` | Supported |
+| OpenCode | `opencode` | Supported |
+| Codex | `codex` | Supported |
+| Others | | Coming soon |
+
+## Where they load
+
+- **Claude Code** 2.1.332 or newer, in an interactive terminal (including
+  JetBrains) and in the Desktop app's Code tab. Also claude.ai and VS Code
+  Copilot Agent Host sessions.
+- **OpenCode** 2.4.2 or newer with `experimental.mcp_skills` on. A
+  project-level `qt mcp setup` sets it; after a user-level one, set it
+  yourself (see [Connect your agents](/docs/guides/connect-agents/)).
+- **Codex** (0.174) doesn't list them, but reads one when asked for it as an
+  MCP resource (`skill://commander/SKILL.md` from the cutie server).
+  Commander's Codex workers are briefed that way.
+- **Not yet:** `claude -p`, the Agent SDK, cloud sessions, Claude Code on
+  Bedrock, Vertex or a custom base URL, Cursor and Gemini. Those clients get
+  the tools but no skills until they support the extension.
+- Claude Code also needs feature flag fetching on: with `DO_NOT_TRACK` or
+  `DISABLE_TELEMETRY` set (in the shell or a settings `env`), it shows the
+  tools but no skills, and `/status` has a *Features* row naming the variable.
+
+## Setting up
+
+Run the `cutie:setup` skill once per repo and once per machine. It does two things.
+
+- **It drafts `.claude/cutie.md`.** This file holds your team's choices, which
+  the skills read over their defaults. It is meant to be committed, so the
+  whole team works the same way, and it sits at the repo root.
+  - Its *Team rules* table overrides `cutie:commander`'s rows of the same name: which
+    status runs which skill, when QA runs, the Active column, complete on
+    merge, the worktree setup command, the merge request convention, and the
+    models per worker.
+  - Its *Labels* section adds to the label conventions in `cutie:skill`, for
+    example which project this repo uses.
+  - `cutie:setup` drafts the file from your board and the repo's `CLAUDE.md` and
+    confirms it with you. Edit it by hand any time; that never changes what
+    the server serves.
+  - Personal variations aren't built in. If you want some, a line in
+    `cutie.md` can point agents at a gitignored file of your own, such as
+    `.claude/cutie.local.md`. Agents read it as they would any instruction in
+    the file, but the skills give it no special handling.
+- **It installs `cutie:commander`'s scripts.** They have to be on disk to run, so
+  `cutie:setup` writes them to `${XDG_DATA_HOME:-~/.local/share}/cutie/commander/`
+  and verifies each against the skill's `scripts.sha256`.
+  - Commander checks that copy once per session and asks you to run `cutie:setup`
+    again when it is missing or stale, for example after a server upgrade.
+  - The scripts are product code that ships with the server. To change how
+    commander behaves, use the team rules in `.claude/cutie.md`. A local edit
+    to a script is replaced the next time `cutie:setup` runs.
+
+A skill's files change only when the server's do. A host that asks before
+loading a skill (Claude Code outside auto mode) asks again for a new version.
+
+## What the skills expect from your machine
+
+The skills use what your repo and machine already have. `cutie:setup` doesn't check
+for any of it yet.
+
+- **`cutie:commander`** needs an [app to run its workers in](#where-workers-run). Herdr is the one today, and it needs
+  `herdr` and `python3` on your `PATH`. It also needs `git` for worktrees and
+  pushing, and it opens each merge request the way your repo says to, so any
+  CLI that needs (such as `gh` or `glab`) has to be installed and signed in.
+- **`cutie:qa`** runs the app the way your repo's `CLAUDE.md`, `AGENTS.md` or README
+  says to. For a change you can only see in a browser, the agent needs a
+  browser tool, such as a Playwright MCP server or the Playwright CLI. The
+  skill doesn't install one, and a backend-only repo has no use for it.
+- **`cutie:review-loop`** checks its fixes with your repo's own commands, the ones
+  `CLAUDE.md`, `AGENTS.md` or the README name for tests, vet and lint.

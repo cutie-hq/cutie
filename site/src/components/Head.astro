@@ -1,0 +1,9 @@
+---
+// The default head, plus a pointer from each docs page to its markdown.
+import Default from '@astrojs/starlight/components/Head.astro';
+import { mdPath } from '../lib/markdown';
+const md = mdPath(Astro.locals.starlightRoute.entry.id);
+---
+
+<Default><slot /></Default>
+<link rel="alternate" type="text/markdown" href={md} title="This page as markdown" />

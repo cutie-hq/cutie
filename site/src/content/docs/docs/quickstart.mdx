@@ -1,0 +1,128 @@
+---
+title: "Quick start"
+description: "A working board and a connected agent in about two minutes, with no server and no login."
+sidebar:
+  order: 2
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+This gets you a board next to a repo, with an agent working from it. It needs
+no server and no account.
+
+## 1. Install `qt`
+
+`qt` is one binary: the CLI, the server and the admin tool. The package is
+called `cutie`, and the command it installs is `qt`. Pick the install that
+matches your machine:
+
+<Tabs syncKey="install">
+<TabItem label="macOS">
+
+```sh
+brew install cutie-hq/tap/cutie
+```
+
+Homebrew on Linux works the same way.
+
+</TabItem>
+<TabItem label="Debian / Ubuntu">
+
+```sh
+curl -fsSLO https://github.com/cutie-hq/cutie/releases/latest/download/cutie_linux_amd64.deb
+sudo dpkg -i cutie_linux_amd64.deb
+```
+
+Use `cutie_linux_arm64.deb` on ARM.
+
+</TabItem>
+<TabItem label="Fedora / RHEL">
+
+```sh
+sudo rpm -i https://github.com/cutie-hq/cutie/releases/latest/download/cutie_linux_amd64.rpm
+```
+
+Use `cutie_linux_arm64.rpm` on ARM.
+
+</TabItem>
+<TabItem label="Script">
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/cutie-hq/cutie/main/install.sh | sh
+```
+
+The script checks the download against the release's `checksums.txt` and puts
+`qt` in `~/.local/bin`.
+
+</TabItem>
+<TabItem label="Go">
+
+```sh
+go install -tags sqlite_fts5 github.com/cutie-hq/cutie/cmd/qt@latest
+```
+
+You need Go 1.26 or newer and a C compiler, because the SQLite driver uses
+CGO. This build has no web UI. Install a package or build from source if you
+want one.
+
+</TabItem>
+<TabItem label="Source">
+
+```sh
+git clone https://github.com/cutie-hq/cutie.git
+cd cutie
+make release          # bin/qt, with the web UI inside (needs Node 22)
+export PATH="$PWD/bin:$PATH"
+```
+
+Use `make`, not a bare `go build`: it sets the `sqlite_fts5` build tag that
+search needs. `make build` skips the web UI and needs no Node.
+
+</TabItem>
+</Tabs>
+
+Check it with `qt --version`.
+
+## 2. Make a board in your repo
+
+```sh
+cd ~/code/my-project
+qt init               # creates .cutie/ next to .git (asks first; --yes to skip)
+qt new "Token store"  # T-1
+qt new "Session API" -d T-1 # T-2, which waits for T-1
+qt ls --ready         # only T-1: T-2 is blocked
+```
+
+The board lives in `.cutie/db`, and `.cutie/` is added to your `.gitignore`.
+Every worktree of the repo finds the same board. See
+[Local boards](/docs/guides/local-boards/) for how that works.
+
+## 3. Work a ticket
+
+```sh
+qt claim              # leases the next ready ticket (T-1) and prints it
+qt done T-1           # T-1 → done, then "unblocked: T-2"
+```
+
+Claiming never moves a ticket: the lease shows it is taken, and you move it on
+when the stage is done. `done` prints what it unblocked, so an agent doesn't
+have to ask again. [Concepts](/docs/concepts/) explains why.
+
+## 4. Connect your agents
+
+```sh
+qt mcp setup          # registers `qt mcp` in Claude Code, OpenCode and Codex
+```
+
+Start your agent in the repo and ask it to work from the board, or run the
+`/cutie:skill` skill it now has. The same board serves the agent's tools and
+its skills over MCP. [Connect your agents](/docs/guides/connect-agents/) has
+the details for each client, and [Agent skills](/docs/skills/) covers
+what the skills do.
+
+## Next
+
+- Your team needs one shared board: [run a server](/docs/deploy/server/) and
+  log in with [`qt auth login`](/docs/guides/cli/).
+- Learn the model: [Concepts](/docs/concepts/).
+- Every command: the [CLI reference](/docs/reference/cli/).

@@ -1,0 +1,254 @@
+---
+title: "Kubernetes"
+description: "Run cutie on Kubernetes with a persistent volume, a Service and an Ingress."
+sidebar:
+  order: 3
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+cutie runs as a single replica with its data on a persistent volume. This page
+has the whole manifest: storage, a Service, and a Deployment in two variants,
+then optional S3 attachments, the first workspace and an Ingress. The image is
+`ghcr.io/cutie-hq/cutie`: use a release tag instead of `latest` in production.
+
+## Storage and Service
+
+```yaml
+# cutie.yaml (1 of 2)
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cutie-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cutie
+spec:
+  selector: { app: cutie }
+  ports:
+    - { name: http, port: 80, targetPort: http }
+```
+
+SQLite needs a local filesystem, so use block or local storage for the claim,
+not NFS or SMB. The data is small: 10Gi is plenty for most teams.
+
+## Deployment
+
+How a new version replaces the old one is the one choice here.
+
+<Tabs syncKey="k8s-update">
+<TabItem label="Recreate">
+
+Works with any volume. The old pod stops and then the new one starts, so
+requests fail for a few seconds during an update.
+
+```yaml
+# cutie.yaml (2 of 2)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cutie
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: { app: cutie }
+  template:
+    metadata:
+      labels: { app: cutie }
+    spec:
+      securityContext:
+        fsGroup: 1000            # the image runs as uid 1000
+      containers:
+        - name: cutie
+          image: ghcr.io/cutie-hq/cutie:latest
+          ports:
+            - { name: http, containerPort: 8080 }
+            - { name: internal, containerPort: 9090 }
+          env:
+            - { name: CUTIE_BACKUP_DIR, value: /data/backups }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+          readinessProbe:
+            httpGet: { path: /readyz, port: internal }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: internal }
+            periodSeconds: 15
+            failureThreshold: 4
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: cutie-data }
+```
+
+</TabItem>
+<TabItem label="Rolling (no failed requests)">
+
+The new pod starts beside the old one. `qt serve` waits for the data
+directory's writer lock (`server.lock`) and holds the requests it gets until
+the old server has drained and exited, so the two never write at once and
+nobody sees an error. Both pods mount the same volume, so it has to be on one
+node, as with a local-path or hostpath volume. A volume that can only attach to
+one pod or moves between nodes needs the Recreate variant.
+
+```yaml
+# cutie.yaml (2 of 2)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cutie
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: { app: cutie }
+  template:
+    metadata:
+      labels: { app: cutie }
+    spec:
+      terminationGracePeriodSeconds: 20
+      securityContext:
+        fsGroup: 1000            # the image runs as uid 1000
+      containers:
+        - name: cutie
+          image: ghcr.io/cutie-hq/cutie:latest
+          ports:
+            - { name: http, containerPort: 8080 }
+            - { name: internal, containerPort: 9090 }
+          env:
+            - { name: CUTIE_BACKUP_DIR, value: /data/backups }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+          readinessProbe:          # 200 while serving or waiting to take over
+            httpGet: { path: /readyz, port: internal }
+            periodSeconds: 1
+            failureThreshold: 1
+          livenessProbe:
+            httpGet: { path: /healthz, port: internal }
+            periodSeconds: 15
+            failureThreshold: 4
+          lifecycle:
+            preStop:
+              sleep: { seconds: 3 }   # keep serving while the ingress drops this pod
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: cutie-data }
+```
+
+Use Recreate too to roll back to an image older than the writer lock, which
+wouldn't wait for it. The design is described in
+[`docs/design.md`](https://github.com/cutie-hq/cutie/blob/main/docs/design.md)
+§12, "Deploy hand-off".
+
+</TabItem>
+</Tabs>
+
+```sh
+kubectl apply -f cutie.yaml
+kubectl rollout status deploy/cutie
+```
+
+## Create the first workspace
+
+```sh
+kubectl exec deploy/cutie -- qt admin workspace add acme
+kubectl exec deploy/cutie -- qt admin token add acme you --scope admin   # prints a token once
+```
+
+`qt admin` writes the server's data files directly, so it works beside the
+running server. Then reach it with `kubectl port-forward svc/cutie 8080:80` and
+open http://localhost:8080, or put an Ingress in front of it.
+
+## Ingress
+
+Terminate TLS in front of cutie. This example is for ingress-nginx:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cutie
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [cutie.example.com]
+      secretName: cutie-tls
+  rules:
+    - host: cutie.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: cutie, port: { name: http } }
+```
+
+Whatever you use must keep the browser's `Host` header (cutie checks it on
+WebSocket upgrades) and allow WebSocket upgrades on `/v1/ws`. Metrics and
+`/healthz` stay on port 9090, which the Service doesn't expose.
+
+## Attachments in S3 (optional)
+
+Attachments are stored on the same volume by default, so you need nothing.
+To use object storage instead, put the credentials in a Secret and add them
+to the container. See [Docker](/docs/deploy/docker/) for the bucket
+permissions and the settings for each provider.
+
+<Tabs syncKey="s3">
+<TabItem label="AWS S3">
+
+```sh
+kubectl create secret generic cutie-s3 \
+  --from-literal=AWS_ACCESS_KEY_ID=AKIA... \
+  --from-literal=AWS_SECRET_ACCESS_KEY=...
+```
+
+```yaml
+# in the container spec
+          env:
+            - { name: CUTIE_BLOB_BUCKET, value: my-cutie-attachments }
+            - { name: AWS_REGION, value: ca-central-1 }
+          envFrom:
+            - secretRef: { name: cutie-s3 }
+```
+
+</TabItem>
+<TabItem label="S3-compatible (R2, MinIO, B2)">
+
+```sh
+kubectl create secret generic cutie-s3 \
+  --from-literal=AWS_ACCESS_KEY_ID=... \
+  --from-literal=AWS_SECRET_ACCESS_KEY=...
+```
+
+```yaml
+# in the container spec
+          env:
+            - { name: CUTIE_BLOB_BUCKET, value: cutie-attachments }
+            - { name: CUTIE_S3_PATH_STYLE, value: "1" }
+            - { name: AWS_ENDPOINT_URL, value: "https://<account id>.r2.cloudflarestorage.com" }
+            - { name: AWS_REGION, value: auto }
+          envFrom:
+            - secretRef: { name: cutie-s3 }
+```
+
+For MinIO use `http://minio:9000` and `us-east-1`, and for Backblaze B2
+`https://s3.<region>.backblazeb2.com` and that region.
+
+</TabItem>
+</Tabs>
+
+The same `env` and `envFrom` blocks take the
+[sign-in settings](/docs/guides/oidc/): `CUTIE_OIDC_ISSUER`,
+`CUTIE_OIDC_CLIENT_ID` and `CUTIE_OIDC_NAME`, with `CUTIE_OIDC_CLIENT_SECRET`
+from a Secret.

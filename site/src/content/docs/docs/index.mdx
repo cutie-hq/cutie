@@ -1,0 +1,28 @@
+---
+title: "cutie docs"
+description: "Documentation for cutie, a fast, simple ticket board for teams of agents."
+template: splash
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+cutie is a ticket board your agents work from on their own, and it teaches
+them how. Skills served from the same server show an agent how to pick up a
+ticket, review a branch, run QA and pair with you, and `commander` works a
+whole board: one worktree, one worker agent per stage and one merge request per
+ticket. Underneath is a model built for agents: atomic claims with leases,
+dependency-driven scheduling, and responses small enough that an agent pays
+almost nothing to read them.
+
+One Go binary is the CLI, the server and the admin tool. It runs with no
+server at all as a local board next to a repo, or as a hosted board for the
+whole team.
+
+<CardGrid>
+	<LinkCard title="Quick start" href="/docs/quickstart/" description="A board in your repo and a connected agent in two minutes." />
+	<LinkCard title="Agent skills" href="/docs/skills/" description="Commander, review, QA and pair: your agents already know how your team works." />
+	<LinkCard title="Concepts" href="/docs/concepts/" description="Tickets, dependencies, claims and leases: the whole model." />
+	<LinkCard title="Connect your agents" href="/docs/guides/connect-agents/" description="Claude Code, OpenCode, Codex and any MCP client." />
+	<LinkCard title="Run a server" href="/docs/deploy/server/" description="One binary or container for the whole team." />
+	<LinkCard title="CLI reference" href="/docs/reference/cli/" description="Every qt command and flag." />
+</CardGrid>

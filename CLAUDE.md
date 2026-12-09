@@ -28,9 +28,11 @@ everything:
    task, payload size (every byte is input tokens), and polling. So we
    optimise in this order: **fewer turns → fewer tokens → lower latency.**
 2. **Raw speed is table stakes; agent-native semantics are the
-   differentiator.** Linear is already fast for humans. What no incumbent has:
-   atomic `claim_next` with leases, compare-and-set writes, batch transactions
-   with temp ids, watch-with-cursor, and token-cheap responses.
+   differentiator.** Linear is already fast for humans, and trackers built
+   for people are shaped around people reading boards. cutie is shaped around
+   what an agent does: atomic `claim_next` with leases, compare-and-set
+   writes, batch transactions with temp ids, watch-with-cursor, and
+   token-cheap responses.
 
 ### Principles: test every change against these
 
@@ -41,13 +43,17 @@ everything:
 - **Terse by default.** The default ticket read is about 100 bytes, against a
   target of under 300 tokens. New fields go behind `fields=`. Never echo
   request data, and never send nulls or empty values.
-- **Dependencies must drive behaviour, not document intent.** Agents ignore
-  Jira's blocked-by links because nothing rewards keeping them. Here
-  `claim_next` refuses blocked work, `ready` is computed, cycles are rejected
-  at write time with the loop named, and `get_plan` returns parallel waves.
+- **Dependencies must drive behaviour, not document intent.** Jira, GitHub
+  and GitLab can record blocked-by links, but finding the most urgent ticket
+  that nothing blocks means fetching tickets and following links over many
+  turns, and turns are what we minimise. Here `claim_next` refuses blocked
+  work, `ready` is computed, cycles are rejected at write time with the loop
+  named, and `get_plan` returns parallel waves.
 - **Keep the ticket small.** The fields are title, body, status, assignee,
   priority, labels, parent, depends_on, links and meta. Extensibility comes
   from `key:value` labels and `meta`, never from a custom-field engine.
+  Labels carry a value (`area:api`, `kind:bug`) that you can filter on, with
+  `area:*` matching any value.
 - **Separate concepts stay separate:**
   - `parent` (a tree of decomposition) vs `depends_on` (a DAG of ordering);
   - `assignee` (ownership) vs `lease` (who is working on this stage right
@@ -63,8 +69,6 @@ everything:
 - **The data is tiny, so keep it in memory.** One writer per workspace, reads
   from RAM, an event log as the source of truth, group-committed durability.
   No query planner or ORM on the hot path.
-- **Network distance is the latency floor.** Co-locate with the agents (a
-  Canadian region, for data residency) rather than with the humans.
 - **Measure p99, not averages.** Jira's problem is the 2-second tail.
   Targets: server p99 under 2 ms, same-region round trip p99 under 5 ms,
   1 tool call to pick up and start a ticket.
@@ -93,6 +97,8 @@ make dev          # qt serve + qtsim agents + Vite on :5180 (scripts/dev.sh)
 make run          # qt serve on a throwaway workspace (.cutie/run); prints URL + admin token
 make openapi      # regenerate docs/openapi.json + web/src/lib/api/schema.d.ts
 make openapi-check  # fail if either generated file is stale
+make site         # marketing site + docs (site/) prerendered into site/build; never embedded in qt
+make site-dev     # marketing site + docs on Astro's dev server :5190 (HOST, default 0.0.0.0)
 
 cd web && npm run check      # svelte-check; must be 0 errors
 cd web && npm run dev:mock   # UI on the in-browser simulator, no server
@@ -126,6 +132,7 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 | `internal/mcpsetup` | `qt mcp setup`'s client adapters: one file per MCP client (Claude Code, OpenCode, Codex) plus the registry |
 | `internal/ui` | `go:embed all:dist` + SPA handler; `dist/` is build output (only `.keep` is committed) |
 | `web/` | SvelteKit + shadcn-svelte admin UI |
+| `site/` | public site: Astro (the marketing home page, with Svelte components) and the Starlight docs at `/docs/`, every page prerendered, own npm package; not embedded in `qt`. User docs are Markdown in `site/src/content/docs/docs/`; `reference/cli.md` is generated (`npm run gen:cli`) |
 | `deploy/tofu` | OpenTofu VM deployment |
 | `docs/adding-a-harness.md` | maintainer procedure for adding an agent harness (Claude Code, OpenCode, Codex so far): every touch point, how to probe it, the live QA |
 
@@ -177,7 +184,7 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   one.
 - Tokens are owned by the person who minted them and act as them; any scope
   manages its own, admins everyone's. Removing a person revokes their tokens.
-- **Tokens never create tokens** (T-169): only an OIDC session or the server's
+- **Tokens never create tokens**: only an OIDC session or the server's
   `qt admin token add|rotate` mints or rotates, or approves a device or MCP
   sign-in. `api.(*Server).mintOwner` is the one guard and the only reader of
   `qt serve --insecure-token-minting` (`CUTIE_INSECURE_TOKEN_MINTING=1`), the
@@ -323,5 +330,5 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   OpenAPI spec. A new route or wire type needs `make openapi` and a call in
   `TestOpenAPIConformance`; a new admin route also goes in the pinned list
   in `TestOpenAPIScopes`. Use named types for bodies, never `map[string]any`.
-- Update `docs/design.md` (§12 or the relevant section) and the README when
-  behaviour or operations change.
+- Update `docs/design.md` (§12 or the relevant section), the README and the user
+  docs (`site/src/content/docs/docs/`) when behaviour or operations change.

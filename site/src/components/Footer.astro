@@ -1,0 +1,21 @@
+---
+// The default Starlight footer (edit link, pagination) plus a small pointer to
+// this page as markdown. The site's llms.txt is in the sidebar.
+import Default from '@astrojs/starlight/components/Footer.astro';
+import { mdPath } from '../lib/markdown';
+const md = mdPath(Astro.locals.starlightRoute.entry.id);
+---
+
+<Default><slot /></Default>
+<p class="llms-link"><a href={md}>this page as .md</a></p>
+
+<style>
+	.llms-link {
+		margin: 1.5rem 0 0;
+		font-family: var(--sl-font-mono);
+		font-size: 0.8125rem;
+	}
+	.llms-link a {
+		color: var(--sl-color-gray-3);
+	}
+</style>

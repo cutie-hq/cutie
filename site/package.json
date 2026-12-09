@@ -1,0 +1,31 @@
+{
+	"name": "cutie-site",
+	"private": true,
+	"version": "0.0.1",
+	"license": "MIT",
+	"engines": {
+		"node": ">=22.23.4"
+	},
+	"type": "module",
+	"scripts": {
+		"dev": "astro dev",
+		"build": "astro build",
+		"preview": "astro preview",
+		"check": "astro check && svelte-check --no-tsconfig --threshold error",
+		"gen:cli": "node scripts/gen-cli-reference.mjs"
+	},
+	"devDependencies": {
+		"@astrojs/check": "0.9.12",
+		"@astrojs/starlight": "0.43.2",
+		"@astrojs/svelte": "9.1.6",
+		"@fontsource/chivo": "5.3.1",
+		"@fontsource/chivo-mono": "5.3.1",
+		"astro": "7.4.14",
+		"svelte": "5.60.2",
+		"svelte-check": "4.3.2",
+		"typescript": "5.9.2"
+	},
+	"dependencies": {
+		"@rapidoc/starlight": "0.2.0"
+	}
+}

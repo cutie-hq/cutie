@@ -1,0 +1,181 @@
+---
+title: "Docker"
+description: "Run the cutie server in one Docker command, keep its data, and add S3 attachment storage."
+sidebar:
+  order: 2
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+## Run it
+
+```sh
+docker run -d --name cutie -p 127.0.0.1:8080:8080 -v cutie-data:/data \
+  ghcr.io/cutie-hq/cutie:latest
+docker exec cutie qt admin workspace add acme
+docker exec cutie qt admin token add acme you --scope admin     # prints a token once
+```
+
+Open http://localhost:8080 and paste the token to sign in. That is the whole
+server: the API, MCP and the web UI on one port, with its data in the
+`cutie-data` volume.
+
+Point the CLI and your agents at it:
+
+```sh
+qt auth login --url http://localhost:8080      # asks for the token
+qt project add AUTH "Auth service"             # the first project; or add it in Settings
+qt mcp setup                                   # connect Claude Code, OpenCode and Codex
+```
+
+`-p 127.0.0.1:8080:8080` publishes only on your own machine. For anything
+beyond that, put a TLS proxy in front of it and see
+[Sign in with an identity provider](/docs/guides/oidc/) so people don't paste
+tokens.
+
+## With Compose
+
+Keep the settings in a file you can commit:
+
+```yaml
+# compose.yaml
+services:
+  cutie:
+    image: ghcr.io/cutie-hq/cutie:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - cutie-data:/data
+    environment:
+      CUTIE_BACKUP_DIR: /data/backups        # a snapshot every 15 minutes
+    stop_grace_period: 15s
+volumes:
+  cutie-data:
+```
+
+```sh
+docker compose up -d
+docker compose exec cutie qt admin workspace add acme
+docker compose exec cutie qt admin token add acme you --scope admin
+```
+
+Use a host directory instead of the named volume with
+`- ./data:/data` (it must exist, and be owned by uid 1000 or run the
+container with `user:`).
+
+## Your data
+
+All state is under `/data`: SQLite (`system.db`, plus one database per
+workspace under `tenants/`) and attachment bytes under `blobs/`. Mount a volume
+or host directory there.
+
+- It must be on a local filesystem. SQLite's WAL mode doesn't work over NFS or
+  SMB.
+- The container runs as uid and gid 1000, the first user on most Linux
+  hosts, so a directory you created works as it is. If someone else owns it,
+  set `user:` (Compose) or `--user`, or `chown 1000:1000` it. Docker Desktop on
+  macOS ignores bind-mount ownership.
+- With `CUTIE_BACKUP_DIR` set, snapshots land in `$CUTIE_BACKUP_DIR` (every 15
+  minutes, keeping 8 per workspace). Ship them off the host.
+- `qt serve` migrates the databases when it opens them. An older `qt` refuses a
+  database a newer one migrated, so roll back by restoring a backup, not by
+  starting the old image.
+- Metrics and `/healthz` are on the internal port 9090, which isn't published.
+  The image's `HEALTHCHECK` probes it with `qt admin healthcheck`.
+- `docker exec` runs `qt admin` as a separate process beside the server. A
+  `qt admin token rm` or `rotate` takes effect within the server's 30 second
+  auth cache, not at once.
+
+## Attachments in S3 (optional)
+
+By default attachments are stored on disk in `/data/blobs`, and you need to do
+nothing. If you want them in object storage instead, give `qt serve` a bucket
+and credentials. It uses S3 only when both `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY` are set (only one set is a startup error), and logs
+which store it chose at startup.
+
+The bucket must already exist, because cutie checks it at startup. The
+credentials need to read, write and delete objects in it (`s3:GetObject`,
+`s3:PutObject`, `s3:DeleteObject`) and see the bucket itself (`s3:ListBucket`).
+
+<Tabs syncKey="s3">
+<TabItem label="AWS S3">
+
+```yaml
+    environment:
+      CUTIE_BLOB_BUCKET: my-cutie-attachments
+      AWS_REGION: ca-central-1
+      AWS_ACCESS_KEY_ID: AKIA...
+      AWS_SECRET_ACCESS_KEY: ...
+```
+
+cutie picks S3 only when both key variables are set, so an instance or task
+role on its own isn't enough: create an IAM user with the permissions above.
+
+</TabItem>
+<TabItem label="Cloudflare R2">
+
+```yaml
+    environment:
+      CUTIE_BLOB_BUCKET: cutie-attachments
+      CUTIE_S3_PATH_STYLE: "1"
+      AWS_ENDPOINT_URL: https://<account id>.r2.cloudflarestorage.com
+      AWS_REGION: auto
+      AWS_ACCESS_KEY_ID: <R2 access key id>
+      AWS_SECRET_ACCESS_KEY: <R2 secret access key>
+```
+
+Create an R2 API token with read and write access to the bucket.
+
+</TabItem>
+<TabItem label="MinIO">
+
+```yaml
+    environment:
+      CUTIE_BLOB_BUCKET: cutie
+      CUTIE_S3_PATH_STYLE: "1"
+      AWS_ENDPOINT_URL: http://minio:9000
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: <access key>
+      AWS_SECRET_ACCESS_KEY: <secret key>
+```
+
+</TabItem>
+<TabItem label="Backblaze B2">
+
+```yaml
+    environment:
+      CUTIE_BLOB_BUCKET: my-cutie-attachments
+      CUTIE_S3_PATH_STYLE: "1"
+      AWS_ENDPOINT_URL: https://s3.<region>.backblazeb2.com
+      AWS_REGION: <region>
+      AWS_ACCESS_KEY_ID: <application key id>
+      AWS_SECRET_ACCESS_KEY: <application key>
+```
+
+</TabItem>
+</Tabs>
+
+With plain `docker run`, pass each setting with `-e NAME=value`. Other `AWS_*`
+settings follow the AWS SDK's usual rules, and any S3-compatible server (Garage,
+SeaweedFS, and others) takes the same settings as MinIO: a bucket, an
+endpoint, any region name, and `CUTIE_S3_PATH_STYLE=1`. An upload is spooled
+under `/data/blobs-spool/` while it is hashed, then sent to the bucket, and the
+keys mirror the directory layout (`<workspace id>/<object[:2]>/<rest>`).
+
+## Build the image yourself
+
+You rarely need to. To build from a checkout:
+
+```sh
+make docker           # cutie:<git version>, distroless and non-root, with the web UI
+```
+
+Outside `make`, pass the version yourself, since `.git` isn't in the build
+context: `docker build --build-arg VERSION=$(git describe --always) -t cutie .`.
+The repo's `docker-compose.yml` builds from source the same way
+(`docker compose up -d --build`, with `CUTIE_DATA_DIR` pointing at a host
+directory). The web UI shows the server's version at the bottom of the left rail
+and under Settings → About, and flags a tab whose UI build differs from the
+server's.

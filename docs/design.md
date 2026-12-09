@@ -3304,8 +3304,9 @@ pipeline runs no jobs, so tagging cannot loop. `make build` outside CI stamps
 `git describe --always --dirty` (e.g. `2026.11.18.2-3-gabc1234-dirty`).
 
 The GitHub port (`release` in `.github/workflows/ci.yml`, T-178) tags the same
-way. It creates the ref with `POST git/refs`, where a 422 means the tag is
-taken and the job recounts, and then creates the release on that tag. A re-run
+way. It creates the ref with `POST git/refs`, where a 422 "Reference already
+exists" means the tag is taken and the job recounts (any other refusal fails
+the job), and then creates the release on that tag. A re-run
 reuses the tag that already names its commit. Tagging and the image push are
 one job in the `release` concurrency group, so no other run's steps can fall
 between them. GitHub has no oldest-first mode, though. A group holds one

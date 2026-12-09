@@ -3303,6 +3303,21 @@ hex segment cannot be ordered and the tag already names one commit. The tag's ow
 pipeline runs no jobs, so tagging cannot loop. `make build` outside CI stamps
 `git describe --always --dirty` (e.g. `2026.11.18.2-3-gabc1234-dirty`).
 
+The GitHub port (`release` in `.github/workflows/ci.yml`, T-178) tags the same
+way. It creates the ref with `POST git/refs`, where a 422 means the tag is
+taken and the job recounts, and then creates the release on that tag. A re-run
+reuses the tag that already names its commit. Tagging and the image push are
+one job in the `release` concurrency group, so no other run's steps can fall
+between them. GitHub has no oldest-first mode, though. A group holds one
+running job and at most **one pending**, and a newer pending run cancels the
+older one. With three merges close together, the middle one is cancelled and
+never tagged or imaged (the next tag's image still contains it). The group
+also starts runs in the order they reach the release job, not in merge
+order: if an older merge's tests finish after a newer one's, the older commit
+gets the higher N and pushes `:latest` last, until the next merge. This is a
+port, so it keeps GitLab's behaviour and adds no guard. Retrying the newest
+run on main repairs `:latest`.
+
 ### Measured (laptop: Ryzen 7 7840HS, consumer NVMe, loopback)
 
 `qtload`, 32 agents + 4 readers, 5,000 tickets in chains of 5, all

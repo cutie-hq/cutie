@@ -279,6 +279,8 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
     `cmd/qt/auth.go`. A weekly schedule on main runs it on the latest
     client versions; the human activates that schedule once this job and
     the deploy job's schedule guard have both merged.
+  - The GitHub workflows (`.github/workflows/`) do not run it. Whether and
+    how it runs on GitHub is an open question.
   - CI variables: `ANTHROPIC_API_KEY` (an API key or a `claude setup-token`
     token) with `CUTIE_E2E_CLAUDE_MODEL`; `CUTIE_E2E_OPENCODE_MODEL` with
     `CUTIE_E2E_OPENCODE_KEY_VAR` and the provider key it names;
@@ -317,6 +319,11 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 - CI (`.gitlab-ci.yml`) runs gofmt, `make vet` and `make test` on branch
   pushes and MRs. Run the same checks locally first; CI is the gate, not the
   first test.
+- The repo is moving to GitHub (`origin`). `.github/workflows/` ports
+  `.gitlab-ci.yml` (test, test-web, storybook, site, release + image to
+  GHCR, post-merge `qt done`) for pull requests and pushes to main; keep
+  the two in step until the move finishes. Until `origin` takes over, land
+  through GitLab as above; the GitHub push/PR flow is still open.
 
 ## Conventions
 

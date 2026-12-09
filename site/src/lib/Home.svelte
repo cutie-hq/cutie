@@ -22,7 +22,7 @@
 	<div class="wrap bar">
 		<a href="#top" class="logo"><Skill size={30} tight /><span>cutie</span></a>
 		<nav class="mono">
-			<a href="#fast">fast</a><a href="#easy">easy</a><a href="#light">lean</a><a href="#skills">skills</a><a href="/docs/">docs</a><a href="#install" class="btn install-btn">Install</a>
+			<a href="#fast">fast</a><a href="#simple">simple</a><a href="#light">lean</a><a href="#skills">skills</a><a href="/docs/">docs</a><a href="#install" class="btn install-btn">Install</a>
 		</nav>
 	</div>
 </header>
@@ -43,7 +43,7 @@
 		<div id="fast" class="b dith2 pillar fast">
 			<div class="top">
 				<h2 class="mono">fast</h2>
-				<div class="big lime-text">&lt;2ms</div>
+				<div class="big lime-text">&lt;3ms</div>
 				<div class="sub">server p99, any operation</div>
 			</div>
 			<p>
@@ -51,18 +51,19 @@
 				from that log at any time. Reads come straight from memory, so your agents never wait on the tracker.
 			</p>
 		</div>
-		<div id="easy" class="b pillar easy">
-			<h2 class="mono">easy to run</h2>
+		<div id="simple" class="b pillar easy">
+			<h2 class="mono">simple</h2>
 			<div class="mono big qt">qt init</div>
-			<div class="sub">a board next to your repo</div>
-			<p>No server and no login. Every worktree in the repo finds the same board, and its agents share it safely.</p>
+			<div class="sub">a board next to your repo, or</div>
 			<p>
-				When the team joins, run one binary or container yourself, or use the hosted board in Canada. Sign-in is OIDC, so
-				people use the accounts they already have with any OpenID Connect provider.
+				A hosted version when you are ready to collaborate with your team. The choice is yours. Setup is always easy:
+				one binary on SQLite, with no other outside dependencies. Sign-in is OIDC, with the accounts your team already
+				has.
 			</p>
+			<div class="rule" aria-hidden="true"></div>
 		</div>
 		<div id="light" class="b pillar light">
-			<h2 class="mono">few tokens</h2>
+			<h2 class="mono">lean</h2>
 			<div class="big">1 call</div>
 			<div class="sub">to pick up work, about 100 bytes back</div>
 			<pre class="mono">&gt; claim_next
@@ -222,6 +223,8 @@
 	}
 	.easy {
 		background: #fff;
+		display: flex;
+		flex-direction: column;
 	}
 	.pillar h2 {
 		margin: 0;
@@ -251,12 +254,13 @@
 	}
 	.fast .top {
 		background: #000;
-		padding: 28px 28px 20px;
+		/* The dithered strip is the card showing through below this; gaps match .light pre. */
+		padding: 28px 28px 16px;
 	}
 	.fast p {
 		margin: auto 0 0;
 		background: #000;
-		padding: 0 28px 28px;
+		padding: 14px 28px 28px;
 	}
 	.easy .qt {
 		font-weight: 700;
@@ -268,6 +272,15 @@
 	}
 	.easy p + p {
 		margin-top: 12px;
+	}
+	/* A plain black bar for "simple"; margin-top: auto pins it near the bottom. */
+	.easy .rule {
+		margin: auto -28px 0;
+		padding-top: 28px;
+		background: #000;
+		background-clip: content-box;
+		height: 16px;
+		box-sizing: content-box;
 	}
 	.light {
 		background: var(--lime);
@@ -471,15 +484,20 @@
 		}
 		.fast .top {
 			padding: 22px 22px 16px;
+			/* Stacked cards have no spare height for the strip to fill. */
+			margin-bottom: 20px;
 		}
 		.fast p {
-			padding: 0 22px 22px;
+			padding: 14px 22px 22px;
 		}
 		.big {
 			font-size: 60px;
 		}
 		.easy .qt {
 			font-size: 52px;
+		}
+		.easy .rule {
+			margin-inline: -22px;
 		}
 		.skills > .wrap {
 			padding-top: 48px;

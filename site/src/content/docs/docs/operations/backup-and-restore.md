@@ -12,7 +12,7 @@ A cutie server keeps everything in its data directory:
 | `system.db` | Workspaces, tokens, people, invites and sessions |
 | `tenants/<workspace id>.db` | One workspace: its events and tickets |
 | `tenants/<workspace id>.db.hooks` | Webhook delivery positions (only for workspaces with webhooks) |
-| `blobs/` | Attachment bytes, unless you use [S3](/docs/deploy/docker/#attachments-in-s3-optional) |
+| `blobs/` | Attachment bytes, unless you use [S3](/docs/deploy/s3/) |
 
 Back all of it up. The two kinds of database are SQLite files, so copying one
 while the server writes to it can give you a torn copy. Use the snapshots below

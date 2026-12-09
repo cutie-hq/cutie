@@ -201,8 +201,9 @@ WebSocket upgrades) and allow WebSocket upgrades on `/v1/ws`. Metrics and
 
 Attachments are stored on the same volume by default, so you need nothing.
 To use object storage instead, put the credentials in a Secret and add them
-to the container. See [Docker](/docs/deploy/docker/) for the bucket
-permissions and the settings for each provider.
+to the container. See [(Optional) S3](/docs/deploy/s3/) for the bucket
+permissions, the settings for each provider and moving attachments you
+already have.
 
 <Tabs syncKey="s3">
 <TabItem label="AWS S3">

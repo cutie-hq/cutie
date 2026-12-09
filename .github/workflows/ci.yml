@@ -77,6 +77,10 @@ jobs:
       # git first, so checkout makes a real clone (make stamps git describe).
       - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends make gcc libc6-dev git ca-certificates >/dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The workspace belongs to the runner's user and this container runs as
+      # root, so git refuses the clone ("dubious ownership") once checkout's
+      # own temporary safe.directory is gone, and go build's VCS stamp fails.
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.26.11"
@@ -139,9 +143,14 @@ jobs:
               # -i puts the status line first, on success and on error alike.
               out=$(gh api "repos/$REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" -i 2>&1 || true)
               code=$(printf '%s\n' "$out" | head -n 1 | awk '{print $2}')
-              [ "$code" = 201 ] || [ "$code" = 422 ] || printf '%s\n' "$out"
               [ "$code" = 201 ] && break
-              [ "$code" = 422 ] || { echo "creating $tag failed: HTTP ${code:-none}"; exit 1; }
+              # A 422 is also a refusal (a ruleset, a bad sha): only "already
+              # exists" means another run took the tag.
+              if [ "$code" != 422 ] || ! printf '%s\n' "$out" | grep -q 'Reference already exists'; then
+                printf '%s\n' "$out"
+                echo "creating $tag failed: HTTP ${code:-none}"
+                exit 1
+              fi
               echo "$tag was taken by a concurrent run; recounting"
             done
             [ "$code" = 201 ] || { echo "no free tag for $day after 5 attempts"; exit 1; }

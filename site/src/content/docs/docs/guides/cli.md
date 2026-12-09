@@ -5,10 +5,7 @@ sidebar:
   order: 2
 ---
 
-Log the CLI in once (`~/.config/cutie/config.json`, mode 0600; `CUTIE_URL` and
-`CUTIE_TOKEN` still override it), and map a repo to a project if you like. The
-mapping lives in your config, not the repo, and every clone and worktree of
-the repo (same origin) shares it:
+Log in once and the CLI remembers it:
 
 ```sh
 qt auth login            # prompts for the URL, then signs in through the browser: approve the code it shows
@@ -20,10 +17,15 @@ qt config set project AUTH   # this repo's default project
 qt auth logout           # forgets the login (doesn't revoke the token)
 ```
 
+The login is saved in `~/.config/cutie/config.json` (mode 0600), and
+`CUTIE_URL` and `CUTIE_TOKEN` override it. A project you map to is saved there
+too, not in the repo, and every clone and worktree of the same origin shares
+it.
+
 On a server with [OIDC sign-in](/docs/guides/oidc/),
 `qt auth login` prints a link and a code (and opens the link on a desktop);
 you approve it in the web UI, signed in through the identity provider, and
-the CLI saves a token of its own: named for the machine (`ann@laptop qt-cli`), acting as you, write
+the CLI saves a token of its own: named for the machine (`anna@laptop qt-cli`), acting as you, write
 access unless you pick otherwise (admins can choose admin). It shows up in
 Settings → Agent tokens, where revoking it signs the CLI out; it also stops
 working after 90 days unused, and signing in again from the same machine

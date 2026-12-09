@@ -37,7 +37,7 @@ by date (`YYYY.MM.DD.N`).
 - Exposing a server to a network without TLS or a hardened setup. `qt serve`
   listens on `:8080` (all interfaces) by default; put it behind TLS and
   restrict access as the
-  [deploy docs](site/src/content/docs/docs/deploy/docker.md) describe.
+  [deploy docs](site/src/content/docs/docs/deploy/docker.mdx) describe.
 - Enabling `--insecure-token-minting` and then relying on tokens not
   minting tokens. That flag exists to turn the protection off.
 - Denial of service by volume alone, and reports from automated scanners

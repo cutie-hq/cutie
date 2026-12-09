@@ -15,6 +15,7 @@ const url = new URL(Astro.url.pathname, Astro.site).href;
 		<title>{TITLE}</title>
 		<meta name="description" content={DESCRIPTION} />
 		<link rel="canonical" href={url} />
+		<link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt" />
 		<meta property="og:type" content="website" />
 		<meta property="og:site_name" content="cutie" />
 		<meta property="og:title" content={TITLE} />

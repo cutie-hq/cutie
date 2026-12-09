@@ -49,10 +49,9 @@ sidebar:
 ---
 
 Generated from the binary's own help, so it matches the version it was built
-from. Run \`qt <command> --help\` for the same text. Regenerate with
-\`make build && npm run gen:cli\` in \`site/\`.
+from. Run \`qt <command> --help\` for the same text.
 
-Flags every command accepts:
+## Global flags
 
 \`\`\`text
 ${globalFlags}
@@ -65,5 +64,12 @@ function walk(path, depth) {
 	for (const c of children(text, path.length === 0)) walk([...path, c], Math.min(depth + 1, 4));
 }
 for (const c of children(help([]), true)) walk([c], 2);
+md += `
+---
+
+This page is generated. Change the text in the Go source (a command's help, or
+its examples in \`cmd/qt/examples.go\`), then run \`make build && npm run gen:cli\`
+in \`site/\`.
+`;
 writeFileSync(out, md);
 console.log(`wrote ${out}`);

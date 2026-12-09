@@ -13,8 +13,12 @@ A ticket has a title, body, status, assignee, priority, labels, parent,
 `depends_on`, links and a free-form `meta`. That is the whole schema. Priority
 is 0 to 3, and 0 is the most urgent.
 
-There are no custom fields. Add structure with `key:value` labels (such as
-`area:api`) and with `meta`.
+There are no custom fields. Add structure with `key:value` labels and with
+`meta`.
+
+Labels carry a value: `area:api`, `kind:bug`, `found-in:qa`. Filter on one
+exactly (`area:api`) or on a key with any value (`area:*`), and a ticket can
+hold several.
 
 A ticket belongs to a **project**, which owns its id prefix (`AUTH` in
 `AUTH-12`) and numbers its tickets. A workspace can have several projects, and
@@ -79,8 +83,16 @@ Every change is an event in an append-only log, and the log is the source of
 truth: the stored tables are projections that `qt admin verify` rebuilds and
 checks. You can follow the log with a cursor over SSE, long-poll or WebSocket
 (`qt watch`, or `wait_for_changes` over MCP), and resume from where you left
-off. A cursor that no longer matches history, after a restore for example,
-gets `cursor_reset`, and the client reloads.
+off.
+
+Day to day you never see an error here. The one exception is rare: if an
+admin restores a workspace from a backup, or a crash loses the last commits
+under `--sync normal`, the log can reuse sequence numbers a client has
+already seen. The server notices that the client's cursor no longer matches
+history and answers `cursor_reset` (HTTP 410) instead of quietly sending the
+wrong events, and the client reloads from a fresh snapshot. The web UI and
+`qt watch` handle it for you, and
+[Troubleshooting](/docs/troubleshooting/) has the rest.
 
 ## Access
 

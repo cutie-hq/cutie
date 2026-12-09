@@ -1,0 +1,163 @@
+---
+title: "Complete tickets on merge"
+description: "Mark tickets done when their merge request lands, from CI, with no stored secret."
+sidebar:
+  order: 5
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+A ticket should be done when its code lands, not when its merge request opens,
+so the tickets that depend on it unblock only once the code they need is
+merged. cutie does that from your CI: after a merge to the default branch, one
+job runs `qt done --merged`, which reads the merge and completes the tickets it
+names. The rule lives in your CI config, and the server has no inbound
+webhooks.
+
+Setting it up takes one command for GitHub Actions and GitLab CI, with no
+token stored in your CI settings. Pick your provider:
+
+<Tabs syncKey="ci">
+<TabItem label="GitHub Actions">
+
+Run this inside the repo:
+
+```sh
+qt ci setup github
+```
+
+It registers a trust policy for your default branch (this needs admin scope;
+without it, setup prints the command for an admin to run), then writes `.github/workflows/qt-done.yml` and a copy of the `setup-qt`
+action. The job gets a short-lived token from GitHub's own identity for the
+run, so nothing secret is stored. It then prints what is left: set the
+`CUTIE_SERVER_URL` variable with `gh variable set`, and commit the files.
+[CI without stored secrets](/docs/guides/ci-without-secrets/) explains the
+trust policy.
+
+Prefer a stored token? Skip `qt ci setup` and add `CUTIE_URL` as an Actions
+variable and `CUTIE_TOKEN` (a `write` token) as an Actions secret:
+
+```yaml
+# .github/workflows/ticket-done.yml
+on:
+  push:
+    branches: [main]
+jobs:
+  ticket-done:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }      # the range needs the history
+      - name: Install qt from your server
+        run: |
+          curl -sSL --fail-with-body -o qt "$CUTIE_URL/v1/cli?os=linux&arch=amd64"
+          chmod +x qt && sudo mv qt /usr/local/bin/
+        env:
+          CUTIE_URL: ${{ vars.CUTIE_URL }}
+      - run: qt done --merged="$BEFORE..$GITHUB_SHA"
+        env:
+          BEFORE: ${{ github.event.before }}
+          CUTIE_URL: ${{ vars.CUTIE_URL }}
+          CUTIE_TOKEN: ${{ secrets.CUTIE_TOKEN }}
+```
+
+</TabItem>
+<TabItem label="GitLab CI">
+
+Run this inside the repo:
+
+```sh
+qt ci setup gitlab
+```
+
+It registers a trust policy for your default branch (this needs admin scope;
+without it, setup prints the command for an admin to run), then adds a copy of cutie's CI component and includes it from
+`.gitlab-ci.yml`. The job uses GitLab's job identity token, so nothing secret
+is stored. It then prints what is left: set the `CUTIE_SERVER_URL` variable
+with `glab variable set`, and commit the files. On a self-hosted GitLab, the
+server's operator has to allow your GitLab as an issuer first. See
+[CI without stored secrets](/docs/guides/ci-without-secrets/).
+
+Prefer a stored token? Skip `qt ci setup` and add `CUTIE_URL` and `CUTIE_TOKEN`
+(a `write` token, masked) as CI/CD variables:
+
+```yaml
+# .gitlab-ci.yml
+ticket-done:
+  stage: .post
+  needs: []                     # run whatever the other jobs do
+  variables: { GIT_DEPTH: "0" } # the range needs the history
+  rules: [{ if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH }]
+  before_script:
+    - curl -sSL --fail-with-body -o /usr/local/bin/qt "$CUTIE_URL/v1/cli?os=linux&arch=amd64"
+    - chmod +x /usr/local/bin/qt
+  script: qt done --merged="$CI_COMMIT_BEFORE_SHA..$CI_COMMIT_SHA"
+```
+
+</TabItem>
+<TabItem label="Any other CI">
+
+Any CI that can run a command after a push to the default branch works. The job
+needs three things:
+
+- a full clone, so the range has its history;
+- `qt` on its `PATH`. Your server serves one that matches its version at
+  `$CUTIE_URL/v1/cli?os=linux&arch=amd64` (only the server's own platform,
+  usually linux/amd64), or use any of the
+  [install options](/docs/quickstart/);
+- `CUTIE_URL` and `CUTIE_TOKEN` (a `write` token) set, the token as a masked
+  secret.
+
+```sh
+qt done --merged="$BEFORE..$AFTER"   # the tip before the push, and after it
+```
+
+</TabItem>
+</Tabs>
+
+Run the job independently of the rest of the pipeline (`needs: []` on GitLab,
+its own workflow on GitHub): the merge is the fact, whatever tests, builds or
+deploys do on main. A merge no pipeline ran for (`[skip ci]`, a cancelled
+pipeline) isn't caught. Retrying the pipeline on main completes the tip, and
+`qt done --merged=<from>..<to>` by hand covers the rest.
+
+## How it picks the tickets
+
+`--merged[=rev]` (default `HEAD`) reads the commit's subject line:
+
+1. A merge commit names the merged branch: GitLab `Merge branch 't-12-x' into
+   'main'`, GitHub `Merge pull request #3 from owner/t-12-x` → T-12 (the same
+   branch naming as everywhere else in `qt`). It also brings in **the ticket
+   ids in parentheses in the subjects of the commits it merges**
+   (`git log <rev>^1..<rev>^2`), so an MR that carries several tickets
+   completes them all. Commits already on main are never read, even when
+   main was merged into the branch.
+2. Otherwise (squash or fast-forward), the ticket ids in parentheses in the
+   subject: `fix(cli): strip the path (T-12)`, `(T-12, T-13)`.
+
+Bodies are never read, since squash bodies mention other tickets. The
+convention: a `(T-12)` in a commit subject says the commit belongs to T-12,
+and merging it finishes T-12. To mention a ticket a commit doesn't finish,
+leave out the parentheses (`prep for T-12`). Each id completes once, and
+stderr names where each came from (the merged branch, or a commit's hash).
+
+`--merged=<from>..<to>` reads every merge a push brings in: each commit
+along `<to>`'s first parents after `<from>`, as above, never reading what
+was already on the branch at `<from>`. An empty or all-zero `<from>` (CI's
+previous tip on a branch's first push or a manual run) reads `<to>` alone,
+and an empty `<to>` is `HEAD`. A range needs the history back to `<from>`:
+a `<from>` the clone doesn't have is an error. A shallow clone reads a
+merge's subject only (with a note when the clone holds the merge's parents;
+at depth 1 it can't tell the commit is a merge).
+
+No ticket in the commit, or an id the board doesn't have, is a note and exit
+0: a merge never fails the pipeline over it. A rerun is a no-op. `qt advance
+--merged --to <status>` moves the ticket to a named status instead (`--to` is
+required, so a retried job doesn't advance it twice). It is
+always explicit, never a fallback: `qt done` with no id on `main` doesn't
+guess. Name an earlier commit as `--merged=HEAD~1` (with `=`; a separate word
+is read as a ticket id and refused).
+
+The `commander` skill pairs with this: turn on its *Complete on merge* team
+rule (in `.claude/cutie.md`, see [Agent skills](/docs/skills/)) and close-out leaves each ticket in the status of its last stage,
+unleased, instead of completing it, for this job to complete on merge.

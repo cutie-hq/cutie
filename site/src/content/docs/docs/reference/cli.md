@@ -1,15 +1,14 @@
 ---
-title: "CLI reference"
-description: "Every qt command and flag, generated from qt --help."
+title: CLI reference
+description: Every qt command and flag, generated from qt --help.
 sidebar:
   order: 1
 ---
 
 Generated from the binary's own help, so it matches the version it was built
-from. Run `qt <command> --help` for the same text. Regenerate with
-`make build && npm run gen:cli` in `site/`.
+from. Run `qt <command> --help` for the same text.
 
-Flags every command accepts:
+## Global flags
 
 ```text
       --as string   local board: act as this name (lease holder, comment author; env CUTIE_AS, default $USER)
@@ -25,6 +24,11 @@ Hand off to the next status, or --to a named one (releases your lease; --hold ke
 Usage:
   qt advance [id] [flags]
 
+Examples:
+  qt advance T-12                      # to the next status
+  qt advance T-12 --to in_review
+  qt advance T-12 --to in_review --hold   # keep your lease there
+
 Flags:
   -h, --help                  help for advance
       --hold                  keep your lease in the new status (you must hold it)
@@ -39,6 +43,10 @@ Apply an atomic batch ({"ops":[...]} or a bare array)
 
 Usage:
   qt batch -f <file|-> [flags]
+
+Examples:
+  qt batch -f plan.json
+  echo '[{"op":"create","ref":"$a","title":"Token store"},{"op":"create","title":"Session API","depends_on":["$a"]}]' | qt batch -f -
 
 Flags:
   -f, --file string   batch JSON file (- for stdin) (default "-")
@@ -56,6 +64,12 @@ Claiming ids that can't all be leased leases none and prints why for each
 
 Usage:
   qt claim [id...] [flags]
+
+Examples:
+  qt claim --next                      # the most urgent ready ticket
+  qt claim --next -l area:api --ttl 30m
+  qt claim T-12 T-13                   # both, or neither
+  qt claim                             # the ticket this branch is named after
 
 Flags:
       --all-projects      claim from every project, not just the default one
@@ -77,6 +91,11 @@ Complete a ticket; prints what it unblocked
 Usage:
   qt done [id] [flags]
 
+Examples:
+  qt done T-12
+  qt done                              # the ticket this branch is named after
+  qt done --merged                     # in a post-merge CI job: the tickets in the merge commit
+
 Flags:
   -h, --help                  help for done
       --merged rev[="HEAD"]   take the tickets from the commit at rev (default HEAD), or from each merge in a range from..to, for a post-merge CI job; no ticket there is a note, exit 0
@@ -89,6 +108,13 @@ Patch a ticket
 
 Usage:
   qt edit <id> [flags]
+
+Examples:
+  qt edit T-12 --status in_review --add-label qa:required
+  qt edit T-12 --title "Fix the login redirect loop" -p 0
+  qt edit T-12 --add-dep T-9 --rm-dep T-3
+  qt edit T-12 --add-link mr=https://github.com/acme/app/pull/41
+  qt edit T-12 --if-version 4 --assignee ""   # only if nobody changed it since you read it
 
 Flags:
       --add-dep strings        
@@ -116,6 +142,11 @@ Show a ticket (default: the one the branch is named after)
 Usage:
   qt get [id] [flags]
 
+Examples:
+  qt get T-12
+  qt get T-12 -f +body,+comments
+  qt get                               # the ticket this branch is named after
+
 Flags:
   -f, --fields string   fields: all, default, +body, +comments, ... (default "all")
   -h, --help            help for get
@@ -129,6 +160,9 @@ Extend your lease by its own length (the ttl it was claimed with)
 Usage:
   qt heartbeat [id] [flags]
 
+Examples:
+  qt heartbeat T-12
+
 Flags:
   -h, --help   help for heartbeat
 ```
@@ -140,6 +174,9 @@ Show everything that happened to a ticket
 
 Usage:
   qt history <id> [flags]
+
+Examples:
+  qt history T-12
 
 Flags:
   -h, --help           help for history
@@ -154,6 +191,13 @@ List tickets
 
 Usage:
   qt ls [flags]
+
+Examples:
+  qt ls --ready                        # what can be claimed now
+  qt ls -s in_review -l area:api       # one status, one label
+  qt ls -q "login redirect"            # full-text search
+  qt ls --assignee me,- --order priority
+  qt ls --blocked
 
 Flags:
       --all-projects       every project, not just the default one
@@ -182,6 +226,11 @@ Create a ticket
 Usage:
   qt new <title> [flags]
 
+Examples:
+  qt new "Fix the login redirect" -p 1 -l kind:bug -l area:web
+  qt new "Add CSV export" --parent T-12 --dep T-14 -b "Done when: /export returns a CSV"
+  qt new "Write the spec" --body-file spec.md --assignee me
+
 Flags:
       --assignee string    owner: me or a member's principal
   -b, --body string        body (markdown)
@@ -204,6 +253,9 @@ Show parallel waves and the critical path
 Usage:
   qt plan <id> [flags]
 
+Examples:
+  qt plan T-1                          # waves of work that can run in parallel
+
 Flags:
   -h, --help   help for plan
 ```
@@ -215,6 +267,9 @@ Give up your lease
 
 Usage:
   qt release [id] [flags]
+
+Examples:
+  qt release T-12
 
 Flags:
   -h, --help   help for release
@@ -228,6 +283,9 @@ Permanently delete a ticket (admin); cannot be undone
 Usage:
   qt rm <id> [flags]
 
+Examples:
+  qt rm T-12                           # admin; cannot be undone
+
 Flags:
   -h, --help   help for rm
   -y, --yes    skip the confirmation prompt
@@ -240,6 +298,12 @@ Stream changes (SSE); reconnects on drop
 
 Usage:
   qt watch [flags]
+
+Examples:
+  qt watch                             # everything, until interrupted
+  qt watch --ids T-12 --until T-12:done --timeout 14m
+  qt watch -l area:api --types ticket,comment.added
+  qt watch --once --timeout 14m        # one event, then the cursor to resume from
 
 Flags:
       --all-projects            every project, not just the default one
@@ -283,6 +347,10 @@ Attach a file to a ticket (default ticket: the one the branch is named after; - 
 
 Usage:
   qt attachment add [id] <file> [flags]
+
+Examples:
+  qt attachment add T-12 screenshot.png
+  qt attachment add T-12 - --name test.log < test.log
 
 Flags:
   -h, --help          help for add
@@ -357,6 +425,10 @@ Add a comment (default ticket: the one the branch is named after)
 
 Usage:
   qt comment add [id] <text> [flags]
+
+Examples:
+  qt comment T-12 "Root cause is the stale cookie; fixing it in the session store"
+  qt comment "Plan approved"           # on the ticket this branch is named after
 
 Flags:
   -h, --help   help for add
@@ -533,6 +605,9 @@ List labels with usage counts
 Usage:
   qt label ls [flags]
 
+Examples:
+  qt label ls
+
 Flags:
   -h, --help   help for ls
 ```
@@ -564,6 +639,9 @@ Add a member (admin), or re-add a former one; no credentials are made
 Usage:
   qt member add <principal> [flags]
 
+Examples:
+  qt member add anna
+
 Flags:
   -h, --help   help for add
 ```
@@ -588,6 +666,9 @@ Remove a member (admin): revokes their credentials, unassigns their open tickets
 
 Usage:
   qt member rm <principal> [flags]
+
+Examples:
+  qt member rm anna --to bob           # reassign her open tickets to bob
 
 Flags:
   -h, --help        help for rm
@@ -619,6 +700,9 @@ Create a project (admin): its prefix starts every ticket id, e.g. AUTH-12
 
 Usage:
   qt project add <PREFIX> <name> [flags]
+
+Examples:
+  qt project add AUTH "Authentication"   # tickets become AUTH-1, AUTH-2, ...
 
 Flags:
   -h, --help   help for add
@@ -660,6 +744,9 @@ List statuses
 
 Usage:
   qt status ls [flags]
+
+Examples:
+  qt status ls
 
 Flags:
   -h, --help   help for ls
@@ -747,6 +834,10 @@ unless --project is given; --project '' clears it.
 Usage:
   qt auth login [flags]
 
+Examples:
+  qt auth login --url https://cutie.example.com
+  qt auth login --url https://cutie.example.com --token-stdin < token.txt
+
 Flags:
       --device           sign in through the browser only: fail rather than ask for a token
   -h, --help             help for login
@@ -827,6 +918,9 @@ Make PREFIX this repo's default project (for new, claim, ls and watch)
 Usage:
   qt config set project <PREFIX> [flags]
 
+Examples:
+  qt config set project AUTH           # for a repo that uses a server, not a local board
+
 Flags:
   -h, --help   help for project
 ```
@@ -883,6 +977,10 @@ daemon next to it that every qt process and qt mcp session shares.
 
 Usage:
   qt init [flags]
+
+Examples:
+  qt init                              # a local board next to this repo
+  qt init --prefix AUTH --name Auth -y
 
 Flags:
   -h, --help            help for init
@@ -950,6 +1048,11 @@ experimental.mcp_skills yourself to load the board's skills.
 Usage:
   qt mcp setup [claude|opencode|codex]... [flags]
 
+Examples:
+  qt mcp setup claude                  # this repo's board, or sign in to a server first
+  qt mcp setup claude codex opencode --scope project   # entries a team can commit
+  qt mcp setup --dry-run
+
 Flags:
       --dry-run           show the change without signing in or writing anything
   -e, --env stringArray   in a repo's entry: an environment variable for qt mcp, KEY=VALUE (repeatable)
@@ -989,6 +1092,9 @@ Write a consistent snapshot of a workspace (VACUUM INTO)
 
 Usage:
   qt admin backup <workspace> <dest-file> [flags]
+
+Examples:
+  qt admin backup acme ./acme-before-upgrade.db
 
 Flags:
   -h, --help   help for backup
@@ -1033,6 +1139,9 @@ Invite someone to sign in through the identity provider
 
 Usage:
   qt admin invite add <workspace> <email> [flags]
+
+Examples:
+  qt admin invite add acme anna@example.com --scope admin
 
 Flags:
   -h, --help               help for add
@@ -1092,6 +1201,10 @@ Mint an API token (printed once)
 Usage:
   qt admin token add <workspace> <principal> [flags]
 
+Examples:
+  qt admin token add acme anna --scope write    # printed once
+  qt admin token add acme root --scope admin
+
 Flags:
   -h, --help           help for add
       --scope string   read, write or admin (default "write")
@@ -1129,6 +1242,10 @@ Mints a token with the same principal, owner, scope and name and revokes the old
 Usage:
   qt admin token rotate <workspace> <token-id> [flags]
 
+Examples:
+  qt admin token ls acme
+  qt admin token rotate acme 4b8901216809
+
 Flags:
   -h, --help   help for rotate
 ```
@@ -1141,6 +1258,10 @@ With no workspace it verifies a local board: --db, CUTIE_DB, or the .cutie/db fo
 
 Usage:
   qt admin verify [workspace] [flags]
+
+Examples:
+  qt admin verify acme
+  qt admin verify --db ./acme-before-upgrade.db
 
 Flags:
       --db string   a local board's db (.cutie/db)
@@ -1173,6 +1294,9 @@ Create a workspace
 Usage:
   qt admin workspace add <name> [flags]
 
+Examples:
+  qt admin workspace add acme
+
 Flags:
   -h, --help   help for add
 ```
@@ -1197,6 +1321,12 @@ Run the API server
 Usage:
   qt serve [flags]
 
+Examples:
+  qt serve                             # :8080, data in ./data
+  qt serve --addr :8080 --data /var/lib/cutie --backup-dir /var/lib/cutie/backups
+  qt serve --oidc-issuer https://accounts.example.com --oidc-client-id cutie --oidc-name Example
+                                       # with CUTIE_OIDC_CLIENT_SECRET set
+
 Flags:
       --addr string              public listen address (env CUTIE_ADDR) (default ":8080")
       --backup-dir string        write periodic consistent snapshots of active workspaces here (ship with rclone/aws s3 sync)
@@ -1220,3 +1350,9 @@ Flags:
       --s3-path-style            address the blob bucket path-style (<endpoint>/<bucket>), as most S3-compatible servers need (env CUTIE_S3_PATH_STYLE=1)
       --sync string              durability: full (fsync per commit; survives power loss) or normal (survives process crash only) (default "full")
 ```
+
+---
+
+This page is generated. Change the text in the Go source (a command's help, or
+its examples in `cmd/qt/examples.go`), then run `make build && npm run gen:cli`
+in `site/`.

@@ -103,6 +103,10 @@ h1#_top {
 .sl-markdown-content table {
 	border: 3px solid #000;
 	border-collapse: collapse;
+	/* Shrink to the content, so a narrow table doesn't leave an empty
+	   bordered strip; a wide one still fills the column and scrolls. */
+	width: fit-content;
+	max-width: 100%;
 }
 .sl-markdown-content :is(th, td) {
 	border: 2px solid #000;
@@ -138,4 +142,40 @@ site-search button[data-open-modal] {
 :focus-visible {
 	outline: 3px dashed #000;
 	outline-offset: 3px;
+}
+
+/* Tabs (install variants, CI providers): a heavy rule under the row, the
+   chosen tab a lime block with a border that joins its panel. */
+starlight-tabs .tablist-wrapper {
+	overflow: visible;
+}
+starlight-tabs [role='tablist'] {
+	border-bottom: 3px solid #000;
+	gap: 0;
+	flex-wrap: wrap;
+	margin-bottom: 1rem;
+}
+starlight-tabs .tab > [role='tab'] {
+	color: #000;
+	font-weight: 700;
+	white-space: nowrap;
+	padding: 0.5rem 0.8rem;
+	border: 3px solid transparent;
+	border-bottom: 0;
+	margin-bottom: 0;
+}
+starlight-tabs .tab > [role='tab']:hover {
+	background: var(--sl-color-accent-low);
+}
+starlight-tabs .tab > [role='tab'][aria-selected='true'] {
+	background: var(--lime);
+	border-color: #000;
+	margin-bottom: -3px;
+	padding-bottom: calc(0.5rem + 3px);
+}
+
+/* Names in a table's first column (skills, commands) stay on one line. */
+.sl-markdown-content table td:first-child code,
+.sl-markdown-content table th:first-child code {
+	white-space: nowrap;
 }

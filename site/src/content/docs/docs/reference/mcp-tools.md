@@ -55,6 +55,6 @@ reads take a `fields` argument to ask for more (`+body`, `+comments`, `all`).
 
 ## Skills
 
-The server also serves its [agent skills](/docs/guides/skills/) through the MCP
+The server also serves its [agent skills](/docs/skills/) through the MCP
 skills extension, so a client that supports it loads them from the same
 connection.

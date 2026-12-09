@@ -11,7 +11,7 @@ the agent's working directory (a local board, or the login's server with the
 repo's project as the session's default):
 
 ```sh
-qt mcp setup claude      # or opencode, codex; no name: every supported client on PATH
+qt mcp setup claude|codex|opencode   # no name: every supported client found on PATH
 qt mcp setup --as w1     # in a local-board repo: its own lease identity
 qt mcp setup --dry-run   # show the change only
 ```
@@ -35,30 +35,35 @@ it goes depends on where you run it:
 | OpenCode | `opencode mcp add` (`opencode.json` at the repo's top) | the same | `opencode mcp add --global` (`~/.config/opencode/opencode.json`) |
 | Codex | `codex mcp add` with `CODEX_HOME` set to the repo's `.codex` (`.codex/config.toml` at the repo's top) | the same | `codex mcp add` (`$CODEX_HOME/config.toml`, default `~/.codex/config.toml`) |
 
-OpenCode and Codex have no private per-repo config, so their repo entry is
-a file that a new worktree only gets once it's committed (or run `qt mcp
-setup` in each worktree). Codex reads a repo's `.codex/config.toml` only in
-a project it trusts, and starts MCP servers with only `HOME`, `PATH` and a
-few basics: `CUTIE_*` variables or a non-default `XDG_CONFIG_HOME` in your
-shell don't reach `qt mcp` (setup says so; sign in with `qt auth login`, or
-set them with `-e` in a repo's entry). A repo's entry has the same name as the user one, so it
-overrides it with nothing duplicated (`--as`, `-e KEY=VALUE` add what that
-repo needs). For OpenCode, setup also sets `experimental.mcp_skills:
-true` in the repo's `opencode.json` (committed, so clones get it too):
-release builds load a server's skills only with that experiment on. One
-set to `false` yourself is left alone, with a line saying the skills stay
-off. A user-level setup never edits your global opencode config: until
-the flag goes GA (default on in releases — it merged 2026-11-25 and
-releases are about weekly, so the window is likely brief), a user-scope
-setup loads the board's tools but not its skills; set
-`experimental.mcp_skills: true` yourself in your own opencode.json to
-turn them on. Claude Code asks once to approve
-a project's `.mcp.json`
-servers. An existing
-`cutie` entry, such as a URL with a pasted token, is replaced, with
-the change shown and tokens masked. Entries with other names are never
-touched. If `qt mcp` starts without a board or login it exits with one line
-on stderr saying to run `qt auth login` (or `qt init`).
+Claude Code can keep a repo's entry private to you (`--scope local`).
+OpenCode and Codex document a user-level config and a shared project file
+(`opencode.json`, `.codex/config.toml`) but no private per-repo option that we
+could find, so a local board's entry for them goes in that project file. A new
+worktree has it once the file is committed, or when you run `qt mcp setup` in
+that worktree.
+
+Things to know:
+
+- **An existing `cutie` entry is replaced**, with the change shown and tokens
+  masked, so a URL with a pasted token becomes the `qt mcp` entry. Entries with
+  other names are never touched. In a repo's entry, `--as` and `-e KEY=VALUE`
+  add what that repo needs, and it overrides the user-level `cutie` entry
+  with nothing duplicated.
+- **Claude Code** asks once to approve a project's `.mcp.json` servers.
+- **Codex** reads a repo's `.codex/config.toml` only in a project it trusts,
+  and asks the first time you start it there. In our testing it starts MCP
+  servers with only `HOME`, `PATH` and a few basics, so `CUTIE_*` variables or
+  a non-default `XDG_CONFIG_HOME` in your shell don't reach `qt mcp`. Setup
+  says so: sign in with `qt auth login`, or set them with `-e` in a repo's
+  entry.
+- **OpenCode** loads a server's skills only with `experimental.mcp_skills`
+  on. A project-level setup sets it in the repo's `opencode.json`, which you
+  commit so clones get it too, and a `false` you set yourself is left alone.
+  A user-level setup never edits your global OpenCode config, so until the
+  flag is on by default, set `experimental.mcp_skills: true` there yourself to
+  load the skills. Without it you still get the board's tools.
+- **No board or login:** `qt mcp` exits with one line on stderr saying to run
+  `qt auth login` or `qt init`.
 
 Without qt, point a client at `/mcp` directly:
 

@@ -116,6 +116,7 @@ func newRoot() *cobra.Command {
 	add(grpServer, serverCmds()...)
 	root.SetHelpCommandGroupID(grpSetup)
 	root.SetCompletionCommandGroupID(grpSetup)
+	applyExamples(root)
 	return root
 }
 

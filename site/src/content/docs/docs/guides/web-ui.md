@@ -5,8 +5,40 @@ sidebar:
   order: 7
 ---
 
-A board, list and graph view of a workspace, live over a WebSocket. The
-left rail picks the project in view (or all of them); the graph draws
+The web UI is an admin view over the same API: a board, list and graph of a
+workspace, live over a WebSocket. It is built into `qt serve`, so there is
+nothing else to run.
+
+## Open it
+
+Start a server and open it in a browser:
+
+```sh
+qt admin workspace add acme                      # first time only
+qt admin token add acme you --scope admin        # prints a token once; keep it
+qt serve                                         # then open http://localhost:8080
+```
+
+The sign-in page asks for an **API token**: paste the one you just made. If the
+server has an [identity provider](/docs/guides/oidc/), it offers a "Sign in
+with ..." button instead, and "Use an API token instead" is still there. The
+server starts a session either way, and the browser holds only its id, in an
+HttpOnly cookie.
+
+- `qt serve` listens on `:8080` by default. Use `--addr` to change it, and put
+  a TLS proxy in front for anything beyond your own machine.
+- The Docker image, the Homebrew formula and the packages include the UI. So
+  does `make release`. A `go install` build or `make build` has none, and the
+  UI is then not served at `/` (`--no-ui` also turns it off).
+- A local board (`qt init`) is served over a Unix socket for its own agents
+  and has no web UI. Run `qt serve` for a board you want to open in a browser.
+- A `read` scope gives a view-only board. Changing projects and statuses, and
+  deleting tickets or other people's comments (each behind a confirm), needs
+  `admin`. A `write` scope can delete its own comments.
+
+## The views
+
+The left rail picks the project in view (or all of them); the graph draws
 another project's tickets that one depends on, or that depend on it, as
 dashed stub cards. While the search box or a filter is active, a
 collapsed lane's rail shows how many of its tickets match (0 included)
@@ -15,14 +47,9 @@ lanes show "N of M". Epics
 (tickets with children) show their progress on the board, and the ticket
 panel shows the parent chain and an epic's plan in `get_plan`'s waves. The
 graph draws tickets as cards, dependencies as arrows and epics as nested
-trays; hover a card to trace what it waits on and what waits on it. `qt serve`
-hosts it at `/` when the binary was built with `make web` (or `make release`;
-the Docker image always includes it). Open it and sign in through your
-identity provider (when the server has one, see [OIDC sign-in](/docs/guides/oidc/)) or with a token: either
-way the server starts a session and the browser holds only its id, in an
-HttpOnly cookie. A `read` scope gives a view-only board; changing projects
-and statuses, and deleting tickets or other people's comments (each behind a
-confirm), needs `admin`. A `write` scope can delete its own comments.
+trays; hover a card to trace what it waits on and what waits on it.
+
+## Tokens, members and settings
 
 Settings → **Agent tokens** is where anyone mints tokens for their agents,
 CLIs and scripts: at most their own scope, shown once, and acting as them

@@ -28,9 +28,11 @@ everything:
    task, payload size (every byte is input tokens), and polling. So we
    optimise in this order: **fewer turns → fewer tokens → lower latency.**
 2. **Raw speed is table stakes; agent-native semantics are the
-   differentiator.** Linear is already fast for humans. What no incumbent has:
-   atomic `claim_next` with leases, compare-and-set writes, batch transactions
-   with temp ids, watch-with-cursor, and token-cheap responses.
+   differentiator.** Linear is already fast for humans, and trackers built
+   for people are shaped around people reading boards. cutie is shaped around
+   what an agent does: atomic `claim_next` with leases, compare-and-set
+   writes, batch transactions with temp ids, watch-with-cursor, and
+   token-cheap responses.
 
 ### Principles: test every change against these
 
@@ -41,13 +43,17 @@ everything:
 - **Terse by default.** The default ticket read is about 100 bytes, against a
   target of under 300 tokens. New fields go behind `fields=`. Never echo
   request data, and never send nulls or empty values.
-- **Dependencies must drive behaviour, not document intent.** Agents ignore
-  Jira's blocked-by links because nothing rewards keeping them. Here
-  `claim_next` refuses blocked work, `ready` is computed, cycles are rejected
-  at write time with the loop named, and `get_plan` returns parallel waves.
+- **Dependencies must drive behaviour, not document intent.** Jira, GitHub
+  and GitLab can record blocked-by links, but finding the most urgent ticket
+  that nothing blocks means fetching tickets and following links over many
+  turns, and turns are what we minimise. Here `claim_next` refuses blocked
+  work, `ready` is computed, cycles are rejected at write time with the loop
+  named, and `get_plan` returns parallel waves.
 - **Keep the ticket small.** The fields are title, body, status, assignee,
   priority, labels, parent, depends_on, links and meta. Extensibility comes
   from `key:value` labels and `meta`, never from a custom-field engine.
+  Labels carry a value (`area:api`, `kind:bug`) that you can filter on, with
+  `area:*` matching any value.
 - **Separate concepts stay separate:**
   - `parent` (a tree of decomposition) vs `depends_on` (a DAG of ordering);
   - `assignee` (ownership) vs `lease` (who is working on this stage right
@@ -63,8 +69,6 @@ everything:
 - **The data is tiny, so keep it in memory.** One writer per workspace, reads
   from RAM, an event log as the source of truth, group-committed durability.
   No query planner or ORM on the hot path.
-- **Network distance is the latency floor.** Co-locate with the agents rather
-  than with the humans.
 - **Measure p99, not averages.** Jira's problem is the 2-second tail.
   Targets: server p99 under 2 ms, same-region round trip p99 under 5 ms,
   1 tool call to pick up and start a ticket.

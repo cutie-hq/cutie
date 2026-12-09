@@ -1,9 +1,15 @@
 ---
 title: "Verify, load and chaos testing"
-description: "Replay the event log, load a server with agents, and inject faults."
+description: "For contributors: replay the event log, load a server with agents, inject faults and run the search eval."
 sidebar:
   order: 1
 ---
+
+These are the checks contributors run against a change, from a source checkout
+(`make build` makes `bin/qt`, `bin/qtload` and `bin/qtchaos`). They aren't
+needed to run cutie. To check a live server's data, see
+[Backup and restore](/docs/operations/backup-and-restore/), which covers
+`qt admin verify`.
 
 ```sh
 bin/qtload -url http://localhost:8080 -token $ADMIN_TOKEN -data ./data -agents 32 -tickets 5000 -chain 5

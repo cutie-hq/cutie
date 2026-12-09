@@ -22,7 +22,7 @@
 	<div class="wrap bar">
 		<a href="#top" class="logo"><Skill size={30} tight /><span>cutie</span></a>
 		<nav class="mono">
-			<a href="#fast">fast</a><a href="#easy">easy to run</a><a href="#light">few tokens</a><a href="#skills">skills</a><a href="/docs/">docs</a><a href="#install" class="btn install-btn">Install</a>
+			<a href="#fast">fast</a><a href="#easy">easy</a><a href="#light">lean</a><a href="#skills">skills</a><a href="/docs/">docs</a><a href="#install" class="btn install-btn">Install</a>
 		</nav>
 	</div>
 </header>
@@ -132,7 +132,10 @@
 </main>
 
 <footer>
-	<div class="wrap mono"><span>cutie</span><span>fast, simple ticketing for agents</span></div>
+	<div class="wrap mono">
+		<span>cutie</span><span>fast, simple ticketing for agents</span>
+		<a class="llms" href="/llms.txt">llms.txt</a>
+	</div>
 </footer>
 
 <style>
@@ -432,6 +435,9 @@
 
 	footer {
 		border-top: 3px solid #000;
+	}
+	footer .llms {
+		font-size: 13px;
 	}
 	footer .wrap {
 		padding-top: 20px;

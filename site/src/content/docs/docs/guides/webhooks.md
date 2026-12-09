@@ -11,19 +11,118 @@ Slack bridges, deploy tools). A hook publishes the event stream over
 another transport: it carries facts, never rules. Any "when X happens, do
 Y" logic lives in the receiver.
 
+## Register a hook
+
 ```sh
 curl -s -X POST "$CUTIE_URL/v1/hooks" -H "Authorization: Bearer $CUTIE_TOKEN" \
-  -d '{"url":"https://ci.example.com/qt","filter":{"types":["ticket"],"project":"T"}}'
-# → {"id":"h_…","dest":"https://ci.example.com","state":"enabled","cursor":42,…,"secret":"cutiewh_…"}
+  -d '{"url":"https://ci.example.com/qt","filter":{"types":["ticket","lease"],"project":"T"}}'
 ```
 
-- **Body:** `{"events":[…],"cursor":N}`, with events as `/v1/changes`
-  returns them, in commit order, matching events only, and one request in
-  flight per hook. `cursor` is the last seq read, matched or not.
-- **Filter:** the watch filter. `types` takes prefixes (`ticket`, `lease`,
-  `comment.added`); `ids`, `project` and `exclude_actors` work as on
-  `/v1/watch`. With no filter the hook gets every event, including the
-  `hook.*` events that record hook configuration.
+```json
+{
+  "id": "h_bfda932ee9548446",
+  "dest": "https://ci.example.com",
+  "filter": {"types": ["lease", "ticket"], "project": "T"},
+  "state": "enabled",
+  "cursor": 2,
+  "created_by": "root",
+  "created_at": "2026-12-08T22:05:15.408015471Z",
+  "url": "https://ci.example.com/qt",
+  "secret": "cutiewh_6d3df24924938f06220d99c963f7a04c0d3d9bbd5c403326"
+}
+```
+
+The secret is shown once, so store it. A new hook starts at the head of the
+log (`cursor` is the last event already written), so it receives only events
+from now on.
+
+## What a delivery looks like
+
+Each delivery is one `POST` with a JSON body, `{"events": [...], "cursor": N}`.
+The events are the same objects `/v1/changes` returns, in commit order, and
+only the ones that match the filter. `cursor` is the last seq the batch read,
+matched or not. These are real deliveries, from creating a ticket with a
+label, claiming it, commenting, and completing it:
+
+```http
+POST /qt HTTP/1.1
+Content-Type: application/json
+User-Agent: qt/13635a8
+X-Cutie-Hook: h_bfda932ee9548446
+X-Cutie-Timestamp: 1796767525
+X-Cutie-Signature: sha256=ddf8ad6d75b03ec95eaf5a9f7cc06966676e04f05ebba4028483d89709ec67c8
+```
+
+A ticket is created (`ticket.created` carries the full set of fields):
+
+```json
+{"events":[{"seq":4,"ts":"2026-12-08T22:05:25.70711356Z","actor":"root","type":"ticket.created","id":"T-1","data":{"labels":["area:auth"],"priority":2,"status":"todo","status_id":2,"title":"Token store","version":1}}],"cursor":4}
+```
+
+A ticket that depends on it:
+
+```json
+{"events":[{"seq":5,"ts":"2026-12-08T22:05:25.714516209Z","actor":"root","type":"ticket.created","id":"T-2","data":{"depends_on":["T-1"],"priority":2,"status":"todo","status_id":2,"title":"Session API","version":1}}],"cursor":5}
+```
+
+An agent claims T-1 (`lease.acquired` carries the holder and expiry, and a
+lease event doesn't bump the ticket's `version`):
+
+```json
+{"events":[{"seq":6,"ts":"2026-12-08T22:05:25.726794186Z","actor":"root","type":"lease.acquired","id":"T-1","data":{"expires_at":"2026-12-08T22:10:25.726794186Z","holder":"root","status":"todo","status_id":2}}],"cursor":6}
+```
+
+A comment:
+
+```json
+{"events":[{"seq":7,"ts":"2026-12-08T22:05:25.738885628Z","actor":"root","type":"comment.added","id":"T-1","data":{"body":"found it","comment":1}}],"cursor":7}
+```
+
+The ticket is completed. One commit can carry several events, so a batch can
+hold more than one (`ticket.updated` has only the changed fields plus
+`version`, and a status change releases the lease):
+
+```json
+{"events":[{"seq":8,"ts":"2026-12-08T22:05:25.753338555Z","actor":"root","type":"ticket.updated","id":"T-1","data":{"status":"done","status_id":5,"version":2}},{"seq":9,"ts":"2026-12-08T22:05:25.753338555Z","actor":"root","type":"lease.released","id":"T-1","data":{"holder":"root","reason":"status_changed"}}],"cursor":9}
+```
+
+Reply with any 2xx to acknowledge. One request is in flight per hook.
+
+## Filters
+
+The `filter` is the watch filter. Leave it out and the hook gets every event,
+including the `hook.*` events that record hook configuration.
+
+| Field | Matches |
+|---|---|
+| `types` | Event types by prefix: `ticket` matches `ticket.created` and `ticket.updated`, `lease` matches every lease event, `comment.added` matches exactly that one. |
+| `ids` | Only events on these tickets. |
+| `project` | Only events on this project's tickets (its prefix). |
+| `exclude_actors` | Drop events caused by these principals, such as a bot that would otherwise hear itself. |
+
+The fields combine, so an event has to pass all of them. Some examples:
+
+```json
+{"types": ["ticket.updated"], "project": "AUTH"}
+```
+
+Every ticket change in the `AUTH` project, such as a status change or a new
+assignee, and nothing else.
+
+```json
+{"types": ["comment.added"], "ids": ["AUTH-12"], "exclude_actors": ["gitlab-ci"]}
+```
+
+New comments on `AUTH-12`, ignoring the ones your CI bot writes.
+
+```json
+{"types": ["lease"]}
+```
+
+Every claim, heartbeat and release across the workspace.
+
+## Delivery, signatures and failures
+
 - **Delivery is at least once.** The cursor advances after a 2xx and is
   saved about once a second, so a crash re-sends at most the last second of
   batches. Dedupe on `seq`.

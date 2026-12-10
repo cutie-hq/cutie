@@ -644,6 +644,81 @@
         "security": []
       }
     },
+    "/v1/export": {
+      "get": {
+        "operationId": "exportTickets",
+        "summary": "Export tickets as JSON lines or CSV",
+        "description": "Every matching ticket in one streamed response, oldest first (whole workspace by default). JSON lines (the default) are lossless: one ticket per line with every stored field, `category`, its comments and its attachments' metadata (not their bytes); computed fields (ready, blocked_by, unblocks, children, lease, version) are left out, and parent, depends_on and links name tickets by id. `format=csv` is one row per ticket for spreadsheets, without comments or attachments; a cell starting with = + - @ is prefixed with an apostrophe. Gzipped when accepted.\n\nRequires `read` scope.",
+        "tags": [
+          "tickets"
+        ],
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "description": "only this project's tickets (its prefix, e.g. AUTH); omit or * for every project",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "status names (repeat or comma list)",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "jsonl (default): one ticket per line with every field, its comments and its attachments' metadata; csv: one row per ticket, for spreadsheets",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "jsonl",
+                "csv"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "JSON lines (one object per line, x-item-schema), or CSV with format=csv",
+            "headers": {
+              "Content-Disposition": {
+                "description": "attachment; filename=...",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                },
+                "x-item-schema": {
+                  "$ref": "#/components/schemas/Ticket"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "read"
+      }
+    },
     "/v1/hooks": {
       "get": {
         "operationId": "listHooks",

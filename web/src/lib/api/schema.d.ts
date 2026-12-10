@@ -284,6 +284,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export tickets as JSON lines or CSV
+         * @description Every matching ticket in one streamed response, oldest first (whole workspace by default). JSON lines (the default) are lossless: one ticket per line with every stored field, `category`, its comments and its attachments' metadata (not their bytes); computed fields (ready, blocked_by, unblocks, children, lease, version) are left out, and parent, depends_on and links name tickets by id. `format=csv` is one row per ticket for spreadsheets, without comments or attachments; a cell starting with = + - @ is prefixed with an apostrophe. Gzipped when accepted.
+         *
+         *     Requires `read` scope.
+         */
+        get: operations["exportTickets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/hooks": {
         parameters: {
             query?: never;
@@ -2426,6 +2448,37 @@ export interface operations {
                 };
                 content: {
                     "application/octet-stream": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    exportTickets: {
+        parameters: {
+            query?: {
+                /** @description only this project's tickets (its prefix, e.g. AUTH); omit or * for every project */
+                project?: string;
+                /** @description status names (repeat or comma list) */
+                status?: string[];
+                /** @description jsonl (default): one ticket per line with every field, its comments and its attachments' metadata; csv: one row per ticket, for spreadsheets */
+                format?: "jsonl" | "csv";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description JSON lines (one object per line, x-item-schema), or CSV with format=csv */
+            200: {
+                headers: {
+                    /** @description attachment; filename=... */
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ndjson": string;
+                    "text/csv": string;
                 };
             };
             default: components["responses"]["Error"];

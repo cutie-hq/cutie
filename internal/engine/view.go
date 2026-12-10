@@ -98,6 +98,13 @@ const DefaultFields = FTitle | FStatus | FAssignee | FPriority | FLabels | FRead
 const AllFields = DefaultFields | FCategory | FBody | FParent | FDependsOn | FBlockedBy |
 	FUnblocks | FChildren | FLinks | FMeta | FLease | FTimes | FAttachments | FReporter
 
+// ExportFields is an export line (GET /v1/export): every stored field, plus
+// category for mapping statuses, without what is computed or held only
+// while work is in flight (ready, blocked_by, unblocks, children, lease,
+// version). The API layer adds comments.
+const ExportFields = FTitle | FStatus | FCategory | FAssignee | FReporter | FPriority | FLabels |
+	FBody | FParent | FDependsOn | FLinks | FMeta | FTimes | FAttachments
+
 // ParseFields parses "title,body", "+body" (default plus), or "all".
 func ParseFields(s string) (Fields, error) {
 	s = strings.TrimSpace(s)

@@ -50,6 +50,8 @@ var examples = map[string]string{
   qt watch --ids T-12 --until T-12:done --timeout 14m
   qt watch -l area:api --types ticket,comment.added
   qt watch --once --timeout 14m        # one event, then the cursor to resume from`,
+	"export": `  qt export -o board.jsonl             # the whole workspace, every field
+  qt export --project AUTH -s todo,in_progress --format csv -o open.csv`,
 	"comment add": `  qt comment T-12 "Root cause is the stale cookie; fixing it in the session store"
   qt comment "Plan approved"           # on the ticket this branch is named after`,
 	"attachment add": `  qt attachment add T-12 screenshot.png

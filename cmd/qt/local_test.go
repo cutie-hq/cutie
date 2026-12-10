@@ -666,6 +666,32 @@ func TestLocalAttach(t *testing.T) {
 	}
 }
 
+// qt export on a local board: JSON lines to stdout, CSV to a file with -o,
+// filtered by status (T-183).
+func TestLocalExport(t *testing.T) {
+	repo, _ := initBoard(t)
+	qtIn(t, repo, nil, "", "new", "first", "-l", "kind:bug").ok(t, "new")
+	qtIn(t, repo, nil, "", "new", "second", "--dep", "T-1").ok(t, "new")
+	qtIn(t, repo, nil, "", "comment", "T-1", "a note").ok(t, "comment")
+	qtIn(t, repo, nil, "", "done", "T-1").ok(t, "done")
+	r := qtIn(t, repo, nil, "", "export").ok(t, "export")
+	lines := strings.Split(strings.TrimSuffix(r.out, "\n"), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[0], `"id":"T-1"`) || !strings.Contains(lines[0], `"body":"a note"`) ||
+		!strings.Contains(lines[0], `"labels":["kind:bug"]`) || !strings.Contains(lines[1], `"depends_on":["T-1"]`) {
+		t.Fatalf("export: %q", r.out)
+	}
+	qtIn(t, repo, nil, "", "export", "--format", "csv", "-s", "done", "-o", "out.csv").ok(t, "export -o")
+	b, _ := os.ReadFile(filepath.Join(repo, "out.csv"))
+	if rows := strings.Split(strings.TrimSuffix(string(b), "\n"), "\n"); len(rows) != 2 || !strings.HasPrefix(rows[0], "id,title,status,") || !strings.HasPrefix(rows[1], "T-1,first,done,done,") {
+		t.Fatalf("csv: %q", b)
+	}
+	if r := qtIn(t, repo, nil, "", "export", "--format", "xml", "-o", "out.csv"); r.code == 0 || !strings.Contains(r.err, "unknown format") {
+		t.Fatalf("bad format: %d %q", r.code, r.err)
+	} else if b2, _ := os.ReadFile(filepath.Join(repo, "out.csv")); string(b2) != string(b) {
+		t.Fatal("a failed export changed its output file")
+	}
+}
+
 // qt member on a local board: the first write adds its actor, add and rm
 // need no credentials, rm unassigns (or reassigns, with --to), and a
 // removed actor is refused until re-added (T-129).

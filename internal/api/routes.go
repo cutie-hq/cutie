@@ -44,6 +44,9 @@ type route struct {
 	// (application/octet-stream), not JSON. RawResp: a successful response
 	// is a file download.
 	RawBody, RawResp bool
+	// Lines: a successful response streams one of this type per line
+	// (JSON lines), or CSV.
+	Lines any
 }
 
 func (rt *route) pattern() string { return rt.Method + " " + rt.Path }
@@ -290,6 +293,15 @@ func (s *Server) routes() []route {
 			Tag: "tickets", ID: "getPlan", Summary: "Execution plan under a ticket",
 			Desc: "The open descendants of a ticket grouped into waves that can run in parallel, with the critical path and blockers outside the tree.",
 			Resp: engine.Plan{},
+		},
+		{
+			Method: "GET", Path: "/v1/export", Handler: s.export,
+			Tag: "tickets", ID: "exportTickets", Summary: "Export tickets as JSON lines or CSV",
+			Desc: "Every matching ticket in one streamed response, oldest first (whole workspace by default). " +
+				"JSON lines (the default) are lossless: one ticket per line with every stored field, `category`, its comments and its attachments' metadata (not their bytes); " +
+				"computed fields (ready, blocked_by, unblocks, children, lease, version) are left out, and parent, depends_on and links name tickets by id. " +
+				"`format=csv` is one row per ticket for spreadsheets, without comments or attachments; a cell starting with = + - @ is prefixed with an apostrophe. Gzipped when accepted.",
+			Query: exportQuery{}, Lines: engine.View{},
 		},
 		{
 			Method: "GET", Path: "/v1/stats", Handler: s.stats,

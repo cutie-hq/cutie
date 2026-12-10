@@ -79,8 +79,11 @@ func auditCmd() *cobra.Command {
 				for _, k := range slices.Sorted(maps.Keys(e.Detail)) {
 					detail = append(detail, k+"="+e.Detail[k])
 				}
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", e.At.Local().Format("2006-01-02 15:04:05"),
-					cmp.Or(e.Actor, "-"), e.Via, e.Action, cmp.Or(e.Target, "-"), strings.Join(detail, " "))
+				line := strings.Join([]string{e.At.Local().Format("2006-01-02 15:04:05"), cmp.Or(e.Actor, "-"), e.Via, e.Action, cmp.Or(e.Target, "-")}, "\t")
+				if len(detail) > 0 {
+					line += "\t" + strings.Join(detail, " ")
+				}
+				fmt.Fprintln(tw, line)
 			}
 			tw.Flush()
 			if r.NextCursor != 0 {

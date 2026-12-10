@@ -48,7 +48,7 @@
 				{#each rows as e (e.seq)}
 					<div class={kit.row}>
 						<span class="flex min-w-0 flex-1 flex-col">
-							<span class="font-semibold">{e.action}<span class="font-normal text-muted-ink"> {e.target ?? ''}</span></span>
+							<span class="font-semibold">{e.action}<span class="ml-1.5 font-normal text-muted-ink">{e.target ?? ''}</span></span>
 							<span class="truncate text-[14px] text-muted-ink">{e.actor ?? e.via}, {ago(e.at)}{detail(e) ? ' · ' + detail(e) : ''}</span>
 						</span>
 					</div>
@@ -85,7 +85,7 @@
 						{#each rows as e (e.seq)}
 							<tr class="border-b border-hairline/70 align-top last:border-0">
 								<td class="tnum px-5 py-1.5 whitespace-nowrap text-muted-ink" title={e.at}>{ago(e.at)}</td>
-								<td class="px-2 py-1.5">{e.actor ?? ''}<span class="ml-2 font-mono text-[12px] text-muted-ink">{e.via}</span></td>
+								<td class="px-2 py-1.5">{e.actor ?? ''}<span class="font-mono text-[12px] text-muted-ink" class:ml-2={e.actor}>{e.via}</span></td>
 								<td class="px-2 py-1.5 font-mono text-[12.5px]">{e.action}</td>
 								<td class="px-2 py-1.5 font-mono text-[12.5px]">{e.target ?? ''}</td>
 								<td class="px-5 py-1.5 text-[12.5px] break-all text-muted-ink">{detail(e)}</td>

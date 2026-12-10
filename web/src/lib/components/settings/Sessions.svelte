@@ -52,7 +52,7 @@
 				{#each rows as s (s.id)}
 					<button class={kit.row} disabled={s.current} onclick={() => (open = s)} aria-label="Session of {s.principal} ({s.id})">
 						<span class="flex min-w-0 flex-1 flex-col">
-							<span class="font-semibold">{s.principal}<span class="font-normal text-muted-ink"> {s.scope}</span></span>
+							<span class="font-semibold">{s.principal}<span class="ml-1.5 font-normal text-muted-ink">{s.scope}</span></span>
 							<span class="truncate text-[14px] text-muted-ink">{s.method === 'oidc' ? 'Identity provider' : 'Token'}, seen {since(s.last_seen_at)}</span>
 						</span>
 						{#if s.current}<span class="text-[13px] text-muted-ink">This browser</span>{:else}<ChevronRight class="size-4 shrink-0 text-muted-ink" />{/if}

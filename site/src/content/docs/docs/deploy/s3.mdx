@@ -1,0 +1,155 @@
+---
+title: "(Optional) S3"
+description: "S3 isn't required: attachments are stored on disk by default. How to keep them in AWS S3 or an S3-compatible bucket instead, if you want to."
+sidebar:
+  order: 4
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+**You don't need S3.** Everything in cutie works without it. Attachments are
+stored on disk in the data directory (`blobs/`) by default, next to the
+workspaces, and that is all a server needs. Local boards always keep them on
+disk too.
+
+Some teams would rather keep attachment bytes in object storage: to keep the
+server's volume small, or to use the bucket's own versioning, replication and
+lifecycle rules. If that's you, this page shows how, with AWS S3 or any
+S3-compatible store (Cloudflare R2, MinIO, Backblaze B2, Garage, SeaweedFS and
+others).
+
+Only attachment bytes move to the bucket. Tickets, comments and the event log
+stay in the data directory either way.
+
+## How cutie picks a store
+
+`qt serve` uses S3 when both `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`
+are set, and the disk otherwise. It checks the choice before it starts
+listening, so a mistake stops the server instead of failing the first upload:
+
+- only one of the two keys set is a startup error;
+- a bucket (`CUTIE_BLOB_BUCKET`) or `CUTIE_S3_PATH_STYLE` without the keys is
+  a startup error;
+- the bucket must already exist and be reachable.
+
+The startup log names the store it chose:
+
+```json
+"msg":"blob store","backend":"s3","bucket":"my-cutie-attachments","endpoint":"aws"
+```
+
+Because the keys are what select S3, an instance or task role on its own
+isn't enough: give cutie an access key.
+
+## Set it up
+
+1. **Create the bucket.** cutie doesn't create it.
+2. **Create credentials** that can read, write and delete objects in it
+   (`s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`) and see the bucket
+   itself (`s3:ListBucket`). On AWS that is an IAM user with a policy on the
+   bucket; on other stores, an access key scoped to the bucket.
+3. **Start the server with the settings for your store:**
+
+<Tabs syncKey="s3">
+<TabItem label="AWS S3">
+
+```sh
+export CUTIE_BLOB_BUCKET=my-cutie-attachments
+export AWS_REGION=us-east-1
+export AWS_ACCESS_KEY_ID=AKIA...
+export AWS_SECRET_ACCESS_KEY=...
+qt serve
+```
+
+</TabItem>
+<TabItem label="Cloudflare R2">
+
+```sh
+export CUTIE_BLOB_BUCKET=cutie-attachments
+export CUTIE_S3_PATH_STYLE=1
+export AWS_ENDPOINT_URL=https://<account id>.r2.cloudflarestorage.com
+export AWS_REGION=auto
+export AWS_ACCESS_KEY_ID=<R2 access key id>
+export AWS_SECRET_ACCESS_KEY=<R2 secret access key>
+qt serve
+```
+
+Create an R2 API token with read and write access to the bucket.
+
+</TabItem>
+<TabItem label="MinIO">
+
+```sh
+export CUTIE_BLOB_BUCKET=cutie
+export CUTIE_S3_PATH_STYLE=1
+export AWS_ENDPOINT_URL=http://minio:9000
+export AWS_REGION=us-east-1
+export AWS_ACCESS_KEY_ID=<access key>
+export AWS_SECRET_ACCESS_KEY=<secret key>
+qt serve
+```
+
+</TabItem>
+<TabItem label="Backblaze B2">
+
+```sh
+export CUTIE_BLOB_BUCKET=my-cutie-attachments
+export CUTIE_S3_PATH_STYLE=1
+export AWS_ENDPOINT_URL=https://s3.<region>.backblazeb2.com
+export AWS_REGION=<region>
+export AWS_ACCESS_KEY_ID=<application key id>
+export AWS_SECRET_ACCESS_KEY=<application key>
+qt serve
+```
+
+</TabItem>
+</Tabs>
+
+Any other S3-compatible server takes the same settings as MinIO: the bucket,
+its endpoint, any region name (most accept `us-east-1`), and
+`CUTIE_S3_PATH_STYLE=1`, since most of them address buckets by path
+(`<endpoint>/<bucket>`) rather than by host name. Other `AWS_*` settings
+follow the AWS SDK's usual rules. The flags `--blob-bucket` and
+`--s3-path-style` work too (see [Configuration](/docs/reference/configuration/)).
+
+4. **Check the startup log** says `"backend":"s3"` with your bucket and
+   endpoint, then attach a file to a ticket and see it appear in the bucket.
+
+In a container, set the same variables on it: the [Docker](/docs/deploy/docker/#attachments-in-s3-optional)
+and [Kubernetes](/docs/deploy/kubernetes/#attachments-in-s3-optional) pages
+show them as Compose settings and as a Secret.
+
+## Move existing attachments
+
+Switching stores doesn't move anything: attachments already on disk stay in
+`blobs/`, and once the server uses the bucket their downloads are 404s until
+you copy them over. The bucket uses the same layout as the directory
+(`<workspace id>/<first 2 characters>/<rest>`), so copying the directory's
+contents to the top of the bucket is the whole move:
+
+1. Stop the server.
+2. Copy `blobs/` into the bucket, leaving out half-written `.tmp-*` files:
+
+   ```sh
+   aws s3 sync /data/blobs s3://my-cutie-attachments --exclude '*.tmp-*'
+   # S3-compatible stores: add --endpoint-url "$AWS_ENDPOINT_URL". Or with rclone:
+   rclone copy /data/blobs <remote>:my-cutie-attachments --exclude '.tmp-*'
+   ```
+
+3. Start the server with the S3 settings and open an old attachment to check.
+4. Once you're happy, delete the local `blobs/` directory.
+
+Moving back to disk is the same in reverse: copy the bucket into `blobs/`,
+then start the server without the keys.
+
+## Good to know
+
+- **Uploads pass through the disk.** An upload is written under
+  `blobs-spool/` in the data directory while cutie hashes it, then sent to
+  the bucket, so leave room there for the largest uploads in flight.
+- **Backups:** the server's [snapshots](/docs/operations/backup-and-restore/)
+  hold tickets and events only, never attachment bytes, whichever store you
+  use. With S3, the bucket's own versioning or replication is what protects
+  them.
+- **Deleting an attachment** or its ticket deletes the object from the bucket,
+  once no other attachment refers to it.

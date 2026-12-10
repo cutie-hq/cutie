@@ -5,7 +5,7 @@ import { seed, ssoAdminEmail, ssoEmail } from './global-setup';
 
 /*
  * Board and live updates, plus the pinned read-only and reconnect failures.
- * Policy: CLAUDE.md "Verifying changes". Each spec uses its own seeded ticket
+ * Policy: AGENTS.md "Verifying changes". Each spec uses its own seeded ticket
  * (SMK-n is seed[n-1]) or creates its own, so specs run in parallel on the
  * shared server in any order.
  */

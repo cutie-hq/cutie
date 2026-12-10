@@ -2,7 +2,7 @@ import { expect, fitsWidth, newTicket, panel, search, tag, test, tokens } from '
 
 /*
  * Views and navigation: list, graph, the /tickets/<id> deep link and the
- * command palette, each once on its happy path. Policy: CLAUDE.md
+ * command palette, each once on its happy path. Policy: AGENTS.md
  * "Verifying changes". Every spec makes its own tickets and searches down to them.
  */
 

@@ -2,13 +2,13 @@
 title: "Sign in with an identity provider"
 description: "Let people sign in to cutie with Google, GitLab, Okta, Auth0, Keycloak, authentik or any OpenID Connect provider."
 sidebar:
-  order: 8
+  order: 9
 ---
 
 With an OpenID Connect (OIDC) provider configured, people sign in to the web UI
 with the account they already have, and `qt auth login` and MCP clients approve
 through that same sign-in. It is also what lets people mint tokens for their
-agents in the web UI (see [Agent tokens](/docs/guides/web-ui/)). Without it,
+agents in the web UI (see [Agent tokens](/docs/guides/agent-tokens/)). Without it,
 tokens come from `qt admin token add`, or from `--insecure-token-minting`.
 
 ## Set it up

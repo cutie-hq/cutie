@@ -3,7 +3,7 @@
 Thanks for your interest in cutie. Read the [README](README.md) first for
 what it is, the [docs](site/src/content/docs/docs/) for how it behaves, and [`docs/design.md`](docs/design.md) before changing
 behaviour: section 12 ("Decisions made during the build-out") overrides
-anything earlier in that file. [`CLAUDE.md`](CLAUDE.md) states the product
+anything earlier in that file. [`AGENTS.md`](AGENTS.md) states the product
 principles and the invariants that are easy to break. It is written for
 coding agents, and humans will find it just as useful.
 
@@ -12,7 +12,7 @@ coding agents, and humans will find it just as useful.
 For anything bigger than a small fix, open an issue first so we can agree
 on the approach. cutie is deliberately small and fast. Custom-field engines,
 workflow designers, plugin systems and per-ticket permissions are non-goals
-(see `CLAUDE.md`), so a change that adds them will be declined, however well
+(see `AGENTS.md`), so a change that adds them will be declined, however well
 it is built.
 
 ## Setup
@@ -83,7 +83,7 @@ CI runs gofmt, vet and the race-enabled tests on every pull request.
 ## Naming
 
 The app is **cutie**, always lowercase. `qt` names only the binary. See
-`CLAUDE.md` for what that means for env vars, headers and paths.
+`AGENTS.md` for what that means for env vars, headers and paths.
 
 ## Licensing of contributions
 

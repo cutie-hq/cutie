@@ -2,7 +2,7 @@
 title: "CI without stored secrets"
 description: "Trust policies that let a CI job exchange its OIDC token for a short-lived cutie token."
 sidebar:
-  order: 9
+  order: 10
 ---
 
 A CI job can call qt (for example `qt done --merged` after a merge to the

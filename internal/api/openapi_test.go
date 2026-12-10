@@ -387,6 +387,11 @@ func TestOpenAPIConformance(t *testing.T) {
 	noBody(e.admin, "DELETE", "/v1/sessions/"+sessID, "x")
 	call("DELETE /v1/sessions/{id}", e.admin, "/v1/sessions/"+sessID, "", 204)
 	call("DELETE /v1/sessions/{id}", e.admin, "/v1/sessions/"+sessID, "", 404)
+	r = call("GET /v1/audit", e.admin, "/v1/audit?action=session.revoked&limit=1", "", 200)
+	if es := r.body["entries"].([]any); len(es) != 1 || es[0].(map[string]any)["target"] != sessID {
+		t.Fatalf("audit: %s", r.raw)
+	}
+	call("GET /v1/audit", e.admin, "/v1/audit?since=yesterday", "", 400)
 
 	// Device sign-in (needs OIDC configured; the rest of the test runs on
 	// that server too).
@@ -600,7 +605,7 @@ func TestOpenAPIScopes(t *testing.T) {
 	// (TestTokenOwnership).
 	admin := []string{
 		"DELETE /v1/ci/policies/{id}", "DELETE /v1/hooks/{id}", "DELETE /v1/identities/{id}", "DELETE /v1/members/{principal}", "DELETE /v1/projects/{prefix}", "DELETE /v1/sessions/{id}", "DELETE /v1/tickets/{id}",
-		"GET /v1/ci/policies", "GET /v1/hooks", "GET /v1/identities", "GET /v1/sessions", "PATCH /v1/hooks/{id}", "PATCH /v1/projects/{prefix}", "PATCH /v1/settings",
+		"GET /v1/audit", "GET /v1/ci/policies", "GET /v1/hooks", "GET /v1/identities", "GET /v1/sessions", "PATCH /v1/hooks/{id}", "PATCH /v1/projects/{prefix}", "PATCH /v1/settings",
 		"POST /v1/ci/policies", "POST /v1/hooks", "POST /v1/hooks/{id}/reset", "POST /v1/hooks/{id}/secret", "POST /v1/identities", "POST /v1/labels", "POST /v1/members", "POST /v1/projects", "PUT /v1/statuses",
 	}
 	// The only routes that take no authentication: sign-in bootstrap and

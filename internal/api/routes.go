@@ -450,6 +450,15 @@ func (s *Server) routes() []route {
 			Desc:   "Signs that browser out at once, including its open WebSocket stream.",
 			Status: http.StatusNoContent,
 		},
+		{
+			Method: "GET", Path: "/v1/audit", Handler: s.listAudit, Scope: model.ScopeAdmin,
+			Tag: "access", ID: "listAudit", Summary: "Read the workspace's audit log",
+			Desc: "Control-plane changes, newest first: tokens minted, rotated and revoked; members invited and removed; " +
+				"identities linked; browser sign-ins and sessions ended; device and MCP client approvals; CI policies added and removed. " +
+				"Each names the actor and the credential it used by its listed id, never a secret or an email. " +
+				"Ticket and workspace settings changes are in the event log (GET /v1/changes), not here. Kept forever.",
+			Query: auditQuery{}, Resp: auditResp{},
+		},
 
 		// --- CI trust (T-133) ----------------------------------------------
 		{
@@ -662,6 +671,19 @@ type identityReq struct {
 
 type sessionsResp struct {
 	Sessions []control.SessionInfo `json:"sessions"`
+}
+
+type auditQuery struct {
+	Actor  string   `query:"actor" jsonschema:"only this principal's actions"`
+	Action []string `query:"action" jsonschema:"only these actions (repeat or comma list)"`
+	Since  string   `query:"since" jsonschema:"only entries at or after this time (RFC 3339)"`
+	Cursor uint64   `query:"cursor" jsonschema:"next_cursor from the previous page: entries older than it"`
+	Limit  int      `query:"limit" jsonschema:"default 50, at most 500"`
+}
+
+type auditResp struct {
+	Entries    []control.AuditEntry `json:"entries"`
+	NextCursor uint64               `json:"next_cursor,omitempty"`
 }
 
 type tokensResp struct {

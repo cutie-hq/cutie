@@ -1426,6 +1426,39 @@ func (s *Server) revokeSession(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) error {
+	ctl, err := s.ctl()
+	if err != nil {
+		return err
+	}
+	q := r.URL.Query()
+	f := control.AuditFilter{Actor: q.Get("actor"), Actions: list(q["action"])}
+	if v := q.Get("since"); v != "" {
+		if f.Since, err = time.Parse(time.RFC3339, v); err != nil {
+			return model.Invalid("since must be an RFC 3339 time, e.g. 2026-12-01T00:00:00Z")
+		}
+	}
+	if v := q.Get("cursor"); v != "" {
+		if f.Before, err = strconv.ParseUint(v, 10, 64); err != nil {
+			return model.Invalid("cursor must be a next_cursor from a previous page")
+		}
+	}
+	if v := q.Get("limit"); v != "" {
+		if f.Limit, err = strconv.Atoi(v); err != nil || f.Limit < 1 || f.Limit > 500 {
+			return model.Invalid("limit must be 1-500")
+		}
+	}
+	es, next, err := ctl.Audit(actor(r).Workspace, f)
+	if err != nil {
+		return err
+	}
+	if es == nil {
+		es = []control.AuditEntry{}
+	}
+	writeJSON(w, 200, auditResp{Entries: es, NextCursor: next})
+	return nil
+}
+
 func (s *Server) version() string {
 	if s.Version == "" {
 		return "dev"

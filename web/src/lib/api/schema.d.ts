@@ -4,6 +4,28 @@
  */
 
 export interface paths {
+    "/v1/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the workspace's audit log
+         * @description Control-plane changes, newest first: tokens minted, rotated and revoked; members invited and removed; identities linked; browser sign-ins and sessions ended; device and MCP client approvals; CI policies added and removed. Each names the actor and the credential it used by its listed id, never a secret or an email. Ticket and workspace settings changes are in the event log (GET /v1/changes), not here. Kept forever.
+         *
+         *     Requires `admin` scope.
+         */
+        get: operations["listAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/ci/token": {
         parameters: {
             query?: never;
@@ -1301,6 +1323,24 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        AuditEntry: {
+            seq: number;
+            /** Format: date-time */
+            at: string;
+            actor?: string;
+            /** @description the credential by its listed id: token:<id>, session:<id>, qt admin, ci:<policy>, oidc or oauth:<client> */
+            via: string;
+            /** @enum {string} */
+            action: "workspace.created" | "token.minted" | "token.rotated" | "token.revoked" | "member.invited" | "identity.linked" | "member.removed" | "session.created" | "session.revoked" | "device.approved" | "oauth.approved" | "ci_policy.added" | "ci_policy.removed";
+            target?: string;
+            detail?: {
+                [key: string]: string;
+            };
+        };
+        AuditResponse: {
+            entries: components["schemas"]["AuditEntry"][];
+            next_cursor?: number;
+        };
         AuthMethods: {
             /** @description sign-in through an OpenID Connect provider is configured */
             oidc?: boolean;
@@ -2090,6 +2130,38 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listAudit: {
+        parameters: {
+            query?: {
+                /** @description only this principal's actions */
+                actor?: string;
+                /** @description only these actions (repeat or comma list) */
+                action?: string[];
+                /** @description only entries at or after this time (RFC 3339) */
+                since?: string;
+                /** @description next_cursor from the previous page: entries older than it */
+                cursor?: number;
+                /** @description default 50, at most 500 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditResponse"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     exchangeCIToken: {
         parameters: {
             query?: never;

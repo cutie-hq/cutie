@@ -3,9 +3,12 @@ package control
 import (
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // The audit log (T-185): every control-plane change writes one row in the
@@ -54,6 +57,11 @@ const (
 	AuditCIPolicyAdded    = "ci_policy.added"
 	AuditCIPolicyRemoved  = "ci_policy.removed"
 )
+
+// auditActions is every action, for checking a filter.
+var auditActions = []string{AuditWorkspaceCreated, AuditTokenMinted, AuditTokenRotated, AuditTokenRevoked, AuditMemberInvited,
+	AuditIdentityLinked, AuditMemberRemoved, AuditSessionCreated, AuditSessionRevoked, AuditDeviceApproved,
+	AuditOAuthApproved, AuditCIPolicyAdded, AuditCIPolicyRemoved}
 
 // AuditEntry is one audit row as the admin API shows it.
 type AuditEntry struct {
@@ -110,8 +118,14 @@ type AuditFilter struct {
 }
 
 // Audit reads the workspace's audit log newest first. next is the cursor
-// of the following page, 0 on the last.
+// of the following page, 0 on the last. An unknown action is invalid, so a
+// typo never reads as "nothing happened".
 func (c *Control) Audit(workspaceID string, f AuditFilter) (out []AuditEntry, next uint64, err error) {
+	for _, a := range f.Actions {
+		if !slices.Contains(auditActions, a) {
+			return nil, 0, model.Invalid("unknown action %q", a).WithHint("actions: " + strings.Join(auditActions, ", "))
+		}
+	}
 	where := []string{"workspace_id = ?"}
 	args := []any{workspaceID}
 	if f.Actor != "" {

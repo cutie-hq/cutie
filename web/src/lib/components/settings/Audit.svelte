@@ -9,7 +9,7 @@
 
 	/* Audit log (admin, T-185): who changed tokens, members, sign-ins and CI
 	   trust, newest first, a page at a time. Read-only. */
-	/** rev: bumped when a token is minted or revoked or a person removed, which adds rows. */
+	/** rev: bumped when a token is revoked or a person removed, which adds rows; other changes show on the next load. */
 	let { rev = 0 }: { rev?: number } = $props();
 	let rows = $state<AuditEntry[] | null>(null);
 	let next = $state<number | undefined>(undefined);

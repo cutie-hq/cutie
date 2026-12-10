@@ -84,4 +84,8 @@ func TestAuditLog(t *testing.T) {
 	if r := e.do(e.admin, "GET", "/v1/audit?limit=501", nil); r.code != 400 {
 		t.Fatalf("limit 501: %d %s", r.code, r.raw)
 	}
+	// A misspelt action is refused, not an empty log.
+	if r := e.do(e.admin, "GET", "/v1/audit?action=token.mint", nil); r.code != 400 || r.errCode() != model.CodeInvalid {
+		t.Fatalf("unknown action: %d %s", r.code, r.raw)
+	}
 }

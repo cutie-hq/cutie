@@ -3225,6 +3225,43 @@ the change feed with its own in-memory follower (stopped and restarted at
 random during chaos, compared with the server at the end, and used by
 `-scenario restore` and `-scenario evict`).
 
+### Export (T-183)
+
+`GET /v1/export` (read scope; `qt export`) streams every ticket that matches
+`project` (a prefix; omit it or pass `*` for all) and `status` in one
+response, oldest first, with no paging. There are two formats:
+
+- **JSON lines** (`application/x-ndjson`, the default) are lossless and are
+  the format an importer reads. Each line is an `engine.View` with
+  `engine.ExportFields`: every stored field, plus `category` so that an import
+  can map statuses by category, plus comments and attachment metadata.
+  Computed and in-flight fields (ready, blocked_by, unblocks, children, lease,
+  version) are left out. There is no separate export type, so a line has the
+  shape of a ticket read and follows the terse rules (no nulls or empty
+  values). References are ticket ids and can point forward. The spec
+  documents the line as `x-item-schema` (route field `Lines`), the same way
+  SSE documents its events with `x-event-schema`.
+- **CSV** (`format=csv`) is for spreadsheets: one row per ticket in fixed
+  columns, with no comments or attachments. Labels and depends_on are joined
+  with commas, and links are `type=target` separated by spaces. A cell that
+  starts with `= + - @`, a tab or a CR is prefixed with `'` (CSV injection),
+  so CSV is not lossless; JSON lines are.
+
+Shape of the read: `State.Export` renders the views under one `Tenant.Read`,
+the same cost as `Board()`. The lock is released before anything is written,
+so a slow client never holds up the writer. Comments are not in memory, so
+`store.EachComment` streams them from a reader connection in `(n, id)` order
+(the `comments_n` index), and the handler merge-joins them into the views as
+it writes. A comment can therefore be up to one group commit off the ticket
+read, which is fine for an export. Errors found before the first byte are the
+usual JSON error. An error after the first byte aborts the response
+(`http.ErrAbortHandler`), so a client sees a broken stream instead of a short
+file that looks complete. The response is gzipped when the client accepts it.
+
+There is no MCP tool: agents don't need a whole-board dump, and it would cost
+them tokens. `query_tickets` and `get_ticket` cover what agents read.
+Attachment bytes stay out (they are in the backups).
+
 ### Renamed to cutie (T-97)
 
 The product was quick-ticket; it is **cutie** (always lowercase, cutie.sh,

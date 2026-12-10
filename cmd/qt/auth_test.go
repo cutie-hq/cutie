@@ -235,7 +235,7 @@ func rootSSO(t *testing.T, sess *string) func(*api.Server) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		id, err := s.Svc.Ctl.CreateIdentity(w.ID, "root@example.com", "root", model.ScopeAdmin)
+		id, err := s.Svc.Ctl.CreateIdentity(control.ServerAdmin, w.ID, "root@example.com", "root", model.ScopeAdmin)
 		if err != nil {
 			t.Fatal(err)
 		}

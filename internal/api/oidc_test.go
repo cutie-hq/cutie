@@ -198,7 +198,7 @@ func sessionOf(t *testing.T, c *http.Client, srv *httptest.Server) string {
 
 func TestOIDCSignIn(t *testing.T) {
 	e, is, srv := oidcEnv(t)
-	ann, err := e.svc.Ctl.CreateIdentity(e.ws, "ann@example.com", "ann", 2 /* write */)
+	ann, err := e.svc.Ctl.CreateIdentity(control.ServerAdmin, e.ws, "ann@example.com", "ann", 2 /* write */)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func personName(t *testing.T, e *env, principal string) any {
 
 func TestOIDCNotInvited(t *testing.T) {
 	e, is, srv := oidcEnv(t)
-	if _, err := e.svc.Ctl.CreateIdentity(e.ws, "ann@example.com", "ann", 2); err != nil {
+	if _, err := e.svc.Ctl.CreateIdentity(control.ServerAdmin, e.ws, "ann@example.com", "ann", 2); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
@@ -323,7 +323,7 @@ func TestOIDCNotInvited(t *testing.T) {
 
 func TestOIDCRejectsTampering(t *testing.T) {
 	e, is, srv := oidcEnv(t)
-	e.svc.Ctl.CreateIdentity(e.ws, "ann@example.com", "ann", 2)
+	e.svc.Ctl.CreateIdentity(control.ServerAdmin, e.ws, "ann@example.com", "ann", 2)
 	is.as("sub-ann", "ann@example.com", true)
 	noFollow := func(jar http.CookieJar) *http.Client {
 		return &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -434,7 +434,7 @@ func TestOIDCUnconfigured(t *testing.T) {
 // fails cleanly and works once the provider answers.
 func TestOIDCLazyDiscovery(t *testing.T) {
 	e, is, srv := oidcEnv(t)
-	e.svc.Ctl.CreateIdentity(e.ws, "ann@example.com", "ann", 2)
+	e.svc.Ctl.CreateIdentity(control.ServerAdmin, e.ws, "ann@example.com", "ann", 2)
 	is.as("sub-ann", "ann@example.com", true)
 	is.mu.Lock()
 	is.down = true

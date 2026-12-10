@@ -359,7 +359,7 @@ func TestWebSocketStopsOnRevocation(t *testing.T) {
 	if f := readFrame(t, c); f.Type != "hello" {
 		t.Fatalf("hello: %+v", f)
 	}
-	if err := e.svc.Ctl.RevokeToken(a.Workspace, info.ID); err != nil {
+	if err := e.svc.Ctl.RevokeToken(control.ServerAdmin, a.Workspace, info.ID); err != nil {
 		t.Fatal(err)
 	}
 	// The next event must not reach the revoked session.
@@ -388,7 +388,7 @@ func TestWebSocketStopsOnSessionRevoke(t *testing.T) {
 	if f := readFrame(t, c); f.Type != "hello" {
 		t.Fatalf("hello: %+v", f)
 	}
-	if err := e.svc.Ctl.RevokeSession(e.ws, control.SessionID(sess)); err != nil {
+	if err := e.svc.Ctl.RevokeSession(control.ServerAdmin, e.ws, control.SessionID(sess)); err != nil {
 		t.Fatal(err)
 	}
 	e.do(e.agent, "POST", "/v1/tickets", map[string]any{"title": "secret"})

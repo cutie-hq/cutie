@@ -122,7 +122,7 @@ func TestMembersTokenOnly(t *testing.T) {
 	ops, _, _ := e.svc.Ctl.CreateToken(e.ws, "ops", model.ScopeAdmin)
 	for _, tk := range must(e.svc.Ctl.Tokens(e.ws)) {
 		if tk.Principal == "root" {
-			if err := e.svc.Ctl.RevokeToken(e.ws, tk.ID); err != nil {
+			if err := e.svc.Ctl.RevokeToken(control.ServerAdmin, e.ws, tk.ID); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -191,7 +191,7 @@ func TestMembersRemovalResumes(t *testing.T) {
 	e := newEnv(t)
 	bot := e.mint("ci-bot", "write")
 	ticket := e.newTicket(bot, map[string]any{"title": "bot's", "assignee": "ci-bot"})
-	if changed, err := e.svc.Ctl.RemoveMember(e.ws, "ci-bot"); err != nil || !changed {
+	if changed, err := e.svc.Ctl.RemoveMember(control.ServerAdmin, e.ws, "ci-bot"); err != nil || !changed {
 		t.Fatal(changed, err)
 	}
 	if r := e.do(bot, "GET", "/v1/me", nil); r.code != 401 {
@@ -558,7 +558,7 @@ func TestMembersLastCredentialRemoves(t *testing.T) {
 	}
 
 	// Nor the revoker: solo revokes its own (and only) token.
-	solo, _, err := e.svc.Ctl.MintToken(e.ws, "solo", model.ScopeWrite, "solo", "")
+	solo, _, err := e.svc.Ctl.MintToken(control.ServerAdmin, e.ws, "solo", model.ScopeWrite, "solo", "")
 	if err != nil {
 		t.Fatal(err)
 	}

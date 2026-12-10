@@ -17,11 +17,11 @@ func approvedDevice(t *testing.T, c *Control, tok, device string, scope model.Sc
 	if err != nil {
 		t.Fatal(err)
 	}
-	sess, _, err := c.SessionFromToken(tok)
+	sess, a, err := c.SessionFromToken(tok)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.ApproveDevice(strings.ToLower(st.UserCode), sess, scope); err != nil {
+	if err := c.ApproveDevice(ByCredential(a.Name, sess), a.Workspace, strings.ToLower(st.UserCode), sess, scope); err != nil {
 		t.Fatal(err)
 	}
 	raw, ti, err := c.PollDevice(st.DeviceCode)
@@ -110,7 +110,7 @@ func TestDeviceReloginReplaces(t *testing.T) {
 		t.Fatalf("owner: %+v", oldInfo)
 	}
 	// Another of ann's tokens has nothing to do with the device's.
-	script, _, err := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "script")
+	script, _, err := c.MintToken(ServerAdmin, w.ID, "ann", model.ScopeRead, "ann", "script")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,14 +126,14 @@ func TestDeviceReloginReplaces(t *testing.T) {
 		}
 	}
 	// A token named like a device but minted by hand is not replaced.
-	hand, _, _ := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "ann@laptop qt-cli")
+	hand, _, _ := c.MintToken(ServerAdmin, w.ID, "ann", model.ScopeRead, "ann", "ann@laptop qt-cli")
 	laptop, _ := approvedDevice(t, c, ann, "ann@laptop", model.ScopeWrite)
 	if _, err := c.Authenticate(hand); err != nil {
 		t.Fatalf("hand-made token was replaced: %v", err)
 	}
 	// A device token doesn't die with the token the approving browser
 	// signed in with: tokens have no lineage.
-	if err := c.RevokeToken(w.ID, hashToken(ann)[:12]); err != nil {
+	if err := c.RevokeToken(ServerAdmin, w.ID, hashToken(ann)[:12]); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.Authenticate(laptop); err != nil {
@@ -145,7 +145,7 @@ func TestDeviceReloginReplaces(t *testing.T) {
 	// ci-bot's token from that device, never root's own from it.
 	root, _, _ := c.CreateToken(w.ID, "root", model.ScopeAdmin)
 	roots, _ := approvedDevice(t, c, root, "bot@runner", model.ScopeWrite)
-	bot, _, _ := c.MintToken(w.ID, "ci-bot", model.ScopeWrite, "root", "")
+	bot, _, _ := c.MintToken(ServerAdmin, w.ID, "ci-bot", model.ScopeWrite, "root", "")
 	if _, ti := approvedDevice(t, c, bot, "bot@runner", model.ScopeWrite); ti.Principal != "ci-bot" || ti.Owner != "root" {
 		t.Fatalf("service sign-in: %+v", ti)
 	}
@@ -153,10 +153,10 @@ func TestDeviceReloginReplaces(t *testing.T) {
 		t.Fatalf("a service sign-in replaced its owner's own device token: %v", err)
 	}
 	// Approved through SSO, it is the person's.
-	id, _ := c.CreateIdentity(w.ID, "bob@example.com", "bob", model.ScopeWrite)
+	id, _ := c.CreateIdentity(ServerAdmin, w.ID, "bob@example.com", "bob", model.ScopeWrite)
 	sso, _, _ := c.SessionFromIdentity(id.ID)
 	st, _ := c.StartDevice("bob@laptop", "qt-cli", "")
-	if err := c.ApproveDevice(st.UserCode, sso, model.ScopeWrite); err != nil {
+	if err := c.ApproveDevice(ByCredential("bob", sso), w.ID, st.UserCode, sso, model.ScopeWrite); err != nil {
 		t.Fatal(err)
 	}
 	if _, ti, err := c.PollDevice(st.DeviceCode); err != nil || ti.Owner != "bob" || ti.Principal != "bob" {
@@ -170,14 +170,14 @@ func TestDeviceApprovalNeedsALiveSession(t *testing.T) {
 	ann, info, _ := c.CreateToken(w.ID, "ann", model.ScopeWrite)
 	st, _ := c.StartDevice("ann@laptop", "qt-cli", "")
 	sess, _, _ := c.SessionFromToken(ann)
-	if err := c.ApproveDevice(st.UserCode, sess, model.ScopeWrite); err != nil {
+	if err := c.ApproveDevice(ByCredential("ann", sess), w.ID, st.UserCode, sess, model.ScopeWrite); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.ApproveDevice(st.UserCode, sess, model.ScopeWrite); code(err) != model.CodeNotFound {
+	if err := c.ApproveDevice(ByCredential("ann", sess), w.ID, st.UserCode, sess, model.ScopeWrite); code(err) != model.CodeNotFound {
 		t.Fatalf("a code approves once: %v", err)
 	}
 	// The token behind the approving session is revoked before the poll.
-	if err := c.RevokeToken(w.ID, info.ID); err != nil {
+	if err := c.RevokeToken(ServerAdmin, w.ID, info.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := c.PollDevice(st.DeviceCode); code(err) != model.CodeAccessDenied {

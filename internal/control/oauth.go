@@ -97,23 +97,33 @@ type OAuthGrant struct {
 }
 
 // IssueOAuthCode records an approval by the browser session sessionRaw
-// (the caller checked it may grant g.Scope) and returns the code, raw,
-// once. The token is minted at the exchange, as whoever that session is
-// then.
-func (c *Control) IssueOAuthCode(g OAuthGrant, sessionRaw string) (string, error) {
+// (by, in workspace; the caller checked it may grant g.Scope) and returns
+// the code, raw, once. The token is minted at the exchange, as whoever that
+// session is then.
+func (c *Control) IssueOAuthCode(by By, workspaceID string, g OAuthGrant, sessionRaw string) (string, error) {
 	now := time.Now()
-	// An hour past expiry, a code can no longer be replayed to revoke its
-	// token; drop it.
-	if _, err := c.db.Exec(`DELETE FROM oauth_codes WHERE expires_at <= ?`, now.Add(-time.Hour).UnixNano()); err != nil {
-		return "", err
-	}
 	code := randID("co_", 32)
-	if _, err := c.db.Exec(`INSERT INTO oauth_codes(hash, client_id, redirect_uri, challenge, scope, name, session_hash, expires_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		hashToken(code), g.ClientID, g.RedirectURI, g.Challenge, g.Scope, g.Name, hashToken(sessionRaw), now.Add(OAuthCodeTTL).UnixNano()); err != nil {
-		return "", err
-	}
-	if _, err := c.db.Exec(`UPDATE oauth_clients SET used_at = ? WHERE id = ?`, now.UnixNano(), g.ClientID); err != nil {
+	err := c.inTx(func(tx *sql.Tx) error {
+		// An hour past expiry, a code can no longer be replayed to revoke its
+		// token; drop it.
+		if _, err := tx.Exec(`DELETE FROM oauth_codes WHERE expires_at <= ?`, now.Add(-time.Hour).UnixNano()); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO oauth_codes(hash, client_id, redirect_uri, challenge, scope, name, session_hash, expires_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			hashToken(code), g.ClientID, g.RedirectURI, g.Challenge, g.Scope, g.Name, hashToken(sessionRaw), now.Add(OAuthCodeTTL).UnixNano()); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE oauth_clients SET used_at = ? WHERE id = ?`, now.UnixNano(), g.ClientID); err != nil {
+			return err
+		}
+		var client string
+		if err := tx.QueryRow(`SELECT name FROM oauth_clients WHERE id = ?`, g.ClientID).Scan(&client); err != nil {
+			return err
+		}
+		return record(tx, workspaceID, by, AuditOAuthApproved, g.ClientID, map[string]string{"client": client, "scope": g.Scope.String(), "name": g.Name})
+	})
+	if err != nil {
 		return "", err
 	}
 	return code, nil
@@ -164,8 +174,18 @@ func (c *Control) ExchangeOAuthCode(code, clientID, redirectURI, verifier string
 		return "", nil, e
 	}
 	if minted.Valid {
-		if _, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE hash = ? AND revoked_at IS NULL`, now.UnixNano(), minted.String); err != nil {
+		res, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE hash = ? AND revoked_at IS NULL`, now.UnixNano(), minted.String)
+		if err != nil {
 			return "", nil, err
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			var ws string
+			if err := tx.QueryRow(`SELECT workspace_id FROM tokens WHERE hash = ?`, minted.String).Scan(&ws); err != nil {
+				return "", nil, err
+			}
+			if err := record(tx, ws, By{Via: "oauth:" + cl}, AuditTokenRevoked, minted.String[:12], map[string]string{"reason": "code replayed"}); err != nil {
+				return "", nil, err
+			}
 		}
 		if _, _, err := burn(nil); err != nil {
 			return "", nil, err
@@ -202,6 +222,10 @@ func (c *Control) ExchangeOAuthCode(code, clientID, redirectURI, verifier string
 	}
 	raw, ti, err := insertToken(tx, a.Workspace, a.Name, min(scope, a.Scope), owner, name, TokenOAuth)
 	if err != nil {
+		return "", nil, err
+	}
+	if err := record(tx, a.Workspace, By{Principal: a.Name, Via: "session:" + sh[:12]}, AuditTokenMinted, ti.ID,
+		mintedDetail(ti, TokenOAuth, map[string]string{"client": cl})); err != nil {
 		return "", nil, err
 	}
 	if _, err := tx.Exec(`UPDATE oauth_codes SET token_hash = ? WHERE hash = ?`, hashToken(raw), h); err != nil {

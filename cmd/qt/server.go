@@ -624,7 +624,7 @@ func adminTokenCmd(dataDir *string) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if err := ctl.RevokeToken(w.ID, args[1]); err != nil {
+				if err := ctl.RevokeToken(control.ServerAdmin, w.ID, args[1]); err != nil {
 					return err
 				}
 				// Against the server, a service principal left with no
@@ -657,7 +657,7 @@ func adminTokenCmd(dataDir *string) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				raw, info, err := ctl.RotateToken(w.ID, args[1])
+				raw, info, err := ctl.RotateToken(control.ServerAdmin, w.ID, args[1])
 				// A device, MCP-client or CI token is refused with a hint that
 				// says what replaces it instead; print it, as invite does.
 				var me *model.Error
@@ -714,7 +714,7 @@ func adminInviteCmd(dataDir *string) *cobra.Command {
 			if err := refuseFormer(cmd.Context(), filepath.Join(*dataDir, "tenants", w.ID+".db"), p); err != nil {
 				return err
 			}
-			id, err := ctl.CreateIdentity(w.ID, email, p, sc)
+			id, err := ctl.CreateIdentity(control.ServerAdmin, w.ID, email, p, sc)
 			if err != nil {
 				return err
 			}
@@ -776,7 +776,7 @@ func adminInviteCmd(dataDir *string) *cobra.Command {
 				}
 				// The same transaction Settings → People runs: the invite, their
 				// sessions and every token acting as or owned by them.
-				if _, err := ctl.RemoveMember(w.ID, found.Principal); err != nil {
+				if _, err := ctl.RemoveMember(control.ServerAdmin, w.ID, found.Principal); err != nil {
 					return err
 				}
 				return printValue(map[string]any{

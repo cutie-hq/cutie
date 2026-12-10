@@ -1250,7 +1250,7 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	raw, info, err := ctl.MintToken(a.Workspace, principal, sc, owner, in.Name)
+	raw, info, err := ctl.MintToken(control.ByCredential(a.Name, credential(r)), a.Workspace, principal, sc, owner, in.Name)
 	if err != nil {
 		return err
 	}
@@ -1280,11 +1280,12 @@ func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	a := actor(r)
+	by := control.ByCredential(a.Name, credential(r))
 	if err := s.Svc.RevokeSweep(r.Context(), a, func() error {
 		if a.Can(model.ScopeAdmin) {
-			return ctl.RevokeToken(a.Workspace, r.PathValue("id"))
+			return ctl.RevokeToken(by, a.Workspace, r.PathValue("id"))
 		}
-		return ctl.RevokeOwnedToken(a.Workspace, r.PathValue("id"), a.Name, a.Scope)
+		return ctl.RevokeOwnedToken(by, a.Workspace, r.PathValue("id"), a.Name, a.Scope)
 	}); err != nil {
 		return err
 	}
@@ -1308,12 +1309,13 @@ func (s *Server) rotateToken(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	a := actor(r)
+	by := control.ByCredential(a.Name, credential(r))
 	var raw string
 	var info *control.TokenInfo
 	if a.Can(model.ScopeAdmin) {
-		raw, info, err = ctl.RotateToken(a.Workspace, r.PathValue("id"))
+		raw, info, err = ctl.RotateToken(by, a.Workspace, r.PathValue("id"))
 	} else {
-		raw, info, err = ctl.RotateOwnedToken(a.Workspace, r.PathValue("id"), a.Name, a.Scope)
+		raw, info, err = ctl.RotateOwnedToken(by, a.Workspace, r.PathValue("id"), a.Name, a.Scope)
 	}
 	if err != nil {
 		return err
@@ -1359,7 +1361,7 @@ func (s *Server) createIdentity(w http.ResponseWriter, r *http.Request) error {
 	if err := s.Svc.join(r.Context(), actor(r), in.Principal, false); err != nil {
 		return err
 	}
-	id, err := ctl.CreateIdentity(actor(r).Workspace, in.Email, in.Principal, sc)
+	id, err := ctl.CreateIdentity(control.ByCredential(actor(r).Name, credential(r)), actor(r).Workspace, in.Email, in.Principal, sc)
 	if err != nil {
 		return err
 	}
@@ -1380,7 +1382,7 @@ func (s *Server) deleteIdentity(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.Svc.RemoveMember(r.Context(), actor(r), principal, in.TransferTo); err != nil {
+	if _, err := s.Svc.RemoveMember(r.Context(), actor(r), control.ByCredential(actor(r).Name, credential(r)), principal, in.TransferTo); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -1417,7 +1419,7 @@ func (s *Server) revokeSession(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := ctl.RevokeSession(actor(r).Workspace, r.PathValue("id")); err != nil {
+	if err := ctl.RevokeSession(control.ByCredential(actor(r).Name, credential(r)), actor(r).Workspace, r.PathValue("id")); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

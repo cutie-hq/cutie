@@ -160,21 +160,30 @@ func (c *Control) DeviceRequest(userCode string) (*DeviceInfo, error) {
 }
 
 // ApproveDevice approves a pending device sign-in as the browser session
-// sessionRaw, for a token of scope (the caller checks the session may
-// grant it). The token is minted on the CLI's next poll, as whoever that
-// session is then.
-func (c *Control) ApproveDevice(userCode, sessionRaw string, scope model.Scope) error {
-	return c.decideDevice(userCode, `state = 'approved', session_hash = ?, scope = ?`, hashToken(sessionRaw), scope)
+// sessionRaw (by, in workspace), for a token of scope (the caller checks
+// the session may grant it). The token is minted on the CLI's next poll, as
+// whoever that session is then.
+func (c *Control) ApproveDevice(by By, workspaceID, userCode, sessionRaw string, scope model.Scope) error {
+	return c.inTx(func(tx *sql.Tx) error {
+		if err := decideDevice(tx, userCode, `state = 'approved', session_hash = ?, scope = ?`, hashToken(sessionRaw), scope); err != nil {
+			return err
+		}
+		var device, client, ip string
+		if err := tx.QueryRow(`SELECT device, client, ip FROM device_grants WHERE user_hash = ?`, userHash(userCode)).Scan(&device, &client, &ip); err != nil {
+			return err
+		}
+		return record(tx, workspaceID, by, AuditDeviceApproved, device, map[string]string{"client": client, "ip": ip, "scope": scope.String()})
+	})
 }
 
 // DenyDevice refuses a pending device sign-in; the CLI's next poll is
 // access_denied.
 func (c *Control) DenyDevice(userCode string) error {
-	return c.decideDevice(userCode, `state = 'denied'`)
+	return decideDevice(c.db, userCode, `state = 'denied'`)
 }
 
-func (c *Control) decideDevice(userCode, set string, args ...any) error {
-	res, err := c.db.Exec(`UPDATE device_grants SET `+set+` WHERE user_hash = ? AND state = 'pending' AND expires_at > ?`,
+func decideDevice(q execer, userCode, set string, args ...any) error {
+	res, err := q.Exec(`UPDATE device_grants SET `+set+` WHERE user_hash = ? AND state = 'pending' AND expires_at > ?`,
 		append(args, userHash(userCode), time.Now().UnixNano())...)
 	if err != nil {
 		return err
@@ -279,6 +288,10 @@ func (c *Control) PollDevice(deviceCode string) (string, *TokenInfo, error) {
 	}
 	raw, ti, err := insertToken(tx, a.Workspace, a.Name, scope, owner, name, TokenDevice)
 	if err != nil {
+		return "", nil, err
+	}
+	if err := record(tx, a.Workspace, By{Principal: a.Name, Via: "session:" + sh[:12]}, AuditTokenMinted, ti.ID,
+		mintedDetail(ti, TokenDevice, map[string]string{"replaced": count(replaced)})); err != nil {
 		return "", nil, err
 	}
 	if _, err := tx.Exec(`DELETE FROM device_grants WHERE hash = ?`, h); err != nil {

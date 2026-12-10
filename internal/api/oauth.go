@@ -479,7 +479,7 @@ func (s *Server) decideAuthorize(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	code, err := ctl.IssueOAuthCode(control.OAuthGrant{
+	code, err := ctl.IssueOAuthCode(control.ByCredential(a.Name, credential(r)), a.Workspace, control.OAuthGrant{
 		ClientID: ar.client.ID, RedirectURI: ar.redirect, Challenge: ar.challenge, Scope: sc, Name: ar.name,
 	}, credential(r))
 	if err != nil {

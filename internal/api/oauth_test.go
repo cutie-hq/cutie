@@ -264,7 +264,7 @@ func TestOAuthTokenWithoutOIDC(t *testing.T) {
 	e := newEnv(t).withMCP(false, true)
 	app := e.register(t, appRedirect)
 	// Ann signs in to the browser with a token: no OIDC on this server.
-	ann, annInfo, _ := e.svc.Ctl.MintToken(e.ws, "ann", model.ScopeWrite, "", "")
+	ann, annInfo, _ := e.svc.Ctl.MintToken(control.ServerAdmin, e.ws, "ann", model.ScopeWrite, "", "")
 	sess := e.signIn(t, ann)
 	code := func() (string, string) {
 		q, v := authz(app, appRedirect)
@@ -321,7 +321,7 @@ func TestOAuthTokenWithoutOIDC(t *testing.T) {
 	// tokens have no lineage, which is what insecure minting accepts.
 	c, v = code()
 	tok = e.exchange(app, c, appRedirect, v).body["access_token"].(string)
-	if err := e.svc.Ctl.RevokeToken(e.ws, annInfo.ID); err != nil {
+	if err := e.svc.Ctl.RevokeToken(control.ServerAdmin, e.ws, annInfo.ID); err != nil {
 		t.Fatal(err)
 	}
 	if m := e.do(tok, "POST", "/mcp", "{}"); m.code != 200 {
@@ -343,7 +343,7 @@ func TestOAuthWithOIDC(t *testing.T) {
 	e := newEnv(t).withMCP(true, false)
 	app := e.register(t, appRedirect)
 	ctl := e.svc.Ctl
-	id, err := ctl.CreateIdentity(e.ws, "ann@example.com", "ann", model.ScopeAdmin)
+	id, err := ctl.CreateIdentity(control.ServerAdmin, e.ws, "ann@example.com", "ann", model.ScopeAdmin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -365,7 +365,7 @@ func TestOAuthWithOIDC(t *testing.T) {
 		t.Fatalf("token: %s", tr.raw)
 	}
 	// Removing the person revokes it: they own it.
-	if _, err := ctl.RemoveMember(e.ws, id.Principal); err != nil {
+	if _, err := ctl.RemoveMember(control.ServerAdmin, e.ws, id.Principal); err != nil {
 		t.Fatal(err)
 	}
 	if m := e.do(tok, "POST", "/mcp", "{}"); m.code != 401 {

@@ -156,10 +156,16 @@ func (c *Control) CreateWorkspace(name string) (*Workspace, error) {
 		return nil, err
 	}
 	w := &Workspace{ID: randID("ws_", 9), Name: name, CreatedAt: time.Now().UTC()}
-	if _, err := c.db.Exec(`INSERT INTO workspaces(id, name, created_at) VALUES (?, ?, ?)`, w.ID, w.Name, w.CreatedAt.UnixNano()); err != nil {
-		if strings.Contains(err.Error(), "UNIQUE") {
-			return nil, model.Invalid("workspace %q already exists", name)
+	err := c.inTx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`INSERT INTO workspaces(id, name, created_at) VALUES (?, ?, ?)`, w.ID, w.Name, w.CreatedAt.UnixNano()); err != nil {
+			if strings.Contains(err.Error(), "UNIQUE") {
+				return model.Invalid("workspace %q already exists", name)
+			}
+			return err
 		}
+		return record(tx, w.ID, ServerAdmin, AuditWorkspaceCreated, w.Name, nil)
+	})
+	if err != nil {
 		return nil, err
 	}
 	return w, nil
@@ -200,10 +206,10 @@ func (c *Control) Workspaces() ([]Workspace, error) {
 }
 
 // CreateToken mints an ownerless token for principal in workspace (the
-// server's qt admin). The raw token is returned once and only its hash is
-// stored.
+// server's qt admin, audited as ServerAdmin). The raw token is returned
+// once and only its hash is stored.
 func (c *Control) CreateToken(workspaceID, principal string, scope model.Scope) (string, *TokenInfo, error) {
-	return c.MintToken(workspaceID, principal, scope, "", "")
+	return c.MintToken(ServerAdmin, workspaceID, principal, scope, "", "")
 }
 
 // MaxTokenName bounds a token's label.
@@ -219,10 +225,10 @@ func CheckTokenName(name string) error {
 }
 
 // MintToken mints a token owned by owner (a principal; "" for none) with
-// an optional label. Who may mint what is the caller's check: only an OIDC
-// session or the server's qt admin mints (design.md §12, T-169), never a
-// token.
-func (c *Control) MintToken(workspaceID, principal string, scope model.Scope, owner, name string) (string, *TokenInfo, error) {
+// an optional label, as by. Who may mint what is the caller's check: only
+// an OIDC session or the server's qt admin mints (design.md §12, T-169),
+// never a token.
+func (c *Control) MintToken(by By, workspaceID, principal string, scope model.Scope, owner, name string) (string, *TokenInfo, error) {
 	if err := ValidPrincipal(principal); err != nil {
 		return "", nil, err
 	}
@@ -236,7 +242,30 @@ func (c *Control) MintToken(workspaceID, principal string, scope model.Scope, ow
 	if _, err := c.Workspace(workspaceID); err != nil {
 		return "", nil, err
 	}
-	return insertToken(c.db, workspaceID, principal, scope, owner, name, "")
+	var raw string
+	var ti *TokenInfo
+	err := c.inTx(func(tx *sql.Tx) error {
+		var err error
+		raw, ti, err = insertToken(tx, workspaceID, principal, scope, owner, name, "")
+		if err != nil {
+			return err
+		}
+		return record(tx, workspaceID, by, AuditTokenMinted, ti.ID, mintedDetail(ti, "", nil))
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	return raw, ti, nil
+}
+
+// mintedDetail is a token.minted row's detail: who the token acts as and
+// how, and extra (kind-specific ids) on top.
+func mintedDetail(ti *TokenInfo, kind string, extra map[string]string) map[string]string {
+	d := map[string]string{"principal": ti.Principal, "scope": ti.Scope, "name": ti.Name, "owner": ti.Owner, "kind": kind}
+	for k, v := range extra {
+		d[k] = v
+	}
+	return d
 }
 
 // execer is a *sql.DB or a *sql.Tx.
@@ -318,21 +347,21 @@ func (c *Control) tokens(where string, args ...any) ([]TokenInfo, error) {
 // RevokeToken revokes by token id (a unique hex prefix of the hash), any
 // owner's (admin): that token only. The local auth cache is cleared, so
 // revocation is immediate on this node.
-func (c *Control) RevokeToken(workspaceID, id string) error {
-	return c.revokeToken(workspaceID, id, "", model.ScopeAdmin)
+func (c *Control) RevokeToken(by By, workspaceID, id string) error {
+	return c.revokeToken(by, workspaceID, id, "", model.ScopeAdmin)
 }
 
 // RevokeOwnedToken revokes one of owner's tokens of at most scope (the
 // caller's own, as for minting); anyone else's, an ownerless one or a
 // stronger one is not found.
-func (c *Control) RevokeOwnedToken(workspaceID, id, owner string, scope model.Scope) error {
+func (c *Control) RevokeOwnedToken(by By, workspaceID, id, owner string, scope model.Scope) error {
 	if owner == "" {
 		return model.NotFound("no active token %q", id)
 	}
-	return c.revokeToken(workspaceID, id, owner, scope)
+	return c.revokeToken(by, workspaceID, id, owner, scope)
 }
 
-func (c *Control) revokeToken(workspaceID, id, owner string, upTo model.Scope) error {
+func (c *Control) revokeToken(by By, workspaceID, id, owner string, upTo model.Scope) error {
 	tx, err := c.db.Begin()
 	if err != nil {
 		return err
@@ -344,6 +373,9 @@ func (c *Control) revokeToken(workspaceID, id, owner string, upTo model.Scope) e
 	}
 	now := time.Now().UnixNano()
 	if _, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE hash = ?`, now, h); err != nil {
+		return err
+	}
+	if err := record(tx, workspaceID, by, AuditTokenRevoked, h[:12], nil); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -380,17 +412,17 @@ func findToken(tx *sql.Tx, workspaceID, id, owner string, upTo model.Scope) (str
 
 // RotateToken replaces a token's secret (any owner's: admin, qt admin).
 // See rotateToken.
-func (c *Control) RotateToken(workspaceID, id string) (string, *TokenInfo, error) {
-	return c.rotateToken(workspaceID, id, "", model.ScopeAdmin)
+func (c *Control) RotateToken(by By, workspaceID, id string) (string, *TokenInfo, error) {
+	return c.rotateToken(by, workspaceID, id, "", model.ScopeAdmin)
 }
 
 // RotateOwnedToken rotates one of owner's tokens of at most scope, on the
 // same terms as RevokeOwnedToken.
-func (c *Control) RotateOwnedToken(workspaceID, id, owner string, scope model.Scope) (string, *TokenInfo, error) {
+func (c *Control) RotateOwnedToken(by By, workspaceID, id, owner string, scope model.Scope) (string, *TokenInfo, error) {
 	if owner == "" {
 		return "", nil, model.NotFound("no active token %q", id)
 	}
-	return c.rotateToken(workspaceID, id, owner, scope)
+	return c.rotateToken(by, workspaceID, id, owner, scope)
 }
 
 // rotateToken mints a token with the old one's principal, owner, scope and
@@ -400,7 +432,7 @@ func (c *Control) RotateOwnedToken(workspaceID, id, owner string, scope model.Sc
 // rotate: device, MCP-client and CI tokens are replaced by their own
 // flows. Who may rotate is the caller's check, as for MintToken. The raw
 // token is returned once; its id is new (ids are hash prefixes).
-func (c *Control) rotateToken(workspaceID, id, owner string, upTo model.Scope) (string, *TokenInfo, error) {
+func (c *Control) rotateToken(by By, workspaceID, id, owner string, upTo model.Scope) (string, *TokenInfo, error) {
 	tx, err := c.db.Begin()
 	if err != nil {
 		return "", nil, err
@@ -432,6 +464,9 @@ func (c *Control) rotateToken(workspaceID, id, owner string, upTo model.Scope) (
 		return "", nil, err
 	}
 	if _, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE hash = ?`, time.Now().UnixNano(), old); err != nil {
+		return "", nil, err
+	}
+	if err := record(tx, workspaceID, by, AuditTokenRotated, old[:12], map[string]string{"new": info.ID}); err != nil {
 		return "", nil, err
 	}
 	if err := tx.Commit(); err != nil {

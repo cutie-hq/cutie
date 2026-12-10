@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cutie-hq/cutie/internal/control"
 	"github.com/cutie-hq/cutie/internal/model"
 )
 
@@ -122,7 +123,7 @@ func TestTokenOwnership(t *testing.T) {
 // them, ownerless ones included (T-129), and leaves everyone else's.
 func TestRemovingPersonRevokesTheirTokens(t *testing.T) {
 	e := newEnv(t)
-	ann, err := e.svc.Ctl.CreateIdentity(e.ws, "ann@example.com", "ann", model.ScopeWrite)
+	ann, err := e.svc.Ctl.CreateIdentity(control.ServerAdmin, e.ws, "ann@example.com", "ann", model.ScopeWrite)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +170,7 @@ func TestTokenMintingModes(t *testing.T) {
 			sess := e.signIn(t, e.agent) // a token sign-in as agent-1
 			// Tokens agent-1 owns, to rotate.
 			owned := func() string {
-				_, ti, err := ctl.MintToken(e.ws, "agent-1", model.ScopeWrite, "agent-1", "")
+				_, ti, err := ctl.MintToken(control.ServerAdmin, e.ws, "agent-1", model.ScopeWrite, "agent-1", "")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -240,7 +241,7 @@ func TestTokenMintingModes(t *testing.T) {
 
 			// Insecure ownership: what a token mints is its owner's, or its
 			// principal's when it has none; revoking the minter leaves it.
-			bot, botInfo, _ := ctl.MintToken(e.ws, "ci-bot", model.ScopeWrite, "root", "")
+			bot, botInfo, _ := ctl.MintToken(control.ServerAdmin, e.ws, "ci-bot", model.ScopeWrite, "root", "")
 			r = e.do(bot, "POST", "/v1/tokens", `{"scope":"write"}`)
 			minted, info := r.body["token"].(string), r.body["info"].(map[string]any)
 			if r.code != 201 || info["principal"] != "ci-bot" || info["owner"] != "root" {

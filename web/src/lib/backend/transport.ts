@@ -17,6 +17,7 @@ import type {
 	Project,
 	RemoveResult,
 	SessionInfo,
+	AuditResponse,
 	Snapshot,
 	Status,
 	Ticket,
@@ -118,5 +119,7 @@ export interface Backend {
 	/** Admin: the workspace's browser sessions. */
 	sessions(): Promise<SessionInfo[]>;
 	revokeSession(id: string): Promise<void>;
+	/** Admin: the audit log, newest first; `cursor` is the previous page's next_cursor. */
+	audit(cursor?: number): Promise<AuditResponse>;
 	signOut(): Promise<void>;
 }

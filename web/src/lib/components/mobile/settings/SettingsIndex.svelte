@@ -35,7 +35,8 @@
 					...(board.isAdmin
 						? [
 								{ href: '#ci', name: 'CI jobs' },
-								{ href: '#sessions', name: 'Sessions' }
+								{ href: '#sessions', name: 'Sessions' },
+								{ href: '#audit', name: 'Audit log' }
 							]
 						: [])
 				]

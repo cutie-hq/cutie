@@ -94,6 +94,9 @@ export type RemoveResult = S['RemoveResult'];
 export type RemoveRequest = S['RemoveRequest'];
 export type SessionInfo = S['SessionInfo'];
 export type SessionsResponse = S['SessionsResponse'];
+/** GET /v1/audit: one control-plane change (tokens, members, sign-ins, CI trust). */
+export type AuditEntry = S['AuditEntry'];
+export type AuditResponse = S['AuditResponse'];
 /** GET /v1/vocabulary: statuses, labels and settings (incl. ready_status) read together. */
 export type Vocabulary = S['Vocabulary'];
 export type ErrorEnvelope = S['ErrorEnvelope'];

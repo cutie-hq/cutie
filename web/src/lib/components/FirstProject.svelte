@@ -22,7 +22,7 @@
 </script>
 
 <div class="flex h-full items-start justify-center overflow-y-auto px-4 pt-[12vh] pb-16">
-	<div class="w-full max-w-[460px] rounded-lg border border-hairline bg-surface p-6">
+	<div class="w-full max-w-[460px] rounded-lg border-(length:--edge) border-hairline bg-surface shadow-lift p-6">
 		{#if board.isAdmin}
 			<h2 class="text-[17px] font-semibold">Create your first project</h2>
 			<p class="mt-1.5 text-muted-ink">

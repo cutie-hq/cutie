@@ -138,14 +138,14 @@
 	</BottomSheet>
 {:else}
 	<Dialog.Root bind:open={board.creating}>
-		<Dialog.Content class="sm:max-w-[560px]">
+		<Dialog.Content class="sm:max-w-[720px]">
 			<Dialog.Header>
 				<Dialog.Title>Create ticket</Dialog.Title>
 				<Dialog.Description>Agents read the description as their spec, so say what done looks like.</Dialog.Description>
 			</Dialog.Header>
 			<form class="flex min-w-0 flex-col gap-3" onsubmit={submit}>
 				<Input bind:value={title} placeholder="Title" aria-label="Title" autofocus />
-				{@render description(5, 'max-h-[50vh]', 'Description')}
+				{@render description(10, 'min-h-60 max-h-[60vh]', 'Description')}
 				{#if overLimit}<p class="-mt-1.5 text-[12px] text-destructive" role="alert">{BODY_LIMIT_HINT}</p>{/if}
 				<div class="flex flex-wrap items-center gap-2">
 					{@render projectField('w-44')}
@@ -199,7 +199,7 @@
 {/snippet}
 
 {#snippet priorityField(cls: string)}
-	<div class="{cls} h-8 rounded-md border border-hairline p-0.5" role="radiogroup" aria-label="Priority">
+	<div class="{cls} h-8 rounded-md border border-hairline p-0.5 brut:p-0" role="radiogroup" aria-label="Priority">
 		{#each PRIORITIES as p (p)}
 			<button
 				type="button"
@@ -219,7 +219,7 @@
 {#snippet labelsField()}
 	<div class="flex flex-wrap items-center gap-1">
 		{#each labels as l (l)}
-			<span class="inline-flex h-6 items-center gap-1 rounded-full bg-muted pr-1 pl-2 text-[12px]">
+			<span class="inline-flex h-6 items-center gap-1 rounded-full brut:rounded-none bg-muted pr-1 pl-2 text-[12px]">
 				{l}
 				<button type="button" class="rounded-full p-0.5 text-muted-ink hover:text-ink" onclick={() => (labels = labels.filter((x) => x !== l))} aria-label="Remove {l}">
 					<X class="size-3" />

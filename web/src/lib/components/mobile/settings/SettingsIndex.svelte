@@ -1,14 +1,19 @@
 <!--
 	The phone Settings index (T-166): one list of sections, each its own
 	screen (/settings#<section>). Admin-only sections show for admins, as the
-	API allows. Account holds what the desktop Rail does: theme and sign-out.
+	API allows. Account holds what the desktop Rail does: theme, mode and sign-out.
 -->
 <script lang="ts">
-	import { toggleMode, mode } from 'mode-watcher';
+	import { setMode, userPrefersMode } from 'mode-watcher';
+	import { currentTheme, modes, themes, toggleTheme } from '$lib/theme';
 	import { board } from '$lib/store.svelte';
 	import { signOut } from '$lib/signout.svelte';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import * as kit from '../kit';
+
+	// Each tap moves Mode on to the next of light, dark and system.
+	const modeAt = $derived(Math.max(0, modes.findIndex((m) => m.value === userPrefersMode.current)));
+	const nextMode = () => setMode(modes[(modeAt + 1) % modes.length].value);
 
 	type Row = { href: string; name: string; sum?: string };
 	const groups = $derived.by(() => {
@@ -61,9 +66,13 @@
 
 	<h2 class="mx-4 mt-5 mb-2 text-[14px] font-semibold text-muted-ink">Account</h2>
 	<div class="mx-4 {kit.rows}">
-		<button class={kit.row} onclick={toggleMode}>
+		<button class={kit.row} onclick={toggleTheme}>
 			<span class="flex-1 font-medium">Theme</span>
-			<span class="text-[14px] text-muted-ink">{mode.current === 'dark' ? 'Dark' : 'Light'}</span>
+			<span class="text-[14px] text-muted-ink">{themes.find((t) => t.value === currentTheme())?.label}</span>
+		</button>
+		<button class={kit.row} onclick={nextMode}>
+			<span class="flex-1 font-medium">Mode</span>
+			<span class="text-[14px] text-muted-ink">{modes[modeAt].label}</span>
 		</button>
 		{#if !board.mock}
 			<button class="{kit.row} text-destructive" onclick={() => signOut.start()}>

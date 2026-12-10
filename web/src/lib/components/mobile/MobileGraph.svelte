@@ -124,7 +124,7 @@
 	});
 	const focusBlocked = $derived(ft ? board.blockedBy(ft).length : 0);
 
-	const chip = 'h-9 shrink-0 rounded-full border px-3 text-[14px] border-hairline bg-surface aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-surface';
+	const chip = 'h-9 shrink-0 rounded-full brut:rounded-none border px-3 text-[14px] border-hairline bg-surface aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-surface';
 </script>
 
 {#snippet row(x: number, opts: { dim?: boolean; rail?: boolean } = {})}

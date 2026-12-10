@@ -30,13 +30,13 @@
 		<span class="relative flex size-2">
 			{#if board.link === 'live' && !board.sim.paused}
 				{#key board.seq}
-					<span class="absolute inset-0 rounded-full bg-signal opacity-60 motion-safe:animate-ping [animation-iteration-count:1]"></span>
+					<span class="absolute inset-0 rounded-full bg-live opacity-60 motion-safe:animate-ping [animation-iteration-count:1]"></span>
 				{/key}
 			{/if}
 			<span
 				class="relative size-2 rounded-full"
-				class:bg-signal={board.link === 'live' && !board.sim.paused}
-				class:bg-expiring={board.link !== 'live'}
+				class:bg-live={board.link === 'live' && !board.sim.paused}
+				class:bg-destructive={board.link !== 'live'}
 				class:bg-muted-ink={board.link === 'live' && board.sim.paused}
 			></span>
 		</span>

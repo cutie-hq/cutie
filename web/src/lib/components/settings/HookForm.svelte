@@ -85,7 +85,7 @@
 				<button
 					type="button"
 					aria-pressed={picked.has(g.key)}
-					class="h-9 rounded-full border border-hairline bg-surface px-3 text-[15px] aria-pressed:border-signal aria-pressed:bg-signal-wash aria-pressed:font-semibold aria-pressed:text-signal"
+					class="h-9 rounded-full brut:rounded-none border border-hairline bg-surface px-3 text-[15px] aria-pressed:border-signal aria-pressed:bg-signal-wash aria-pressed:font-semibold aria-pressed:text-signal"
 					onclick={() => toggle(g.key)}>{g.label}</button
 				>
 			{/each}

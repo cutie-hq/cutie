@@ -61,7 +61,7 @@
 {/snippet}
 
 <div class="flex min-h-dvh items-center justify-center px-4 max-md:items-stretch max-md:px-0">
-	<div class="w-full max-w-[420px] rounded-xl border border-hairline bg-surface p-6 max-md:flex max-md:max-w-none max-md:flex-col max-md:rounded-none max-md:border-0 max-md:px-6 max-md:pt-[18dvh] max-md:pb-[max(28px,env(safe-area-inset-bottom))]">
+	<div class="w-full max-w-[420px] rounded-xl border-(length:--edge) border-hairline bg-surface shadow-lift p-6 max-md:flex max-md:max-w-none max-md:flex-col max-md:rounded-none max-md:border-0 max-md:shadow-none max-md:px-6 max-md:pt-[18dvh] max-md:pb-[max(28px,env(safe-area-inset-bottom))]">
 		<div class="flex items-center gap-3 max-md:flex-col max-md:items-start max-md:gap-5">
 			<span class="flex size-9 items-center justify-center rounded-md bg-ink text-[13px] font-bold tracking-tight text-surface max-md:size-12 max-md:rounded-xl max-md:text-[18px]">qt</span>
 			<h1 class="text-[17px] font-semibold max-md:text-[30px] max-md:leading-tight max-md:font-bold max-md:tracking-[-0.02em]">{title}</h1>

@@ -151,7 +151,7 @@
 		</Popover.Content>
 	</Popover.Root>
 
-	<div class="inline-flex h-8 items-center rounded-md border border-hairline bg-surface p-0.5" role="group" aria-label="Priority filter">
+	<div class="inline-flex h-8 items-center rounded-md border border-hairline bg-surface p-0.5 brut:p-0" role="group" aria-label="Priority filter">
 		{#each [0, 1, 2, 3] as p (p)}
 			<button
 				onclick={() => (board.priorityFilter = board.priorityFilter === p ? null : p)}

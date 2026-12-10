@@ -10,34 +10,56 @@
 @source not '../.storybook';
 
 @custom-variant dark (&:is(.dark *));
+/* `brut:` styles only the default (brutalist) theme; Classic ignores it. */
+@custom-variant brut (&:where(:root:not([data-theme='classic']) *));
 
 /*
- * Dispatch-board palette. Cool and technical: the page ground is a pale
- * steel, cards are white, ink is a blue-black. `--signal` is the single
- * accent (focus, selection, the live lease), and `--expiring` only appears
- * when a lease is about to lapse. Category hues are used only as thin rules.
+ * Two themes share one set of tokens. Every component colours itself through
+ * them, so a theme is just these values. `--signal` is the single accent
+ * (focus, selection, the live lease), and `--expiring` only appears when a
+ * lease is about to lapse. Category hues are used only as thin rules.
  * Priority hues (`--prio-0..3`) colour only the priority glyph.
+ *
+ * The default theme wears the site's brutalist one-bit look: Chivo, black on
+ * white, a lime wash, heavy edges, hard offset shadows and square corners.
+ * Lime fails contrast as text on white, so in light mode `--signal` is ink
+ * and lime is only ever a fill (`--signal-wash`); on black, lime is the signal.
+ *
+ * Classic (`<html data-theme="classic">`) is the original dispatch board:
+ * pale steel ground, white cards, blue-black ink, a blue signal, rounded.
+ * Only `classic` is matched, so a missing or unknown theme falls back to the
+ * default. Shape tokens: `--edge` is the card and overlay border width,
+ * and `--lift` the card shadow (never `none`: it joins a shadow list).
  */
 :root {
-	--radius: 0.625rem;
+	--radius: 0rem;
+	--edge: 2px;
+	--lift: 3px 3px 0 var(--ink);
+	--app-font: 'Chivo', ui-sans-serif, system-ui, sans-serif;
+	--app-mono: 'Chivo Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-	--ground: #eef1f4;
+	--lime: #c6f432;
+	--ground: #f4f4f4;
 	--surface: #ffffff;
-	--ink: #1b2430;
-	--muted-ink: #6b7685;
-	--signal: #2f5bea;
-	--signal-wash: #e3eafd;
-	--expiring: #e2a21b;
-	--hairline: #d8dee5;
+	--ink: #000000;
+	--muted-ink: #565656;
+	--signal: #000000;
+	--signal-wash: var(--lime);
+	/* The graph traces what a ticket waits on in this, apart from the ink of what waits on it. */
+	--trace: #5f8c00;
+	--expiring: #e08a00;
+	/* The top bar's connection dot while the stream is live: the brand lime here, green in Classic. */
+	--live: var(--lime);
+	--hairline: #000000;
 
-	--cat-todo: #94a3b8;
-	--cat-active: #2f5bea;
-	--cat-done: #2e9e6b;
-	--cat-cancelled: #b4b9c2;
+	--cat-todo: #9a9a9a;
+	--cat-active: #000000;
+	--cat-done: #1f9d55;
+	--cat-cancelled: #c4c4c4;
 
-	--prio-0: #d1122f;
-	--prio-1: #f77b0a;
-	--prio-2: #c9a20a;
+	--prio-0: #e5001c;
+	--prio-1: #ff7a00;
+	--prio-2: #d4a900;
 	--prio-3: var(--muted-ink);
 
 	/* shadcn tokens, mapped onto the palette above */
@@ -49,19 +71,88 @@
 	--popover-foreground: var(--ink);
 	--primary: var(--ink);
 	--primary-foreground: #ffffff;
-	--secondary: #e6eaef;
+	--secondary: #e8e8e8;
 	--secondary-foreground: var(--ink);
-	--muted: #e9edf1;
+	--muted: #e8e8e8;
 	--muted-foreground: var(--muted-ink);
-	--accent: #e9edf2;
-	--accent-foreground: var(--ink);
-	--destructive: #c2412d;
+	--accent: var(--lime);
+	--accent-foreground: #000000;
+	--destructive: #d1001a;
 	--border: var(--hairline);
 	--input: var(--hairline);
-	--ring: var(--signal);
+	--ring: var(--ink);
 }
 
 .dark {
+	--lift: 3px 3px 0 var(--hairline);
+
+	--ground: #000000;
+	--surface: #141414;
+	--ink: #ffffff;
+	--muted-ink: #a8a8a8;
+	--signal: var(--lime);
+	--signal-wash: #2e3a0b;
+	--trace: var(--lime);
+	--expiring: #ffb020;
+	--hairline: #e6e6e6;
+
+	--cat-todo: #7a7a7a;
+	--cat-active: var(--lime);
+	--cat-done: #34c46e;
+	--cat-cancelled: #4a4a4a;
+
+	--prio-0: #ff3b4f;
+	--prio-1: #ff9020;
+	--prio-2: #f0cc2e;
+	--prio-3: var(--muted-ink);
+
+	--primary: var(--ink);
+	--primary-foreground: #000000;
+	--secondary: #262626;
+	--muted: #262626;
+	--accent: #2e3a0b;
+	--accent-foreground: var(--ink);
+	--destructive: #ff5a4f;
+	--ring: var(--lime);
+}
+
+:root[data-theme='classic'] {
+	--radius: 0.625rem;
+	--edge: 1px;
+	--lift: 0 0 #0000;
+	--app-font: 'Schibsted Grotesk', ui-sans-serif, system-ui, sans-serif;
+	--app-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+
+	--ground: #eef1f4;
+	--surface: #ffffff;
+	--ink: #1b2430;
+	--muted-ink: #6b7685;
+	--signal: #2f5bea;
+	--signal-wash: #e3eafd;
+	--trace: var(--signal);
+	--expiring: #e2a21b;
+	--live: #1f9d55;
+	--hairline: #d8dee5;
+
+	--cat-todo: #94a3b8;
+	--cat-active: #2f5bea;
+	--cat-done: #2e9e6b;
+	--cat-cancelled: #b4b9c2;
+
+	--prio-0: #d1122f;
+	--prio-1: #f77b0a;
+	--prio-2: #c9a20a;
+
+	--primary-foreground: #ffffff;
+	--secondary: #e6eaef;
+	--muted: #e9edf1;
+	--accent: #e9edf2;
+	--accent-foreground: var(--ink);
+	--destructive: #c2412d;
+	--ring: var(--signal);
+}
+
+:root.dark[data-theme='classic'] {
 	--ground: #12161c;
 	--surface: #1a2029;
 	--ink: #e4e8ee;
@@ -69,6 +160,7 @@
 	--signal: #6b8dff;
 	--signal-wash: #1f2a45;
 	--expiring: #e8b23a;
+	--live: #34c46e;
 	--hairline: #2a323d;
 
 	--cat-todo: #64748b;
@@ -79,9 +171,7 @@
 	--prio-0: #ff4560;
 	--prio-1: #ff9020;
 	--prio-2: #e3c23a;
-	--prio-3: var(--muted-ink);
 
-	--primary: var(--ink);
 	--primary-foreground: #12161c;
 	--secondary: #232a35;
 	--muted: #262e3a;
@@ -90,7 +180,10 @@
 }
 
 @theme inline {
-	--font-sans: 'Schibsted Grotesk', ui-sans-serif, system-ui, sans-serif;
+	--font-sans: var(--app-font);
+	--font-mono: var(--app-mono);
+	--shadow-lift: var(--lift);
+	--color-lime: var(--lime);
 
 	--color-ground: var(--ground);
 	--color-surface: var(--surface);
@@ -99,6 +192,7 @@
 	--color-signal: var(--signal);
 	--color-signal-wash: var(--signal-wash);
 	--color-expiring: var(--expiring);
+	--color-live: var(--live);
 	--color-hairline: var(--hairline);
 	--color-prio-0: var(--prio-0);
 	--color-prio-1: var(--prio-1);
@@ -169,6 +263,49 @@
 	input[type='checkbox']:not(:disabled),
 	a[href] {
 		cursor: pointer;
+	}
+}
+
+/* ── brutalist shape (default theme only) ────────────────────────────────
+ * Unlayered, so these beat the components' utilities; Classic never matches.
+ * Every corner is square except deliberate circles (dots, avatars, bars).
+ * Overlays get the site's box: a hard edge and an offset shadow in place of
+ * the soft ring.
+ */
+:root:not([data-theme='classic']) :not(.rounded-full) {
+	border-radius: 0;
+}
+:root:not([data-theme='classic'])
+	:is(
+		[data-slot='dialog-content'],
+		[data-slot='popover-content'],
+		[data-slot='dropdown-menu-content'],
+		[data-slot='dropdown-menu-sub-content'],
+		[data-slot='select-content'],
+		[data-slot='tooltip-content'],
+		[data-sonner-toast]
+	) {
+	border: var(--edge) solid var(--hairline);
+	border-radius: 0;
+	box-shadow: 4px 4px 0 var(--hairline);
+}
+/* Fields stay the ground colour in dark: `--input` is an edge here, so the
+   components' `dark:bg-input/30` fill would turn them grey. */
+:root.dark:not([data-theme='classic'])
+	:is([data-slot='input'], [data-slot='textarea'], [data-slot='select-trigger'], [data-slot='input-group']) {
+	background-color: transparent;
+}
+:root:not([data-theme='classic']) [data-slot='sheet-content'] {
+	border-color: var(--hairline);
+	border-width: var(--edge);
+	box-shadow: none;
+}
+@layer base {
+	/* The site's focus mark: a dashed ink outline. Layered, so the inputs
+	   that trade the outline for a signal border (outline-none) keep doing so. */
+	:root:not([data-theme='classic']) :focus-visible {
+		outline: 2px dashed var(--ink);
+		outline-offset: 2px;
 	}
 }
 

@@ -44,7 +44,7 @@
 <div class="flex shrink-0 gap-2 overflow-x-auto px-4 py-2 [scrollbar-width:none]">
 	{#each chips as c (c.key)}
 		<button
-			class="flex h-9 max-w-[220px] shrink-0 items-center gap-1 rounded-full bg-signal-wash pr-2 pl-3 text-[14px] text-signal"
+			class="flex h-9 max-w-[220px] shrink-0 items-center gap-1 rounded-full brut:rounded-none bg-signal-wash pr-2 pl-3 text-[14px] text-signal"
 			aria-label="Remove filter {c.text}"
 			onclick={c.clear}
 		>

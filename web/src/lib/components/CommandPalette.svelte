@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { toggleMode } from 'mode-watcher';
+	import { currentTheme, toggleTheme } from '$lib/theme';
 	import * as Command from '$lib/components/ui/command';
 	import { board } from '$lib/store.svelte';
 	import { fmtId, idMatcher, statusLabel, type Ticket } from '$lib/types';
@@ -35,6 +36,7 @@
 		{ label: 'Go to graph', key: 'G', run: () => goto('/graph') },
 		{ label: 'Workspace settings', key: '', run: () => goto('/settings') },
 		{ label: 'Toggle dark theme', key: '', run: toggleMode },
+		{ label: currentTheme() === 'classic' ? 'Switch to cutie theme' : 'Switch to Classic theme', key: '', run: toggleTheme },
 		// The simulator's agents only exist in dev:mock; a real server's agents can't be paused.
 		...(board.mock ? [{ label: board.sim.paused ? 'Resume agents' : 'Pause agents', key: '', run: () => board.setPaused(!board.sim.paused) }] : []),
 		{ label: 'Clear filters', key: 'X', run: () => board.clearFilters() }

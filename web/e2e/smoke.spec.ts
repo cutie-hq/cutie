@@ -22,7 +22,7 @@ async function drag(page: Page, id: string, to: string, held?: () => Promise<voi
 	await page.mouse.up();
 }
 
-test('sign in with a token and see the seeded board', async ({ page }) => {
+test('sign in with a token and see the seeded board; switch it to the Classic theme', async ({ page }) => {
 	await page.goto('/signin');
 	await page.getByRole('button', { name: 'Use an API token instead' }).click();
 	await page.getByLabel('API token').fill(tokens.admin);
@@ -30,6 +30,15 @@ test('sign in with a token and see the seeded board', async ({ page }) => {
 	await expect(page).toHaveURL(/\/board$/);
 	await expect(card(page, 'SMK-1')).toContainText(seed[0].title);
 	await expect(column(page, 'Todo')).toBeVisible();
+
+	// The theme menu on the rail: Classic sticks across a reload.
+	const html = page.locator('html');
+	await expect(html).not.toHaveAttribute('data-theme', 'classic');
+	await page.getByRole('button', { name: 'Theme', exact: true }).click();
+	await page.getByRole('menuitemradio', { name: 'Classic', exact: true }).click();
+	await expect(html).toHaveAttribute('data-theme', 'classic');
+	await page.reload();
+	await expect(html).toHaveAttribute('data-theme', 'classic');
 });
 
 /*

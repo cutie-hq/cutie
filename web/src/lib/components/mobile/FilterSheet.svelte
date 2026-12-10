@@ -39,7 +39,7 @@
 	];
 
 	const chip =
-		'h-9 rounded-full border px-3 text-[14px] border-hairline bg-surface text-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-surface';
+		'h-9 rounded-full brut:rounded-none border px-3 text-[14px] border-hairline bg-surface text-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-surface';
 	const people = $derived.by(() => {
 		const out: { v: string; label: string }[] = [{ v: '', label: 'Unassigned' }];
 		if (board.me) out.push({ v: board.me, label: 'Me' });

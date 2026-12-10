@@ -12,7 +12,7 @@
 
 <button
 	type="button"
-	class="rounded-full bg-muted px-1.5 py-px hover:bg-ink/10 hover:text-ink {cls}"
+	class="rounded-full bg-muted px-1.5 py-px hover:bg-ink/10 hover:text-ink brut:rounded-none {cls}"
 	class:ring-1={on}
 	class:ring-ink={on}
 	class:text-ink={on}

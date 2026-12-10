@@ -17,7 +17,7 @@
 			{@const on = board.labelFilter.includes(l.id)}
 			<button
 				type="button"
-				class="inline-flex h-6 max-w-[16rem] items-center rounded-full border px-2.5 {on
+				class="inline-flex h-6 max-w-[16rem] items-center rounded-full brut:rounded-none border px-2.5 {on
 					? 'border-ink/40 bg-muted text-ink'
 					: 'border-hairline bg-surface text-muted-ink hover:text-ink'}"
 				aria-pressed={on}

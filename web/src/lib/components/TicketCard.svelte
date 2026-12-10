@@ -48,10 +48,11 @@
 		tabindex="-1"
 		aria-label="{fmtId(n)} {t.title}"
 		onclick={() => board.openTicket(n)}
-		class="group relative flex h-[108px] cursor-pointer flex-col overflow-hidden rounded-md border border-hairline bg-surface pl-3.5 pr-3 pt-2 pb-2.5 transition-[border-color,opacity] select-none hover:border-muted-ink/40 active:cursor-grabbing"
+		class="group relative flex h-[108px] cursor-pointer flex-col overflow-hidden rounded-md border-(length:--edge) border-hairline bg-surface pl-3.5 pr-3 pt-2 pb-2.5 shadow-lift transition-[border-color,opacity] select-none hover:border-muted-ink/40 brut:hover:border-hairline active:cursor-grabbing"
 		class:!border-signal={board.selected === n}
 		class:ring-1={board.selected === n}
 		class:ring-signal={board.selected === n}
+		class:sel={board.selected === n}
 		class:opacity-35={dnd.n === n}
 		class:epic={pr !== undefined && board.selected !== n}
 		class:opacity-70={status?.category === 'done' || status?.category === 'cancelled'}
@@ -125,5 +126,9 @@
 		box-shadow:
 			3px 3px 0 -1px var(--surface),
 			3px 3px 0 0 var(--hairline);
+	}
+	/* On the default theme the ring is the edge's own black, so the selected card takes the selection wash too. */
+	:global(:root:not([data-theme='classic'])) .sel {
+		background-color: var(--signal-wash);
 	}
 </style>

@@ -3042,6 +3042,46 @@ canvas, agreed on the ticket (decisions 894, 910, 921 and 923).
   Its remaining long frames are the store's per-batch rebuild over 20k
   tickets (`columns`, `totals`), which both layouts share.
 
+### Board themes (T-180)
+
+The board's default theme matches the site and docs: Chivo, black on white,
+a lime accent, heavy edges, hard offset shadows, square corners, in light
+and dark. The original dispatch palette stays as **Classic**.
+
+- **A theme is a set of token values.** Components colour themselves only
+  through the tokens in `web/src/app.css` (`--ink`, `--signal`,
+  `--hairline`, ...).
+  - `:root` and `.dark` hold the default theme;
+    `:root[data-theme='classic']` (plus `.dark`) holds Classic.
+  - Only `classic` is matched, so a missing or unknown value is the
+    default.
+  - Shape tokens: `--edge` (card and overlay border width), `--lift` (the
+    card's hard shadow; Classic's is a transparent shadow, never `none`,
+    because it joins shadow lists), `--app-font` and `--app-mono`.
+- **Lime is a fill, not text, on white.** It fails contrast there, so in
+  light mode `--signal` is ink and lime is `--signal-wash` (selection, the
+  agent-touch flash) and the primary button. On black, lime is the signal.
+  - The graph's "waits on" trace needs a colour apart from ink: `--trace`
+    is a dark lime in light mode.
+- **Shape without per-component edits.** One unlayered block, scoped to
+  `:root:not([data-theme='classic'])`, squares every corner except
+  `rounded-full` (dots, avatars, bars) and gives shadcn overlays a hard edge
+  and shadow through their `data-slot`. Pills and one-off accents use the
+  `brut:` variant.
+- **The choice is per browser**, like light/dark, and nothing reaches the
+  API. mode-watcher's `setTheme` stores it (`mode-watcher-theme`). It is
+  picked from the rail's theme menu, the phone's Settings → Account, or the
+  command palette.
+- **No flash on load.** The app is client-only, so mode-watcher's own head
+  script only runs once the app boots, and dark mode used to paint light
+  first. A few lines in `app.html` apply the stored theme and mode before
+  first paint, using mode-watcher's keys and rules.
+- **Frame times.** Measured on the board: 20k tickets, six agents and a
+  triage bot at 20×, production build, 10 s of rAF deltas, 4× CPU
+  throttle. Default theme: 111 fps, 8–9% of frames over 17.5 ms. Classic:
+  91 fps, 12.6% over. The hard shadows and 2 px edges cost nothing
+  measurable.
+
 ### Skills served over MCP (T-139)
 
 The agent skills are served by `/mcp` (and so by `qt mcp`) over the MCP Skills

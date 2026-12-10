@@ -49,6 +49,18 @@ panel shows the parent chain and an epic's plan in `get_plan`'s waves. The
 graph draws tickets as cards, dependencies as arrows and epics as nested
 trays; hover a card to trace what it waits on and what waits on it.
 
+## Theme
+
+The board wears cutie's own look by default: black on white with a lime
+accent, heavy edges and square corners, in light and dark. **Classic**, the
+original softer steel-and-blue board, is one click away. The moon button at
+the foot of the rail opens the theme menu:
+- Theme: cutie or Classic;
+- Mode: Light, Dark or System.
+
+On a phone, both are rows in Settings → Account. The command palette can
+switch them too. The choice is kept in this browser only.
+
 ## Members and settings
 
 Settings → **Agent tokens** is where people mint, rotate and revoke tokens

@@ -14,7 +14,7 @@
 		onchange,
 		pinnable = false,
 		trigger,
-		triggerClass = 'inline-flex h-6 items-center gap-1 rounded-full border border-dashed border-hairline px-2 text-[12px] text-muted-ink hover:border-muted-ink hover:text-ink'
+		triggerClass = 'inline-flex h-6 items-center gap-1 rounded-full brut:rounded-none border border-dashed border-hairline px-2 text-[12px] text-muted-ink hover:border-muted-ink hover:text-ink'
 	}: {
 		value: string[];
 		onchange: (names: string[]) => void;

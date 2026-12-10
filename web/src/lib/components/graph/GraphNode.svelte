@@ -140,9 +140,10 @@
 		display: flex;
 		flex-direction: column;
 		overflow: hidden;
-		border: 1px solid var(--hairline);
+		border: var(--edge) solid var(--hairline);
 		border-radius: 6px;
 		background: var(--surface);
+		box-shadow: var(--lift);
 		padding: 7px 10px 8px 13px;
 		transition: border-color 120ms ease;
 	}
@@ -153,12 +154,16 @@
 		position: absolute;
 		inset: 0;
 		transform: translate(var(--o), var(--o));
-		border: 1px solid var(--hairline);
+		border: var(--edge) solid var(--hairline);
 		border-radius: 6px;
 		background: var(--surface);
 	}
 	.node:hover .face {
 		border-color: color-mix(in srgb, var(--muted-ink) 45%, transparent);
+	}
+	/* Black edges stay black: a lighter edge on hover would read as disabled. */
+	:global(:root:not([data-theme='classic'])) .node:hover .face {
+		border-color: var(--hairline);
 	}
 	/* Waiting work is an outline, not a card: nothing can pick it up yet. */
 	.blocked .face {
@@ -187,7 +192,7 @@
 		z-index: 2;
 	}
 	[data-trace='up'] .face {
-		border-color: var(--signal);
+		border-color: var(--trace);
 	}
 	[data-trace='down'] .face {
 		border-color: var(--ink);
@@ -195,7 +200,11 @@
 	.sel .face,
 	.node:focus-visible .face {
 		border-color: var(--signal);
-		box-shadow: 0 0 0 1px var(--signal);
+		box-shadow: 0 0 0 1px var(--signal), var(--lift);
+	}
+	/* On the default theme the signal is the edge's own black: the selected card takes the selection wash too. */
+	:global(:root:not([data-theme='classic'])) .sel .face {
+		background: var(--signal-wash);
 	}
 	.expand {
 		z-index: 3;

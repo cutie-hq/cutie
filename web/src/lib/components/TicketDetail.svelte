@@ -552,7 +552,7 @@
 
 			<div class={field}>
 				<span class={key}>Priority</span>
-				<div class="inline-flex w-fit rounded-md border border-hairline p-0.5" role="radiogroup" aria-label="Priority">
+				<div class="inline-flex w-fit rounded-md border border-hairline p-0.5 brut:p-0" role="radiogroup" aria-label="Priority">
 					{#each PRIORITIES as p (p)}
 						<button
 							role="radio"
@@ -603,7 +603,7 @@
 				<div class="flex flex-wrap items-center gap-1">
 					{#each labelList as l (l.id)}
 						{@const on = board.labelFilter.includes(l.id)}
-						<span class="inline-flex h-6 items-center gap-1 rounded-full bg-muted pr-1 pl-2 text-[12px]" class:ring-1={on} class:ring-ink={on}>
+						<span class="inline-flex h-6 items-center gap-1 rounded-full brut:rounded-none bg-muted pr-1 pl-2 text-[12px]" class:ring-1={on} class:ring-ink={on}>
 							<button
 								class="hover:underline"
 								onclick={() => board.toggleLabel(l.id)}
@@ -902,7 +902,7 @@
 		<!-- Phone (T-166): status (opens "Move to…"), id, open as a page, more. -->
 		<div class="flex shrink-0 items-center gap-2 px-4 pt-1 pb-1">
 			<button
-				class="flex h-[34px] items-center gap-1.5 rounded-full border border-signal/30 bg-signal-wash pr-2.5 pl-2.5 text-[14px] font-semibold text-signal disabled:opacity-100"
+				class="flex h-[34px] items-center gap-1.5 rounded-full brut:rounded-none border border-signal/30 bg-signal-wash pr-2.5 pl-2.5 text-[14px] font-semibold text-signal disabled:opacity-100"
 				disabled={!board.canWrite}
 				onclick={() => (phoneUi.move = n)}
 				aria-label="Status: {status ? statusLabel(status) : ''}{board.canWrite ? '. Move to another status' : ''}"

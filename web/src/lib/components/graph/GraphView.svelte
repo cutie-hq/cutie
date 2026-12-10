@@ -247,7 +247,7 @@
 		raf = requestAnimationFrame(frame);
 	}
 
-	// ── trace: what the active ticket waits on (signal) and what waits on it (ink) ──
+	// ── trace: what the active ticket waits on (--trace) and what waits on it (ink) ──
 
 	let hovered = $state<number | null>(null);
 	const active = $derived(hovered ?? board.selected);
@@ -497,7 +497,7 @@
 
 				<svg class="pointer-events-none absolute top-0 left-0 overflow-visible" width="1" height="1" aria-hidden="true">
 					<defs>
-						{#each [['m-open', 'var(--muted-ink)'], ['m-sat', 'var(--hairline)'], ['m-up', 'var(--signal)'], ['m-down', 'var(--ink)']] as [id, c] (id)}
+						{#each [['m-open', 'var(--muted-ink)'], ['m-sat', 'var(--hairline)'], ['m-up', 'var(--trace)'], ['m-down', 'var(--ink)']] as [id, c] (id)}
 							<marker {id} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
 								<path d="M0,0.5 L8,4 L0,7.5 z" fill={c} />
 							</marker>
@@ -585,7 +585,7 @@
 		opacity: 1;
 	}
 	.edge[data-trace='up'] {
-		stroke: var(--signal);
+		stroke: var(--trace);
 		stroke-width: 2.2;
 		opacity: 1;
 	}

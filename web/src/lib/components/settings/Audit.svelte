@@ -88,7 +88,7 @@
 								<td class="px-2 py-1.5">{e.actor ?? ''}<span class="font-mono text-[12px] text-muted-ink" class:ml-2={e.actor}>{e.via}</span></td>
 								<td class="px-2 py-1.5 font-mono text-[12.5px]">{e.action}</td>
 								<td class="px-2 py-1.5 font-mono text-[12.5px]">{e.target ?? ''}</td>
-								<td class="px-5 py-1.5 text-[12.5px] break-all text-muted-ink">{detail(e)}</td>
+								<td class="px-5 py-1.5 text-[12.5px] wrap-anywhere text-muted-ink">{detail(e)}</td>
 							</tr>
 						{/each}
 					</tbody>

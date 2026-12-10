@@ -67,8 +67,9 @@ Settings → **Agent tokens** is where people mint, rotate and revoke tokens
 for their agents, CLIs and scripts: see [Agent tokens](/docs/guides/agent-tokens/).
 Admins also get **People** (who may sign in), **Sessions** (end
 another browser's session; it is signed out at once), **CI jobs** (which CI
-jobs may sign in, and as whom) and **Webhooks** (add, pause and resume,
-rotate the signing secret).
+jobs may sign in, and as whom), **Webhooks** (add, pause and resume,
+rotate the signing secret) and **Audit log** (who changed tokens, people,
+sign-ins and CI trust: see [Audit log](/docs/operations/audit-log/)).
 
 **On a phone** (below 768 px wide) the UI switches to a phone layout:
 - the board shows one status at a time (swipe between them), and long-press

@@ -2753,6 +2753,85 @@ table, change a constraint or backfill, and had no version guard.
   `identities.email` unique per workspace (a table rebuild, now possible as
   a migration).
 
+### Audit log (T-185)
+
+Ticket and workspace changes were always audited: the event log records
+every mutation with its actor. The control plane was not. `system.db` kept
+only current state, so nothing answered "who minted the token that did
+this", the first question in any incident on a tracker that hands write
+tokens to agents. `0005_audit.sql` adds an `audit` table to `system.db`.
+
+- **One row per control-plane change, in the same transaction.** Every
+  control write appends its row inside the transaction that makes the
+  change, so a change without its row can't commit. Writes that were one
+  statement (minting, inviting, a sign-in, a CI policy, an OAuth approval,
+  a CI token) now run in a transaction with their row. A refused change
+  writes nothing. A member removal that finds nothing left to remove (a
+  retry) writes nothing either.
+- **Actions:**
+  - `workspace.created`;
+  - `token.minted`, with kind `device`, `oauth` or `ci` (absent for an
+    ordinary token), the principal, scope, name and owner; a CI token adds
+    its policy and the job's `sub` claim, which was only logged before; a
+    device sign-in adds how many old tokens it replaced;
+  - `token.rotated`, with the new id;
+  - `token.revoked`, including an OAuth code replay, with reason
+    `code replayed`;
+  - `member.invited`;
+  - `identity.linked`: the first OIDC sign-in binds an invite;
+  - `member.removed`: the control half, with counts of the sessions,
+    tokens, invites and CI policies it took;
+  - `session.created` (a browser sign-in) and `session.revoked` (an admin
+    ended one);
+  - `device.approved`, with the device, client, IP and scope;
+  - `oauth.approved`, with the client, scope and token name;
+  - `ci_policy.added` and `ci_policy.removed`, the latter with how many CI
+    tokens it revoked.
+- **Not recorded:**
+  - anything the workspace event log already holds (statuses, projects,
+    labels, settings, webhooks, `member.added`/`member.removed` as
+    membership);
+  - signing out, denied device or OAuth requests, OIDC display-name
+    refreshes and OAuth client registration (open, unauthenticated);
+  - authentication failures: a burst counter would add a write on the
+    unauthenticated failure path, which isn't free;
+  - scope changes: no operation changes a scope today, since invites and
+    tokens are immutable and rotate keeps the scope. One that is added
+    records a row.
+- **Actor = principal plus credential.** `actor` is the principal, or absent
+  for the server's own tools. `via` names the credential by its listed id,
+  never its secret:
+  - `token:<id>` and `session:<id>`: the same 12-hex hash prefixes that
+    `/v1/tokens` and `/v1/sessions` show;
+  - `qt admin`: the server's tools;
+  - `ci:<policy>`;
+  - `oidc`: a sign-in or an identity link;
+  - `oauth:<client>`: a replayed code.
+  A device or MCP client's token is minted at the poll or exchange, so its
+  row names the browser session that approved it.
+- **No secrets, no email.** Rows hold ids and names only: never a raw token,
+  session id, device or user code, OAuth code, PKCE verifier or hook
+  secret. They never hold an invitee's email either. The table is kept
+  forever, so a removed person's email would never leave it, and the
+  principal already identifies them. A test drives every action and sweeps
+  every row for each of those values.
+- **Append-only, kept forever.** Triggers abort any `UPDATE` or `DELETE` on
+  `audit`. Admin actions are rare. The biggest source is one row per CI job,
+  about 200 bytes, so 100k jobs is about 20 MB. Expired CI tokens are still
+  pruned from `tokens`; their mint rows stay.
+- **Reading it.** `GET /v1/audit` (admin) returns the caller's workspace,
+  newest first. Filters: `actor`, `action` (repeat or comma list) and
+  `since` (RFC 3339). Pages go back with `next_cursor`, and `limit` is
+  1-500 (default 50). The same log is `qt audit` (`--since` also takes a
+  duration such as `24h`) and Settings → Audit log. It is not an MCP tool:
+  agents don't need it, and reading it is an admin's investigation.
+- **In the control package.** Methods the API calls with a known actor take
+  a `control.By` first (`ByCredential(principal, raw)`). `qt admin` passes
+  `control.ServerAdmin`. `CreateWorkspace` and `CreateToken`, the server
+  tools' entry points, audit as `qt admin` implicitly. Flows that know
+  their own actor derive it: the device poll, the OAuth exchange,
+  sign-ins, identity links and the CI exchange.
+
 ### Merge completes the ticket (T-102)
 
 "Done" used to mean "merge request opened": the commander completed a ticket

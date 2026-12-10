@@ -3250,10 +3250,15 @@ response, oldest first, with no paging. There are two formats:
 Shape of the read: `State.Export` renders the views under one `Tenant.Read`,
 the same cost as `Board()`. The lock is released before anything is written,
 so a slow client never holds up the writer. Comments are not in memory, so
-`store.EachComment` streams them from a reader connection in `(n, id)` order
-(the `comments_n` index), and the handler merge-joins them into the views as
-it writes. A comment can therefore be up to one group commit off the ticket
-read, which is fine for an export. Errors found before the first byte are the
+`store.EachComment` reads them from a reader connection in `(n, id)` order
+(the `comments_n` index), up to the ticket read's `seq`, and the handler
+merge-joins them into the views as it writes. It reads 1000 at a time and
+calls back only between reads: a read snapshot held while a stalled client
+drains the stream would make the idle-time `TRUNCATE` checkpoint, which
+holds the WAL write lock while it waits for readers, stall every write for
+the 5 s busy timeout. A comment can be up to one group commit behind the
+ticket read (reads run ahead of durability), never ahead of it, which is
+fine for an export. Errors found before the first byte are the
 usual JSON error. An error after the first byte aborts the response
 (`http.ErrAbortHandler`), so a client sees a broken stream instead of a short
 file that looks complete. The response is gzipped when the client accepts it.

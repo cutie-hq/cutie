@@ -969,26 +969,49 @@ func (db *DB) FormerMember(ctx context.Context, p string) (bool, error) {
 	return err == nil && !current, err
 }
 
-// EachComment calls fn with every comment in ticket order, then id order,
-// streaming from a reader connection (the export reads them this way).
-func (db *DB) EachComment(ctx context.Context, fn func(model.Comment) error) error {
-	rows, err := db.r.QueryContext(ctx, `SELECT id, n, author, body, created_at FROM comments ORDER BY n, id`)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var c model.Comment
-		var at int64
-		if err := rows.Scan(&c.ID, &c.N, &c.Author, &c.Body, &at); err != nil {
+// commentPage is how many comments EachComment reads at a time.
+const commentPage = 1000
+
+// EachComment calls fn with every comment up to event maxSeq, in ticket
+// order, then id order (the export reads them this way). It reads a page
+// at a time and calls fn between reads, so a slow fn (an export to a
+// stalled client) holds no read snapshot: one would make the idle-time
+// TRUNCATE checkpoint, and the writer it locks out, wait the busy timeout.
+func (db *DB) EachComment(ctx context.Context, maxSeq uint64, fn func(model.Comment) error) error {
+	var n uint32
+	var id uint64
+	for {
+		rows, err := db.r.QueryContext(ctx, `SELECT id, n, author, body, created_at FROM comments
+			WHERE (n, id) > (?, ?) AND seq <= ? ORDER BY n, id LIMIT ?`, n, id, maxSeq, commentPage)
+		if err != nil {
 			return err
 		}
-		c.CreatedAt = time.Unix(0, at).UTC()
-		if err := fn(c); err != nil {
+		page := make([]model.Comment, 0, commentPage)
+		for rows.Next() {
+			var c model.Comment
+			var at int64
+			if err := rows.Scan(&c.ID, &c.N, &c.Author, &c.Body, &at); err != nil {
+				rows.Close()
+				return err
+			}
+			c.CreatedAt = time.Unix(0, at).UTC()
+			page = append(page, c)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
 			return err
 		}
+		for _, c := range page {
+			if err := fn(c); err != nil {
+				return err
+			}
+		}
+		if len(page) < commentPage {
+			return nil
+		}
+		n, id = page[len(page)-1].N, page[len(page)-1].ID
 	}
-	return rows.Err()
 }
 
 // AllComments returns every comment (used by rebuild verification).

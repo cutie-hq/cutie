@@ -149,7 +149,8 @@ var errExported = errors.New("exported")
 // Export calls fn with every ticket q's project and status clauses match,
 // oldest first, as an export line: engine.ExportFields plus comments.
 // Ticket state is one in-memory read, released before fn runs; comments
-// then stream from the store, so they can be a group commit off that read.
+// then stream from the store up to that read's seq, so they can trail it
+// by a group commit but never run ahead of it.
 func (s *Service) Export(ctx context.Context, a model.Actor, q *engine.Query, fn func(*engine.View) error) error {
 	h, err := s.handle(ctx, a, model.ScopeRead)
 	if err != nil {
@@ -157,9 +158,11 @@ func (s *Service) Export(ctx context.Context, a model.Actor, q *engine.Query, fn
 	}
 	var ns []uint32
 	var vs []engine.View
+	var seq uint64
 	if err := h.Tenant.Read(func(st *engine.State) error {
 		var err error
 		ns, vs, err = st.Export(q)
+		seq = st.Seq()
 		return err
 	}); err != nil {
 		return err
@@ -176,7 +179,7 @@ func (s *Service) Export(ctx context.Context, a model.Actor, q *engine.Query, fn
 		}
 		return nil
 	}
-	err = h.DB.EachComment(ctx, func(c model.Comment) error {
+	err = h.DB.EachComment(ctx, seq, func(c model.Comment) error {
 		if err := emit(uint64(c.N)); err != nil {
 			return err
 		}

@@ -1,7 +1,7 @@
 // Package skills embeds the agent skills that /mcp serves (internal/mcp). Each
 // subdirectory is one skill: a SKILL.md (Agent Skills format: frontmatter
 // with name and description) plus any helper files, served byte for byte.
-// Teams tailor them in their repo's .claude/cutie.md, never here.
+// Teams tailor them in their repo's CUTIE.md, never here.
 package skills
 
 import "embed"

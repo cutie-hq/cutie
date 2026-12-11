@@ -121,9 +121,12 @@ hard-code a status name another team might not have.
 
 ## Labels
 
-If `.claude/cutie.md` exists at the repo root (of the main checkout), read
-its *Labels* section first: the team's projects and label conventions, which add
-to these and win where they differ. The setup skill drafts it.
+Read the team's projects and label conventions first: they add to these and
+win where they differ. They come from the *Labels* section of `CUTIE.md` at the
+root of your checkout (the setup skill drafts it), then of `CUTIE.local.md`
+beside it (personal, gitignored), which wins over `CUTIE.md`. Label conventions
+in the repo's instruction file (AGENTS.md, CLAUDE.md) count too, below both
+files.
 
 Reuse the labels `describe_workspace` lists rather than inventing
 near-duplicates. They are `key:value`:

@@ -22,8 +22,8 @@ with the server's name, the same prefix as this skill's own name (Claude Code:
 `cutie:review-loop`).
 
 - **The board is the config.** The pipeline comes from `describe_workspace`; the
-  team's choices are the *Team rules* below, as the repo's
-  `.claude/cutie.md` overrides them.
+  team's choices are the *Team rules* below, as the repo's `CUTIE.md`
+  overrides them.
 - **All work goes through you, and you hold the leases.** You claim each ticket
   before anything is spawned for it, keep its lease alive, and make every status
   move. Workers never claim, advance or release: they do one stage and report.
@@ -39,10 +39,11 @@ with the server's name, the same prefix as this skill's own name (Claude Code:
 
 ## Team rules (defaults)
 
-If `.claude/cutie.md` exists at the repo root (of the main checkout), read
-it first: each row in its *Team rules* table overrides the row of the same name
-here (a model row overrides its *model matrix* row). The setup skill drafts it
-from the board and the repo.
+Read the team's overrides first, highest first: `CUTIE.local.md` (personal,
+gitignored), then `CUTIE.md` (the team's, drafted by the setup skill), both at
+the root of your checkout, then team rules in the repo's instruction file
+(AGENTS.md, CLAUDE.md). A *Team rules* row overrides the row of the same name
+in every lower source and here (a model row overrides its *model matrix* row).
 
 | Rule | Default |
 |---|---|
@@ -283,9 +284,6 @@ A worker starts with zero context. Every brief carries:
   conventions";
 - the stage skill and the `skill` skill by name, in words ("use the
   `skill` skill from the cutie MCP server"), as the adapter says;
-- when `.claude/cutie.md` isn't committed, its absolute path in your
-  checkout ("read it: it overrides the skills' defaults"), since a worktree
-  lacks it;
 - "do not push, merge or open a merge request";
 - **minimal change**: "change only what this ticket needs. A defect you didn't
   cause: fix it only if trivial (🔧, its own commit, at most 3), otherwise report it

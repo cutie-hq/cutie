@@ -30,7 +30,7 @@ added as `cutie` (as `qt mcp setup` does) they are `cutie:skill`,
 | `cutie:review-loop` | Review → fix → re-review until clean, then files pre-existing defects as linked tickets and hands the ticket on. |
 | `cutie:qa` | Adversarial QA: probes the running app, fixes what the change broke, hands the ticket on. |
 | `cutie:pair` | Pairs with a human on a ticket in the live app: they steer, the agent makes the changes, then hands the ticket on built (to review) or decided (back to the queue). |
-| `cutie:setup` | Sets the skills up for a repo and a machine: drafts `.claude/cutie.md`, installs `cutie:commander`'s scripts. |
+| `cutie:setup` | Sets the skills up for a repo and a machine: drafts `CUTIE.md`, installs `cutie:commander`'s scripts. |
 
 The stage skills work on their own or under `cutie:commander`. Commander reads its
 pipeline from the board (`describe_workspace`), so a board with other columns
@@ -201,9 +201,10 @@ the commander. Name another with `workers:`.
 
 Run the `cutie:setup` skill once per repo and once per machine. It does two things.
 
-- **It drafts `.claude/cutie.md`.** This file holds your team's choices, which
+- **It drafts `CUTIE.md`.** This file holds your team's choices, which
   the skills read over their defaults. It is meant to be committed, so the
-  whole team works the same way, and it sits at the repo root.
+  whole team works the same way, and it sits at the repo root beside
+  `AGENTS.md`.
   - Its *Team rules* table overrides `cutie:commander`'s rows of the same name: which
     status runs which skill, when QA runs, the Active column, complete on
     merge, the worktree setup command, the merge request convention, and the
@@ -213,17 +214,20 @@ Run the `cutie:setup` skill once per repo and once per machine. It does two thin
   - `cutie:setup` drafts the file from your board and the repo's `CLAUDE.md` and
     confirms it with you. Edit it by hand any time; that never changes what
     the server serves.
-  - Personal variations aren't built in. If you want some, a line in
-    `cutie.md` can point agents at a gitignored file of your own, such as
-    `.claude/cutie.local.md`. Agents read it as they would any instruction in
-    the file, but the skills give it no special handling.
+  - Personal variations go in `CUTIE.local.md` beside it: the same shape,
+    gitignored (`cutie:setup` adds the entry when it creates the file). Its
+    team rules override `CUTIE.md`'s row by row, and its labels add to them
+    and win. A worktree sees it only if your worktree setup command copies it
+    in.
+  - Team rules and label conventions in your `AGENTS.md` or `CLAUDE.md` count
+    too, below both files and above the skills' defaults.
 - **It installs `cutie:commander`'s scripts.** They have to be on disk to run, so
   `cutie:setup` writes them to `${XDG_DATA_HOME:-~/.local/share}/cutie/commander/`
   and verifies each against the skill's `scripts.sha256`.
   - Commander checks that copy once per session and asks you to run `cutie:setup`
     again when it is missing or stale, for example after a server upgrade.
   - The scripts are product code that ships with the server. To change how
-    commander behaves, use the team rules in `.claude/cutie.md`. A local edit
+    commander behaves, use the team rules in `CUTIE.md`. A local edit
     to a script is replaced the next time `cutie:setup` runs.
 
 A skill's files change only when the server's do. A host that asks before

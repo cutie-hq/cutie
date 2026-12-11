@@ -3287,14 +3287,28 @@ skill`, `GET /v1/skills`, the `qt_skill_*` stamps, the upgrade and merge flow
   skills. The skills dropped their `qt-` prefix (`qt-qa` became `qa`): the
   host's server prefix already says whose they are, so `quick-ticket:qt-qa`
   said it twice.
-- **Team settings live in the repo, not the skills.** `.claude/cutie.md`
-  at the root of the main checkout. Its *Team rules* table overrides
-  commander's rows by name, and its *Labels* section adds to the `skill`
-  skill's, winning where they differ. Editing it never changes a served
-  digest. The `setup` skill, not an MCP prompt, is the one entry point,
-  because every MCP-skills host reaches a skill. It drafts the file with the
-  old install prompt's tailoring. When `.claude/cutie.md` isn't committed,
-  commander passes its path to workers.
+- **Team settings live in the repo, not the skills.** `CUTIE.md` at the
+  repo root, beside AGENTS.md, meant to be committed. Its *Team rules* table
+  overrides commander's rows by name, and its *Labels* section adds to the
+  `skill` skill's, winning where they differ. Editing it never changes a
+  served digest. The `setup` skill, not an MCP prompt, is the one entry
+  point, because every MCP-skills host reaches a skill. It drafts the file
+  with the old install prompt's tailoring.
+  - **Precedence**, highest first: `CUTIE.local.md` (personal, gitignored,
+    same shape; rows override by name, labels add and win), `CUTIE.md`, team
+    rules and label conventions in AGENTS.md / CLAUDE.md, the skill defaults.
+    The instruction file counts so guidance written there isn't ignored for
+    being outside a table.
+  - **Where:** at the root of the checkout the agent runs in. A committed
+    `CUTIE.md` is in every worktree, so commander passes no settings path to
+    workers. A worktree sees `CUTIE.local.md` only if the team's worktree
+    setup command copies it in, as with any untracked config; this repo's
+    `setup-worktree.sh` does.
+  - **Why the root:** the settings were first under `.claude/`, which is
+    Claude-specific while the skills also serve OpenCode and Codex, and
+    `.cutie/` is gitignored for local boards. Nothing reads the old path;
+    `setup` offers to move an old file, and adds `CUTIE.local.md` to
+    `.gitignore` when it creates one.
 - **Scripts.** A served skill has no files on disk, but commander runs
   `watch.sh` and the backend watchers. `setup` reads them over
   `resources/read` and writes them, verbatim, to
@@ -3495,8 +3509,9 @@ publication, so it ships with no legacy.
   and flag, and the `qt-cli` device-login label keep `qt`. Everything else
   that names the app says cutie: env vars, headers (`X-Cutie-*`), cookies
   (`cutie_session`, `cutie_oidc`), `.cutie/`, `~/.config/cutie`, the MCP
-  server (`cutie`, so `mcp__cutie__*` and `cutie:<skill>`), the rules file
-  (`.claude/cutie.md`), commander's scripts dir, metric names (`cutie_*`)
+  server (`cutie`, so `mcp__cutie__*` and `cutie:<skill>`), the settings
+  files (`CUTIE.md`, `CUTIE.local.md`: uppercase, like `README.md` and
+  `AGENTS.md`), commander's scripts dir, metric names (`cutie_*`)
   and the web UI's storage keys (`cutie.*`). The rail's `qt` badge stays: it
   is the wordmark.
 - **Env vars left `QT_*` for `CUTIE_*`.** The Qt toolkit owns `QT_*`: it

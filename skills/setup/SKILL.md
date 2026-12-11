@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Set up cutie's skills for this repo and this machine - draft or update the repo's CUTIE.md (the team's rules for commander and label conventions for cutie) from the board and the repo, and install the scripts commander runs. Use after connecting the cutie MCP server, for "set up cutie", "tailor the cutie skills", or when commander says its scripts are missing or stale.
+description: Set up cutie's skills for this repo and this machine - draft or update the repo's CUTIE.md (the team's rules for commander and label conventions for cutie) from the board and the repo, and install the scripts commander runs. Use after connecting the cutie MCP server, for "set up cutie" or "tailor the cutie skills". Commander reruns the scripts part itself when its copy is missing or stale.
 ---
 
 # setup
@@ -12,7 +12,7 @@ every team. Two things make them work here, and you can do either one alone:
 1. **Team settings**: the repo's `CUTIE.md`, which the skills read over
    their defaults. Once per repo, and again when the team's choices change.
 2. **commander's scripts**: a local copy of the scripts it runs. Once per
-   machine, and again when commander says the copy is missing or stale.
+   machine; commander follows §2 itself when the copy is missing or stale.
 
 Asked for one ("the scripts are stale"), do that one. Otherwise do both.
 
@@ -119,14 +119,16 @@ ${XDG_DATA_HOME:-$HOME/.local/share}/cutie/commander/
 2. Read each listed script (`skill://commander/<path>`). Write it to the same
    relative path under that directory, byte for byte: no reformatting, and no
    whitespace or final-newline changes. Write the manifest beside them as
-   `scripts.sha256`.
+   `scripts.sha256`. Write each file to a temp name beside its target
+   (`watch.sh.new`), then `mv -f` it over the old one, so a running `watch.sh`
+   keeps the old file.
 3. Verify in that directory: `sha256sum -c scripts.sha256` (macOS:
-   `shasum -a 256 -c scripts.sha256`). Rewrite any file that fails, once. If it
-   still fails, report it and stop.
+   `shasum -a 256 -c scripts.sha256`). Rewrite any file that fails, once, the
+   same way. If it still fails, report it and stop.
 
 The scripts are product code, not settings: don't edit the local copies. A
-changed copy reads as stale, and this skill overwrites it. Changes go upstream
-into cutie's `skills/commander/`.
+changed copy reads as stale, and this skill (or commander) overwrites it.
+Changes go upstream into cutie's `skills/commander/`.
 
 ## Finish
 

@@ -3331,10 +3331,18 @@ skill`, `GET /v1/skills`, the `qt_skill_*` stamps, the upgrade and merge flow
   repo, because the scripts are machine tooling tied to the server's version:
   one copy serves every repo and worktree, and nothing gets committed and goes
   stale for a teammate. Commander checks the copy once per session
-  (`sha256sum -c` on the manifest) and sends the human to `setup` when it is
-  missing or stale. The scripts are product code, not settings: a local edit
-  reads as stale and is overwritten. No `qt` command was added for this, so
-  the CLI has no installer left.
+  (`sha256sum -c` on the manifest). When it is missing or stale, commander
+  runs setup's §2 itself, says so in one line, and stops only if the
+  re-verify fails (T-174), so a server upgrade needs no human step. §2
+  writes each file to a temp name and renames it into place: bash reads a
+  script as it runs, and the rename leaves a `watch.sh` another session is
+  running on the old file. Rejected for T-174: content-addressed script
+  directories (the rename already prevents the overwrite, without old
+  versions to clean up) and a `qt commander` subcommand (the local `qt` can
+  differ in version from the server, and orchestration code would land in
+  the binary for a rare event). The scripts are product code, not settings:
+  a local edit reads as stale and is overwritten. No `qt` command was added
+  for this, so the CLI has no installer left.
 - **Known gaps.** A 2026-07-28 `notifications/cancelled` relayed by `qt mcp`
   reaches a stateless server with nothing to cancel, so the call runs to its
   end (`wait_for_changes`: at most 60 s). An SSE `subscriptions/listen` would

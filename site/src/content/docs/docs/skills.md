@@ -224,11 +224,13 @@ Run the `cutie:setup` skill once per repo and once per machine. It does two thin
 - **It installs `cutie:commander`'s scripts.** They have to be on disk to run, so
   `cutie:setup` writes them to `${XDG_DATA_HOME:-~/.local/share}/cutie/commander/`
   and verifies each against the skill's `scripts.sha256`.
-  - Commander checks that copy once per session and asks you to run `cutie:setup`
-    again when it is missing or stale, for example after a server upgrade.
+  - Commander checks that copy once per session. When it is missing or stale,
+    for example after a server upgrade, commander rewrites and re-verifies it
+    itself and tells you in one line. You hear more only if that fails.
   - The scripts are product code that ships with the server. To change how
     commander behaves, use the team rules in `CUTIE.md`. A local edit
-    to a script is replaced the next time `cutie:setup` runs.
+    to a script is replaced the next time `cutie:setup` or commander refreshes
+    the copy.
 
 A skill's files change only when the server's do. A host that asks before
 loading a skill (Claude Code outside auto mode) asks again for a new version.

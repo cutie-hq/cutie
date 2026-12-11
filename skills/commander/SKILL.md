@@ -321,8 +321,10 @@ bash "$CUTIE_SCRIPTS/watch.sh" --ids <every ticket you hold, comma-separated: T-
 **Check the scripts** once per session, before the first run: in
 `$CUTIE_SCRIPTS`, run `sha256sum -c --quiet` (macOS: `shasum -a 256 -c --quiet`)
 on the text of `scripts.sha256` beside this file, fed on stdin. Any failure, or
-no `$CUTIE_SCRIPTS`: the copy is missing or stale. Tell the human to run the
-setup skill, which writes it, and stop.
+no `$CUTIE_SCRIPTS`: the copy is missing or stale (say, after a server
+upgrade). Refresh it yourself with the setup skill's *commander's scripts*
+section, tell the human in one line what you refreshed, and carry on. Stop and
+report only if it still fails.
 
 `--backend` is the one you chose (*Backends*); `watch.sh` itself knows no backend.
 

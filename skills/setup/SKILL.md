@@ -119,9 +119,9 @@ ${XDG_DATA_HOME:-$HOME/.local/share}/cutie/commander/
 2. Read each listed script (`skill://commander/<path>`). Write it to the same
    relative path under that directory, byte for byte: no reformatting, and no
    whitespace or final-newline changes. Write the manifest beside them as
-   `scripts.sha256`. Write each file to a temp name beside its target
-   (`watch.sh.new`), then `mv -f` it over the old one, so a running `watch.sh`
-   keeps the old file.
+   `scripts.sha256`. Write each file to a temp name of your own beside its
+   target (`watch.sh.new.<random>`), then `mv -f` it over the old one, so a
+   running `watch.sh` keeps the old file.
 3. Verify in that directory: `sha256sum -c scripts.sha256` (macOS:
    `shasum -a 256 -c scripts.sha256`). Rewrite any file that fails, once, the
    same way. If it still fails, report it and stop.

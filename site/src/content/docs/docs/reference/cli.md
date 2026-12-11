@@ -467,6 +467,27 @@ Flags:
   -y, --yes    skip the confirmation prompt
 ```
 
+## qt audit
+
+```text
+Reads the workspace's audit log: tokens minted, rotated and revoked; members invited and removed; sign-ins; device and MCP client approvals; CI policies added and removed. Each line names the actor and the credential they used (token:<id>, session:<id>, qt admin, ci:<policy>, oidc, oauth:<client>). Ticket changes are in qt history and qt watch.
+
+Usage:
+  qt audit [flags]
+
+Examples:
+  qt audit --since 24h
+  qt audit --action token.minted,token.revoked --actor anna
+
+Flags:
+      --action strings   only these actions, e.g. token.minted,token.revoked
+      --actor string     only this principal's actions
+      --cursor uint      entries older than this (the cursor a previous page printed)
+  -h, --help             help for audit
+      --limit int        max entries (1-500) (default 50)
+      --since string     only entries since this RFC 3339 time, or this long ago (24h)
+```
+
 ## qt ci
 
 ```text

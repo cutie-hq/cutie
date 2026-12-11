@@ -42,6 +42,7 @@ import type {
 	RemoveResult,
 	SessionInfo,
 	SessionsResponse,
+	AuditResponse,
 	TokenCreated,
 	TokenInfo,
 	TokenRequest,
@@ -713,6 +714,10 @@ export class HttpBackend implements Backend {
 
 	async revokeSession(id: string) {
 		await this.req<void>('DELETE', `/v1/sessions/${encodeURIComponent(id)}`);
+	}
+
+	async audit(cursor?: number): Promise<AuditResponse> {
+		return this.req<AuditResponse>('GET', cursor ? `/v1/audit?cursor=${cursor}` : '/v1/audit');
 	}
 
 	async signOut() {

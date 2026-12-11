@@ -53,13 +53,13 @@ func TestAuthenticateAndRevoke(t *testing.T) {
 	}
 	// Revocation takes effect immediately on this node (cache is cleared),
 	// even though the token was just cached as valid.
-	if err := c.RevokeToken(w.ID, info.ID); err != nil {
+	if err := c.RevokeToken(ServerAdmin, w.ID, info.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.Authenticate(raw); code(err) != model.CodeUnauthorized {
 		t.Fatalf("revoked token still works: %v", err)
 	}
-	if err := c.RevokeToken(w.ID, info.ID); code(err) != model.CodeNotFound {
+	if err := c.RevokeToken(ServerAdmin, w.ID, info.ID); code(err) != model.CodeNotFound {
 		t.Fatalf("double revoke: %v", err)
 	}
 }
@@ -92,12 +92,12 @@ func TestRevokeTokenRejectsPatterns(t *testing.T) {
 	raw1, info1, _ := c.CreateToken(w.ID, "a", model.ScopeAdmin)
 	raw2, _, _ := c.CreateToken(w.ID, "b", model.ScopeWrite)
 	for _, id := range []string{"%%%%%%%%", "________", "short", info1.ID[:4]} {
-		if err := c.RevokeToken(w.ID, id); code(err) != model.CodeInvalid {
+		if err := c.RevokeToken(ServerAdmin, w.ID, id); code(err) != model.CodeInvalid {
 			t.Fatalf("id %q: want invalid, got %v", id, err)
 		}
 	}
 	// Another workspace's admin can't revoke this workspace's token.
-	if err := c.RevokeToken(other.ID, info1.ID); code(err) != model.CodeNotFound {
+	if err := c.RevokeToken(ServerAdmin, other.ID, info1.ID); code(err) != model.CodeNotFound {
 		t.Fatalf("cross-workspace revoke: %v", err)
 	}
 	for _, raw := range []string{raw1, raw2} {
@@ -105,7 +105,7 @@ func TestRevokeTokenRejectsPatterns(t *testing.T) {
 			t.Fatalf("token revoked by a rejected request: %v", err)
 		}
 	}
-	if err := c.RevokeToken(w.ID, info1.ID[:8]); err != nil {
+	if err := c.RevokeToken(ServerAdmin, w.ID, info1.ID[:8]); err != nil {
 		t.Fatalf("8-char prefix: %v", err)
 	}
 	if _, err := c.Authenticate(raw1); err == nil {
@@ -128,7 +128,7 @@ func TestCreateTokenValidation(t *testing.T) {
 		if _, _, err := c.CreateToken(w.ID, p, model.ScopeRead); code(err) != model.CodeInvalid {
 			t.Fatalf("reserved principal %q: %v", p, err)
 		}
-		if _, err := c.CreateIdentity(w.ID, "x@example.com", p, model.ScopeRead); code(err) != model.CodeInvalid {
+		if _, err := c.CreateIdentity(ServerAdmin, w.ID, "x@example.com", p, model.ScopeRead); code(err) != model.CodeInvalid {
 			t.Fatalf("reserved identity principal %q: %v", p, err)
 		}
 	}
@@ -250,7 +250,7 @@ func TestUpgradeDropsTokenLineage(t *testing.T) {
 	if err := c.db.QueryRow(`SELECT count(*) FROM pragma_table_info('tokens') WHERE name = 'parent'`).Scan(&cols); err != nil || cols != 0 {
 		t.Fatalf("tokens.parent still there: %d %v", cols, err)
 	}
-	if err := c.RevokeToken("w1", hashToken(parent)[:12]); err != nil {
+	if err := c.RevokeToken(ServerAdmin, "w1", hashToken(parent)[:12]); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.Authenticate(parent); code(err) != model.CodeUnauthorized {
@@ -296,11 +296,11 @@ func TestSchemaVersionGuard(t *testing.T) {
 func TestOwnedTokens(t *testing.T) {
 	c := open(t)
 	w, _ := c.CreateWorkspace("acme")
-	mine, info, err := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "laptop")
+	mine, info, err := c.MintToken(ServerAdmin, w.ID, "ann", model.ScopeWrite, "ann", "laptop")
 	if err != nil || info.Owner != "ann" || info.Name != "laptop" {
 		t.Fatalf("mint: %+v %v", info, err)
 	}
-	_, bobs, _ := c.MintToken(w.ID, "bob", model.ScopeWrite, "bob", "")
+	_, bobs, _ := c.MintToken(ServerAdmin, w.ID, "bob", model.ScopeWrite, "bob", "")
 	_, server, _ := c.CreateToken(w.ID, "ann", model.ScopeAdmin) // ownerless, same principal
 
 	if ts, _ := c.TokensOwnedBy(w.ID, "ann"); len(ts) != 1 || ts[0].ID != info.ID {
@@ -311,24 +311,24 @@ func TestOwnedTokens(t *testing.T) {
 	}
 	// Someone else's token, or an ownerless one, is not found to an owner.
 	for _, id := range []string{bobs.ID, server.ID} {
-		if err := c.RevokeOwnedToken(w.ID, id, "ann", model.ScopeAdmin); code(err) != model.CodeNotFound {
+		if err := c.RevokeOwnedToken(ServerAdmin, w.ID, id, "ann", model.ScopeAdmin); code(err) != model.CodeNotFound {
 			t.Fatalf("revoke %s as ann: %v", id, err)
 		}
 	}
-	if err := c.RevokeOwnedToken(w.ID, server.ID, "", model.ScopeAdmin); code(err) != model.CodeNotFound {
+	if err := c.RevokeOwnedToken(ServerAdmin, w.ID, server.ID, "", model.ScopeAdmin); code(err) != model.CodeNotFound {
 		t.Fatalf("revoke with no owner: %v", err)
 	}
 	// Another of ann's tokens (as insecure minting would make with mine)
 	// records nothing about mine: revoking mine leaves it live (T-169).
-	other, _, err := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", "")
+	other, _, err := c.MintToken(ServerAdmin, w.ID, "ann", model.ScopeRead, "ann", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	// No stronger than the caller: a read credential can't revoke a write token.
-	if err := c.RevokeOwnedToken(w.ID, info.ID, "ann", model.ScopeRead); code(err) != model.CodeNotFound {
+	if err := c.RevokeOwnedToken(ServerAdmin, w.ID, info.ID, "ann", model.ScopeRead); code(err) != model.CodeNotFound {
 		t.Fatalf("revoke a write token at read: %v", err)
 	}
-	if err := c.RevokeOwnedToken(w.ID, info.ID, "ann", model.ScopeWrite); err != nil {
+	if err := c.RevokeOwnedToken(ServerAdmin, w.ID, info.ID, "ann", model.ScopeWrite); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.Authenticate(mine); code(err) != model.CodeUnauthorized {
@@ -340,7 +340,7 @@ func TestOwnedTokens(t *testing.T) {
 	if ts, _ := c.Tokens(w.ID); len(ts) != 4 {
 		t.Fatalf("revoked tokens stay listed: %+v", ts)
 	}
-	if _, _, err := c.MintToken(w.ID, "ann", model.ScopeRead, "ann", strings.Repeat("x", MaxTokenName+1)); code(err) != model.CodeInvalid {
+	if _, _, err := c.MintToken(ServerAdmin, w.ID, "ann", model.ScopeRead, "ann", strings.Repeat("x", MaxTokenName+1)); code(err) != model.CodeInvalid {
 		t.Fatalf("long name: %v", err)
 	}
 }
@@ -348,17 +348,17 @@ func TestOwnedTokens(t *testing.T) {
 func TestIdentityBindAndRemove(t *testing.T) {
 	c := open(t)
 	w, _ := c.CreateWorkspace("acme")
-	ann, err := c.CreateIdentity(w.ID, " Ann@Example.COM ", "ann", model.ScopeWrite)
+	ann, err := c.CreateIdentity(ServerAdmin, w.ID, " Ann@Example.COM ", "ann", model.ScopeWrite)
 	if err != nil || ann.Email != "ann@example.com" {
 		t.Fatalf("invite: %+v %v", ann, err)
 	}
-	if _, err := c.CreateIdentity(w.ID, "ann@example.com", "ann2", model.ScopeRead); code(err) != model.CodeInvalid {
+	if _, err := c.CreateIdentity(ServerAdmin, w.ID, "ann@example.com", "ann2", model.ScopeRead); code(err) != model.CodeInvalid {
 		t.Fatalf("duplicate email: %v", err)
 	}
-	if _, err := c.CreateIdentity(w.ID, "other@example.com", "ann", model.ScopeRead); code(err) != model.CodeInvalid {
+	if _, err := c.CreateIdentity(ServerAdmin, w.ID, "other@example.com", "ann", model.ScopeRead); code(err) != model.CodeInvalid {
 		t.Fatalf("duplicate principal: %v", err)
 	}
-	if _, err := c.CreateIdentity(w.ID, "not-an-email", "x", model.ScopeRead); code(err) != model.CodeInvalid {
+	if _, err := c.CreateIdentity(ServerAdmin, w.ID, "not-an-email", "x", model.ScopeRead); code(err) != model.CodeInvalid {
 		t.Fatalf("bad email: %v", err)
 	}
 
@@ -389,19 +389,19 @@ func TestIdentityBindAndRemove(t *testing.T) {
 	if err != nil || a.Name != "ann" || a.Scope != model.ScopeWrite {
 		t.Fatalf("session: %+v %v", a, err)
 	}
-	owned, _, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "agent")
+	owned, _, _ := c.MintToken(ServerAdmin, w.ID, "ann", model.ScopeWrite, "ann", "agent")
 	ownedSess, _, err := c.SessionFromToken(owned)
 	if err != nil {
 		t.Fatal(err)
 	}
-	bobs, _, _ := c.MintToken(w.ID, "bob", model.ScopeWrite, "bob", "")
+	bobs, _, _ := c.MintToken(ServerAdmin, w.ID, "bob", model.ScopeWrite, "bob", "")
 	server, _, _ := c.CreateToken(w.ID, "ann", model.ScopeWrite)
 	for _, raw := range []string{sess, ownedSess} {
 		if _, err := c.AuthenticateSession(raw); err != nil {
 			t.Fatal(err) // cached as valid before the removal
 		}
 	}
-	if changed, err := c.RemoveMember(w.ID, "ann"); err != nil || !changed {
+	if changed, err := c.RemoveMember(ServerAdmin, w.ID, "ann"); err != nil || !changed {
 		t.Fatal(changed, err)
 	}
 	for _, raw := range []string{sess, ownedSess} {
@@ -422,7 +422,7 @@ func TestIdentityBindAndRemove(t *testing.T) {
 	if _, err := c.IdentityPrincipal(w.ID, id); code(err) != model.CodeNotFound {
 		t.Fatalf("identity after removal: %v", err)
 	}
-	if changed, err := c.RemoveMember(w.ID, "ann"); err != nil || changed {
+	if changed, err := c.RemoveMember(ServerAdmin, w.ID, "ann"); err != nil || changed {
 		t.Fatalf("second removal: changed=%v %v", changed, err)
 	}
 }
@@ -442,7 +442,7 @@ func TestBindUnderConcurrentWrites(t *testing.T) {
 		var wg sync.WaitGroup
 		for i := 0; i < binds; i++ {
 			email := fmt.Sprintf("p%d-%d@example.com", r, i)
-			if _, err := c.CreateIdentity(w.ID, email, fmt.Sprintf("p%d-%d", r, i), model.ScopeWrite); err != nil {
+			if _, err := c.CreateIdentity(ServerAdmin, w.ID, email, fmt.Sprintf("p%d-%d", r, i), model.ScopeWrite); err != nil {
 				t.Fatal(err)
 			}
 			wg.Add(2)
@@ -494,7 +494,7 @@ func TestSessions(t *testing.T) {
 	}
 
 	// Revoking the token ends its sessions, and they leave the list.
-	if err := c.RevokeToken(w.ID, info.ID); err != nil {
+	if err := c.RevokeToken(ServerAdmin, w.ID, info.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.AuthenticateSession(raw); code(err) != model.CodeUnauthorized {
@@ -508,17 +508,17 @@ func TestSessions(t *testing.T) {
 	s2, _, _ := c.SessionFromToken(tok2)
 	s3, _, _ := c.SessionFromToken(tok2)
 	c.AuthenticateSession(s2)
-	if err := c.RevokeSession(w.ID, SessionID(s2)); err != nil {
+	if err := c.RevokeSession(ServerAdmin, w.ID, SessionID(s2)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.AuthenticateSession(s2); code(err) != model.CodeUnauthorized {
 		t.Fatalf("revoked session: %v", err)
 	}
-	if err := c.RevokeSession(w.ID, "zz"); code(err) != model.CodeInvalid {
+	if err := c.RevokeSession(ServerAdmin, w.ID, "zz"); code(err) != model.CodeInvalid {
 		t.Fatalf("bad id: %v", err)
 	}
 	other, _ := c.CreateWorkspace("other")
-	if err := c.RevokeSession(other.ID, SessionID(s3)); code(err) != model.CodeNotFound {
+	if err := c.RevokeSession(ServerAdmin, other.ID, SessionID(s3)); code(err) != model.CodeNotFound {
 		t.Fatalf("cross-workspace revoke: %v", err)
 	}
 	if err := c.DeleteSession(s3); err != nil {
@@ -551,14 +551,14 @@ func TestCredentialedAndAdminPrincipals(t *testing.T) {
 	c := open(t)
 	w, _ := c.CreateWorkspace("acme")
 	other, _ := c.CreateWorkspace("other")
-	if _, err := c.CreateIdentity(w.ID, "ann@example.com", "ann", model.ScopeAdmin); err != nil {
+	if _, err := c.CreateIdentity(ServerAdmin, w.ID, "ann@example.com", "ann", model.ScopeAdmin); err != nil {
 		t.Fatal(err)
 	}
 	c.CreateToken(w.ID, "root", model.ScopeAdmin)
 	c.CreateToken(w.ID, "ci-bot", model.ScopeWrite)
 	_, gone, _ := c.CreateToken(w.ID, "old", model.ScopeAdmin)
 	c.CreateToken(other.ID, "elsewhere", model.ScopeAdmin)
-	if err := c.RevokeToken(w.ID, gone.ID); err != nil {
+	if err := c.RevokeToken(ServerAdmin, w.ID, gone.ID); err != nil {
 		t.Fatal(err)
 	}
 	got, err := c.CredentialedPrincipals(w.ID)
@@ -570,7 +570,7 @@ func TestCredentialedAndAdminPrincipals(t *testing.T) {
 		t.Fatalf("admins = %v %v", got, err)
 	}
 	// An admin token root minted for ops-bot goes when root is removed.
-	c.MintToken(w.ID, "ops-bot", model.ScopeAdmin, "root", "")
+	c.MintToken(ServerAdmin, w.ID, "ops-bot", model.ScopeAdmin, "root", "")
 	got, _ = c.AdminPrincipals(w.ID, "root")
 	if strings.Join(got, " ") != "ann" {
 		t.Fatalf("admins left after removing root = %v", got)
@@ -626,7 +626,7 @@ func TestVersion1GainsIdentityName(t *testing.T) {
 func TestResolveIdentityName(t *testing.T) {
 	c := open(t)
 	w, _ := c.CreateWorkspace("acme")
-	ann, err := c.CreateIdentity(w.ID, "ann@example.com", "ann", model.ScopeWrite)
+	ann, err := c.CreateIdentity(ServerAdmin, w.ID, "ann@example.com", "ann", model.ScopeWrite)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -690,11 +690,11 @@ func TestResolveIdentityName(t *testing.T) {
 func TestRotateToken(t *testing.T) {
 	c := open(t)
 	w, _ := c.CreateWorkspace("acme")
-	old, pInfo, err := c.MintToken(w.ID, "ci-bot", model.ScopeWrite, "root", "ci")
+	old, pInfo, err := c.MintToken(ServerAdmin, w.ID, "ci-bot", model.ScopeWrite, "root", "ci")
 	if err != nil {
 		t.Fatal(err)
 	}
-	sibling, _, err := c.MintToken(w.ID, "ci-bot", model.ScopeRead, "root", "")
+	sibling, _, err := c.MintToken(ServerAdmin, w.ID, "ci-bot", model.ScopeRead, "root", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -702,7 +702,7 @@ func TestRotateToken(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	raw, info, err := c.RotateToken(w.ID, pInfo.ID)
+	raw, info, err := c.RotateToken(ServerAdmin, w.ID, pInfo.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -715,14 +715,14 @@ func TestRotateToken(t *testing.T) {
 	if _, err := c.Authenticate(old); code(err) != model.CodeUnauthorized {
 		t.Fatalf("old token still works: %v", err)
 	}
-	if _, _, err := c.RotateToken(w.ID, pInfo.ID); code(err) != model.CodeNotFound {
+	if _, _, err := c.RotateToken(ServerAdmin, w.ID, pInfo.ID); code(err) != model.CodeNotFound {
 		t.Fatalf("rotating a revoked token: %v", err)
 	}
-	if _, _, err := c.RotateToken(w.ID, "short"); code(err) != model.CodeInvalid {
+	if _, _, err := c.RotateToken(ServerAdmin, w.ID, "short"); code(err) != model.CodeInvalid {
 		t.Fatalf("bad id: %v", err)
 	}
 	// Revoking the new token takes only it.
-	if err := c.RevokeToken(w.ID, info.ID); err != nil {
+	if err := c.RevokeToken(ServerAdmin, w.ID, info.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.Authenticate(sibling); err != nil {
@@ -730,13 +730,13 @@ func TestRotateToken(t *testing.T) {
 	}
 
 	// Owned rotation is held to what revoke allows.
-	mine, mInfo, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "")
-	strong, sInfo, _ := c.MintToken(w.ID, "ann", model.ScopeAdmin, "ann", "")
+	mine, mInfo, _ := c.MintToken(ServerAdmin, w.ID, "ann", model.ScopeWrite, "ann", "")
+	strong, sInfo, _ := c.MintToken(ServerAdmin, w.ID, "ann", model.ScopeAdmin, "ann", "")
 	for _, tc := range []struct {
 		id, owner string
 		scope     model.Scope
 	}{{mInfo.ID, "bob", model.ScopeAdmin}, {sInfo.ID, "ann", model.ScopeWrite}, {mInfo.ID, "", model.ScopeAdmin}} {
-		if _, _, err := c.RotateOwnedToken(w.ID, tc.id, tc.owner, tc.scope); code(err) != model.CodeNotFound {
+		if _, _, err := c.RotateOwnedToken(ServerAdmin, w.ID, tc.id, tc.owner, tc.scope); code(err) != model.CodeNotFound {
 			t.Fatalf("rotate %+v: want not_found, got %v", tc, err)
 		}
 	}
@@ -745,17 +745,17 @@ func TestRotateToken(t *testing.T) {
 			t.Fatalf("token rotated by a refused request: %v", err)
 		}
 	}
-	if _, _, err := c.RotateOwnedToken(w.ID, mInfo.ID, "ann", model.ScopeWrite); err != nil {
+	if _, _, err := c.RotateOwnedToken(ServerAdmin, w.ID, mInfo.ID, "ann", model.ScopeWrite); err != nil {
 		t.Fatalf("own rotation: %v", err)
 	}
 
 	// Device, MCP-client and CI tokens are replaced by their own flows.
 	for _, kind := range []string{TokenDevice, TokenOAuth, TokenCI} {
-		raw, ti, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "")
+		raw, ti, _ := c.MintToken(ServerAdmin, w.ID, "ann", model.ScopeWrite, "ann", "")
 		if _, err := c.db.Exec(`UPDATE tokens SET kind = ? WHERE hash = ?`, kind, hashToken(raw)); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := c.RotateToken(w.ID, ti.ID); code(err) != model.CodeInvalid {
+		if _, _, err := c.RotateToken(ServerAdmin, w.ID, ti.ID); code(err) != model.CodeInvalid {
 			t.Fatalf("rotate a %s token: %v", kind, err)
 		}
 	}
@@ -766,11 +766,11 @@ func TestRotateToken(t *testing.T) {
 func TestMintOwner(t *testing.T) {
 	c := open(t)
 	w, _ := c.CreateWorkspace("acme")
-	own, _, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "")
-	service, _, _ := c.MintToken(w.ID, "ci-bot", model.ScopeWrite, "root", "") // root's
-	server, _, _ := c.CreateToken(w.ID, "ops", model.ScopeAdmin)               // ownerless
+	own, _, _ := c.MintToken(ServerAdmin, w.ID, "ann", model.ScopeWrite, "ann", "")
+	service, _, _ := c.MintToken(ServerAdmin, w.ID, "ci-bot", model.ScopeWrite, "root", "") // root's
+	server, _, _ := c.CreateToken(w.ID, "ops", model.ScopeAdmin)                            // ownerless
 	sess, _, _ := c.SessionFromToken(service)
-	id, err := c.CreateIdentity(w.ID, "bob@example.com", "bob", model.ScopeWrite)
+	id, err := c.CreateIdentity(ServerAdmin, w.ID, "bob@example.com", "bob", model.ScopeWrite)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -788,7 +788,7 @@ func TestMintOwner(t *testing.T) {
 		}
 	}
 	// A CI token never mints; an unknown or revoked credential is no one.
-	ci, _, _ := c.MintToken(w.ID, "ann", model.ScopeWrite, "ann", "")
+	ci, _, _ := c.MintToken(ServerAdmin, w.ID, "ann", model.ScopeWrite, "ann", "")
 	if _, err := c.db.Exec(`UPDATE tokens SET kind = ? WHERE hash = ?`, TokenCI, hashToken(ci)); err != nil {
 		t.Fatal(err)
 	}

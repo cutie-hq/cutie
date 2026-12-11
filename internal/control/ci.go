@@ -129,9 +129,9 @@ func CheckSubject(subject string, claims map[string]string) error {
 		WithHint("e.g. project_path:mygroup/*:ref_type:branch:ref:main or repo:myorg/*:ref:refs/heads/main, the namespace literal (or pin it with --claim namespace_path=… or repository_owner=…)")
 }
 
-// CreatePolicy stores a trust policy in the workspace, created by admin
-// principal by. The caller makes the principal a member first.
-func (c *Control) CreatePolicy(workspaceID string, p CIPolicy, by string) (*CIPolicy, error) {
+// CreatePolicy stores a trust policy in the workspace, created by an admin.
+// The caller makes the principal a member first.
+func (c *Control) CreatePolicy(by By, workspaceID string, p CIPolicy) (*CIPolicy, error) {
 	sc, err := CheckPolicy(&p)
 	if err != nil {
 		return nil, err
@@ -143,11 +143,18 @@ func (c *Control) CreatePolicy(workspaceID string, p CIPolicy, by string) (*CIPo
 	if err != nil {
 		return nil, err
 	}
-	p.ID, p.Scope, p.CreatedBy, p.Workspace = randID("cp_", 9), sc.String(), by, workspaceID
+	p.ID, p.Scope, p.CreatedBy, p.Workspace = randID("cp_", 9), sc.String(), by.Principal, workspaceID
 	p.CreatedAt = time.Now().UTC()
-	if _, err := c.db.Exec(`INSERT INTO ci_policies(id, workspace_id, issuer, audience, subject, claims, scope, principal, created_by, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		p.ID, workspaceID, p.Issuer, p.Audience, p.Subject, string(claims), sc, p.Principal, nullable(by), p.CreatedAt.UnixNano()); err != nil {
+	err = c.inTx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`INSERT INTO ci_policies(id, workspace_id, issuer, audience, subject, claims, scope, principal, created_by, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			p.ID, workspaceID, p.Issuer, p.Audience, p.Subject, string(claims), sc, p.Principal, nullable(by.Principal), p.CreatedAt.UnixNano()); err != nil {
+			return err
+		}
+		return record(tx, workspaceID, by, AuditCIPolicyAdded, p.ID, map[string]string{
+			"issuer": p.Issuer, "subject": p.Subject, "principal": p.Principal, "scope": p.Scope})
+	})
+	if err != nil {
 		return nil, err
 	}
 	if len(p.Claims) == 0 {
@@ -196,8 +203,8 @@ func (c *Control) policies(where string, args ...any) ([]CIPolicy, error) {
 }
 
 // DeletePolicy removes a trust policy and revokes the live tokens
-// exchanged under it.
-func (c *Control) DeletePolicy(workspaceID, id string) error {
+// exchanged under it, as by.
+func (c *Control) DeletePolicy(by By, workspaceID, id string) error {
 	tx, err := c.db.Begin()
 	if err != nil {
 		return err
@@ -210,8 +217,13 @@ func (c *Control) DeletePolicy(workspaceID, id string) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return model.NotFound("no CI policy %q", id).WithHint("GET /v1/ci/policies lists them")
 	}
-	if _, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE workspace_id = ? AND policy = ? AND revoked_at IS NULL`,
-		time.Now().UnixNano(), workspaceID, id); err != nil {
+	res, err = tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE workspace_id = ? AND policy = ? AND revoked_at IS NULL`,
+		time.Now().UnixNano(), workspaceID, id)
+	if err != nil {
+		return err
+	}
+	revoked, _ := res.RowsAffected()
+	if err := record(tx, workspaceID, by, AuditCIPolicyRemoved, id, map[string]string{"tokens_revoked": count(revoked)}); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -221,29 +233,38 @@ func (c *Control) DeletePolicy(workspaceID, id string) error {
 	return nil
 }
 
-// MintCIToken mints a CI token under policy p, lasting CITokenTTL. The
-// raw token is returned once. A policy deleted since it was matched mints
-// nothing. Expired CI tokens are pruned here: they can never authenticate
-// again.
-func (c *Control) MintCIToken(p CIPolicy) (string, time.Time, error) {
+// MintCIToken mints a CI token under policy p for the job whose token's
+// sub claim is subject, lasting CITokenTTL. The raw token is returned
+// once. A policy deleted since it was matched mints nothing. Expired CI
+// tokens are pruned here: they can never authenticate again.
+func (c *Control) MintCIToken(p CIPolicy, subject string) (string, time.Time, error) {
 	now := time.Now()
-	if _, err := c.db.Exec(`DELETE FROM tokens WHERE kind = ? AND expires_at <= ?`, TokenCI, now.UnixNano()); err != nil {
-		return "", time.Time{}, err
-	}
 	sc, err := model.ParseScope(p.Scope)
 	if err != nil {
 		return "", time.Time{}, err
 	}
 	raw := randID(TokenPrefix, 32)
+	h := hashToken(raw)
 	exp := now.Add(CITokenTTL).UTC()
-	res, err := c.db.Exec(`INSERT INTO tokens(hash, workspace_id, principal, scope, created_at, kind, expires_at, policy)
-		SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM ci_policies WHERE id = ?)`,
-		hashToken(raw), p.Workspace, p.Principal, sc, now.UnixNano(), TokenCI, exp.UnixNano(), p.ID, p.ID)
+	err = c.inTx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`DELETE FROM tokens WHERE kind = ? AND expires_at <= ?`, TokenCI, now.UnixNano()); err != nil {
+			return err
+		}
+		res, err := tx.Exec(`INSERT INTO tokens(hash, workspace_id, principal, scope, created_at, kind, expires_at, policy)
+			SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM ci_policies WHERE id = ?)`,
+			h, p.Workspace, p.Principal, sc, now.UnixNano(), TokenCI, exp.UnixNano(), p.ID, p.ID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return model.Errf(model.CodeUnauthorized, "the CI policy was deleted")
+		}
+		ti := &TokenInfo{ID: h[:12], Principal: p.Principal, Scope: sc.String()}
+		return record(tx, p.Workspace, By{Principal: p.Principal, Via: "ci:" + p.ID}, AuditTokenMinted, ti.ID,
+			mintedDetail(ti, TokenCI, map[string]string{"policy": p.ID, "subject": subject}))
+	})
 	if err != nil {
 		return "", time.Time{}, err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return "", time.Time{}, model.Errf(model.CodeUnauthorized, "the CI policy was deleted")
 	}
 	return raw, exp, nil
 }

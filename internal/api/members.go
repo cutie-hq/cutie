@@ -80,13 +80,14 @@ func (s *Service) join(ctx context.Context, a model.Actor, p string, readd bool)
 	return err
 }
 
-// RemoveMember ends p's membership as admin a: credentials first (invite,
+// RemoveMember ends p's membership as admin a (through the credential by
+// names, for the audit log): credentials first (invite,
 // sessions, every token acting as p or owned by p), then member.removed,
 // which hands p's open tickets to the member to ("" unassigns them) and
 // releases p's leases. A service principal left with no credential by it
 // (p minted its token) leaves in the same commit, unassigned. Running it
 // again finishes an interrupted removal.
-func (s *Service) RemoveMember(ctx context.Context, a model.Actor, p, to string) (*engine.RemoveResult, error) {
+func (s *Service) RemoveMember(ctx context.Context, a model.Actor, by control.By, p, to string) (*engine.RemoveResult, error) {
 	if !a.Can(model.ScopeAdmin) {
 		return nil, model.Forbidden("removing a member needs admin scope")
 	}
@@ -126,7 +127,7 @@ func (s *Service) RemoveMember(ctx context.Context, a model.Actor, p, to string)
 			return nil, model.Forbidden("removing %s would leave no admin in this workspace", p).
 				WithHint("make someone else an admin first; `qt admin token add <workspace> <name> --scope admin` on the server always restores access")
 		}
-		if changed, err = s.Ctl.RemoveMember(a.Workspace, p); err != nil {
+		if changed, err = s.Ctl.RemoveMember(by, a.Workspace, p); err != nil {
 			return nil, err
 		}
 	}
@@ -328,7 +329,7 @@ func (s *Server) removeMember(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	res, err := s.Svc.RemoveMember(r.Context(), actor(r), r.PathValue("principal"), in.TransferTo)
+	res, err := s.Svc.RemoveMember(r.Context(), actor(r), control.ByCredential(actor(r).Name, credential(r)), r.PathValue("principal"), in.TransferTo)
 	if err != nil {
 		return err
 	}

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cutie-hq/cutie/internal/control"
 	"github.com/cutie-hq/cutie/internal/model"
 )
 
@@ -159,7 +160,7 @@ func (s *Server) approveDevice(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := ctl.ApproveDevice(r.PathValue("code"), credential(r), sc); err != nil {
+	if err := ctl.ApproveDevice(control.ByCredential(a.Name, credential(r)), a.Workspace, r.PathValue("code"), credential(r), sc); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

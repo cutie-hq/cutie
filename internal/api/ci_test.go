@@ -241,7 +241,7 @@ func TestCIWorkspaceChoice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.Ctl.CreatePolicy(w2.ID, control.CIPolicy{Issuer: is.srv.URL, Audience: ciAud, Subject: ciSubject, Scope: "read", Principal: "beta-ci"}, ""); err != nil {
+	if _, err := e.svc.Ctl.CreatePolicy(control.ServerAdmin, w2.ID, control.CIPolicy{Issuer: is.srv.URL, Audience: ciAud, Subject: ciSubject, Scope: "read", Principal: "beta-ci"}); err != nil {
 		t.Fatal(err)
 	}
 	if r := e.ciExchange(is.jobToken(nil)); r.code != 400 || !strings.Contains(r.raw, "CUTIE_WORKSPACE") {

@@ -26,6 +26,8 @@ import {
 	type Person,
 	type RemoveResult,
 	type SessionInfo,
+	type AuditEntry,
+	type AuditResponse,
 	type TokenCreated,
 	type TokenInfo,
 	type TokenRequest
@@ -514,6 +516,18 @@ export class MockBackend implements Backend {
 	async revokeSession(id: string) {
 		await this.latency();
 		this.browserSessions = this.browserSessions.filter((s) => s.id !== id);
+	}
+
+	private auditLog: AuditEntry[] = [
+		{ seq: 4, at: new Date(Date.now() - 36e5).toISOString(), actor: 'brendan', via: 'session:5e55a0b1c2d3', action: 'token.revoked', target: '7c6b5a4f3e2d' },
+		{ seq: 3, at: new Date(Date.now() - 864e5 * 3).toISOString(), actor: 'brendan', via: 'session:5e55a0b1c2d3', action: 'token.minted', target: 'a1b2c3d4e5f6', detail: { principal: 'brendan', scope: 'write', owner: 'brendan', name: 'claude-code' } },
+		{ seq: 2, at: new Date(Date.now() - 864e5 * 9).toISOString(), actor: 'brendan', via: 'session:5e55a0b1c2d3', action: 'ci_policy.added', target: 'cp_gitlab', detail: { issuer: 'https://gitlab.com', subject: 'project_path:team/*:ref_type:branch:ref:main', principal: 'ci-bot', scope: 'write' } },
+		{ seq: 1, at: new Date(Date.now() - 864e5 * 30).toISOString(), via: 'qt admin', action: 'token.minted', target: '9a8b7c6d5e4f', detail: { principal: 'brendan', scope: 'admin' } }
+	];
+
+	async audit(cursor?: number): Promise<AuditResponse> {
+		await this.latency();
+		return { entries: this.auditLog.filter((e) => !cursor || e.seq < cursor) };
 	}
 
 	async create(fields: TicketPatch & { title: string }): Promise<Ticket> {

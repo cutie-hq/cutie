@@ -52,7 +52,7 @@ func (c *Control) SessionFromToken(rawToken string) (string, model.Actor, error)
 	} else if ci {
 		return "", model.Actor{}, errCIToken
 	}
-	raw, err := c.createSession(a, SessionToken, hashToken(rawToken), "")
+	raw, err := c.createSession(a, ByCredential(a.Name, rawToken), SessionToken, hashToken(rawToken), "")
 	return raw, a, err
 }
 
@@ -67,21 +67,27 @@ func (c *Control) SessionFromIdentity(identityID string) (string, model.Actor, e
 	if err != nil {
 		return "", model.Actor{}, err
 	}
-	raw, err := c.createSession(a, SessionOIDC, "", identityID)
+	raw, err := c.createSession(a, By{Principal: a.Name, Via: "oidc"}, SessionOIDC, "", identityID)
 	return raw, a, err
 }
 
-func (c *Control) createSession(a model.Actor, method, tokenHash, identityID string) (string, error) {
+// createSession signs a browser in as a, audited as by.
+func (c *Control) createSession(a model.Actor, by By, method, tokenHash, identityID string) (string, error) {
 	raw := randID(SessionPrefix, 32)
 	now := time.Now()
-	// Expired sessions can never authenticate again; drop them here.
-	if _, err := c.db.Exec(`DELETE FROM sessions WHERE expires_at <= ?`, now.UnixNano()); err != nil {
-		return "", err
-	}
-	_, err := c.db.Exec(`INSERT INTO sessions(hash, workspace_id, principal, scope, method, token_hash, identity_id, created_at, last_seen_at, expires_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		hashToken(raw), a.Workspace, a.Name, a.Scope, method, nullable(tokenHash), nullable(identityID),
-		now.UnixNano(), now.UnixNano(), now.Add(SessionTTL).UnixNano())
+	err := c.inTx(func(tx *sql.Tx) error {
+		// Expired sessions can never authenticate again; drop them here.
+		if _, err := tx.Exec(`DELETE FROM sessions WHERE expires_at <= ?`, now.UnixNano()); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO sessions(hash, workspace_id, principal, scope, method, token_hash, identity_id, created_at, last_seen_at, expires_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			hashToken(raw), a.Workspace, a.Name, a.Scope, method, nullable(tokenHash), nullable(identityID),
+			now.UnixNano(), now.UnixNano(), now.Add(SessionTTL).UnixNano()); err != nil {
+			return err
+		}
+		return record(tx, a.Workspace, by, AuditSessionCreated, SessionID(raw), map[string]string{"method": method})
+	})
 	if err != nil {
 		return "", err
 	}
@@ -214,8 +220,9 @@ func (c *Control) Sessions(workspaceID string) ([]SessionInfo, error) {
 	return out, rows.Err()
 }
 
-// RevokeSession ends a session by its listed id (a hex prefix of the hash).
-func (c *Control) RevokeSession(workspaceID, id string) error {
+// RevokeSession ends a session by its listed id (a hex prefix of the
+// hash), as by.
+func (c *Control) RevokeSession(by By, workspaceID, id string) error {
 	id = strings.ToLower(id)
 	if len(id) < 8 || len(id) > 64 || strings.Trim(id, "0123456789abcdef") != "" {
 		return model.Invalid("session id must be 8-64 hex characters")
@@ -235,7 +242,14 @@ func (c *Control) RevokeSession(workspaceID, id string) error {
 	case n > 1:
 		return model.Invalid("session id %q matches %d sessions; use a longer prefix", id, n)
 	}
-	if _, err := tx.Exec(`DELETE FROM sessions WHERE workspace_id = ? AND substr(hash, 1, ?) = ?`, workspaceID, len(id), id); err != nil {
+	var h string
+	if err := tx.QueryRow(`SELECT hash FROM sessions WHERE workspace_id = ? AND substr(hash, 1, ?) = ?`, workspaceID, len(id), id).Scan(&h); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM sessions WHERE hash = ?`, h); err != nil {
+		return err
+	}
+	if err := record(tx, workspaceID, by, AuditSessionRevoked, h[:12], nil); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

@@ -19,8 +19,12 @@ func oauthCode(t *testing.T, c *Control, sess string, scope model.Scope) (*OAuth
 	if err != nil {
 		t.Fatal(err)
 	}
+	a, err := c.AuthenticateSession(sess)
+	if err != nil {
+		t.Fatal(err)
+	}
 	v := oauth2.GenerateVerifier()
-	code, err := c.IssueOAuthCode(OAuthGrant{ClientID: cl.ID, RedirectURI: testRedirect, Challenge: oauth2.S256ChallengeFromVerifier(v), Scope: scope, Name: "App (app.example)"}, sess)
+	code, err := c.IssueOAuthCode(ByCredential(a.Name, sess), a.Workspace, OAuthGrant{ClientID: cl.ID, RedirectURI: testRedirect, Challenge: oauth2.S256ChallengeFromVerifier(v), Scope: scope, Name: "App (app.example)"}, sess)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +73,7 @@ func TestOAuthCodeExchange(t *testing.T) {
 
 	// Revoking the sign-in token leaves what it approved: tokens have no
 	// lineage (T-169).
-	if err := c.RevokeToken(w.ID, annInfo.ID); err != nil {
+	if err := c.RevokeToken(ServerAdmin, w.ID, annInfo.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.Authenticate(raw); err != nil {

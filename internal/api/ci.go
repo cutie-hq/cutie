@@ -134,7 +134,7 @@ func (s *Server) createCIPolicy(w http.ResponseWriter, r *http.Request) error {
 			WithHint("allowed: " + strings.Join(s.ciTrust().allowed, ", ") + "; the operator adds a self-hosted one with qt serve --ci-issuer")
 	}
 	a := actor(r)
-	out, err := ctl.CreatePolicy(a.Workspace, p, a.Name)
+	out, err := ctl.CreatePolicy(control.ByCredential(a.Name, credential(r)), a.Workspace, p)
 	if err != nil {
 		return err
 	}
@@ -159,7 +159,8 @@ func (s *Server) deleteCIPolicy(w http.ResponseWriter, r *http.Request) error {
 	// Its live CI tokens go with it; a principal left with no credential
 	// leaves the workspace.
 	a := actor(r)
-	if err := s.Svc.RevokeSweep(r.Context(), a, func() error { return ctl.DeletePolicy(a.Workspace, r.PathValue("id")) }); err != nil {
+	by := control.ByCredential(a.Name, credential(r))
+	if err := s.Svc.RevokeSweep(r.Context(), a, func() error { return ctl.DeletePolicy(by, a.Workspace, r.PathValue("id")) }); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -268,7 +269,7 @@ func (s *Server) ciToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	raw, exp, err := ctl.MintCIToken(*p)
+	raw, exp, err := ctl.MintCIToken(*p, tok.Subject)
 	if err != nil {
 		return err
 	}

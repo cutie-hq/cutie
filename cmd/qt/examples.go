@@ -59,8 +59,10 @@ var examples = map[string]string{
 	"project add": `  qt project add AUTH "Authentication"   # tickets become AUTH-1, AUTH-2, ...`,
 	"member add":  `  qt member add anna`,
 	"member rm":   `  qt member rm anna --to bob           # reassign her open tickets to bob`,
-	"label ls":    `  qt label ls`,
-	"status ls":   `  qt status ls`,
+	"audit": `  qt audit --since 24h
+  qt audit --action token.minted,token.revoked --actor anna`,
+	"label ls":  `  qt label ls`,
+	"status ls": `  qt status ls`,
 	"init": `  qt init                              # a local board next to this repo
   qt init --prefix AUTH --name Auth -y`,
 	"auth login": `  qt auth login --url https://cutie.example.com

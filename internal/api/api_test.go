@@ -167,7 +167,7 @@ func (e *env) withInsecureMinting() *env {
 // the session an OIDC sign-in makes, without the provider round trip).
 func (e *env) sso(principal string, scope model.Scope) string {
 	e.t.Helper()
-	id, err := e.svc.Ctl.CreateIdentity(e.ws, principal+"@example.com", principal, scope)
+	id, err := e.svc.Ctl.CreateIdentity(control.ServerAdmin, e.ws, principal+"@example.com", principal, scope)
 	if err != nil {
 		e.t.Fatal(err)
 	}

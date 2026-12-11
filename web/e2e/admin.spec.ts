@@ -61,7 +61,7 @@ test('first run: a workspace with no projects creates one and lands on the board
 	await expect.poll(async () => (await page.request.get('/v1/projects')).text()).toContain('"FRS"');
 });
 
-test('mint a token, rotate it and revoke it; invite a person; remove a member; end another browser\'s session', async ({ page, signIn, playwright, baseURL }) => {
+test('mint a token, rotate it and revoke it; invite a person; remove a member; end another browser\'s session; read the audit log', async ({ page, signIn, playwright, baseURL }) => {
 	await signIn(tokens.admin);
 	await page.goto('/settings');
 	const me = (tok: string) => page.request.get('/v1/me', { headers: { Authorization: `Bearer ${tok}` } });
@@ -141,6 +141,10 @@ test('mint a token, rotate it and revoke it; invite a person; remove a member; e
 	await expect(page.getByRole('button', { name: `End session of e2e-reader (${id})` })).toHaveCount(0);
 	expect((await other.get('/v1/me')).status()).toBe(401);
 	await other.dispose();
+
+	// Audit log: the session's end is recorded, by its listed id.
+	await page.reload();
+	await expect(page.locator('#audit').getByRole('row').filter({ hasText: id }).filter({ hasText: 'session.revoked' })).toHaveCount(1);
 });
 
 test('webhooks: add one (its secret shown once), make a new secret, delete it; CI jobs: trust a rule, remove it', async ({ page, signIn, api }) => {

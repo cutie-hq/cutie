@@ -16,11 +16,12 @@
 	import Sessions from '../../settings/Sessions.svelte';
 	import CIPolicies from '../../settings/CIPolicies.svelte';
 	import Hooks from '../../settings/Hooks.svelte';
+	import Audit from '../../settings/Audit.svelte';
 
 	/** authRev: bumped when a revoke or removal can end other tokens and sessions. */
 	let { authRev, onchange }: { authRev: number; onchange: () => void } = $props();
 	const section = $derived(page.url.hash.slice(1));
-	const admin = new Set(['people', 'sessions', 'ci', 'hooks']);
+	const admin = new Set(['people', 'sessions', 'ci', 'hooks', 'audit']);
 </script>
 
 {#if admin.has(section) && !board.isAdmin}
@@ -43,6 +44,8 @@
 	<CIPolicies {onchange} />
 {:else if section === 'hooks'}
 	<Hooks />
+{:else if section === 'audit'}
+	<Audit rev={authRev} />
 {:else}
 	<SettingsIndex />
 {/if}

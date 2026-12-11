@@ -5,6 +5,8 @@ import type { BoardRow, Category, Comment, EventType, Priority, Project, Scope, 
 
 export type { Attachment, BoardLease as Lease, Link, Category, Comment, EventType, Priority, Project, Scope, Status } from '$lib/api/types';
 export type {
+	AuditEntry,
+	AuditResponse,
 	CIPolicy,
 	CIPolicyInput,
 	Hook,

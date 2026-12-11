@@ -15,6 +15,7 @@
 	import Sessions from '$lib/components/settings/Sessions.svelte';
 	import CIPolicies from '$lib/components/settings/CIPolicies.svelte';
 	import Hooks from '$lib/components/settings/Hooks.svelte';
+	import Audit from '$lib/components/settings/Audit.svelte';
 	import { phone } from '$lib/phone.svelte';
 	import PhoneSettings from '$lib/components/mobile/settings/PhoneSettings.svelte';
 
@@ -332,6 +333,7 @@
 				<Sessions rev={authRev} />
 				<CIPolicies onchange={() => authRev++} />
 				<Hooks />
+				<Audit rev={authRev} />
 			{/if}
 
 			<section id="about" class="mt-4 rounded-lg border border-hairline bg-surface">

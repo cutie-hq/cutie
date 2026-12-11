@@ -60,8 +60,9 @@ func normEmail(s string) (string, error) {
 	return s, nil
 }
 
-// CreateIdentity invites email to sign in as principal with scope.
-func (c *Control) CreateIdentity(workspaceID, email, principal string, scope model.Scope) (*Identity, error) {
+// CreateIdentity invites email to sign in as principal with scope, as by.
+// The audit row names the principal and the invite, never the email.
+func (c *Control) CreateIdentity(by By, workspaceID, email, principal string, scope model.Scope) (*Identity, error) {
 	email, err := normEmail(email)
 	if err != nil {
 		return nil, err
@@ -76,8 +77,13 @@ func (c *Control) CreateIdentity(workspaceID, email, principal string, scope mod
 		return nil, err
 	}
 	id := &Identity{ID: randID("idn_", 9), Email: email, Principal: principal, Scope: scope.String(), CreatedAt: time.Now().UTC()}
-	_, err = c.db.Exec(`INSERT INTO identities(id, workspace_id, email, principal, scope, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		id.ID, workspaceID, email, principal, scope, id.CreatedAt.UnixNano())
+	err = c.inTx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`INSERT INTO identities(id, workspace_id, email, principal, scope, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+			id.ID, workspaceID, email, principal, scope, id.CreatedAt.UnixNano()); err != nil {
+			return err
+		}
+		return record(tx, workspaceID, by, AuditMemberInvited, principal, map[string]string{"identity": id.ID, "scope": id.Scope})
+	})
 	switch {
 	case err == nil:
 		return id, nil
@@ -135,8 +141,9 @@ func (c *Control) IdentityPrincipal(workspaceID, id string) (string, error) {
 // Revoking a token someone owns also revokes service tokens they minted
 // for another principal; the service layer removes such a principal when
 // that was its last credential (Uncredentialed). changed reports whether
-// anything was deleted or revoked.
-func (c *Control) RemoveMember(workspaceID, principal string) (changed bool, err error) {
+// anything was deleted or revoked; only then is the removal audited, as by
+// (a retry that finds nothing left writes no row).
+func (c *Control) RemoveMember(by By, workspaceID, principal string) (changed bool, err error) {
 	tx, err := c.db.Begin()
 	if err != nil {
 		return false, err
@@ -146,11 +153,18 @@ func (c *Control) RemoveMember(workspaceID, principal string) (changed bool, err
 	if err != nil {
 		return false, err
 	}
+	if n.total() > 0 {
+		if err := record(tx, workspaceID, by, AuditMemberRemoved, principal, map[string]string{
+			"sessions": count(n.sessions), "tokens": count(n.tokens), "invites": count(n.invites), "ci_policies": count(n.policies),
+		}); err != nil {
+			return false, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return false, err
 	}
 	c.clearCache()
-	return n > 0, nil
+	return n.total() > 0, nil
 }
 
 // CredentialedAfterRemoving is CredentialedPrincipals as it would stand
@@ -169,28 +183,32 @@ func (c *Control) CredentialedAfterRemoving(workspaceID, principal string) ([]st
 	return principals(tx, credentialedSQL, workspaceID)
 }
 
-// removeCredentials is RemoveMember's work in tx; n counts what it deleted
-// or revoked directly.
-func removeCredentials(tx *sql.Tx, workspaceID, principal string) (n int64, err error) {
+// removed counts what removeCredentials deleted or revoked directly.
+type removed struct{ sessions, tokens, invites, policies int64 }
+
+func (r removed) total() int64 { return r.sessions + r.tokens + r.invites + r.policies }
+
+// removeCredentials is RemoveMember's work in tx.
+func removeCredentials(tx *sql.Tx, workspaceID, principal string) (n removed, err error) {
 	now := time.Now().UnixNano()
 	for _, q := range []struct {
 		sql  string
 		args []any
+		n    *int64
 	}{
 		{`DELETE FROM sessions WHERE workspace_id = ? AND (principal = ? OR identity_id IN (SELECT id FROM identities WHERE workspace_id = ? AND principal = ?))`,
-			[]any{workspaceID, principal, workspaceID, principal}},
+			[]any{workspaceID, principal, workspaceID, principal}, &n.sessions},
 		{`UPDATE tokens SET revoked_at = ? WHERE workspace_id = ? AND (principal = ? OR owner = ?) AND revoked_at IS NULL`,
-			[]any{now, workspaceID, principal, principal}},
-		{`DELETE FROM identities WHERE workspace_id = ? AND principal = ?`, []any{workspaceID, principal}},
+			[]any{now, workspaceID, principal, principal}, &n.tokens},
+		{`DELETE FROM identities WHERE workspace_id = ? AND principal = ?`, []any{workspaceID, principal}, &n.invites},
 		// A CI policy acting as them would mint them new tokens.
-		{`DELETE FROM ci_policies WHERE workspace_id = ? AND principal = ?`, []any{workspaceID, principal}},
+		{`DELETE FROM ci_policies WHERE workspace_id = ? AND principal = ?`, []any{workspaceID, principal}, &n.policies},
 	} {
 		res, err := tx.Exec(q.sql, q.args...)
 		if err != nil {
-			return 0, err
+			return removed{}, err
 		}
-		k, _ := res.RowsAffected()
-		n += k
+		*q.n, _ = res.RowsAffected()
 	}
 	return n, nil
 }
@@ -293,7 +311,8 @@ func (c *Control) ResolveIdentity(issuer, subject, email, name string, verified 
 	if !verified || eerr != nil {
 		return "", ErrNotInvited
 	}
-	err = tx.QueryRow(`SELECT id FROM identities WHERE email = ? AND subject IS NULL`, email).Scan(&identityID)
+	var workspaceID, principal string
+	err = tx.QueryRow(`SELECT id, workspace_id, principal FROM identities WHERE email = ? AND subject IS NULL`, email).Scan(&identityID, &workspaceID, &principal)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNotInvited
 	}
@@ -302,6 +321,10 @@ func (c *Control) ResolveIdentity(issuer, subject, email, name string, verified 
 	}
 	if _, err := tx.Exec(`UPDATE identities SET issuer = ?, subject = ?, bound_at = ?, name = COALESCE(NULLIF(?, ''), name) WHERE id = ?`,
 		issuer, subject, time.Now().UnixNano(), name, identityID); err != nil {
+		return "", err
+	}
+	if err := record(tx, workspaceID, By{Principal: principal, Via: "oidc"}, AuditIdentityLinked, principal,
+		map[string]string{"identity": identityID, "issuer": issuer}); err != nil {
 		return "", err
 	}
 	return identityID, tx.Commit()

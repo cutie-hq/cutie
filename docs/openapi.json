@@ -49,6 +49,78 @@
     }
   ],
   "paths": {
+    "/v1/audit": {
+      "get": {
+        "operationId": "listAudit",
+        "summary": "Read the workspace's audit log",
+        "description": "Control-plane changes, newest first: tokens minted, rotated and revoked; members invited and removed; identities linked; browser sign-ins and sessions ended; device and MCP client approvals; CI policies added and removed. Each names the credential that made the change by its listed id, and the actor (none for qt admin and an MCP client's code replay); never a secret or an invitee's email. Ticket and workspace settings changes are in the event log (GET /v1/changes), not here. Kept forever.\n\nRequires `admin` scope.",
+        "tags": [
+          "access"
+        ],
+        "parameters": [
+          {
+            "name": "actor",
+            "in": "query",
+            "description": "only this principal's actions",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "description": "only these actions (repeat or comma list)",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "description": "only entries at or after this time (RFC 3339)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "next_cursor from the previous page: entries older than it",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "default 50, at most 500",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "admin"
+      }
+    },
     "/v1/auth/ci/token": {
       "post": {
         "operationId": "exchangeCIToken",
@@ -3524,6 +3596,79 @@
           "sha256",
           "author",
           "created_at"
+        ],
+        "additionalProperties": false
+      },
+      "AuditEntry": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor": {
+            "type": "string"
+          },
+          "via": {
+            "type": "string",
+            "description": "the credential by its listed id: token:\u003cid\u003e, session:\u003cid\u003e, qt admin, ci:\u003cpolicy\u003e, oidc or oauth:\u003cclient\u003e"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "workspace.created",
+              "token.minted",
+              "token.rotated",
+              "token.revoked",
+              "member.invited",
+              "identity.linked",
+              "member.removed",
+              "session.created",
+              "session.revoked",
+              "device.approved",
+              "oauth.approved",
+              "ci_policy.added",
+              "ci_policy.removed"
+            ]
+          },
+          "target": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "seq",
+          "at",
+          "via",
+          "action"
+        ],
+        "additionalProperties": false
+      },
+      "AuditResponse": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditEntry"
+            }
+          },
+          "next_cursor": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "entries"
         ],
         "additionalProperties": false
       },

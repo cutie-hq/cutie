@@ -68,6 +68,10 @@ and it expires on its own.
   the ticket to the next status (releasing your lease so that stage can claim
   it), or `complete` marks it done and returns what it unblocked.
 - Any status change releases the lease.
+- A lease's `holder` is the principal. On a server, its `agent` is the name of
+  the token that claimed it, which tells apart the agents one person runs (see
+  [Agent tokens](/docs/guides/agent-tokens/)). Without one, the holder is the
+  agent.
 
 ## Writes are compare-and-set
 

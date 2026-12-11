@@ -3430,6 +3430,59 @@ tests that read the feed straight after a write, and the test-side waits they
 had grown are gone. `TestPublishBeforeAck` pins the order with a slow
 `Publisher`.
 
+### Agent identity on leases: the token's name (T-190)
+
+A lease records which of its holder's agents took it. Tokens minted from a
+browser session act as their person, so before this every agent a person ran
+held leases under one name, and the Agent View (T-187) could only draw one desk
+per person.
+
+**An agent's identity is its token.** A person mints one token per agent
+("fizz", "honey") and each agent runs on its own token. `Authenticate` reads
+the token's `name` into `model.Actor.Agent`, so the auth cache carries it, and
+a claim stamps it on the lease as `agent`. The client sends nothing. An
+identity is (holder, agent):
+
+- A device login's token is named `<device> <client>`, which gives one
+  identity per machine. An MCP app's token is named after the app.
+- An unnamed token, a browser session, and a local board (`X-Cutie-As`, no
+  token) leave `agent` empty: the person is the agent, as before.
+- The same owner and the same token name are the same identity. Names are
+  not made unique: the identity is only visual.
+- Rotation keeps the name, so the identity carries over. Token names never
+  change otherwise.
+
+**`agent` is a label, never an authority.** Holder checks (heartbeat,
+release, a hold-advance, deleting a leased ticket) stay on the principal, so
+sibling agents of one person may still renew or release each other's leases.
+"Tokens never create tokens" is unchanged.
+
+**Wire:**
+
+- `lease.acquired` carries `agent` only when it is set. Renew, release and
+  expire are unchanged, and lease events still don't bump `version`.
+- `LeaseView` (ticket reads, claim and advance results) and `BoardLease` (the
+  snapshot) gain `agent,omitempty`, and so does the web reducer.
+- Store migration 0013 adds `leases.agent` (`''` for none), so `qt admin
+  verify` compares it through the snapshot.
+- A hold-advance keeps the old lease's agent: a hold keeps the lease.
+- `lease_held` errors and the claim refusal read `leased by brendan (fizz)`
+  and add `agent` to the detail, so a sibling agent doesn't see its own name.
+
+**Rejected:**
+
+- *A per-request `X-Cutie-Agent` header*, set by `qt mcp --as` /
+  `CUTIE_AS`: it works when sessions share a token, but it adds client
+  input, a flag's second meaning on servers and per-session plumbing for
+  something the token already says.
+- *Agent principals* (`brendan/claude-3` as members): this redesigns
+  membership and ownership, turns agents into assignable members, and still
+  collapses sessions that share a token.
+
+Commander runs on the token of the agent it is, so its leases carry that
+token's name. Its workers never claim, so they need no identity of their
+own.
+
 ### Renamed to cutie (T-97)
 
 The product was quick-ticket; it is **cutie** (always lowercase, cutie.sh,

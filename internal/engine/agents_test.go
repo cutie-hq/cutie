@@ -113,17 +113,24 @@ func TestAgentAvatars(t *testing.T) {
 		t.Fatalf("a known identity got another avatar: %d events", got)
 	}
 
-	// A rolled-back claim leaves no avatar behind.
+	// A rolled-back claim leaves no avatar behind. Every other ticket is
+	// leased, so the claim takes this one, giving ghost an avatar first.
+	create(t, tn, CreateInput{Title: "rolled back"})
 	ghost := alice
 	ghost.Agent = "ghost"
+	changed := errors.New("changed my mind")
 	_, err := tn.Do(t.Context(), ghost, "", func(tx *Tx) (any, error) {
-		if _, err := tx.Claim(&ClaimInput{}); err != nil {
+		r, err := tx.Claim(&ClaimInput{})
+		if err != nil {
 			return nil, err
 		}
-		return nil, errors.New("changed my mind")
+		if r.Ticket == nil {
+			return nil, errors.New("claimed nothing")
+		}
+		return nil, changed
 	})
-	if err == nil {
-		t.Fatal("rolled-back claim succeeded")
+	if err != changed {
+		t.Fatalf("claim = %v, want the forced rollback", err)
 	}
 	must0(t, tn.Read(func(s *State) error {
 		if _, ok := s.agents[AgentKey{"alice", "ghost"}]; ok {

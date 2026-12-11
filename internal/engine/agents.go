@@ -9,7 +9,8 @@ import (
 
 // Avatars is how many sprites the curated avatar set holds
 // (web/src/lib/avatars.json). Raising it when sprites are added changes
-// nobody's avatar: the new ones are the least used, so they go out first.
+// nobody's avatar: the new ones have never been used, so they join the
+// least used.
 const Avatars = 50
 
 // AgentKey is an agent identity (T-190): a lease holder's principal and

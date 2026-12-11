@@ -3520,8 +3520,9 @@ with them.
 
 - **Assignment.** The first lease of an identity the workspace hasn't seen
   emits `agent.added` `{principal, agent?, avatar}` just before its
-  `lease.acquired`, in the same command. No event introduced agent
-  identities before this, so this one does. The avatar is random among the
+  `lease.acquired`, in the same command. Before this, an identity appeared
+  only inside `lease.acquired`, on every lease, so no event marked its
+  first; this one does. The avatar is random among the
   least used, so none repeats until all 50 are taken. Replay reads the event
   and never picks, so restore, rebuild and `qt admin verify` reproduce it.
   The `agents` table (migration 0014) is its projection.
@@ -3533,7 +3534,7 @@ with them.
   lease. A lease held across the upgrade has no avatar until then. There
   was one deployment, so that one-time gap wasn't worth compatibility code.
 - **Growing the set** means raising `engine.Avatars` with the sprites. The
-  new sprites have never been used, so they are handed out first and nobody's
+  new sprites have never been used, so they join the least used, and nobody's
   avatar moves. A Go test pins the file's sprite count to the constant.
 - **Wire.** The snapshot carries `agents` (`AgentAvatar`: `principal`,
   `agent` when set, `avatar` from 0, so 0 is sent). `agent.added` carries no

@@ -591,6 +591,10 @@ func (db *DB) Load() (*engine.Snapshot, []engine.IdemRecord, error) {
 		}
 		snap.Agents = append(snap.Agents, a)
 	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, nil, err
+	}
 	rows.Close()
 
 	if err := loadHooks(db.w, snap); err != nil {

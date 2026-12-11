@@ -78,12 +78,14 @@ test('edit title, body, priority, status, assignee and labels in the panel', asy
 	await page.getByRole('option', { name: 'Unassigned' }).click();
 	await expect.poll(async () => (await got()).assignee ?? '').toBe('');
 
+	// A label of its own: the server is shared, so a fixed name exists after the first run.
+	const label = `smoke:${t}`;
 	await p.getByRole('button', { name: 'Label' }).click();
-	await page.getByPlaceholder('Find or create a label').fill('smoke:edit');
-	await page.getByRole('option', { name: /Create .smoke:edit./ }).click();
+	await page.getByPlaceholder('Find or create a label').fill(label);
+	await page.getByRole('option', { name: `Create “${label}”` }).click();
 	await p.getByRole('button', { name: 'Label' }).click(); // close the picker (Esc would close the panel too)
-	await expect.poll(async () => (await got()).labels).toEqual(['smoke:edit']);
-	await p.getByRole('button', { name: 'Remove smoke:edit' }).click();
+	await expect.poll(async () => (await got()).labels).toEqual([label]);
+	await p.getByRole('button', { name: `Remove ${label}` }).click();
 	await expect.poll(async () => (await got()).labels ?? []).toEqual([]);
 });
 

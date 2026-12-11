@@ -226,8 +226,8 @@
 		<div class="flex gap-2.5">
 			{#if board.isAdmin}
 				<div class="{kit.seg} flex-1 grid-cols-2" role="group" aria-label="Whose tokens">
-					<button class={kit.segOpt} aria-pressed={!all} onclick={() => (all = false)}>Yours</button>
-					<button class={kit.segOpt} aria-pressed={all} onclick={() => (all = true)}>Everyone’s</button>
+					<button class="{kit.segOpt} brut:h-11" aria-pressed={!all} onclick={() => (all = false)}>Yours</button>
+					<button class="{kit.segOpt} brut:h-11" aria-pressed={all} onclick={() => (all = true)}>Everyone’s</button>
 				</div>
 			{/if}
 			{#if board.canMint}
@@ -392,7 +392,7 @@
 				</p>
 			</div>
 			{#if board.isAdmin}
-				<div class="flex rounded-md border border-hairline p-0.5 text-[12.5px]" role="group" aria-label="Whose tokens">
+				<div class="flex rounded-md border border-hairline p-0.5 brut:p-0 text-[12.5px]" role="group" aria-label="Whose tokens">
 					<button class="rounded px-2 py-0.5 {all ? 'text-muted-ink' : 'bg-accent'}" aria-pressed={!all} onclick={() => (all = false)}>Yours</button>
 					<button class="rounded px-2 py-0.5 {all ? 'bg-accent' : 'text-muted-ink'}" aria-pressed={all} onclick={() => (all = true)}>All</button>
 				</div>

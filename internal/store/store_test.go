@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -237,6 +238,44 @@ func BenchmarkCommit(b *testing.B) {
 			}
 		}
 	})
+}
+
+// TestLabelCreationOrder pins the snapshot's label order to creation order,
+// not name order, live, after a reload and after a replay: the UI colours a
+// key's values by their position within it (T-192), so a value must never
+// move.
+func TestLabelCreationOrder(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "w.db")
+	db, tn := open(t, path)
+	project(t, tn, "T", "Main")
+	do(t, tn, "", func(tx *engine.Tx) (any, error) {
+		return tx.Create(&engine.CreateInput{Title: "a", Labels: []string{"area:z", "area:a"}})
+	})
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.CreateLabels([]string{"area:m"}) })
+	do(t, tn, "", func(tx *engine.Tx) (any, error) {
+		return tx.Create(&engine.CreateInput{Title: "b", Labels: []string{"area:a", "area:b"}})
+	})
+	want := []string{"area:z", "area:a", "area:m", "area:b"}
+	check := func(when string, s *engine.State) {
+		t.Helper()
+		if got := s.Board().Labels; !slices.Equal(got, want) {
+			t.Errorf("%s: labels %v, want %v", when, got, want)
+		}
+	}
+	_ = tn.Read(func(s *engine.State) error { check("live", s); return nil })
+	tn.Close()
+	db.Close()
+
+	db, tn = open(t, path)
+	defer db.Close()
+	defer tn.Close()
+	_ = tn.Read(func(s *engine.State) error { check("reload", s); return nil })
+
+	rp := engine.NewReplayer()
+	if err := db.AllEvents(context.Background(), rp.Apply); err != nil {
+		t.Fatal(err)
+	}
+	check("replay", rp.State())
 }
 
 // Deleting a ticket and comments survives a reload, matches event replay

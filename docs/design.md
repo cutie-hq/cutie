@@ -3165,6 +3165,62 @@ and dark. The original dispatch palette stays as **Classic**.
   91 fps, 12.6% over. The hard shadows and 2 px edges cost nothing
   measurable.
 
+### Label value colours (T-192)
+
+Each `key:value` label value has a static colour, so a view can colour
+tickets by a key (the Agent View, T-187, colours blocks by `area:*`).
+
+- **The index is creation order within the key.** The n-th value created
+  under a key gets `--label-(n mod 12)`. The first 12 values of any key
+  never collide, and nothing is stored: label ids are assigned in creation
+  order, never change, and replay reproduces them.
+  - Rejected: hashing the name, even seeded by workspace. 8 values over 12
+    colours almost surely collide. A seed from the project name breaks on a
+    rename.
+- **The snapshot's `labels` order is the contract.** It was already id
+  order; `Board.Labels` now says so in the API spec, and
+  `TestLabelCreationOrder` pins it live, after a reload and after a replay.
+  No new wire field.
+  - The UI keeps that order for labels new to the page: `HttpBackend`
+    interns a payload's names in its order (id order) before sorting them
+    by name for chips.
+  - `$lib/labelColors` counts per key down `board.labels`, and
+    `board.labelColor(name)` returns `var(--label-N)`. A label without a key
+    has no colour, and consumers fall back to `--label-none` (`LabelBlock` does).
+- **The palette is tuned for pixel blocks, not swatches.** The Agent View
+  draws a ticket as a 12–14 px block with a black edge: the fill is the area
+  value and a pattern is the kind (bug: a black centre; docs: a white
+  centre; chore: a translucent white checker; perf: a lit top half). Blocks
+  also sit on a black belt in light mode. So every fill has to keep all five
+  patterns legible, which rules out deep and pale fills.
+  `LabelBlock.svelte` is the shared primitive. It only draws: it takes a
+  fill colour and a pattern (`solid`, `black-centre`, `white-centre`,
+  `checker`, `lit-top`), never labels. `board.ticketBlock(t)` derives
+  both from a ticket's labels: the first `area:` value by name gives the
+  fill, and `kindPattern` maps the first `kind:` (bug, docs, chore, perf;
+  anything else is solid). The encoding lives in that one helper, not in
+  the component.
+  - Every fill is at least 3:1 against black and against white (the two
+    centres), and against every ground and surface in all four
+    theme/mode combinations. That puts relative luminance between about
+    0.11 and 0.29.
+  - The translucent white (50%) is at least 1.5:1 against the fill, so the
+    chore checker and perf half both read.
+  - Each fill sits at least 0.12 in OKLab from each theme's `--prio-0..2`,
+    `--destructive` and `--expiring`, so a label never reads as urgent. A
+    mid-lightness red can't clear the priority reds, so the red slot is a
+    berry (hue 350).
+  - Fills sit at least 0.08 apart in OKLab, and neighbours (n, n+1 mod 12) at
+    least 0.15 apart and in different lightness tiers. In that band,
+    12 colours top out near 0.084, found by search.
+  - The order is sky, moss, lilac, ochre, indigo, green, brown, cyan,
+    magenta, blue, teal, berry, plus `--label-none` (#7f7f7f) for no
+    value. There is one light and one dark set, shared by both themes.
+  - Storybook's *Components/Label palette* shows every colour's five blocks
+    at the real size on the ground, the surface and the belt, then zoomed,
+    with the ratios read from the computed tokens.
+- Label chips stay uncoloured for now; the Agent View is the first consumer.
+
 ### Skills served over MCP (T-139)
 
 The agent skills are served by `/mcp` (and so by `qt mcp`) over the MCP Skills

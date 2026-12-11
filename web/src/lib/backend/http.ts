@@ -114,11 +114,13 @@ export class HttpBackend implements Backend {
 
 	private labelList(names: unknown): number[] | undefined {
 		if (!Array.isArray(names) || names.length === 0) return undefined;
+		// Intern in the server's order (label id order, so creation order) first:
+		// labels new to this page join the vocabulary in that order, which
+		// label colours rely on ($lib/labelColors).
+		const list = names.map(String);
+		for (const n of list) this.label(n);
 		// Ordered by name so chips read area:..., kind:..., risk:... consistently.
-		return names
-			.map(String)
-			.sort()
-			.map((n) => this.label(n));
+		return list.sort().map((n) => this.label(n));
 	}
 
 	private statusName(id: number) {

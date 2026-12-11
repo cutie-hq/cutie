@@ -4,6 +4,7 @@ import { toast } from 'svelte-sonner';
 import IdText from '$lib/components/IdText.svelte';
 import type { Backend } from '$lib/backend/transport';
 import { MockBackend } from '$lib/backend/mock';
+import { labelColorIndexes } from '$lib/labelColors';
 import {
 	ApiError,
 	CATEGORY_ORDER,
@@ -315,6 +316,13 @@ class BoardStore {
 	statusById = $derived(new Map(this.statuses.map((s) => [s.id, s])));
 	labelById = $derived(new Map(this.labels.map((l) => [l.id, l])));
 	labelByName = $derived(new Map(this.labels.map((l) => [l.name, l])));
+	/** Each `key:value` label's colour index, by creation order within its key ($lib/labelColors). */
+	labelColorIndex = $derived(labelColorIndexes(this.labels));
+	/** A label value's static colour (`var(--label-N)`); undefined for a label without a key. */
+	labelColor(name: string): string | undefined {
+		const i = this.labelColorIndex.get(name);
+		return i === undefined ? undefined : `var(--label-${i})`;
+	}
 	ordered = $derived(
 		[...this.statuses].sort(
 			(a, b) => CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category) || a.position - b.position

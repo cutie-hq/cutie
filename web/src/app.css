@@ -19,6 +19,13 @@
  * (focus, selection, the live lease), and `--expiring` only appears when a
  * lease is about to lapse. Category hues are used only as thin rules.
  * Priority hues (`--prio-0..3`) colour only the priority glyph.
+ * Label hues (`--label-0..11`) colour a `key:value` label's value: the n-th
+ * value created under a key gets `--label-(n mod 12)` (`$lib/labelColors`).
+ * One light and one dark set serve both themes. Each is at least 3:1 on every
+ * ground and surface, neighbours alternate in lightness, and the set stays
+ * clear of the priority, destructive and expiring hues, so a label never reads
+ * as urgent (its red slot is a deep wine). The Components/Label palette story
+ * shows the ratios.
  *
  * The default theme wears the site's brutalist one-bit look: Chivo, black on
  * white, a lime wash, heavy edges, hard offset shadows and square corners.
@@ -61,6 +68,19 @@
 	--prio-1: #ff7a00;
 	--prio-2: #d4a900;
 	--prio-3: var(--muted-ink);
+
+	--label-0: #c04490; /* rose */
+	--label-1: #1f4fbf; /* blue */
+	--label-2: #4d7a00; /* olive */
+	--label-3: #7a2e9a; /* purple */
+	--label-4: #00857a; /* teal */
+	--label-5: #7a4a1e; /* brown */
+	--label-6: #8462e0; /* violet */
+	--label-7: #175c32; /* forest */
+	--label-8: #0077b6; /* cyan */
+	--label-9: #7d1c3c; /* wine */
+	--label-10: #806600; /* ochre */
+	--label-11: #2e3480; /* indigo */
 
 	/* shadcn tokens, mapped onto the palette above */
 	--background: var(--surface);
@@ -105,6 +125,19 @@
 	--prio-1: #ff9020;
 	--prio-2: #f0cc2e;
 	--prio-3: var(--muted-ink);
+
+	--label-0: #ff9ac4; /* rose */
+	--label-1: #3d8ef0; /* blue */
+	--label-2: #80d870; /* olive */
+	--label-3: #b36ad6; /* purple */
+	--label-4: #3ad6c2; /* teal */
+	--label-5: #9c8468; /* brown */
+	--label-6: #b3a0ff; /* violet */
+	--label-7: #3f9f6a; /* forest */
+	--label-8: #7fd8ff; /* cyan */
+	--label-9: #b04a78; /* wine */
+	--label-10: #e2d6c0; /* ochre */
+	--label-11: #7a6ff0; /* indigo */
 
 	--primary: var(--ink);
 	--primary-foreground: #000000;

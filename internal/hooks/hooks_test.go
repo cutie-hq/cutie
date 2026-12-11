@@ -341,7 +341,7 @@ func TestRestartResendsOnlyUnflushed(t *testing.T) {
 	e := open(t, dir, o)
 	e.project()
 	start := e.h.Hub.Last()
-	e.hook(rc, engine.HookFilter{})
+	id := e.hook(rc, engine.HookFilter{})
 	e.tickets(3)
 	head := e.h.Hub.Last()
 	waitFor(t, "first delivery", func() bool { return len(rc.seqs()) == int(head-start) })
@@ -353,7 +353,13 @@ func TestRestartResendsOnlyUnflushed(t *testing.T) {
 	rc.mu.Unlock()
 	o.Flush = 20 * time.Millisecond
 	e = open(t, dir, o)
-	waitFor(t, "re-send", func() bool { return len(rc.seqs()) == len(first) })
+	// The receiver records a batch before it answers; wait until the
+	// deliverer has read the answer too, or the close abandons the request
+	// and the batch is (rightly) sent again.
+	waitFor(t, "re-send acknowledged", func() bool {
+		l, ok := e.m.Live("ws", id)
+		return len(rc.seqs()) == len(first) && ok && l.Cursor == head
+	})
 	if s := rc.seqs(); !contiguous(s, start, head) {
 		t.Fatalf("re-sent %v, want exactly the unflushed %v", s, first)
 	}

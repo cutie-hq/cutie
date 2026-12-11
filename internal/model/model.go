@@ -210,8 +210,8 @@ const (
 	EvMemberAdded   = "member.added"
 	EvMemberRemoved = "member.removed"
 	// EvAgentAdded gives an agent identity (holder principal, agent) its
-	// avatar, once, just before its first lease.acquired, or in the
-	// backfill for leases older than avatars (T-191). It has no ticket.
+	// avatar, once, just before its first lease.acquired (T-191). It has
+	// no ticket.
 	EvAgentAdded = "agent.added"
 	// EvHookCreated / EvHookUpdated / EvHookDeleted record outbound webhook
 	// configuration (T-101). The payload names the hook and its

@@ -1309,6 +1309,13 @@ export interface components {
             /** @description compare-and-set: fail with version_conflict unless the ticket is at this version */
             if_version?: number;
         };
+        AgentAvatar: {
+            principal: string;
+            /** @description the name of the token the agent claimed with; absent when the principal is the agent */
+            agent?: string;
+            /** @description index into the UI's sprite set, from 0 */
+            avatar: number;
+        };
         AttachResult: {
             id: string;
             attachment: number;
@@ -1672,7 +1679,7 @@ export interface components {
             ts: string;
             actor: string;
             /** @enum {string} */
-            type: "ticket.created" | "ticket.updated" | "ticket.deleted" | "lease.acquired" | "lease.renewed" | "lease.released" | "lease.expired" | "comment.added" | "comment.deleted" | "attachment.added" | "attachment.removed" | "statuses.set" | "labels.created" | "settings.updated" | "project.created" | "project.updated" | "project.deleted" | "member.added" | "member.removed" | "hook.created" | "hook.updated" | "hook.deleted";
+            type: "ticket.created" | "ticket.updated" | "ticket.deleted" | "lease.acquired" | "lease.renewed" | "lease.released" | "lease.expired" | "comment.added" | "comment.deleted" | "attachment.added" | "attachment.removed" | "statuses.set" | "labels.created" | "settings.updated" | "project.created" | "project.updated" | "project.deleted" | "member.added" | "member.removed" | "agent.added" | "hook.created" | "hook.updated" | "hook.deleted";
             id?: string;
             /** @description event payload; ticket.updated carries only the changed fields plus version */
             data?: {
@@ -1944,6 +1951,8 @@ export interface components {
             labels: string[];
             settings: components["schemas"]["SettingsView"];
             members?: string[];
+            /** @description every agent identity's avatar, given once on its first lease */
+            agents?: components["schemas"]["AgentAvatar"][];
             tickets: components["schemas"]["BoardRow"][];
             me: components["schemas"]["Me"];
             workspace_name: string;

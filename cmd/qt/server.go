@@ -302,7 +302,7 @@ func serveCmd(dataDir *string) *cobra.Command {
 			// Outbound webhooks start delivering when their workspace loads.
 			hk := hooks.New(hooks.Options{AllowPrivate: hooksAllowPrivate, Version: version, Logger: log})
 			onLoad := func(ctx context.Context, h *tenant.Handle) error {
-				err := svc.ReconcileMembers(ctx, h)
+				err := errors.Join(svc.ReconcileMembers(ctx, h), svc.BackfillAvatars(ctx, h))
 				hk.Opened(ctx, h)
 				return err
 			}

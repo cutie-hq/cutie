@@ -130,6 +130,10 @@ func TestRoundTripAndReplay(t *testing.T) {
 	if before != after {
 		t.Fatalf("reload mismatch:\n%s\n%s", before, after)
 	}
+	// fizz's first lease gave it an avatar: it round-trips and replays (T-191).
+	if !strings.Contains(before, `{"principal":"alice","agent":"fizz","avatar":`) {
+		t.Fatalf("no avatar for alice (fizz) in %s", before)
+	}
 	_ = tn.Read(func(s *engine.State) error {
 		_, sec, st, ok := s.Hook("h_1")
 		want := engine.HookStatus{Cursor: 5, CursorTS: hookAt, FailingSince: hookAt, LastError: "HTTP 503"}
@@ -428,12 +432,13 @@ func ftsIntact(t *testing.T, db *DB) {
 // dropSearchWords takes a database back to before migration 0007 (schema
 // 6): no search_words, its vocabulary view or its triggers, no 0008
 // tickets_fts_v, no 0009 attachments, no 0010 members, no 0011 reporter
-// and no 0013 leases.agent.
+// no 0013 leases.agent and no 0014 agents.
 func dropSearchWords(t *testing.T, db *DB) {
 	t.Helper()
 	if _, err := db.w.Exec(`
 		ALTER TABLE tickets DROP COLUMN reporter;
 		ALTER TABLE leases DROP COLUMN agent;
+		DROP TABLE agents;
 		DROP TABLE attachments;
 		DROP TABLE members;
 		DROP TABLE tickets_fts_v;

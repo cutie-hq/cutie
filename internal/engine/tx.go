@@ -24,12 +24,13 @@ type Tx struct {
 	delAtts  []uint64 // attachment ids removed
 	dirtyT   map[uint32]struct{}
 	dirtyL   map[uint32]struct{}
-	dirtyP   map[uint16]struct{} // projects created, changed or deleted
-	dirtyM   map[string]struct{} // members added or removed
-	dirtyH   map[string]struct{} // hooks created, changed or deleted
-	dirtyHK  map[string]struct{} // hook secrets (and URLs) written
-	dirtyHS  map[string]struct{} // hook delivery status written
-	labels   []uint32            // newly interned label ids
+	dirtyP   map[uint16]struct{}   // projects created, changed or deleted
+	dirtyM   map[string]struct{}   // members added or removed
+	dirtyA   map[AgentKey]struct{} // agent identities given an avatar
+	dirtyH   map[string]struct{}   // hooks created, changed or deleted
+	dirtyHK  map[string]struct{}   // hook secrets (and URLs) written
+	dirtyHS  map[string]struct{}   // hook delivery status written
+	labels   []uint32              // newly interned label ids
 	statuses bool
 	settings bool
 }
@@ -184,6 +185,12 @@ func (tx *Tx) mergeInto(b *Batch) {
 	}
 	for p := range tx.dirtyM {
 		b.dirtyM[p] = struct{}{}
+	}
+	for k := range tx.dirtyA {
+		if b.dirtyA == nil {
+			b.dirtyA = map[AgentKey]struct{}{}
+		}
+		b.dirtyA[k] = struct{}{}
 	}
 	mergeSet(&b.dirtyH, tx.dirtyH)
 	mergeSet(&b.dirtyHK, tx.dirtyHK)

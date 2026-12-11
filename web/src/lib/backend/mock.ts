@@ -32,6 +32,7 @@ import {
 	type TokenInfo,
 	type TokenRequest
 } from '$lib/types';
+import { AVATARS } from '$lib/avatars';
 import type { Backend, Subscriber } from './transport';
 
 /*
@@ -164,6 +165,8 @@ export class MockBackend implements Backend {
 	private members: string[] = [...new Set([...HUMANS, ...this.agents.map((a) => a.name), 'ci-bot'])].sort();
 	/** Removed members: still named on history, never newly assigned. */
 	private former = new Set<string>();
+	/** Each lease holder's avatar, given on its first lease (T-191); the simulated agents have no token names. */
+	private avatars = new Map<string, number>();
 	/** Display names the identity provider would supply (T-130). */
 	private names: Record<string, string> = { brendan: 'Brendan S.', maya: 'Maya Okafor', jon: 'Jon Park' };
 
@@ -186,6 +189,7 @@ export class MockBackend implements Backend {
 			statuses: this.statuses.map((s) => ({ ...s })),
 			labels: [...this.labels],
 			members: [...this.members],
+			agents: [...this.avatars].map(([principal, avatar]) => ({ principal, avatar })),
 			tickets: [...this.tickets.values()],
 			readyStatusId: this.statuses.find((s) => s.name === 'todo')?.id ?? 0
 		};
@@ -996,9 +1000,22 @@ export class MockBackend implements Backend {
 			if (!best || t.priority < best.priority || (t.priority === best.priority && t.n < best.n)) best = t;
 		}
 		if (!best) return;
+		this.seeAgent(holder);
 		const now = Date.now();
 		const lease = { holder, status_id: st.id, acquired_at: iso(now), renewed_at: iso(now), expires_at: iso(now + ttl) };
 		return this.put({ ...best, lease }, 'lease.acquired', holder, `claimed by ${holder}`);
+	}
+
+	/** agent.added on a holder's first lease, as the server does: a random avatar among the least used. */
+	private seeAgent(principal: string) {
+		if (this.avatars.has(principal)) return;
+		const use = Array<number>(AVATARS).fill(0);
+		for (const a of this.avatars.values()) use[a]++;
+		const least = Math.min(...use);
+		const pool = use.flatMap((c, i) => (c === least ? [i] : []));
+		const avatar = pool[Math.floor(this.rnd() * pool.length)];
+		this.avatars.set(principal, avatar);
+		this.emit({ actor: principal, type: 'agent.added', agent: { principal, avatar }, summary: `avatar for ${principal}` });
 	}
 
 	private dropLease(actor: string, t: Ticket, type: 'lease.released' | 'lease.expired') {

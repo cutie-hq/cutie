@@ -23,14 +23,16 @@ func TestLeaseAgent(t *testing.T) {
 		t.Fatalf("claim view = %+v", v)
 	}
 	claimIDs(t, tn, alice, b) // no agent: the holder is the agent
-	ev := p.batches[len(p.batches)-2].Events[0]
+	// Each claim's last event is its lease.acquired (a new identity's agent.added comes first, T-191).
+	evs := p.batches[len(p.batches)-2].Events
+	ev := evs[len(evs)-1]
 	var pl map[string]any
 	_ = json.Unmarshal(ev.Payload, &pl)
 	if ev.Type != model.EvLeaseAcquired || pl["agent"] != "fizz" {
 		t.Fatalf("event %s %s", ev.Type, ev.Payload)
 	}
-	if ev := p.batches[len(p.batches)-1].Events[0]; strings.Contains(string(ev.Payload), "agent") {
-		t.Fatalf("an agentless lease.acquired carries agent: %s", ev.Payload)
+	if evs := p.batches[len(p.batches)-1].Events; strings.Contains(string(evs[len(evs)-1].Payload), "agent") {
+		t.Fatalf("an agentless lease.acquired carries agent: %s", evs[len(evs)-1].Payload)
 	}
 
 	// A sibling agent of the same principal may still renew it; the agent stays.

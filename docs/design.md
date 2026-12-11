@@ -3511,6 +3511,48 @@ Commander runs on the token of the agent it is, so its leases carry that
 token's name. Its workers never claim, so they need no identity of their
 own.
 
+### Agent avatars: assigned once, on the first lease (T-191)
+
+Each agent identity (holder, agent; T-190) has an 8-bit avatar from a fixed
+set of 50 hand-picked 8×8 sprites (`web/src/lib/avatars.json`: rows of `.`
+empty, `#` body, `o` eyes, `m` mouth). The Agent View (T-187) draws desks
+with them.
+
+- **Assignment.** The first lease of an identity the workspace hasn't seen
+  emits `agent.added` `{principal, agent?, avatar}` just before its
+  `lease.acquired`, in the same command. No event introduced agent
+  identities before this, so this one does. The avatar is random among the
+  least used, so none repeats until all 50 are taken. Replay reads the event
+  and never picks, so restore, rebuild and `qt admin verify` reproduce it.
+  The `agents` table (migration 0014) is its projection.
+- **Never changes.** There is no API to change an avatar. If one is added
+  later, it will be a new event. A member who has never leased has no
+  avatar: the UI draws its own placeholder, which is not one of the set.
+  Removing a member keeps their avatars.
+- **Backfill.** When a workspace loads, every identity that holds a lease
+  but has no avatar (leases older than this) gets one in a `system`
+  command. Identities with no lease get theirs on their next lease. Nothing
+  draws them before then.
+- **Growing the set** means raising `engine.Avatars` with the sprites. The
+  new sprites have never been used, so they are handed out first and nobody's
+  avatar moves. A Go test pins the file's sprite count to the constant.
+- **Wire.** The snapshot carries `agents` (`AgentAvatar`: `principal`,
+  `agent` when set, `avatar` from 0, so 0 is sent). `agent.added` carries no
+  ticket. The web store answers `avatarOf(holder, agent)`, and
+  `<AgentAvatar index>` draws a sprite.
+- **Light and dark.** The body is drawn in `--ink` and the eyes and mouth in
+  `--surface`. That makes a dark sprite with light features on a light
+  ground, and the same face inverted on a dark one, in brutalist and Classic
+  alike. The lime and blue eyes in the T-182 drafts were dropped because
+  they didn't invert. Idle greys the body to `--muted-ink`.
+
+**Rejected:** *hashing the identity's name to a sprite.* With 25 agents
+over 50 sprites a duplicate is near certain, and adding sprites would
+reshuffle everyone. *Assigning on `member.added`* doesn't fit either: agents
+are tokens, not members, so a person who runs three agents is one member.
+*Putting `avatar` on `lease.acquired`* would leave the backfill needing a
+second event shape.
+
 ### Renamed to cutie (T-97)
 
 The product was quick-ticket; it is **cutie** (always lowercase, cutie.sh,

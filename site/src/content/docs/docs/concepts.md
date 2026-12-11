@@ -72,6 +72,9 @@ and it expires on its own.
   the token that claimed it, which tells apart the agents one person runs (see
   [Agent tokens](/docs/guides/agent-tokens/)). Without one, the holder is the
   agent.
+- Each agent (holder and agent together) gets a pixel avatar on its first
+  lease. The server picks one the fewest agents have, records it in the event
+  log (`agent.added`), and never changes it.
 
 ## Writes are compare-and-set
 

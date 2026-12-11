@@ -10,6 +10,8 @@ type S = components['schemas'];
 export type SnapshotResponse = S['SnapshotResponse'];
 export type BoardRow = S['BoardRow'];
 export type BoardLease = S['BoardLease'];
+/** An agent identity (holder principal, token name) and the avatar it was given once, on its first lease. */
+export type AgentAvatar = S['AgentAvatar'];
 export type Status = S['Status'];
 export type Me = S['Me'];
 

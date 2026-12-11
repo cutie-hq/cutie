@@ -195,6 +195,7 @@ export class HttpBackend implements Backend {
 			statuses: s.statuses,
 			labels,
 			members: this.members,
+			agents: s.agents ?? [],
 			tickets: [...this.tickets.values()],
 			readyStatusId
 		};
@@ -375,6 +376,10 @@ export class HttpBackend implements Backend {
 				const rest = this.members.filter((m) => m !== p);
 				this.members = e.type === 'member.added' ? [...rest, p].sort() : rest;
 				return { ...base, members: this.members, summary: (e.type === 'member.added' ? 'added ' : 'removed ') + p };
+			}
+			case 'agent.added': {
+				const agent = { principal: String(d.principal), ...(d.agent ? { agent: String(d.agent) } : {}), avatar: Number(d.avatar) };
+				return { ...base, agent, summary: 'avatar for ' + agent.principal + (agent.agent ? ` (${agent.agent})` : '') };
 			}
 			case 'hook.created':
 			case 'hook.updated':

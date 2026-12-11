@@ -64,6 +64,7 @@ type evPayload struct {
 	Prefix    *string `json:"prefix"`
 
 	Principal string `json:"principal"`
+	Avatar    *uint8 `json:"avatar"`
 }
 
 // Apply folds one event into the state.
@@ -229,6 +230,11 @@ func (r *Replayer) Apply(e model.Event) error {
 			return fmt.Errorf("event %d: %s needs a principal", e.Seq, e.Type)
 		}
 		s.members[p.Principal] = e.Type == model.EvMemberAdded
+	case model.EvAgentAdded:
+		if p.Principal == "" || p.Avatar == nil || *p.Avatar >= Avatars {
+			return fmt.Errorf("event %d: agent.added needs a principal and an avatar below %d", e.Seq, Avatars)
+		}
+		s.setAgent(AgentKey{p.Principal, p.Agent}, *p.Avatar, true)
 	case model.EvHookCreated, model.EvHookUpdated, model.EvHookDeleted:
 		return s.applyHook(&e)
 	default:

@@ -111,6 +111,9 @@ func (s *State) Snapshot() *Snapshot {
 	if len(s.members) > 0 {
 		snap.Members = s.Members(true)
 	}
+	if len(s.agents) > 0 {
+		snap.Agents = s.Agents()
+	}
 	if len(s.hooks) > 0 {
 		snap.Hooks = s.Hooks()
 	}
@@ -210,8 +213,11 @@ type Board struct {
 	Labels   []string     `json:"labels" jsonschema:"every label name, in creation order: a label keeps its place for good (the UI colours a key's values by their order within the key)"`
 	Settings SettingsView `json:"settings"`
 	// Members are the current members' principals (T-129).
-	Members []string   `json:"members,omitempty"`
-	Tickets []BoardRow `json:"tickets"`
+	Members []string `json:"members,omitempty"`
+	// Agents are every agent identity's avatar (T-191): an identity gets
+	// one on its first lease, and agent.added on the stream adds more.
+	Agents  []AgentAvatar `json:"agents,omitempty" jsonschema:"every agent identity's avatar, given once on its first lease"`
+	Tickets []BoardRow    `json:"tickets"`
 }
 
 // Board exports the workspace for a board client. Caller holds RLock.
@@ -223,6 +229,7 @@ func (s *State) Board() *Board {
 		Labels:   s.LabelNames(),
 		Settings: s.settingsView(),
 		Members:  s.MemberNames(),
+		Agents:   s.Agents(),
 		Tickets:  make([]BoardRow, 0, s.all.GetCardinality()),
 	}
 	for _, t := range s.tickets {

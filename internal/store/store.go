@@ -317,6 +317,12 @@ func (db *DB) Commit(ctx context.Context, b *engine.Batch) error {
 			return fmt.Errorf("member %s: %w", m.Principal, err)
 		}
 	}
+	for _, a := range b.Agents {
+		if _, err := tx.Exec(`INSERT INTO agents(principal, agent, avatar) VALUES (?, ?, ?)
+			ON CONFLICT(principal, agent) DO UPDATE SET avatar=excluded.avatar`, a.Principal, a.Agent, a.Avatar); err != nil {
+			return fmt.Errorf("agent %s/%s: %w", a.Principal, a.Agent, err)
+		}
+	}
 	if err := commitHooks(tx, b); err != nil {
 		return err
 	}
@@ -571,6 +577,19 @@ func (db *DB) Load() (*engine.Snapshot, []engine.IdemRecord, error) {
 			return nil, nil, err
 		}
 		snap.Members = append(snap.Members, m)
+	}
+	rows.Close()
+
+	if rows, err = db.w.Query(`SELECT principal, agent, avatar FROM agents ORDER BY principal, agent`); err != nil {
+		return nil, nil, err
+	}
+	for rows.Next() {
+		var a engine.AgentAvatar
+		if err := rows.Scan(&a.Principal, &a.Agent, &a.Avatar); err != nil {
+			rows.Close()
+			return nil, nil, err
+		}
+		snap.Agents = append(snap.Agents, a)
 	}
 	rows.Close()
 

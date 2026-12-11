@@ -341,14 +341,14 @@ func serveLocal(ctx context.Context, db string, create bool, idle time.Duration)
 	_, _ = lock.WriteAt(append(stamp, '\n'), 0)
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	// The membership backfill runs when the board loads.
+	// The membership and avatar backfills run when the board loads.
 	svc := &api.Service{}
 	// Outbound webhooks deliver from the daemon too. A local board is the
 	// user's own machine, so private addresses (a receiver on localhost)
 	// are allowed.
 	hk := hooks.New(hooks.Options{AllowPrivate: true, Version: version, Logger: log})
 	onLoad := func(ctx context.Context, h *tenant.Handle) error {
-		err := svc.ReconcileMembers(ctx, h)
+		err := errors.Join(svc.ReconcileMembers(ctx, h), svc.BackfillAvatars(ctx, h))
 		hk.Opened(ctx, h)
 		return err
 	}

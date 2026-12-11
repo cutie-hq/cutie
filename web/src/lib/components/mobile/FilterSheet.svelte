@@ -183,7 +183,7 @@
 			{#if onList}
 				<div class="flex h-[50px] items-center gap-3 border-t border-hairline text-[16px]">
 					<span class="flex-1">Sort within status</span>
-					<div class="inline-flex rounded-[10px] bg-muted p-[3px]" role="group" aria-label="Sort">
+					<div class="inline-flex rounded-[10px] bg-muted p-[3px] brut:p-0" role="group" aria-label="Sort">
 						{#each sorts as s (s.key)}
 							<button
 								class="h-9 rounded-lg px-2.5 text-[14px] aria-pressed:bg-surface aria-pressed:font-semibold aria-pressed:shadow-sm"

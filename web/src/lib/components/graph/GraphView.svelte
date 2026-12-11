@@ -426,7 +426,7 @@
 
 <div class="flex h-full flex-col">
 	<div class="flex shrink-0 flex-wrap items-center gap-1.5 px-4 pb-2">
-		<div class="inline-flex h-8 items-center rounded-md border border-hairline bg-surface p-0.5 pl-2" role="group" aria-label="Epic levels shown open">
+		<div class="inline-flex h-8 items-center rounded-md border border-hairline bg-surface p-0.5 pl-2 brut:p-0 brut:pl-2" role="group" aria-label="Epic levels shown open">
 			<span class="mr-1 text-[12.5px] text-muted-ink">Open levels</span>
 			{#each [1, 2, 3] as d (d)}
 				<button

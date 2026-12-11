@@ -24,7 +24,7 @@
 		{board.workspace}{#if project && onTickets}<span class="font-normal text-muted-ink"> / </span><span title="Tickets {project.prefix}-n">{project.name}</span>{/if}
 	</h1>
 	{#if onTickets}
-		<nav class="inline-flex h-8 items-center rounded-md bg-muted p-0.5" aria-label="View">
+		<nav class="inline-flex h-8 items-center rounded-md bg-muted p-0.5 brut:p-0" aria-label="View">
 			{#each views as v (v.href)}
 				<a
 					href={v.href}

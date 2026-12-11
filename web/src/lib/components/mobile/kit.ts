@@ -13,7 +13,7 @@ export const field = 'flex flex-col gap-1.5 text-[15px] font-medium';
 export const input = 'h-12 w-full rounded-[10px] border border-hairline bg-transparent px-3.5 text-[16px] font-normal outline-none focus:border-signal disabled:text-muted-ink';
 export const hint = 'text-[14px] font-normal text-muted-ink';
 /** A segmented control's track and its options (aria-checked or aria-pressed marks the one on). */
-export const seg = 'grid rounded-[10px] bg-muted p-[3px]';
+export const seg = 'grid rounded-[10px] bg-muted p-[3px] brut:p-0';
 export const segOpt = 'h-10 rounded-lg text-[15px] aria-checked:bg-surface aria-checked:font-semibold aria-checked:shadow-sm aria-pressed:bg-surface aria-pressed:font-semibold aria-pressed:shadow-sm';
 /** A warning box inside a sheet (what a removal does). */
 export const warn = 'rounded-xl bg-destructive/10 px-4 py-3.5 text-[15px] text-ink';

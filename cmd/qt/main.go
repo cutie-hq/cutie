@@ -805,7 +805,7 @@ func planCmd() *cobra.Command {
 
 func batchCmd() *cobra.Command {
 	var file string
-	cmd := &cobra.Command{Use: "batch -f <file|->", Short: "Apply an atomic batch ({\"ops\":[...]} or a bare array)", RunE: func(*cobra.Command, []string) error {
+	cmd := &cobra.Command{Use: "batch -f <file|->", Short: "Apply an atomic batch ({\"ops\":[...]} or a bare array)", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
 		raw, err := readBody("", file)
 		if err != nil {
 			return err

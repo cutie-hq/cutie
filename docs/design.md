@@ -1749,7 +1749,11 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
   No invite → `not_invited`, nothing created. *Providers without
   `email_verified`* (T-176): Microsoft Entra ID never sends it, so
   `xms_edov: true` (the email's domain is verified by the user's home
-  tenant; an optional claim the operator adds) counts the same. It is
+  tenant; an optional claim the operator adds) counts too. It is narrower
+  than `email_verified`: it vouches for the domain, not that the user
+  controls the address, so it rests on the home tenant's admins being the
+  only ones who assign email addresses, which the operator already trusts
+  in choosing Entra. It is
   honoured from any issuer: the issuer is the operator's choice, and a host
   check would break sovereign clouds. Entra's `common`/`organizations`
   issuer is a `{tenantid}` template that never matches, so only a

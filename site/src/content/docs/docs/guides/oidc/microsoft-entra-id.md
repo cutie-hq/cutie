@@ -55,9 +55,12 @@ Then [invite](/docs/guides/oidc/) people by their Entra email.
 cutie lets a first sign-in claim an invite only when the provider vouches for
 the email, so that nobody can take an invite by presenting someone else's
 address. Most providers vouch with `email_verified: true`. Entra never sends
-that claim. Its `xms_edov: true` says the email's domain is verified by the
-user's home tenant, and cutie accepts it the same way. No cutie setting is
-needed.
+that claim. Its `xms_edov: true` says something narrower: the email's domain
+is verified by the user's home tenant. It doesn't prove the user controls that
+particular address. cutie accepts it anyway, because in that tenant a user
+can't set their own email: an administrator assigns it. So the guarantee is
+"your tenant's administrators vouch for the address", which is the trust you
+already place in Entra as your sign-in provider. No cutie setting is needed.
 
 People whose email Entra can't vouch for still get "not invited":
 

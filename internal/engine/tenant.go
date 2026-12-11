@@ -340,7 +340,8 @@ type pending struct {
 }
 
 // process applies cmds (plus any due lease expiries) under the write lock,
-// commits them as one transaction, then publishes and acks.
+// commits them as one transaction, then publishes, drops expired
+// idempotency keys and acks.
 func (t *Tenant) process(cmds []*command) {
 	start := time.Now()
 	now := t.now()
@@ -455,10 +456,12 @@ func (t *Tenant) process(cmds []*command) {
 	if t.pub != nil && len(b.Events) > 0 {
 		t.pub.Publish(b.Events)
 	}
+	// Expire idempotency keys before acking, so a caller whose write
+	// returned sees them gone.
+	t.gcIdem(now)
 	for _, p := range outs {
 		p.c.done <- p.out
 	}
-	t.gcIdem(now)
 }
 
 func idemKey(c *command) string { return c.actor.Name + "\x00" + c.idemKey }

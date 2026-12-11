@@ -521,6 +521,9 @@ class BoardStore {
 		this.readyStatusId = snap.readyStatusId;
 		this.tickets.clear();
 		for (const t of snap.tickets) this.tickets.set(t.n, t);
+		// Writes still saving belong to the old history: they no longer touch the board.
+		for (const n of this.inflight.keys()) this.pending.delete(n);
+		this.inflight.clear();
 		this.seq = snap.seq;
 		// The full view shows "not found" for a missing ticket; the panel closes.
 		if (this.open !== null && !this.tickets.has(this.open) && this.view === 'panel') this.open = null;

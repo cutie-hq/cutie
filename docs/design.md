@@ -383,6 +383,8 @@ them. Cycle checks run over the whole batch before commit.
   must drop local state and resync from 0.
 - Unloading an idle workspace wakes its long-pollers, so they re-poll the
   reopened workspace instead of sleeping on the old one.
+- An acked write is already on the feed: a client that reads the cursor or
+  follows the feed after its write succeeds sees that write (§12, T-189).
 - Long-poll form for MCP: "block until something matching changes, or 30 s".
 - Filters, on all three feeds (`/v1/watch`, `/v1/changes`,
   `wait_for_changes`): `types` (or prefixes), `ids`, `project`, and
@@ -1294,7 +1296,7 @@ draft above. Where they conflict, this section wins.
 
 - **Single writer per tenant** (`engine.Tenant`): drains up to 256 commands,
   applies them under the write lock with an undo journal, commits once,
-  then acks and publishes. A failed commit poisons the tenant; the registry
+  then publishes and acks (T-189). A failed commit poisons the tenant; the registry
   reloads it from disk on the next request.
 - **Storage:** `mattn/go-sqlite3`, one file per workspace, WAL. Labels,
   deps and links are stored as JSON arrays on the ticket row rather than
@@ -3351,6 +3353,21 @@ file that looks complete. The response is gzipped when the client accepts it.
 There is no MCP tool: agents don't need a whole-board dump, and it would cost
 them tokens. `query_tickets` and `get_ticket` cover what agents read.
 Attachment bytes stay out (they are in the backups).
+
+### Acked writes are on the change feed (T-189)
+
+The tenant publishes a batch's events to the watch hub before it acks the
+batch's commands (it used to ack first). A caller whose write has returned
+therefore finds it on `/v1/changes`, watch, `/v1/ws` and in `Hub.Last()`.
+That is read-your-writes on the change feed, and an agent that writes and then
+follows the feed can't miss its own event. Feeds still carry committed events
+only: the publish comes after the commit and `commitN`, and a failed commit
+publishes nothing. `Hub.Publish` is a short mutex section (append to the ring,
+close and replace the wake channel) with no sends or callbacks, so it adds
+nothing that can stall the writer before the acks. The old order flaked
+tests that read the feed straight after a write, and the test-side waits they
+had grown are gone. `TestPublishBeforeAck` pins the order with a slow
+`Publisher`.
 
 ### Renamed to cutie (T-97)
 

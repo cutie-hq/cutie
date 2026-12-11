@@ -25,7 +25,8 @@ func exportCmd() *cobra.Command {
 			if len(v) > 0 {
 				path += "?" + v.Encode()
 			}
-			return downloadTo(path, outPath)
+			// The whole board: readable by its owner only.
+			return downloadTo(path, outPath, 0o600)
 		}}
 	f := cmd.Flags()
 	f.StringVar(&project, "project", "", "only this project's tickets (its prefix); default: every project")

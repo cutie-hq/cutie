@@ -70,7 +70,7 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request) error {
 		}
 		hd.Set("Content-Disposition", `attachment; filename="cutie-export.`+format+`"`)
 		var out io.Writer = w
-		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		if acceptsGzip(r.Header.Get("Accept-Encoding")) {
 			hd.Set("Content-Encoding", "gzip")
 			hd.Add("Vary", "Accept-Encoding")
 			gz, _ = gzip.NewWriterLevel(w, gzip.BestSpeed)
@@ -134,10 +134,28 @@ func csvRow(t *engine.View) []string {
 	return row
 }
 
+// acceptsGzip reports whether an Accept-Encoding header lists gzip with a
+// nonzero quality ("gzip;q=0" refuses it).
+func acceptsGzip(h string) bool {
+	for _, part := range strings.Split(h, ",") {
+		name, params, _ := strings.Cut(part, ";")
+		if !strings.EqualFold(strings.TrimSpace(name), "gzip") {
+			continue
+		}
+		k, v, ok := strings.Cut(strings.TrimSpace(params), "=")
+		if !ok || !strings.EqualFold(strings.TrimSpace(k), "q") {
+			return true
+		}
+		q, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+		return err == nil && q > 0
+	}
+	return false
+}
+
 // csvSafe defuses a cell a spreadsheet would run as a formula (CSV
 // injection) by prefixing it with an apostrophe.
 func csvSafe(c string) string {
-	if c != "" && strings.ContainsRune("=+-@\t\r", rune(c[0])) {
+	if c != "" && strings.ContainsRune("=+-@\t\r\n", rune(c[0])) {
 		return "'" + c
 	}
 	return c

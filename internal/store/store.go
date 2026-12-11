@@ -969,8 +969,9 @@ func (db *DB) FormerMember(ctx context.Context, p string) (bool, error) {
 	return err == nil && !current, err
 }
 
-// commentPage is how many comments EachComment reads at a time.
-const commentPage = 1000
+// commentPage is how many comments EachComment reads at a time. A comment
+// can be 64 KiB, so a page holds at most 8 MiB.
+const commentPage = 128
 
 // EachComment calls fn with every comment up to event maxSeq, in ticket
 // order, then id order (the export reads them this way). It reads a page

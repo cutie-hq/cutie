@@ -20,7 +20,7 @@ qt export | jq -r 'select(.category == "todo") | .id'
 | `--project` | every project | one project's prefix; `*` also means every project |
 | `-s`, `--status` | every status | status names, repeated or comma separated |
 | `--format` | `jsonl` | `jsonl` or `csv` |
-| `-o`, `--output` | stdout | a file, replaced only when the export succeeds |
+| `-o`, `--output` | stdout | a file, readable only by you (mode 0600), replaced only when the export succeeds |
 
 It is `GET /v1/export` with the same `project`, `status` and `format` query
 parameters, which you can also call with `curl`:

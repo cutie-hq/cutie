@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/csv"
 	"encoding/json"
+	"io"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/cutie-hq/cutie/internal/api"
 	"github.com/cutie-hq/cutie/internal/engine"
 )
 
@@ -25,6 +27,9 @@ func exportLines(t *testing.T, raw string) ([]string, []engine.View) {
 		d.DisallowUnknownFields()
 		if err := d.Decode(&vs[i]); err != nil {
 			t.Fatalf("line %d %q: %v", i+1, l, err)
+		}
+		if _, err := d.Token(); err != io.EOF {
+			t.Fatalf("line %d %q: more than one JSON value", i+1, l)
 		}
 	}
 	return lines, vs
@@ -154,5 +159,23 @@ func TestExport(t *testing.T) {
 	// No tickets: the header alone.
 	if r := e.do(e.read, "GET", "/v1/export?format=csv&project=OPS&status=done", nil); r.code != 200 || r.raw != strings.Join(rows[0], ",")+"\n" {
 		t.Fatalf("empty csv: %d %q", r.code, r.raw)
+	}
+}
+
+func TestExportEncodingAndCSVGuard(t *testing.T) {
+	for h, want := range map[string]bool{
+		"": false, "gzip": true, "deflate, gzip": true, "GZIP;q=0.5": true,
+		"gzip;q=0": false, "gzip; q=0.000": false, "br, gzip;q=0": false, "gzipx": false,
+	} {
+		if got := api.AcceptsGzip(h); got != want {
+			t.Errorf("acceptsGzip(%q) = %v, want %v", h, got, want)
+		}
+	}
+	for c, want := range map[string]string{
+		"=1+1": "'=1+1", "\n=1+1": "'\n=1+1", "\r@x": "'\r@x", "plain": "plain", "": "",
+	} {
+		if got := api.CSVSafe(c); got != want {
+			t.Errorf("csvSafe(%q) = %q, want %q", c, got, want)
+		}
 	}
 }

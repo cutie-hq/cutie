@@ -8,3 +8,9 @@ func SetNow(f func() time.Time) (restore func()) {
 	timeNow = f
 	return func() { timeNow = old }
 }
+
+// AcceptsGzip and CSVSafe expose the export's encoding check and formula guard.
+var (
+	AcceptsGzip = acceptsGzip
+	CSVSafe     = csvSafe
+)

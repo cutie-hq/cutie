@@ -87,14 +87,15 @@ func attachmentGetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return downloadTo("/v1/tickets/"+url.PathEscape(id)+"/attachments/"+strconv.FormatUint(att, 10), outPath)
+			return downloadTo("/v1/tickets/"+url.PathEscape(id)+"/attachments/"+strconv.FormatUint(att, 10), outPath, 0o644)
 		}}
 	cmd.Flags().StringVarP(&outPath, "output", "o", "", "write to this file instead of stdout")
 	return cmd
 }
 
-// downloadTo writes GET path to stdout, or to outPath when it is set.
-func downloadTo(path, outPath string) error {
+// downloadTo writes GET path to stdout, or to outPath (created with mode)
+// when it is set.
+func downloadTo(path, outPath string, mode os.FileMode) error {
 	if outPath == "" {
 		return server().Download(ctx(), path, os.Stdout)
 	}
@@ -118,7 +119,7 @@ func downloadTo(path, outPath string) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Chmod(f.Name(), 0o644)
+		err = os.Chmod(f.Name(), mode)
 	}
 	if err != nil {
 		return err

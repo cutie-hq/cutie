@@ -947,6 +947,12 @@ class BoardStore {
 		let sent = prev.version;
 		try {
 			sent = await before;
+			// A history reset (or a delete) dropped this chain while the edit
+			// waited: it belongs to the old history, so don't send it.
+			if (this.inflight.get(n) !== q) {
+				settle(sent);
+				return false;
+			}
 			const t = await this.backend.update(n, sent, patch);
 			settle(t.version);
 			if (t.version >= q.server.version) q.server = t;

@@ -1746,7 +1746,22 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
   (`email_verified`, `true` or `"true"`), binds (issuer, subject); after
   that only (issuer, subject) matches, so an email change at the provider
   keeps working and another account presenting the same email is refused.
-  No invite → `not_invited`, nothing created. Email is unique across the
+  No invite → `not_invited`, nothing created. *Providers without
+  `email_verified`* (T-176): Microsoft Entra ID never sends it, so
+  `xms_edov: true` (the email's domain is verified by the user's home
+  tenant; an optional claim the operator adds) counts too. It is narrower
+  than `email_verified`: it vouches for the domain, not that the user
+  controls the address, so it rests on the home tenant's admins being the
+  only ones who assign email addresses, which the operator already trusts
+  in choosing Entra. It is
+  honoured from any issuer: the issuer is the operator's choice, and a host
+  check would break sovereign clouds. Entra's `common`/`organizations`
+  issuer is a `{tenantid}` template that never matches, so only a
+  single-tenant issuer works, which rules out the cross-tenant email spoof.
+  Rejected: an opt-in "trust the email" flag (its safety rests on the
+  operator judging the provider, and on Entra it would admit guests and
+  unverified domains), and `verified_primary_email` (Microsoft doesn't
+  document who gets it or its shape). Email is unique across the
   server (one workspace per person); principal is unique per workspace, so
   a token's owner names one person. *A workspace picker later:* make email
   unique per workspace, and when the callback matches several identities,

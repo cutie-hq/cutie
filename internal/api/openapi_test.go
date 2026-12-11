@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cutie-hq/cutie/internal/api"
 	"github.com/cutie-hq/cutie/internal/control"
@@ -358,7 +359,13 @@ func TestOpenAPIConformance(t *testing.T) {
 		t.Fatalf("created hook: %s", r.raw)
 	}
 	call("POST /v1/hooks", e.admin, "/v1/hooks", `{"url":"ftp://example.com"}`, 400)
-	if ch := e.do(e.read, "GET", "/v1/changes?since=0&limit=1000", nil); !strings.Contains(ch.raw, `"hook.created"`) ||
+	// The write is acked before the change feed publishes it: poll for it.
+	ch := e.do(e.read, "GET", "/v1/changes?since=0&limit=1000", nil)
+	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(ch.raw, `"hook.created"`) && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+		ch = e.do(e.read, "GET", "/v1/changes?since=0&limit=1000", nil)
+	}
+	if !strings.Contains(ch.raw, `"hook.created"`) ||
 		strings.Contains(ch.raw, r.body["secret"].(string)) || strings.Contains(ch.raw, "example.com/hook") {
 		t.Fatalf("the change feed must carry hook.created without its URL or secret: %s", ch.raw)
 	}

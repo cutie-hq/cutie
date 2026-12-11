@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -552,30 +553,53 @@ func TestCommitFailurePoisons(t *testing.T) {
 
 // slowPub records published events after a delay, so a write acked before
 // its publish shows up as missing.
-type slowPub struct {
-	mu   sync.Mutex
-	last uint64
+// heldPub holds Publish, once armed, until the test releases it.
+type heldPub struct {
+	armed            atomic.Bool
+	entered, release chan struct{}
+	once, freed      sync.Once
 }
 
-func (p *slowPub) Publish(evs []model.Event) {
-	time.Sleep(50 * time.Millisecond)
-	p.mu.Lock()
-	p.last = evs[len(evs)-1].Seq
-	p.mu.Unlock()
+func (p *heldPub) free() { p.freed.Do(func() { close(p.release) }) }
+
+func (p *heldPub) Publish([]model.Event) {
+	if p.armed.Load() {
+		p.once.Do(func() { close(p.entered); <-p.release })
+	}
 }
 
-// An acked write is already on the change feed: the tenant publishes a
-// batch's events before it acks the batch's commands.
+// TestPublishBeforeAck: a write is acked only after its events are
+// published, so Do can't return while Publish is held. Acking first would
+// let Do return at once (its done channel is buffered), and the test fails.
 func TestPublishBeforeAck(t *testing.T) {
-	pub := &slowPub{}
+	pub := &heldPub{entered: make(chan struct{}), release: make(chan struct{})}
 	tn := Open("w", NewState(NewSnapshot()), &memPersist{}, Options{Publisher: pub})
 	t.Cleanup(tn.Close)
+	t.Cleanup(pub.free) // runs first: a failed test must not leave the writer held
 	addProject(t, tn, "T")
-	must(do(t, tn, alice, func(tx *Tx) (*WriteResult, error) { return tx.Create(&CreateInput{Title: "x"}) }))
-	pub.mu.Lock()
-	defer pub.mu.Unlock()
-	if seq := tn.CommittedSeq(); pub.last != seq {
-		t.Fatalf("acked through seq %d, published only %d", seq, pub.last)
+	pub.armed.Store(true)
+	var err error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, err = tn.Do(context.Background(), alice, "", func(tx *Tx) (any, error) { return tx.Create(&CreateInput{Title: "x"}) })
+	}()
+	select {
+	case <-pub.entered:
+	case <-done:
+		t.Fatal("Do returned before Publish was called")
+	case <-time.After(5 * time.Second):
+		t.Fatal("Publish was never called")
+	}
+	select {
+	case <-done:
+		t.Fatal("Do returned while Publish was held: the write was acked before it was published")
+	case <-time.After(200 * time.Millisecond):
+	}
+	pub.free()
+	<-done
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

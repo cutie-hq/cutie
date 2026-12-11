@@ -89,34 +89,3 @@ func (tx *Tx) seeAgent(principal, agent string) {
 	}
 	tx.emit(model.EvAgentAdded, 0, p)
 }
-
-// BackfillAvatars gives every identity holding a lease now, but no avatar
-// yet, its avatar, in ticket order: leases taken before avatars existed
-// (T-191). Others get theirs on their next lease.
-func (tx *Tx) BackfillAvatars() {
-	for _, k := range tx.s.MissingAvatars() {
-		tx.seeAgent(k.Principal, k.Agent)
-	}
-}
-
-// MissingAvatars lists the identities holding a lease that have no avatar,
-// in order of the lowest ticket each holds.
-func (s *State) MissingAvatars() []AgentKey {
-	ns := make([]uint32, 0, len(s.leases))
-	for n := range s.leases {
-		ns = append(ns, n)
-	}
-	sort.Slice(ns, func(i, j int) bool { return ns[i] < ns[j] })
-	var out []AgentKey
-	seen := map[AgentKey]bool{}
-	for _, n := range ns {
-		l := s.leases[n]
-		k := AgentKey{l.Holder, l.Agent}
-		if _, ok := s.agents[k]; ok || seen[k] {
-			continue
-		}
-		seen[k] = true
-		out = append(out, k)
-	}
-	return out
-}

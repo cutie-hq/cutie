@@ -3529,10 +3529,9 @@ with them.
   later, it will be a new event. A member who has never leased has no
   avatar: the UI draws its own placeholder, which is not one of the set.
   Removing a member keeps their avatars.
-- **Backfill.** When a workspace loads, every identity that holds a lease
-  but has no avatar (leases older than this) gets one in a `system`
-  command. Identities with no lease get theirs on their next lease. Nothing
-  draws them before then.
+- **No backfill.** Identities from before avatars get theirs on their next
+  lease. A lease held across the upgrade has no avatar until then. There
+  was one deployment, so that one-time gap wasn't worth compatibility code.
 - **Growing the set** means raising `engine.Avatars` with the sprites. The
   new sprites have never been used, so they are handed out first and nobody's
   avatar moves. A Go test pins the file's sprite count to the constant.
@@ -3550,8 +3549,9 @@ with them.
 over 50 sprites a duplicate is near certain, and adding sprites would
 reshuffle everyone. *Assigning on `member.added`* doesn't fit either: agents
 are tokens, not members, so a person who runs three agents is one member.
-*Putting `avatar` on `lease.acquired`* would leave the backfill needing a
-second event shape.
+*Putting `avatar` on `lease.acquired`* would make the lease event
+carry identity state and leave clients to work out which acquire was the
+first.
 
 ### Renamed to cutie (T-97)
 

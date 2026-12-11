@@ -155,54 +155,6 @@ func TestAgentAvatars(t *testing.T) {
 
 func mustJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
 
-// Leases taken before avatars existed get theirs from the load-time
-// backfill, as system, through agent.added; a second run adds nothing.
-func TestBackfillAvatars(t *testing.T) {
-	tn, _, c := newTenant(t)
-	fizz := alice
-	fizz.Agent = "fizz"
-	for _, a := range []model.Actor{alice, fizz, fizz, bob} {
-		id := create(t, tn, CreateInput{Title: "t"})
-		claimIDs(t, tn, a, id)
-	}
-	// The same state with no avatars: a workspace from before T-191.
-	var snap *Snapshot
-	must0(t, tn.Read(func(s *State) error { snap = s.Snapshot(); return nil }))
-	snap.Agents = nil
-	p := &memPersist{}
-	old := Open("w", NewState(snap), p, Options{Now: c.now}) // the same instant: the leases are live
-	t.Cleanup(old.Close)
-
-	var missing []AgentKey
-	must0(t, old.Read(func(s *State) error { missing = s.MissingAvatars(); return nil }))
-	want := []AgentKey{{"alice", ""}, {"alice", "fizz"}, {"bob", ""}}
-	if fmt.Sprint(missing) != fmt.Sprint(want) {
-		t.Fatalf("missing = %v, want %v", missing, want)
-	}
-	for range 2 {
-		_, err := old.Do(t.Context(), SystemActor, "", func(tx *Tx) (any, error) { tx.BackfillAvatars(); return nil, nil })
-		must0(t, err)
-	}
-	evs := agentEvents(p)
-	if len(evs) != 3 {
-		t.Fatalf("%d agent.added events, want 3", len(evs))
-	}
-	for _, e := range evs {
-		if e.Actor != "system" {
-			t.Fatalf("backfill actor %q", e.Actor)
-		}
-	}
-	must0(t, old.Read(func(s *State) error {
-		if m := s.MissingAvatars(); len(m) != 0 {
-			t.Fatalf("still missing %v", m)
-		}
-		if len(s.Board().Agents) != 3 {
-			t.Fatalf("board agents = %+v", s.Board().Agents)
-		}
-		return nil
-	}))
-}
-
 // The UI's sprite set has exactly Avatars sprites of 8×8, so an index the
 // server gives always draws.
 func TestAvatarSpriteSet(t *testing.T) {

@@ -20,12 +20,15 @@
  * lease is about to lapse. Category hues are used only as thin rules.
  * Priority hues (`--prio-0..3`) colour only the priority glyph.
  * Label hues (`--label-0..11`) colour a `key:value` label's value: the n-th
- * value created under a key gets `--label-(n mod 12)` (`$lib/labelColors`).
- * One light and one dark set serve both themes. Each is at least 3:1 on every
- * ground and surface, neighbours alternate in lightness, and the set stays
- * clear of the priority, destructive and expiring hues, so a label never reads
- * as urgent (its red slot is a deep wine). The Components/Label palette story
- * shows the ratios.
+ * value created under a key gets `--label-(n mod 12)` (`$lib/labelColors`);
+ * `--label-none` is the neutral for no value. They fill tiny pixel blocks
+ * (`LabelBlock`) that carry a black or white centre, or a translucent white
+ * checker or half, so every fill is mid lightness: at least 3:1 against both
+ * black and white, and against every ground and surface. Neighbours sit in
+ * different lightness tiers, and the set stays clear of the priority,
+ * destructive and expiring hues, so a label never reads as urgent (its red
+ * slot is a berry). One light and one dark set serve both themes. The
+ * Components/Label palette story shows the blocks and the ratios.
  *
  * The default theme wears the site's brutalist one-bit look: Chivo, black on
  * white, a lime wash, heavy edges, hard offset shadows and square corners.
@@ -69,18 +72,19 @@
 	--prio-2: #d4a900;
 	--prio-3: var(--muted-ink);
 
-	--label-0: #c04490; /* rose */
-	--label-1: #1f4fbf; /* blue */
-	--label-2: #4d7a00; /* olive */
-	--label-3: #7a2e9a; /* purple */
-	--label-4: #00857a; /* teal */
-	--label-5: #7a4a1e; /* brown */
-	--label-6: #8462e0; /* violet */
-	--label-7: #175c32; /* forest */
-	--label-8: #0077b6; /* cyan */
-	--label-9: #7d1c3c; /* wine */
-	--label-10: #806600; /* ochre */
-	--label-11: #2e3480; /* indigo */
+	--label-0: #0576ba; /* sky */
+	--label-1: #366b03; /* moss */
+	--label-2: #a661e8; /* lilac */
+	--label-3: #807106; /* ochre */
+	--label-4: #484cd1; /* indigo */
+	--label-5: #039745; /* green */
+	--label-6: #835331; /* brown */
+	--label-7: #0990a1; /* cyan */
+	--label-8: #bb3ca6; /* magenta */
+	--label-9: #3c7dfb; /* blue */
+	--label-10: #008164; /* teal */
+	--label-11: #aa2773; /* berry */
+	--label-none: #7f7f7f;
 
 	/* shadcn tokens, mapped onto the palette above */
 	--background: var(--surface);
@@ -126,18 +130,18 @@
 	--prio-2: #f0cc2e;
 	--prio-3: var(--muted-ink);
 
-	--label-0: #ff9ac4; /* rose */
-	--label-1: #3d8ef0; /* blue */
-	--label-2: #80d870; /* olive */
-	--label-3: #b36ad6; /* purple */
-	--label-4: #3ad6c2; /* teal */
-	--label-5: #9c8468; /* brown */
-	--label-6: #b3a0ff; /* violet */
-	--label-7: #3f9f6a; /* forest */
-	--label-8: #7fd8ff; /* cyan */
-	--label-9: #b04a78; /* wine */
-	--label-10: #e2d6c0; /* ochre */
-	--label-11: #7a6ff0; /* indigo */
+	--label-0: #0185d2; /* sky */
+	--label-1: #3f7c03; /* moss */
+	--label-2: #b671f9; /* lilac */
+	--label-3: #918001; /* ochre */
+	--label-4: #555ee4; /* indigo */
+	--label-5: #00a84d; /* green */
+	--label-6: #946341; /* brown */
+	--label-7: #0ea0b3; /* cyan */
+	--label-8: #cc4db6; /* magenta */
+	--label-9: #548eff; /* blue */
+	--label-10: #0a9171; /* teal */
+	--label-11: #bc3b83; /* berry */
 
 	--primary: var(--ink);
 	--primary-foreground: #000000;

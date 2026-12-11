@@ -26,6 +26,9 @@ export const CARD_ROW = 116;
 export const COLUMN_PAD = 8;
 export const LIST_ROW = 36;
 
+/** An agent identity's key (T-190): the lease holder and its agent, "" when the holder is the agent. */
+const agentKey = (holder: string, agent?: string) => holder + '\n' + (agent ?? '');
+
 export type ListRow = { kind: 'group'; status: Status; count: number } | { kind: 'ticket'; n: number };
 export type ListSort = 'priority' | 'updated' | 'id';
 
@@ -230,6 +233,8 @@ class BoardStore {
 	members = $state.raw<string[]>([]);
 	/** GET /v1/people?all=true: members and former members, with display names where known. */
 	people = $state.raw<Person[]>([]);
+	/** Each agent identity's avatar index, by agentKey (agent.added keeps it live). */
+	private avatars = $state.raw(new Map<string, number>());
 	private names = $derived(new Map(this.people.filter((p) => p.name).map((p) => [p.principal, p.name!])));
 	/** The project the board, list and graph show (null = every project). */
 	currentProject = $state<number | null>(storedProject());
@@ -454,6 +459,11 @@ class BoardStore {
 		return [...s].sort();
 	});
 
+	/** The avatar (an index into the sprite set) the server gave the agent identity (a lease's holder and agent); undefined until its first lease. */
+	avatarOf(holder: string, agent?: string): number | undefined {
+		return this.avatars.get(agentKey(holder, agent));
+	}
+
 	/** A principal as people read it: their display name when known, else the principal (e.g. root). */
 	nameOf(principal: string): string {
 		return this.names.get(principal) ?? principal;
@@ -516,6 +526,7 @@ class BoardStore {
 		this.serverVersion = snap.version || 'dev';
 		this.setProjects(snap.projects);
 		this.members = snap.members;
+		this.avatars = new Map(snap.agents.map((a) => [agentKey(a.principal, a.agent), a.avatar]));
 		this.statuses = snap.statuses;
 		this.labels = snap.labels;
 		this.readyStatusId = snap.readyStatusId;
@@ -621,6 +632,7 @@ class BoardStore {
 			this.members = c.members;
 			this.loadPeople();
 		}
+		if (c.agent) this.avatars = new Map(this.avatars).set(agentKey(c.agent.principal, c.agent.agent), c.agent.avatar);
 		if (c.readyStatusId !== undefined) this.readyStatusId = c.readyStatusId;
 		if (c.labels) {
 			const have = new Set(this.labels.map((l) => l.id));

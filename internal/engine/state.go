@@ -44,6 +44,8 @@ type Snapshot struct {
 	// Members are everyone who has joined the workspace, sorted by
 	// principal; Current is false for former members.
 	Members []Member `json:",omitempty"`
+	// Agents are every agent identity's avatar, sorted (T-191).
+	Agents []AgentAvatar `json:",omitempty"`
 	// Hooks are the outbound webhooks' event-sourced configuration, by id.
 	// Their secrets and delivery status are side tables, not projections
 	// of events, so verify never compares them.
@@ -132,6 +134,11 @@ type State struct {
 	// former (false) member; absent = never a member.
 	members map[string]bool
 
+	// agents is each agent identity's avatar; avatarUse counts how many
+	// identities have each one (T-191).
+	agents    map[AgentKey]uint8
+	avatarUse [Avatars]uint32
+
 	// hooks are the outbound webhooks (entries replaced, never mutated);
 	// hookSecret and hookStatus are their non-event side state.
 	hooks      map[string]*Hook
@@ -196,6 +203,7 @@ func NewState(snap *Snapshot) *State {
 
 		projectByPrefix: map[string]uint16{},
 		members:         make(map[string]bool, len(snap.Members)),
+		agents:          make(map[AgentKey]uint8, len(snap.Agents)),
 		hooks:           make(map[string]*Hook, len(snap.Hooks)),
 		hookSecret:      make(map[string]HookSecret, len(snap.HookSecrets)),
 		hookStatus:      make(map[string]HookStatus, len(snap.HookStatus)),
@@ -212,6 +220,9 @@ func NewState(snap *Snapshot) *State {
 	}
 	for _, m := range snap.Members {
 		s.members[m.Principal] = m.Current
+	}
+	for _, a := range snap.Agents {
+		s.setAgent(AgentKey{a.Principal, a.Agent}, a.Avatar, true)
 	}
 	for i := range snap.Projects {
 		p := snap.Projects[i]

@@ -34,6 +34,8 @@ type Batch struct {
 	DeletedProjects []uint16
 	// Members are upserts of principals whose membership changed.
 	Members []Member
+	// Agents are agent identities given an avatar (never changed after).
+	Agents []AgentAvatar
 	// Hooks are upserts of hooks created or changed; DeletedHooks are
 	// removed (with their secret and status rows). HookSecrets and
 	// HookStatus are side-table writes, nil = delete: no event, like Idem.
@@ -57,6 +59,7 @@ type Batch struct {
 	dirtyL    map[uint32]struct{}
 	dirtyP    map[uint16]struct{}
 	dirtyM    map[string]struct{}
+	dirtyA    map[AgentKey]struct{}
 	dirtyH    map[string]struct{}
 	dirtyHK   map[string]struct{}
 	dirtyHS   map[string]struct{}
@@ -521,6 +524,9 @@ func (t *Tenant) finalize(b *Batch) {
 	}
 	for p := range b.dirtyM {
 		b.Members = append(b.Members, Member{Principal: p, Current: st.members[p]})
+	}
+	for k := range b.dirtyA {
+		b.Agents = append(b.Agents, AgentAvatar{Principal: k.Principal, Agent: k.Agent, Avatar: st.agents[k]})
 	}
 	for id := range b.dirtyH {
 		if h := st.hooks[id]; h != nil {

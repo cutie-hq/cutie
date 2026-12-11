@@ -1,9 +1,9 @@
 // UI-owned shapes. Wire types come from $lib/api/types (the generated
 // OpenAPI schema); the ones the UI uses as-is are re-exported here.
 
-import type { BoardRow, Category, Comment, EventType, Priority, Project, Scope, Status } from '$lib/api/types';
+import type { AgentAvatar, BoardRow, Category, Comment, EventType, Priority, Project, Scope, Status } from '$lib/api/types';
 
-export type { Attachment, BoardLease as Lease, Link, Category, Comment, EventType, Priority, Project, Scope, Status } from '$lib/api/types';
+export type { AgentAvatar, Attachment, BoardLease as Lease, Link, Category, Comment, EventType, Priority, Project, Scope, Status } from '$lib/api/types';
 export type {
 	AuditEntry,
 	AuditResponse,
@@ -69,6 +69,8 @@ export interface Change {
 	projects?: Project[];
 	/** member.*: the workspace's current members' principals after the change. */
 	members?: string[];
+	/** agent.added: an agent identity got its avatar. */
+	agent?: AgentAvatar;
 	/** settings.updated: the workspace's ready status changed. */
 	readyStatusId?: number;
 	labels?: Label[];
@@ -93,6 +95,8 @@ export interface Snapshot {
 	labels: Label[];
 	/** Current members' principals, sorted: who can be assigned. */
 	members: string[];
+	/** Every agent identity's avatar (agent.added keeps it live). */
+	agents: AgentAvatar[];
 	tickets: Ticket[];
 	/** The workspace's ready status (by id, which survives a rename): where claim_next takes work from. */
 	readyStatusId: number;

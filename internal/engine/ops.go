@@ -855,6 +855,7 @@ func (tx *Tx) ClaimIDs(in *ClaimIDsInput) (*ClaimIDsResult, error) {
 // claimed from status statusID, and returns the claim view of it.
 func (tx *Tx) lease(n uint32, statusID uint16, ttl time.Duration, agent string) View {
 	s := tx.s
+	tx.seeAgent(tx.actor.Name, agent) // a new identity's avatar comes first (T-191)
 	l := &model.Lease{Holder: tx.actor.Name, Agent: agent, StatusID: statusID, AcquiredAt: tx.now, RenewedAt: tx.now, ExpiresAt: tx.now.Add(ttl)}
 	tx.setLease(n, l)
 	p := map[string]any{

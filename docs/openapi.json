@@ -3544,6 +3544,28 @@
         },
         "additionalProperties": false
       },
+      "AgentAvatar": {
+        "type": "object",
+        "properties": {
+          "principal": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string",
+            "description": "the name of the token the agent claimed with; absent when the principal is the agent"
+          },
+          "avatar": {
+            "type": "integer",
+            "description": "index into the UI's sprite set, from 0",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "principal",
+          "avatar"
+        ],
+        "additionalProperties": false
+      },
       "AttachResult": {
         "type": "object",
         "properties": {
@@ -4763,6 +4785,7 @@
               "project.deleted",
               "member.added",
               "member.removed",
+              "agent.added",
               "hook.created",
               "hook.updated",
               "hook.deleted"
@@ -5750,6 +5773,13 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          },
+          "agents": {
+            "type": "array",
+            "description": "every agent identity's avatar, given once on its first lease",
+            "items": {
+              "$ref": "#/components/schemas/AgentAvatar"
             }
           },
           "tickets": {

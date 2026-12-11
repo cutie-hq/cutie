@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/cutie-hq/cutie/internal/model"
@@ -36,7 +37,21 @@ func TestLeaseAgentIsTokenName(t *testing.T) {
 		t.Fatalf("T-1 lease = %v", l)
 	}
 	want := map[string]any{"T-1": "fizz", "T-2": nil, "T-3": nil}
-	for _, tk := range e.do(e.read, "GET", "/v1/snapshot", nil).body["tickets"].([]any) {
+	snap := e.do(e.read, "GET", "/v1/snapshot", nil)
+	// Each identity got an avatar on its first lease (T-191): agent-1's
+	// unnamed token and its session are one identity, fizz another.
+	ag, _ := snap.body["agents"].([]any)
+	if len(ag) != 2 {
+		t.Fatalf("snapshot agents = %v", snap.body["agents"])
+	}
+	a0, a1 := ag[0].(map[string]any), ag[1].(map[string]any)
+	if a0["principal"] != "agent-1" || a0["agent"] != nil || a1["principal"] != "agent-1" || a1["agent"] != "fizz" || a0["avatar"] == a1["avatar"] {
+		t.Fatalf("snapshot agents = %v", ag)
+	}
+	if r := e.do(e.read, "GET", "/v1/changes?since=0", nil); strings.Count(r.raw, `"type":"agent.added"`) != 2 {
+		t.Fatalf("agent.added events: %s", r.raw)
+	}
+	for _, tk := range snap.body["tickets"].([]any) {
 		tk := tk.(map[string]any)
 		l, _ := tk["lease"].(map[string]any)
 		if l == nil || l["holder"] != "agent-1" || l["agent"] != want[tk["id"].(string)] {

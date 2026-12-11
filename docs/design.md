@@ -413,7 +413,12 @@ The one exception is the search box, since bodies are not in the snapshot.
   before every batch and keepalive, so a revoked token's stream ends with
   an `error` frame and close 4401.
 - Writes use the ordinary REST endpoints with `if_version` and are shown
-  optimistically, rolled back if rejected.
+  optimistically, rolled back if rejected. A browser's writes to one ticket
+  chain (T-194): each waits for the one before and sends the version it
+  produced, so a quick second edit never conflicts with the first. The board
+  shows the server's latest copy with the edits still saving on top. Another
+  client's write in between still conflicts, and so does every edit queued
+  behind it: one toast each.
 - The search box matches ids and titles locally as you type, and unions in
   `GET /v1/tickets?q=` (full text over title, body and comments, every word as a
   prefix, `match=all&order=n`, `fields=id`, all pages) 150 ms after typing

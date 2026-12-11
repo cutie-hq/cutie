@@ -289,6 +289,12 @@ class BoardStore {
 	activity = new Keyed<number>();
 	sim = $state({ speed: 1, paused: false });
 
+	/**
+	 * n → this browser's unsaved edits to the ticket, oldest first, over the
+	 * server's latest copy; the board shows the edits applied to it. Writes
+	 * chain: each sends the version the one before it produced (T-194).
+	 */
+	private inflight = new Map<number, { server: Ticket; patches: TicketPatch[]; version: Promise<number> }>();
 	private queue: Change[] = [];
 	private raf = 0;
 	private searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -587,12 +593,15 @@ class BoardStore {
 			const cur = this.tickets.get(t.n);
 			// The backend flags text changes: bodies the board never loaded can't be compared here.
 			text = !cur || !!c.text;
-			if (!cur || t.version > cur.version) this.tickets.set(t.n, t);
-			else if (t.version === cur.version) {
-				// Lease traffic does not bump the version; keep any optimistic
-				// field edits and take only the lease.
-				this.tickets.set(t.n, this.pending.has(t.n) ? { ...cur, lease: t.lease } : t);
-			}
+			const q = this.inflight.get(t.n);
+			if (q) {
+				// Edits still saving stay on top of the new server copy. Lease
+				// traffic does not bump the version, so >= takes it too.
+				if (t.version >= q.server.version) {
+					q.server = t;
+					this.tickets.set(t.n, this.withEdits(q));
+				}
+			} else if (!cur || t.version >= cur.version) this.tickets.set(t.n, t);
 			if (c.actor !== this.me) this.touched.set(t.n, c.seq);
 			this.bump(t.n);
 		}
@@ -694,6 +703,7 @@ class BoardStore {
 	/** Drop a deleted ticket; an open panel or full view on it closes. */
 	private forget(n: number, remote: boolean) {
 		if (!this.tickets.delete(n)) return;
+		this.inflight.delete(n);
 		this.pending.delete(n);
 		this.touched.delete(n);
 		if (this.selected === n) this.selected = null;
@@ -909,7 +919,57 @@ class BoardStore {
 			toast.error('Your token is read-only.', { description: 'Sign in with a write token to change tickets.' });
 			return false;
 		}
-		const opt: Ticket = { ...prev };
+		let q = this.inflight.get(n);
+		if (!q) {
+			q = { server: prev, patches: [], version: Promise.resolve(prev.version) };
+			this.inflight.set(n, q);
+			this.pending.add(n);
+		}
+		const opt = this.overlay(prev, patch);
+		q.patches.push(patch);
+		this.tickets.set(n, opt);
+		this.rev++;
+		// Send after the write before this one, with the version it produced.
+		const before = q.version;
+		let settle!: (v: number) => void;
+		q.version = new Promise((r) => (settle = r));
+		let sent = prev.version;
+		try {
+			sent = await before;
+			const t = await this.backend.update(n, sent, patch);
+			settle(t.version);
+			if (t.version >= q.server.version) q.server = t;
+			// Our own text edit lands before its live change, which then looks unchanged.
+			if (patch.title !== undefined || patch.body !== undefined) this.search(true);
+			if (prev.lease && opt.status_id !== prev.status_id) {
+				toast(IdText, {
+					componentProps: { before: `Released ${prev.lease.holder}’s lease on `, n, after: '.' },
+					description: 'A status change ends the lease; the agent will pick up other work.'
+				});
+			}
+			return true;
+		} catch (e) {
+			// The server is unchanged: the next write sends what this one did.
+			settle(sent);
+			this.fail(e, n);
+			return false;
+		} finally {
+			q.patches.splice(q.patches.indexOf(patch), 1);
+			// Show the server's copy with the edits still saving (a failed one rolls back).
+			if (this.inflight.get(n) === q) {
+				this.tickets.set(n, this.withEdits(q));
+				if (!q.patches.length) {
+					this.inflight.delete(n);
+					this.pending.delete(n);
+				}
+			}
+			this.rev++;
+		}
+	}
+
+	/** `t` with a pending edit applied, as the board shows it before the server answers. */
+	private overlay(t: Ticket, patch: TicketPatch): Ticket {
+		const opt: Ticket = { ...t };
 		if (patch.title !== undefined) opt.title = patch.title;
 		if (patch.body !== undefined) opt.body = patch.body;
 		if (patch.priority !== undefined) opt.priority = patch.priority;
@@ -921,34 +981,16 @@ class BoardStore {
 				.map((name) => this.labelByName.get(name)?.id)
 				.filter((x): x is number => x !== undefined);
 		}
-		if (patch.status_id !== undefined && patch.status_id !== prev.status_id) {
+		if (patch.status_id !== undefined && patch.status_id !== t.status_id) {
 			opt.status_id = patch.status_id;
 			opt.lease = undefined;
 		}
-		this.tickets.set(n, opt);
-		this.pending.add(n);
-		this.rev++;
-		try {
-			const t = await this.backend.update(n, prev.version, patch);
-			const cur = this.tickets.get(n);
-			if (!cur || t.version >= cur.version) this.tickets.set(n, t);
-			// Our own text edit lands before its live change, which then looks unchanged.
-			if (patch.title !== undefined || patch.body !== undefined) this.search(true);
-			if (prev.lease && opt.status_id !== prev.status_id) {
-				toast(IdText, {
-					componentProps: { before: `Released ${prev.lease.holder}’s lease on `, n, after: '.' },
-					description: 'A status change ends the lease; the agent will pick up other work.'
-				});
-			}
-			return true;
-		} catch (e) {
-			if (this.tickets.get(n) === opt) this.tickets.set(n, prev);
-			this.fail(e, n);
-			return false;
-		} finally {
-			this.pending.delete(n);
-			this.rev++;
-		}
+		return opt;
+	}
+
+	/** A ticket's server copy with its unsaved edits on top. */
+	private withEdits(q: { server: Ticket; patches: TicketPatch[] }): Ticket {
+		return q.patches.reduce((t, p) => this.overlay(t, p), q.server);
 	}
 
 	async create(fields: TicketPatch & { title: string }) {

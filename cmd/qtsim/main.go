@@ -541,7 +541,9 @@ func runTriage(ctx context.Context, c *client.Client, speed float64, agents int,
 				_ = c.Do(ctx, "PATCH", "/v1/tickets/"+t.ID, map[string]any{"status": "todo"}, nil)
 			}
 		}
-		if r.Float64() < float64(agents)/70 {
+		// agents/70 new tickets per tick on average, more than one past 70
+		// agents, so arrivals keep up with the team at any size.
+		for n := float64(agents) / 70; n > 0 && (n >= 1 || r.Float64() < n); n-- {
 			t := newTicket(r)
 			t["project"] = projects[0]
 			if len(projects) > 1 && r.Float64() < 0.15 {

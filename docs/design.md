@@ -3186,16 +3186,33 @@ tickets by a key (the Agent View, T-187, colours blocks by `area:*`).
     by name for chips.
   - `$lib/labelColors` counts per key down `board.labels`, and
     `board.labelColor(name)` returns `var(--label-N)`. A label without a key
-    has no colour, and consumers use their neutral.
-- **The palette** is one light and one dark set in `app.css`, shared by both
-  themes: rose, blue, olive, purple, teal, brown, violet, forest, cyan,
-  wine, ochre, indigo. Every swatch is at least 3:1 on every ground and
-  surface (WCAG 1.4.11). Neighbours alternate in lightness. Every colour
-  sits at least 0.12 in OKLab from each theme's `--prio-0..2`,
-  `--destructive` and `--expiring`, so a label never reads as urgent: the
-  red slot is a deep wine, and dark ochre is a pale sand.
-  - Storybook's *Components/Label palette* shows each theme's ratios, read
-    from the computed tokens.
+    has no colour, and consumers fall back to `--label-none` (`LabelBlock` does).
+- **The palette is tuned for pixel blocks, not swatches.** The Agent View
+  draws a ticket as a 12–14 px block with a black edge: the fill is the area
+  value and a pattern is the kind (bug: a black centre; docs: a white
+  centre; chore: a translucent white checker; perf: a lit top half). Blocks
+  also sit on a black belt in light mode. So every fill has to keep all five
+  patterns legible, which rules out deep and pale fills.
+  `LabelBlock.svelte` is the shared primitive.
+  - Every fill is at least 3:1 against black and against white (the two
+    centres), and against every ground and surface in all four
+    theme/mode combinations. That puts relative luminance between about
+    0.11 and 0.29.
+  - The translucent white (50%) is at least 1.5:1 against the fill, so the
+    chore checker and perf half both read.
+  - Each fill sits at least 0.12 in OKLab from each theme's `--prio-0..2`,
+    `--destructive` and `--expiring`, so a label never reads as urgent. A
+    mid-lightness red can't clear the priority reds, so the red slot is a
+    berry (hue 350).
+  - Fills sit at least 0.08 apart in OKLab, and neighbours (n, n+1 mod 12) at
+    least 0.15 apart and in different lightness tiers. In that band,
+    12 colours top out near 0.084, found by search.
+  - The order is sky, moss, lilac, ochre, indigo, green, brown, cyan,
+    magenta, blue, teal, berry, plus `--label-none` (#7f7f7f) for no
+    value. There is one light and one dark set, shared by both themes.
+  - Storybook's *Components/Label palette* shows every colour's five blocks
+    at the real size on the ground, the surface and the belt, then zoomed,
+    with the ratios read from the computed tokens.
 - Label chips stay uncoloured for now; the Agent View is the first consumer.
 
 ### Skills served over MCP (T-139)

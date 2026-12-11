@@ -14,3 +14,4 @@ internal/ui/dist/*
 web/test-results/
 web/playwright-report/
 web/storybook-static/
+/CUTIE.local.md

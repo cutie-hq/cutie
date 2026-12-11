@@ -19,7 +19,7 @@ the workflow:
 
 `skills/commander/SKILL.md` stays as it is. Its default model rows get no
 entry for the new harness: the agent adapter carries defaults for when the
-team rules have none, and teams set their own in `.claude/cutie.md`. If
+team rules have none, and teams set their own in `CUTIE.md`. If
 something truly can't go in an adapter, it gets a harness-neutral change
 to SKILL.md, raised at the plan gate. Wording that lists harnesses ("claude
 and opencode") is itself such a gap: make it neutral rather than add a

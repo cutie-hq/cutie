@@ -40,8 +40,8 @@ says (under Herdr, `herdr agent prompt <address> "<message>"` without
    commander skill, which the cutie MCP server serves with this one)
    and use the path it returns, never a guessed one; otherwise use plain
    `git worktree add`. A new worktree gets the commander skill's *Worktree
-   setup* rule (or its row in the repo's `.claude/cutie.md`), run before
-   anything else in it; with `none`
+   setup* rule (or its row in the repo's `CUTIE.local.md` or `CUTIE.md`), run
+   before anything else in it; with `none`
    (or no rule), bootstrap it as the repo's instruction file (CLAUDE.md,
    AGENTS.md) or README says.
 4. **Record `BASE`**, the literal SHA of the branch's HEAD now. Review of this

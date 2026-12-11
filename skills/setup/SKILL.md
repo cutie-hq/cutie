@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Set up cutie's skills for this repo and this machine - draft or update the repo's .claude/cutie.md (the team's rules for commander and label conventions for cutie) from the board and the repo, and install the scripts commander runs. Use after connecting the cutie MCP server, for "set up cutie", "tailor the cutie skills", or when commander says its scripts are missing or stale.
+description: Set up cutie's skills for this repo and this machine - draft or update the repo's CUTIE.md (the team's rules for commander and label conventions for cutie) from the board and the repo, and install the scripts commander runs. Use after connecting the cutie MCP server, for "set up cutie", "tailor the cutie skills", or when commander says its scripts are missing or stale.
 ---
 
 # setup
@@ -9,17 +9,17 @@ cutie's skills (`skill`, commander, review-loop, review,
 qa, pair and this one) come from the cutie MCP server, the same for
 every team. Two things make them work here, and you can do either one alone:
 
-1. **Team settings**: the repo's `.claude/cutie.md`, which the skills read
-   over their defaults. Once per repo, and again when the team's choices change.
+1. **Team settings**: the repo's `CUTIE.md`, which the skills read over
+   their defaults. Once per repo, and again when the team's choices change.
 2. **commander's scripts**: a local copy of the scripts it runs. Once per
    machine, and again when commander says the copy is missing or stale.
 
 Asked for one ("the scripts are stale"), do that one. Otherwise do both.
 
-## 1. Team settings: `.claude/cutie.md`
+## 1. Team settings: `CUTIE.md`
 
-The file sits at the root of the main checkout (from a worktree: the parent of
-`git rev-parse --path-format=absolute --git-common-dir`). Its shape:
+The file sits at the repo root (`git rev-parse --show-toplevel`), beside
+AGENTS.md. Its shape:
 
 ```markdown
 # cutie
@@ -45,9 +45,22 @@ This repo's tickets go in project `T` (Main). ...
   wins where the two differ: which project this repo uses, and the team's own
   labels and what they route.
 
+The skills read, highest first: `CUTIE.local.md`, `CUTIE.md`, then team rules
+and label conventions in the repo's instruction file (AGENTS.md, CLAUDE.md),
+then their own defaults. `CUTIE.local.md` is a person's own variations, beside
+`CUTIE.md` and the same shape: its *Team rules* rows override `CUTIE.md`'s by
+name, and its *Labels* add to them and win.
+
+**An old `.claude/cutie.md`** is no longer read. If one exists, offer to move
+it: a tracked one (`git ls-files`) to `CUTIE.md` with `git mv`; for an
+untracked one, ask whether it becomes the team's `CUTIE.md` or the person's
+`CUTIE.local.md`. If that file already exists, merge the old rows into it
+instead and remove the old file. Then carry on with its contents as the draft.
+
 **Draft it from what you can read.** Read `describe_workspace` (statuses,
 labels, projects), the repo's instruction file (CLAUDE.md, AGENTS.md) and README,
-commander's *Team rules* defaults, and any existing `.claude/cutie.md`.
+commander's *Team rules* defaults, and any existing `CUTIE.md` and
+`CUTIE.local.md`.
 Then decide each of these, stating a row only where the team differs from the
 default:
 
@@ -86,9 +99,10 @@ default:
   commands default to it.
 
 Ask only what you can't read. Show the draft, confirm it, write it, and suggest
-committing it so every teammate and every worktree gets it. A team that
-gitignores `.claude` keeps it local; commander then passes its path to
-workers, whose worktrees lack it.
+committing it so every teammate and every worktree gets it. Rows a person wants
+only for themselves go in `CUTIE.local.md` instead, when they ask. When you
+create that file, add `CUTIE.local.md` to the repo's `.gitignore`, and say that
+worktrees see it only if the repo's worktree setup command copies it in.
 
 ## 2. commander's scripts
 

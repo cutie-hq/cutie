@@ -343,6 +343,9 @@ func TestOwnedTokens(t *testing.T) {
 	if _, _, err := c.MintToken(ServerAdmin, w.ID, "ann", model.ScopeRead, "ann", strings.Repeat("x", MaxTokenName+1)); code(err) != model.CodeInvalid {
 		t.Fatalf("long name: %v", err)
 	}
+	if _, _, err := c.MintToken(ServerAdmin, w.ID, "ann", model.ScopeRead, "ann", "fizz\x1b[2J"); code(err) != model.CodeInvalid {
+		t.Fatalf("control character in name: %v", err)
+	}
 }
 
 func TestIdentityBindAndRemove(t *testing.T) {

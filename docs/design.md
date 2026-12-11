@@ -3447,10 +3447,11 @@ identity is (holder, agent):
   identity per machine. An MCP app's token is named after the app.
 - An unnamed token, a browser session, and a local board (`X-Cutie-As`, no
   token) leave `agent` empty: the person is the agent, as before.
-- The same owner and the same token name are the same identity. Names are
+- The same holder and the same token name are the same identity. Names are
   not made unique: the identity is only visual.
 - Rotation keeps the name, so the identity carries over. Token names never
-  change otherwise.
+  change otherwise. Every name is printable text (minted, device and MCP
+  client names alike), since leases show it to every reader.
 
 **`agent` is a label, never an authority.** Holder checks (heartbeat,
 release, a hold-advance, deleting a leased ticket) stay on the principal, so

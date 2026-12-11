@@ -65,7 +65,8 @@ acts as you and you own it.
 name as `agent` beside the holder (`leased by anna (fizz)`), so the board tells
 your agents apart. A CLI login's token gives one identity per machine
 (`anna@laptop qt-cli`). Rotating keeps the name, and with it the identity. A
-token with no name, or the browser itself, leases as just you.
+token with no name, or the browser itself, leases without an agent label:
+the lease shows only the principal it acts as.
 
 Admins can also set **Acts as** to mint a service token for another
 principal (`ci-bot`), which the admin owns. That principal becomes a member

@@ -3165,6 +3165,39 @@ and dark. The original dispatch palette stays as **Classic**.
   91 fps, 12.6% over. The hard shadows and 2 px edges cost nothing
   measurable.
 
+### Label value colours (T-192)
+
+Each `key:value` label value has a static colour, so a view can colour
+tickets by a key (the Agent View, T-187, colours blocks by `area:*`).
+
+- **The index is creation order within the key.** The n-th value created
+  under a key gets `--label-(n mod 12)`. The first 12 values of any key
+  never collide, and nothing is stored: label ids are assigned in creation
+  order, never change, and replay reproduces them.
+  - Rejected: hashing the name, even seeded by workspace. 8 values over 12
+    colours almost surely collide. A seed from the project name breaks on a
+    rename.
+- **The snapshot's `labels` order is the contract.** It was already id
+  order; `Board.Labels` now says so in the API spec, and
+  `TestLabelCreationOrder` pins it live, after a reload and after a replay.
+  No new wire field.
+  - The UI keeps that order for labels new to the page: `HttpBackend`
+    interns a payload's names in its order (id order) before sorting them
+    by name for chips.
+  - `$lib/labelColors` counts per key down `board.labels`, and
+    `board.labelColor(name)` returns `var(--label-N)`. A label without a key
+    has no colour, and consumers use their neutral.
+- **The palette** is one light and one dark set in `app.css`, shared by both
+  themes: rose, blue, olive, purple, teal, brown, violet, forest, cyan,
+  wine, ochre, indigo. Every swatch is at least 3:1 on every ground and
+  surface (WCAG 1.4.11). Neighbours alternate in lightness. Every colour
+  sits at least 0.12 in OKLab from each theme's `--prio-0..2`,
+  `--destructive` and `--expiring`, so a label never reads as urgent: the
+  red slot is a deep wine, and dark ochre is a pale sand.
+  - Storybook's *Components/Label palette* shows each theme's ratios, read
+    from the computed tokens.
+- Label chips stay uncoloured for now; the Agent View is the first consumer.
+
 ### Skills served over MCP (T-139)
 
 The agent skills are served by `/mcp` (and so by `qt mcp`) over the MCP Skills

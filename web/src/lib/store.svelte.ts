@@ -928,6 +928,14 @@ class BoardStore {
 			this.inflight.set(n, q);
 			this.pending.add(n);
 		}
+		// A label new to this page has no id until the server's copy arrives, so
+		// the board can't show it and a label edit made meanwhile leaves it out.
+		if (patch.labels !== undefined) {
+			const unseen = (q.patches.findLast((p) => p.labels !== undefined)?.labels ?? []).filter(
+				(name) => !this.labelByName.has(name) && !patch.labels!.includes(name)
+			);
+			if (unseen.length) patch = { ...patch, labels: [...patch.labels, ...unseen].sort() };
+		}
 		const opt = this.overlay(prev, patch);
 		q.patches.push(patch);
 		this.tickets.set(n, opt);

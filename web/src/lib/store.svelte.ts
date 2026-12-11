@@ -4,7 +4,7 @@ import { toast } from 'svelte-sonner';
 import IdText from '$lib/components/IdText.svelte';
 import type { Backend } from '$lib/backend/transport';
 import { MockBackend } from '$lib/backend/mock';
-import { labelColorIndexes } from '$lib/labelColors';
+import { kindPattern, labelColorIndexes, type BlockPattern } from '$lib/labelColors';
 import {
 	ApiError,
 	CATEGORY_ORDER,
@@ -322,6 +322,22 @@ class BoardStore {
 	labelColor(name: string): string | undefined {
 		const i = this.labelColorIndex.get(name);
 		return i === undefined ? undefined : `var(--label-${i})`;
+	}
+	/**
+	 * A ticket's `LabelBlock`: the fill is its `area:` value's colour and the
+	 * pattern its `kind:` (`kindPattern`). A ticket with several of either uses
+	 * the first by name; with no area the fill is undefined (the neutral).
+	 */
+	ticketBlock(t: Ticket): { fill?: string; pattern: BlockPattern } {
+		let area: string | undefined;
+		let kind: string | undefined;
+		for (const id of t.labels ?? []) {
+			const name = this.labelById.get(id)?.name;
+			if (!name) continue;
+			if (name.startsWith('area:') && (area === undefined || name < area)) area = name;
+			if (name.startsWith('kind:') && (kind === undefined || name < kind)) kind = name;
+		}
+		return { fill: area && this.labelColor(area), pattern: kindPattern(kind?.slice('kind:'.length)) };
 	}
 	ordered = $derived(
 		[...this.statuses].sort(

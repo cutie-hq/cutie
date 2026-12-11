@@ -1,12 +1,13 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
-	import { LABEL_COLORS } from '$lib/labelColors';
+	import { LABEL_COLORS, type BlockPattern } from '$lib/labelColors';
 	import LabelBlock from '$lib/components/LabelBlock.svelte';
 
 	/*
 	 * The label value palette (`--label-0..11`, app.css) as the Agent View uses
 	 * it: tiny pixel blocks whose fill is an area value and whose pattern is a
-	 * kind. Each colour shows its five patterns at the real size on the
+	 * kind (feature solid, bug black centre, docs white centre, chore checker,
+	 * perf lit top). Each colour shows its five patterns at the real size on the
 	 * theme's ground and surface and on the black belt, then zoomed 3×, with
 	 * its ratios. Every ratio is read from the computed tokens:
 	 * - ground, surface: the block against the page (3:1, WCAG 1.4.11);
@@ -18,7 +19,7 @@
 	const { Story } = defineMeta({ title: 'Components/Label palette', parameters: { layout: 'fullscreen' } });
 
 	const NAMES = ['sky', 'moss', 'lilac', 'ochre', 'indigo', 'green', 'brown', 'cyan', 'magenta', 'blue', 'teal', 'berry'];
-	const KINDS = ['feature', 'bug', 'docs', 'chore', 'perf'];
+	const PATTERNS: BlockPattern[] = ['solid', 'black-centre', 'white-centre', 'checker', 'lit-top'];
 	const TOKENS = [...Array.from({ length: LABEL_COLORS }, (_, i) => `--label-${i}`), '--label-none'];
 	const BELT = '#000';
 
@@ -89,8 +90,8 @@
 
 {#snippet blocks(token: string, size: number)}
 	<span style="display: inline-flex; gap: {size > 20 ? 8 : 4}px">
-		{#each KINDS as kind (kind)}
-			<LabelBlock fill="var({token})" {kind} {size} />
+		{#each PATTERNS as pattern (pattern)}
+			<LabelBlock fill="var({token})" {pattern} {size} />
 		{/each}
 	</span>
 {/snippet}
@@ -105,7 +106,7 @@
 	</div>
 	<div style="min-height: 100vh; padding: 20px; background: var(--ground); color: var(--ink); font-family: var(--app-mono); font-size: 12px">
 		<p style="margin: 0 0 4px; font-weight: 600">
-			blocks: {KINDS.join(' · ')} — 14 px, then 3×
+			blocks: {PATTERNS.join(' · ')} — 14 px, then 3×
 		</p>
 		<p style="margin: 0 0 14px; color: var(--muted-ink)">
 			ratios: ground ≥ 3, surface ≥ 3, black centre ≥ 3, white centre ≥ 3, lit (chore, perf) ≥ 1.5

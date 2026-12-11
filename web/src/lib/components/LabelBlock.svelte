@@ -1,21 +1,21 @@
 <script lang="ts">
 	/**
-	 * A ticket drawn as a tiny pixel block (the Agent View, T-187): the fill is
-	 * its area's label colour (`board.labelColor`), the pattern its kind. Bug
-	 * has a black centre, docs a white one, chore a translucent white checker,
-	 * perf a lit top half, and feature or any other kind is solid. Edges and
-	 * pattern cells land on whole pixels at any size, so blocks stay crisp when
-	 * zoomed.
+	 * A tiny pixel block with a black edge: a fill colour and a pattern on top.
+	 * It only draws; `board.ticketBlock(t)` derives both from a ticket's labels
+	 * (the Agent View, T-187). Edges and pattern cells land on whole pixels at
+	 * any size, so blocks stay crisp when zoomed.
 	 */
+	import type { BlockPattern } from '$lib/labelColors';
+
 	let {
 		fill,
-		kind,
+		pattern = 'solid',
 		size = 14
 	}: {
 		/** A CSS colour, usually `var(--label-N)`; the neutral when absent. */
 		fill?: string;
-		/** The ticket's `kind:` value (bug, docs, chore, perf, ...). */
-		kind?: string;
+		/** Solid, a black or white centre, a 50% white checker, or a lit top half. */
+		pattern?: BlockPattern;
 		/** The side in CSS pixels. */
 		size?: number;
 	} = $props();
@@ -26,24 +26,24 @@
 	const inner = $derived(size - 2 * edge);
 	/** A square of about `frac` of the side, on whole pixels and exactly centred. */
 	const centre = (frac: number) => inner - 2 * Math.round((inner - frac * size) / 2);
-	const pattern = $derived.by(() => {
-		switch (kind) {
-			case 'bug':
+	const layer = $derived.by(() => {
+		switch (pattern) {
+			case 'black-centre':
 				return `linear-gradient(#000, #000) center / ${centre(0.4)}px ${centre(0.4)}px no-repeat`;
-			case 'docs':
+			case 'white-centre':
 				return `linear-gradient(#fff, #fff) center / ${centre(0.46)}px ${centre(0.46)}px no-repeat`;
-			case 'chore': {
+			case 'checker': {
 				const cell = Math.max(1, Math.round(inner / 3));
 				return `conic-gradient(${LIT} 25%, transparent 0 50%, ${LIT} 0 75%, transparent 0) 0 0 / ${2 * cell}px ${2 * cell}px`;
 			}
-			case 'perf':
+			case 'lit-top':
 				return `linear-gradient(${LIT}, ${LIT}) top / 100% ${Math.round(inner / 2)}px no-repeat`;
 			default:
 				return '';
 		}
 	});
 	// One shorthand: the fill is the colour of its final (only) layer.
-	const background = $derived(`${pattern} ${fill ?? 'var(--label-none)'}`.trim());
+	const background = $derived(`${layer} ${fill ?? 'var(--label-none)'}`.trim());
 </script>
 
 <span

@@ -23,3 +23,19 @@ export function labelColorIndexes(labels: readonly Label[]): Map<string, number>
 	}
 	return out;
 }
+
+/** A `LabelBlock`'s pattern: solid, a black or white centre, a 50% white checker, or a lit top half. */
+export type BlockPattern = 'solid' | 'black-centre' | 'white-centre' | 'checker' | 'lit-top';
+
+/** The Agent View's encoding of a `kind:` value; any other kind is solid. */
+const KIND_PATTERNS: Record<string, BlockPattern> = {
+	bug: 'black-centre',
+	docs: 'white-centre',
+	chore: 'checker',
+	perf: 'lit-top'
+};
+
+/** The block pattern for a `kind:` value (the part after the colon); solid when none or unknown. */
+export function kindPattern(kind: string | undefined): BlockPattern {
+	return (kind !== undefined && Object.hasOwn(KIND_PATTERNS, kind) && KIND_PATTERNS[kind]) || 'solid';
+}

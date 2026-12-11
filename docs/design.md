@@ -3193,7 +3193,13 @@ tickets by a key (the Agent View, T-187, colours blocks by `area:*`).
   centre; chore: a translucent white checker; perf: a lit top half). Blocks
   also sit on a black belt in light mode. So every fill has to keep all five
   patterns legible, which rules out deep and pale fills.
-  `LabelBlock.svelte` is the shared primitive.
+  `LabelBlock.svelte` is the shared primitive. It only draws: it takes a
+  fill colour and a pattern (`solid`, `black-centre`, `white-centre`,
+  `checker`, `lit-top`), never labels. `board.ticketBlock(t)` derives
+  both from a ticket's labels: the first `area:` value by name gives the
+  fill, and `kindPattern` maps the first `kind:` (bug, docs, chore, perf;
+  anything else is solid). The encoding lives in that one helper, not in
+  the component.
   - Every fill is at least 3:1 against black and against white (the two
     centres), and against every ground and surface in all four
     theme/mode combinations. That puts relative luminance between about

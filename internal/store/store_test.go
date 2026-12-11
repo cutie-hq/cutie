@@ -96,7 +96,13 @@ func TestRoundTripAndReplay(t *testing.T) {
 	do(t, tn, "", func(tx *engine.Tx) (any, error) {
 		return tx.Update(2, &engine.UpdateInput{AddLinks: []engine.LinkView{{Type: "mr", URL: "https://git.example.com/g/r/-/merge_requests/2"}}})
 	})
-	last := do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Claim(&engine.ClaimInput{}) })
+	// Held by one of alice's agents: the agent must round-trip and replay (T-190).
+	fizz := alice
+	fizz.Agent = "fizz"
+	last, err := tn.Do(context.Background(), fizz, "", func(tx *engine.Tx) (any, error) { return tx.Claim(&engine.ClaimInput{}) })
+	if err != nil {
+		t.Fatal(err)
+	}
 	held := num(last.Value.(*engine.ClaimResult).Ticket.ID)
 	// A renewed lease that is still held: renewed_at must round-trip and replay.
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Heartbeat(held) })
@@ -421,11 +427,13 @@ func ftsIntact(t *testing.T, db *DB) {
 
 // dropSearchWords takes a database back to before migration 0007 (schema
 // 6): no search_words, its vocabulary view or its triggers, no 0008
-// tickets_fts_v, no 0009 attachments, no 0010 members and no 0011 reporter.
+// tickets_fts_v, no 0009 attachments, no 0010 members, no 0011 reporter
+// and no 0013 leases.agent.
 func dropSearchWords(t *testing.T, db *DB) {
 	t.Helper()
 	if _, err := db.w.Exec(`
 		ALTER TABLE tickets DROP COLUMN reporter;
+		ALTER TABLE leases DROP COLUMN agent;
 		DROP TABLE attachments;
 		DROP TABLE members;
 		DROP TABLE tickets_fts_v;

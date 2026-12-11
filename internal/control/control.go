@@ -486,8 +486,9 @@ func (c *Control) Authenticate(raw string) (model.Actor, error) {
 		var a model.Actor
 		var kind string
 		var used, expires int64
-		err := c.db.QueryRow(`SELECT workspace_id, principal, scope, coalesce(kind, ''), coalesce(last_used_at, 0), coalesce(expires_at, 0) FROM tokens WHERE hash = ? AND revoked_at IS NULL`, h).
-			Scan(&a.Workspace, &a.Name, &a.Scope, &kind, &used, &expires)
+		// The token's name is the agent (T-190); rotation keeps it.
+		err := c.db.QueryRow(`SELECT workspace_id, principal, scope, coalesce(name, ''), coalesce(kind, ''), coalesce(last_used_at, 0), coalesce(expires_at, 0) FROM tokens WHERE hash = ? AND revoked_at IS NULL`, h).
+			Scan(&a.Workspace, &a.Name, &a.Scope, &a.Agent, &kind, &used, &expires)
 		if err != nil {
 			return a, time.Time{}, err
 		}

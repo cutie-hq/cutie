@@ -131,7 +131,10 @@ func (t *Ticket) Clone() *Ticket {
 
 // Lease is an active, expiring claim on a ticket for one status (stage).
 type Lease struct {
-	Holder     string    `json:"holder"`
+	Holder string `json:"holder"`
+	// Agent is the claiming actor's Agent: which of the holder's agents
+	// holds it; empty when the holder is the agent.
+	Agent      string    `json:"agent,omitempty"`
 	StatusID   uint16    `json:"status_id"`
 	AcquiredAt time.Time `json:"acquired_at"`
 	// RenewedAt is the last claim or heartbeat: the lease window is
@@ -262,6 +265,11 @@ type Actor struct {
 	Workspace string
 	Name      string
 	Scope     Scope
+	// Agent is the name of the token the request authenticated with: which
+	// of the principal's agents is acting, recorded on the leases it takes
+	// (T-190). Empty for an unnamed token, a browser session or a local
+	// board: then the principal is the agent. A label, never an authority.
+	Agent string
 }
 
 func (a Actor) Can(s Scope) bool { return a.Scope >= s }

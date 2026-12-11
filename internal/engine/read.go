@@ -186,7 +186,10 @@ type BoardRow struct {
 }
 
 type BoardLease struct {
-	Holder     string    `json:"holder"`
+	Holder string `json:"holder"`
+	// Agent is which of the holder's agents holds it: the name of the token
+	// it claimed with; absent when the holder is the agent (T-190).
+	Agent      string    `json:"agent,omitempty"`
 	StatusID   uint16    `json:"status_id"`
 	AcquiredAt time.Time `json:"acquired_at"`
 	// RenewedAt is the last claim or heartbeat; a client draws the lease
@@ -235,7 +238,7 @@ func (s *State) Board() *Board {
 			r.Labels = s.labelSet(t.Labels)
 		}
 		if l := s.leases[t.N]; l != nil {
-			r.Lease = &BoardLease{Holder: l.Holder, StatusID: l.StatusID, AcquiredAt: l.AcquiredAt, RenewedAt: l.RenewedAt, ExpiresAt: l.ExpiresAt}
+			r.Lease = &BoardLease{Holder: l.Holder, Agent: l.Agent, StatusID: l.StatusID, AcquiredAt: l.AcquiredAt, RenewedAt: l.RenewedAt, ExpiresAt: l.ExpiresAt}
 		}
 		b.Tickets = append(b.Tickets, r)
 	}

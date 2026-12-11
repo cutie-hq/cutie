@@ -698,8 +698,12 @@ func TestRotateToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Authenticate(old); err != nil { // cached as valid
-		t.Fatal(err)
+	// The token's name is the agent (T-190); an unnamed token has none.
+	if a, err := c.Authenticate(old); err != nil || a.Agent != "ci" { // cached as valid
+		t.Fatalf("named token: %+v %v", a, err)
+	}
+	if a, err := c.Authenticate(sibling); err != nil || a.Agent != "" {
+		t.Fatalf("unnamed token: %+v %v", a, err)
 	}
 
 	raw, info, err := c.RotateToken(ServerAdmin, w.ID, pInfo.ID)
@@ -709,7 +713,8 @@ func TestRotateToken(t *testing.T) {
 	if info.ID == pInfo.ID || info.Principal != "ci-bot" || info.Scope != "write" || info.Owner != "root" || info.Name != "ci" {
 		t.Fatalf("rotated: %+v (was %+v)", info, pInfo)
 	}
-	if a, err := c.Authenticate(raw); err != nil || a.Name != "ci-bot" || a.Scope != model.ScopeWrite {
+	// Rotation keeps the name, so the agent identity carries over.
+	if a, err := c.Authenticate(raw); err != nil || a.Name != "ci-bot" || a.Scope != model.ScopeWrite || a.Agent != "ci" {
 		t.Fatalf("new token: %+v %v", a, err)
 	}
 	if _, err := c.Authenticate(old); code(err) != model.CodeUnauthorized {

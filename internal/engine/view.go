@@ -50,6 +50,7 @@ type LinkView struct {
 
 type LeaseView struct {
 	Holder    string    `json:"holder"`
+	Agent     string    `json:"agent,omitempty" jsonschema:"which of the holder's agents holds it: the name of the token it claimed with; absent when the holder is the agent"`
 	Status    string    `json:"status"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
@@ -198,7 +199,7 @@ func (s *State) view(t *model.Ticket, f Fields) View {
 	}
 	if f&FLease != 0 {
 		if l := s.leases[t.N]; l != nil {
-			v.Lease = &LeaseView{Holder: l.Holder, Status: s.statusName(l.StatusID), ExpiresAt: l.ExpiresAt}
+			v.Lease = &LeaseView{Holder: l.Holder, Agent: l.Agent, Status: s.statusName(l.StatusID), ExpiresAt: l.ExpiresAt}
 		}
 	}
 	if f&FTimes != 0 {

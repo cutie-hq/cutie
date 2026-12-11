@@ -4016,6 +4016,9 @@
           "holder": {
             "type": "string"
           },
+          "agent": {
+            "type": "string"
+          },
           "status_id": {
             "type": "integer",
             "minimum": 0
@@ -5180,6 +5183,10 @@
         "properties": {
           "holder": {
             "type": "string"
+          },
+          "agent": {
+            "type": "string",
+            "description": "which of the holder's agents holds it: the name of the token it claimed with; absent when the holder is the agent"
           },
           "status": {
             "type": "string"

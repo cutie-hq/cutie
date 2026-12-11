@@ -54,7 +54,8 @@ name, and its *Labels* add to them and win.
 **An old `.claude/cutie.md`** is no longer read. If one exists, offer to move
 it: a tracked one (`git ls-files`) to `CUTIE.md` with `git mv`; for an
 untracked one, ask whether it becomes the team's `CUTIE.md` or the person's
-`CUTIE.local.md`. Then carry on with its contents as the draft.
+`CUTIE.local.md`. If that file already exists, merge the old rows into it
+instead and remove the old file. Then carry on with its contents as the draft.
 
 **Draft it from what you can read.** Read `describe_workspace` (statuses,
 labels, projects), the repo's instruction file (CLAUDE.md, AGENTS.md) and README,

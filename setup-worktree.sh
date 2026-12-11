@@ -37,9 +37,9 @@ if ! cmp -s web/package-lock.json "$stamp"; then
 	cp web/package-lock.json "$stamp"
 fi
 
-# The common dir is <main checkout>/.git; in the main checkout itself its
-# parent is $root and there is nothing to copy.
-main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+# The main checkout is the first entry `git worktree list` prints; in the
+# main checkout itself that is $root and there is nothing to copy.
+main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
 if [[ $main != "$root" && -f $main/CUTIE.local.md && ! -e CUTIE.local.md ]]; then
 	cp "$main/CUTIE.local.md" CUTIE.local.md
 fi

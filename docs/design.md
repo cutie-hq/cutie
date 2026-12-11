@@ -3304,11 +3304,9 @@ skill`, `GET /v1/skills`, the `qt_skill_*` stamps, the upgrade and merge flow
     workers. A worktree sees `CUTIE.local.md` only if the team's worktree
     setup command copies it in, as with any untracked config; this repo's
     `setup-worktree.sh` does.
-  - **Why the root:** the settings were first under `.claude/`, which is
-    Claude-specific while the skills also serve OpenCode and Codex, and
-    `.cutie/` is gitignored for local boards. Nothing reads the old path;
-    `setup` offers to move an old file, and adds `CUTIE.local.md` to
-    `.gitignore` when it creates one.
+  - At the root, not in one agent's own directory, because the skills serve
+    every harness alike. `setup` adds `CUTIE.local.md` to `.gitignore` when
+    it creates one.
 - **Scripts.** A served skill has no files on disk, but commander runs
   `watch.sh` and the backend watchers. `setup` reads them over
   `resources/read` and writes them, verbatim, to

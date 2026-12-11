@@ -44,6 +44,7 @@ type evPayload struct {
 	Version   uint64          `json:"version"`
 
 	Holder    string    `json:"holder"`
+	Agent     string    `json:"agent"`
 	ExpiresAt time.Time `json:"expires_at"`
 
 	Comment uint64 `json:"comment"`
@@ -140,7 +141,7 @@ func (r *Replayer) Apply(e model.Event) error {
 	case model.EvLeaseAcquired:
 		// The op stamps acquired/renewed with the instant it emits as the
 		// event's ts, so the payload need not carry them.
-		l := &model.Lease{Holder: p.Holder, AcquiredAt: e.TS, RenewedAt: e.TS, ExpiresAt: p.ExpiresAt}
+		l := &model.Lease{Holder: p.Holder, Agent: p.Agent, AcquiredAt: e.TS, RenewedAt: e.TS, ExpiresAt: p.ExpiresAt}
 		if p.StatusID != nil {
 			l.StatusID = *p.StatusID
 		}

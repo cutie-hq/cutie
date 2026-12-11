@@ -60,6 +60,14 @@ Settings → **Agent tokens** → **Mint**: give it a name (`laptop`,
 `triage-bot`) and a scope of at most your own. The token is shown once. It
 acts as you and you own it.
 
+**The name is the agent's identity.** Mint one token per agent (`fizz`,
+`honey`) and run each agent on its own. A lease it takes records the token's
+name as `agent` beside the holder (`leased by anna (fizz)`), so the board tells
+your agents apart. A CLI login's token gives one identity per machine
+(`anna@laptop qt-cli`). Rotating keeps the name, and with it the identity. A
+token with no name, or the browser itself, leases without an agent label:
+the lease shows only the principal it acts as.
+
 Admins can also set **Acts as** to mint a service token for another
 principal (`ci-bot`), which the admin owns. That principal becomes a member
 of the workspace, so tickets can be assigned to it.

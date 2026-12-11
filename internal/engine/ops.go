@@ -726,10 +726,10 @@ func (tx *Tx) Advance(n uint32, to string, ifVersion *uint64, hold bool) (*Write
 		return nil, err
 	}
 	if s.leases[n] == nil { // moved: the status change released it
-		tx.lease(n, st.ID, ttl)
+		tx.lease(n, st.ID, ttl, l.Agent) // a hold keeps the lease, its agent too
 	}
 	nl := s.leases[n]
-	res.Lease = &LeaseView{Holder: nl.Holder, Status: s.statusName(nl.StatusID), ExpiresAt: nl.ExpiresAt}
+	res.Lease = &LeaseView{Holder: nl.Holder, Agent: nl.Agent, Status: s.statusName(nl.StatusID), ExpiresAt: nl.ExpiresAt}
 	return res, nil
 }
 
@@ -742,9 +742,7 @@ func (tx *Tx) heldBy(n uint32) (*model.Lease, error) {
 		return nil, model.Invalid("%s has no active lease", id).WithHint("you don't hold " + id + "; claim it instead")
 	}
 	if l.Holder != tx.actor.Name {
-		return nil, model.Errf(model.CodeLeaseHeld, "%s is leased by %s", id, l.Holder).
-			With("holder", l.Holder).With("expires_at", l.ExpiresAt).
-			WithHint("you don't hold " + id + "; claim it instead")
+		return nil, leaseHeld(id, l).WithHint("you don't hold " + id + "; claim it instead")
 	}
 	return l, nil
 }
@@ -792,7 +790,7 @@ func (tx *Tx) Claim(in *ClaimInput) (*ClaimResult, error) {
 		c := cand.Clone()
 		c.And(s.byPrio[p])
 		n := c.Minimum()
-		v := tx.lease(n, statusID, ttl)
+		v := tx.lease(n, statusID, ttl, tx.actor.Agent)
 		return &ClaimResult{Ticket: &v}, nil
 	}
 	return &ClaimResult{}, nil
@@ -848,22 +846,45 @@ func (tx *Tx) ClaimIDs(in *ClaimIDsInput) (*ClaimIDsResult, error) {
 	}
 	res := &ClaimIDsResult{Tickets: make([]View, 0, len(picked))}
 	for _, n := range picked {
-		res.Tickets = append(res.Tickets, tx.lease(n, s.tickets[n].StatusID, ttl))
+		res.Tickets = append(res.Tickets, tx.lease(n, s.tickets[n].StatusID, ttl, tx.actor.Agent))
 	}
 	return res, nil
 }
 
-// lease gives ticket n to the caller for ttl, claimed from status statusID,
-// and returns the claim view of it.
-func (tx *Tx) lease(n uint32, statusID uint16, ttl time.Duration) View {
+// lease gives ticket n to the caller, as agent (see model.Lease), for ttl,
+// claimed from status statusID, and returns the claim view of it.
+func (tx *Tx) lease(n uint32, statusID uint16, ttl time.Duration, agent string) View {
 	s := tx.s
-	l := &model.Lease{Holder: tx.actor.Name, StatusID: statusID, AcquiredAt: tx.now, RenewedAt: tx.now, ExpiresAt: tx.now.Add(ttl)}
+	l := &model.Lease{Holder: tx.actor.Name, Agent: agent, StatusID: statusID, AcquiredAt: tx.now, RenewedAt: tx.now, ExpiresAt: tx.now.Add(ttl)}
 	tx.setLease(n, l)
-	tx.emit(model.EvLeaseAcquired, n, map[string]any{
+	p := map[string]any{
 		"holder": l.Holder, "status": s.statusName(statusID), "status_id": statusID,
 		"expires_at": l.ExpiresAt,
-	})
+	}
+	if agent != "" {
+		p["agent"] = agent
+	}
+	tx.emit(model.EvLeaseAcquired, n, p)
 	return s.view(s.tickets[n], DefaultFields|FBody|FLease|FParent|FDependsOn)
+}
+
+// leasedBy names a lease's holder, with its agent when it has one:
+// "brendan (fizz)".
+func leasedBy(l *model.Lease) string {
+	if l.Agent == "" {
+		return l.Holder
+	}
+	return l.Holder + " (" + l.Agent + ")"
+}
+
+// leaseHeld is the lease_held error for ticket id, leased by l.
+func leaseHeld(id string, l *model.Lease) *model.Error {
+	e := model.Errf(model.CodeLeaseHeld, "%s is leased by %s", id, leasedBy(l)).
+		With("holder", l.Holder).With("expires_at", l.ExpiresAt)
+	if l.Agent != "" {
+		e.With("agent", l.Agent)
+	}
+	return e
 }
 
 // whyNotClaimable explains, in a few words, why ticket n can't be claimed by
@@ -879,7 +900,7 @@ func (s *State) whyNotClaimable(n uint32) string {
 	switch {
 	case s.leases[n] != nil:
 		l := s.leases[n]
-		return fmt.Sprintf("leased by %s until %s", l.Holder, l.ExpiresAt.UTC().Format(time.RFC3339))
+		return fmt.Sprintf("leased by %s until %s", leasedBy(l), l.ExpiresAt.UTC().Format(time.RFC3339))
 	case s.depsOpen.Contains(n):
 		return "blocked by " + strings.Join(s.ids(s.openDepIDs(n)), ", ")
 	case s.kidsOpen.Contains(n):
@@ -897,8 +918,7 @@ func (tx *Tx) leaseFor(n uint32) (*model.Lease, error) {
 		return nil, model.Errf(model.CodeInvalid, "%s has no active lease", tx.s.id(n)).WithHint("claim it first")
 	}
 	if l.Holder != tx.actor.Name && !tx.actor.Can(model.ScopeAdmin) {
-		return nil, model.Errf(model.CodeLeaseHeld, "%s is leased by %s", tx.s.id(n), l.Holder).
-			With("holder", l.Holder).With("expires_at", l.ExpiresAt)
+		return nil, leaseHeld(tx.s.id(n), l)
 	}
 	return l, nil
 }
@@ -1103,9 +1123,7 @@ func (tx *Tx) Delete(n uint32, ifVersion *uint64) (*DeleteResult, error) {
 	}
 	l := s.leases[n]
 	if l != nil && l.Holder != tx.actor.Name {
-		return nil, model.Errf(model.CodeLeaseHeld, "%s is leased by %s", id, l.Holder).
-			With("holder", l.Holder).With("expires_at", l.ExpiresAt).
-			WithHint("wait until the lease is released or expires")
+		return nil, leaseHeld(id, l).WithHint("wait until the lease is released or expires")
 	}
 	if kids := s.children[n]; len(kids) > 0 {
 		return nil, model.Errf(model.CodeInUse, "%s has children: %s", id, strings.Join(tx.s.ids(kids), ", ")).

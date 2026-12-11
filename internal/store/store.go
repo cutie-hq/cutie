@@ -234,8 +234,8 @@ func (db *DB) prepare() error {
 		  depends_on=excluded.depends_on, links=excluded.links, meta=excluded.meta, version=excluded.version,
 		  updated_seq=excluded.updated_seq, updated_at=excluded.updated_at`)
 	db.delTicket = p(`DELETE FROM tickets WHERE n = ?`)
-	db.upLease = p(`INSERT INTO leases(n, holder, status_id, acquired_at, renewed_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT(n) DO UPDATE SET holder=excluded.holder, status_id=excluded.status_id,
+	db.upLease = p(`INSERT INTO leases(n, holder, agent, status_id, acquired_at, renewed_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(n) DO UPDATE SET holder=excluded.holder, agent=excluded.agent, status_id=excluded.status_id,
 		  acquired_at=excluded.acquired_at, renewed_at=excluded.renewed_at, expires_at=excluded.expires_at`)
 	db.delLease = p(`DELETE FROM leases WHERE n = ?`)
 	db.insProject = p(`INSERT INTO projects(id, name, prefix, next_num) VALUES (?, ?, ?, ?)`)
@@ -357,7 +357,7 @@ func (db *DB) Commit(ctx context.Context, b *engine.Batch) error {
 			if l == nil {
 				_, err = del.Exec(n)
 			} else {
-				_, err = up.Exec(n, l.Holder, l.StatusID, l.AcquiredAt.UnixNano(), l.RenewedAt.UnixNano(), l.ExpiresAt.UnixNano())
+				_, err = up.Exec(n, l.Holder, l.Agent, l.StatusID, l.AcquiredAt.UnixNano(), l.RenewedAt.UnixNano(), l.ExpiresAt.UnixNano())
 			}
 			if err != nil {
 				return fmt.Errorf("lease %d: %w", n, err)
@@ -636,14 +636,14 @@ func (db *DB) Load() (*engine.Snapshot, []engine.IdemRecord, error) {
 	}
 	rows.Close()
 
-	if rows, err = db.w.Query(`SELECT n, holder, status_id, acquired_at, renewed_at, expires_at FROM leases`); err != nil {
+	if rows, err = db.w.Query(`SELECT n, holder, agent, status_id, acquired_at, renewed_at, expires_at FROM leases`); err != nil {
 		return nil, nil, err
 	}
 	for rows.Next() {
 		var n uint32
 		l := &model.Lease{}
 		var a, r, e int64
-		if err := rows.Scan(&n, &l.Holder, &l.StatusID, &a, &r, &e); err != nil {
+		if err := rows.Scan(&n, &l.Holder, &l.Agent, &l.StatusID, &a, &r, &e); err != nil {
 			rows.Close()
 			return nil, nil, err
 		}

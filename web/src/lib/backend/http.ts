@@ -316,7 +316,7 @@ export class HttpBackend implements Backend {
 			}
 			case 'lease.acquired': {
 				if (!cur) return null;
-				const t = { ...cur, lease: { holder: String(d.holder), status_id: Number(d.status_id ?? cur.status_id), acquired_at: e.ts, renewed_at: e.ts, expires_at: String(d.expires_at) } };
+				const t = { ...cur, lease: { holder: String(d.holder), ...(d.agent ? { agent: String(d.agent) } : {}), status_id: Number(d.status_id ?? cur.status_id), acquired_at: e.ts, renewed_at: e.ts, expires_at: String(d.expires_at) } };
 				this.tickets.set(t.n, t);
 				return { ...base, ticket: t, summary: 'claimed' };
 			}

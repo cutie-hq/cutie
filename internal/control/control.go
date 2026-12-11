@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	_ "github.com/mattn/go-sqlite3"
 
@@ -216,10 +217,17 @@ func (c *Control) CreateToken(workspaceID, principal string, scope model.Scope) 
 const MaxTokenName = 64
 
 // CheckTokenName reports whether name fits a token's label. The mint
-// handler runs it before a service principal's member event.
+// handler runs it before a service principal's member event. The name is
+// printable text, as device and MCP client names are: leases show it to
+// every reader of the workspace (design.md §12, T-190).
 func CheckTokenName(name string) error {
 	if len(strings.TrimSpace(name)) > MaxTokenName {
 		return model.Invalid("token name must be at most %d bytes", MaxTokenName)
+	}
+	for _, r := range name {
+		if !unicode.IsPrint(r) {
+			return model.Invalid("token name must be printable text")
+		}
 	}
 	return nil
 }
@@ -486,8 +494,9 @@ func (c *Control) Authenticate(raw string) (model.Actor, error) {
 		var a model.Actor
 		var kind string
 		var used, expires int64
-		err := c.db.QueryRow(`SELECT workspace_id, principal, scope, coalesce(kind, ''), coalesce(last_used_at, 0), coalesce(expires_at, 0) FROM tokens WHERE hash = ? AND revoked_at IS NULL`, h).
-			Scan(&a.Workspace, &a.Name, &a.Scope, &kind, &used, &expires)
+		// The token's name is the agent (T-190); rotation keeps it.
+		err := c.db.QueryRow(`SELECT workspace_id, principal, scope, coalesce(name, ''), coalesce(kind, ''), coalesce(last_used_at, 0), coalesce(expires_at, 0) FROM tokens WHERE hash = ? AND revoked_at IS NULL`, h).
+			Scan(&a.Workspace, &a.Name, &a.Scope, &a.Agent, &kind, &used, &expires)
 		if err != nil {
 			return a, time.Time{}, err
 		}

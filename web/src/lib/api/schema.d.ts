@@ -1451,6 +1451,7 @@ export interface components {
         };
         BoardLease: {
             holder: string;
+            agent?: string;
             status_id: number;
             /** Format: date-time */
             acquired_at: string;
@@ -1783,6 +1784,8 @@ export interface components {
         };
         Lease: {
             holder: string;
+            /** @description which of the holder's agents holds it: the name of the token it claimed with; absent when the holder is the agent */
+            agent?: string;
             status: string;
             /** Format: date-time */
             expires_at: string;

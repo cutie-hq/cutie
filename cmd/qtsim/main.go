@@ -460,7 +460,18 @@ func (a *agent) run(ctx context.Context) {
 		if crash {
 			ttl = time.Minute + time.Duration(a.r.IntN(61))*time.Second
 		}
-		t, err := a.c.Claim(ctx, client.ClaimRequest{Status: queue, TTL: ttl.String()})
+		// An implement agent first resumes work a stopped qtsim left in
+		// in_progress: a lapsed lease never moves the ticket. Seeded
+		// in_progress tickets are the humans', so it takes unassigned ones only.
+		var t *client.Ticket
+		var err error
+		if a.role == "impl" {
+			t, err = a.c.Claim(ctx, client.ClaimRequest{Status: "in_progress", Assignee: "-", TTL: ttl.String()})
+		}
+		resumed := t != nil
+		if !resumed {
+			t, err = a.c.Claim(ctx, client.ClaimRequest{Status: queue, TTL: ttl.String()})
+		}
 		if err != nil || t == nil {
 			if !sleep(ctx, a.d(1500*time.Millisecond, 3500*time.Millisecond)) {
 				return
@@ -470,12 +481,12 @@ func (a *agent) run(ctx context.Context) {
 		if crash {
 			continue
 		}
-		if a.role == "impl" { // start work as a worker does: move it to in_progress, keeping the lease
+		if a.role == "impl" && !resumed { // start work as a worker does: move it to in_progress, keeping the lease
 			_ = a.c.Do(ctx, "POST", "/v1/tickets/"+t.ID+"/advance", map[string]any{"to": "in_progress", "hold": true}, nil)
 		}
 		until := time.Now().Add(a.d(work[0], work[1]))
 		for time.Now().Before(until) {
-			if !sleep(ctx, min(a.d(10*time.Second, 30*time.Second), time.Until(until))) {
+			if !sleep(ctx, min(a.d(10*time.Second, 30*time.Second), ttl/3, time.Until(until))) {
 				return
 			}
 			if time.Now().Before(until) {

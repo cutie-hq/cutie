@@ -240,8 +240,6 @@ func BenchmarkCommit(b *testing.B) {
 	})
 }
 
-// Deleting a ticket and comments survives a reload, matches event replay
-// (what `qt admin verify` checks), drops the FTS row and never reuses ids.
 // TestLabelCreationOrder pins the snapshot's label order to creation order,
 // not name order, live, after a reload and after a replay: the UI colours a
 // key's values by their position within it (T-192), so a value must never
@@ -280,6 +278,8 @@ func TestLabelCreationOrder(t *testing.T) {
 	check("replay", rp.State())
 }
 
+// Deleting a ticket and comments survives a reload, matches event replay
+// (what `qt admin verify` checks), drops the FTS row and never reuses ids.
 func TestDeleteRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "w.db")
 	db, tn := open(t, path)

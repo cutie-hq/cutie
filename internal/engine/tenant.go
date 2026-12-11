@@ -340,7 +340,7 @@ type pending struct {
 }
 
 // process applies cmds (plus any due lease expiries) under the write lock,
-// commits them as one transaction, then acks and publishes.
+// commits them as one transaction, then publishes and acks.
 func (t *Tenant) process(cmds []*command) {
 	start := time.Now()
 	now := t.now()
@@ -450,11 +450,13 @@ func (t *Tenant) process(cmds []*command) {
 	if !empty {
 		t.commitN.Store(b.LastSeq)
 	}
-	for _, p := range outs {
-		p.c.done <- p.out
-	}
+	// Publish before acking, so a write its caller has seen succeed is
+	// already on the change feed (and the hub's cursor).
 	if t.pub != nil && len(b.Events) > 0 {
 		t.pub.Publish(b.Events)
+	}
+	for _, p := range outs {
+		p.c.done <- p.out
 	}
 	t.gcIdem(now)
 }

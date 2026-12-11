@@ -550,6 +550,35 @@ func TestCommitFailurePoisons(t *testing.T) {
 	}
 }
 
+// slowPub records published events after a delay, so a write acked before
+// its publish shows up as missing.
+type slowPub struct {
+	mu   sync.Mutex
+	last uint64
+}
+
+func (p *slowPub) Publish(evs []model.Event) {
+	time.Sleep(50 * time.Millisecond)
+	p.mu.Lock()
+	p.last = evs[len(evs)-1].Seq
+	p.mu.Unlock()
+}
+
+// An acked write is already on the change feed: the tenant publishes a
+// batch's events before it acks the batch's commands.
+func TestPublishBeforeAck(t *testing.T) {
+	pub := &slowPub{}
+	tn := Open("w", NewState(NewSnapshot()), &memPersist{}, Options{Publisher: pub})
+	t.Cleanup(tn.Close)
+	addProject(t, tn, "T")
+	must(do(t, tn, alice, func(tx *Tx) (*WriteResult, error) { return tx.Create(&CreateInput{Title: "x"}) }))
+	pub.mu.Lock()
+	defer pub.mu.Unlock()
+	if seq := tn.CommittedSeq(); pub.last != seq {
+		t.Fatalf("acked through seq %d, published only %d", seq, pub.last)
+	}
+}
+
 // TestInvariantsRandomized drives random operations and, after each one,
 // checks every incrementally maintained index against a full rebuild.
 func TestInvariantsRandomized(t *testing.T) {

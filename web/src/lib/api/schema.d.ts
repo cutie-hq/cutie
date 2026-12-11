@@ -1937,6 +1937,7 @@ export interface components {
             seq: number;
             projects: components["schemas"]["ProjectView"][];
             statuses: components["schemas"]["Status"][];
+            /** @description every label name, in creation order: a label keeps its place for good (the UI colours a key's values by their order within the key) */
             labels: string[];
             settings: components["schemas"]["SettingsView"];
             members?: string[];

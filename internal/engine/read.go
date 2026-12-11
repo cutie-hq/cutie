@@ -201,8 +201,11 @@ type Board struct {
 	Seq      uint64         `json:"seq"`
 	Projects []ProjectView  `json:"projects"`
 	Statuses []model.Status `json:"statuses"`
-	Labels   []string       `json:"labels"`
-	Settings SettingsView   `json:"settings"`
+	// Labels are in creation order (label id order). Ids are never reused or
+	// reordered and replay reproduces them, so a label keeps its place: the UI
+	// colours a key's values by their position within the key (T-192).
+	Labels   []string     `json:"labels" jsonschema:"every label name, in creation order: a label keeps its place for good (the UI colours a key's values by their order within the key)"`
+	Settings SettingsView `json:"settings"`
 	// Members are the current members' principals (T-129).
 	Members []string   `json:"members,omitempty"`
 	Tickets []BoardRow `json:"tickets"`

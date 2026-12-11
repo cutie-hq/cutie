@@ -49,7 +49,7 @@
 					<div class={kit.row}>
 						<span class="flex min-w-0 flex-1 flex-col">
 							<span class="font-semibold">{e.action}<span class="ml-1.5 font-normal text-muted-ink">{e.target ?? ''}</span></span>
-							<span class="truncate text-[14px] text-muted-ink">{e.actor ?? e.via}, {ago(e.at)}{detail(e) ? ' · ' + detail(e) : ''}</span>
+							<span class="truncate text-[14px] text-muted-ink">{e.actor ? `${e.actor} · ${e.via}` : e.via}, {ago(e.at)}{detail(e) ? ' · ' + detail(e) : ''}</span>
 						</span>
 					</div>
 				{/each}

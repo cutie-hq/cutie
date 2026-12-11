@@ -470,7 +470,7 @@ Flags:
 ## qt audit
 
 ```text
-Reads the workspace's audit log: tokens minted, rotated and revoked; members invited and removed; sign-ins; device and MCP client approvals; CI policies added and removed. Each line names the actor and the credential they used (token:<id>, session:<id>, qt admin, ci:<policy>, oidc). Ticket changes are in qt history and qt watch.
+Reads the workspace's audit log: tokens minted, rotated and revoked; members invited and removed; sign-ins; device and MCP client approvals; CI policies added and removed. Each line names the actor and the credential they used (token:<id>, session:<id>, qt admin, ci:<policy>, oidc, oauth:<client>). Ticket changes are in qt history and qt watch.
 
 Usage:
   qt audit [flags]

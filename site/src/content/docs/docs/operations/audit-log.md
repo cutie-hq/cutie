@@ -12,7 +12,7 @@ change, so a change can't happen without its row. Admins read it in Settings,
 with `qt audit` or over the API.
 
 Ticket changes and workspace settings (statuses, projects, labels, webhooks,
-who is a member) aren't in it. Each ticket's history and the change feed
+adding someone to the board) aren't in it. Each ticket's history and the change feed
 already record them with their actor: `qt history <id>`, `qt watch`,
 `GET /v1/changes`.
 
@@ -35,7 +35,8 @@ already record them with their actor: `qt history <id>`, `qt watch`,
 
 Each row has:
 - the time;
-- the actor: the principal, or none for the server's own `qt admin`;
+- the actor: the principal, or none for the server's own `qt admin` and for an
+  MCP client replaying a used code;
 - the credential they used, by its listed id:
   - `token:<id>` or `session:<id>`, the ids Settings and `qt admin token ls` show;
   - `qt admin`;
@@ -46,11 +47,15 @@ Each row has:
 - details.
 
 To find who made a token that did something, look up its id with
-`qt audit --action token.minted` and read the actor and credential.
+`qt audit --action token.minted,token.rotated` and read the actor and
+credential. A rotated token's id is the `new` detail of its `token.rotated`
+row.
 
 **Never recorded:**
-- secrets: no token values, session ids, sign-in codes or webhook secrets, only ids and names;
-- email addresses, so a removed person's email doesn't stay behind;
+- secrets: no token values, session cookies, sign-in codes or webhook secrets, only ids and names;
+- an invitee's email: the invite row names the principal, so a removed person's
+  email doesn't stay behind. Names people type (a token's name, a device's label,
+  a CI job's `sub`) are recorded as given;
 - failed sign-ins, signing out and denied requests.
 
 ## How long it is kept

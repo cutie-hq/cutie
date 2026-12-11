@@ -2762,7 +2762,7 @@ this", the first question in any incident on a tracker that hands write
 tokens to agents. `0005_audit.sql` adds an `audit` table to `system.db`.
 
 - **One row per control-plane change, in the same transaction.** Every
-  control write appends its row inside the transaction that makes the
+  audited control write (the actions below) appends its row inside the transaction that makes the
   change, so a change without its row can't commit. Writes that were one
   statement (minting, inviting, a sign-in, a CI policy, an OAuth approval,
   a CI token) now run in a transaction with their row. A refused change
@@ -2799,7 +2799,8 @@ tokens to agents. `0005_audit.sql` adds an `audit` table to `system.db`.
     tokens are immutable and rotate keeps the scope. One that is added
     records a row.
 - **Actor = principal plus credential.** `actor` is the principal, or absent
-  for the server's own tools. `via` names the credential by its listed id,
+  for the server's own tools and for an OAuth code replay (no one acts; the
+  client replayed a code). `via` names the credential by its listed id,
   never its secret:
   - `token:<id>` and `session:<id>`: the same 12-hex hash prefixes that
     `/v1/tokens` and `/v1/sessions` show;
@@ -2810,8 +2811,9 @@ tokens to agents. `0005_audit.sql` adds an `audit` table to `system.db`.
   A device or MCP client's token is minted at the poll or exchange, so its
   row names the browser session that approved it.
 - **No secrets, no email.** Rows hold ids and names only: never a raw token,
-  session id, device or user code, OAuth code, PKCE verifier or hook
-  secret. They never hold an invitee's email either. The table is kept
+  session cookie value, device or user code, OAuth code, PKCE verifier or hook
+  secret. They never hold an invitee's email either; text people type (a
+  token name, a device label, a CI job's `sub`) is recorded as given. The table is kept
   forever, so a removed person's email would never leave it, and the
   principal already identifies them. A test drives every action and sweeps
   every row for each of those values.

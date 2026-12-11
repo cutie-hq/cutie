@@ -124,6 +124,9 @@ func TestAuditAppendOnly(t *testing.T) {
 	if _, err := c.db.Exec(`DELETE FROM audit`); err == nil || !strings.Contains(err.Error(), "append-only") {
 		t.Fatalf("delete: %v", err)
 	}
+	if _, err := c.db.Exec(`INSERT OR REPLACE INTO audit (seq, workspace_id, at, via, action) SELECT seq, workspace_id, 0, 'x', 'x' FROM audit LIMIT 1`); err == nil || !strings.Contains(err.Error(), "append-only") {
+		t.Fatalf("replace: %v", err)
+	}
 }
 
 func TestAuditFilterAndPaging(t *testing.T) {

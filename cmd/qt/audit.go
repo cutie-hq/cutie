@@ -12,6 +12,7 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+	"unicode"
 
 	"github.com/spf13/cobra"
 
@@ -30,7 +31,7 @@ func auditCmd() *cobra.Command {
 		Short: "Show who changed tokens, members, sign-ins and CI trust, newest first (admin)",
 		Long: "Reads the workspace's audit log: tokens minted, rotated and revoked; members invited and removed; " +
 			"sign-ins; device and MCP client approvals; CI policies added and removed. Each line names the actor " +
-			"and the credential they used (token:<id>, session:<id>, qt admin, ci:<policy>, oidc). " +
+			"and the credential they used (token:<id>, session:<id>, qt admin, ci:<policy>, oidc, oauth:<client>). " +
 			"Ticket changes are in qt history and qt watch.",
 		Args: cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
@@ -50,7 +51,7 @@ func auditCmd() *cobra.Command {
 					}
 					t = time.Now().Add(-d)
 				}
-				q.Set("since", t.UTC().Format(time.RFC3339))
+				q.Set("since", t.UTC().Format(time.RFC3339Nano))
 			}
 			if cursor != 0 {
 				q.Set("cursor", strconv.FormatUint(cursor, 10))
@@ -77,9 +78,9 @@ func auditCmd() *cobra.Command {
 			for _, e := range r.Entries {
 				var detail []string
 				for _, k := range slices.Sorted(maps.Keys(e.Detail)) {
-					detail = append(detail, k+"="+e.Detail[k])
+					detail = append(detail, k+"="+printable(e.Detail[k]))
 				}
-				line := strings.Join([]string{e.At.Local().Format("2006-01-02 15:04:05"), cmp.Or(e.Actor, "-"), e.Via, e.Action, cmp.Or(e.Target, "-")}, "\t")
+				line := strings.Join([]string{e.At.Local().Format("2006-01-02 15:04:05"), printable(cmp.Or(e.Actor, "-")), printable(e.Via), e.Action, printable(cmp.Or(e.Target, "-"))}, "\t")
 				if len(detail) > 0 {
 					line += "\t" + strings.Join(detail, " ")
 				}
@@ -98,4 +99,14 @@ func auditCmd() *cobra.Command {
 	cmd.Flags().Uint64Var(&cursor, "cursor", 0, "entries older than this (the cursor a previous page printed)")
 	cmd.Flags().IntVar(&limit, "limit", 50, "max entries (1-500)")
 	return cmd
+}
+
+// printable escapes control characters (a terminal escape sequence in a
+// token name, say) so an audit line shows what was stored.
+func printable(s string) string {
+	if strings.IndexFunc(s, unicode.IsControl) < 0 {
+		return s
+	}
+	q := strconv.Quote(s)
+	return q[1 : len(q)-1]
 }

@@ -1439,7 +1439,7 @@ func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	if v := q.Get("cursor"); v != "" {
-		if f.Before, err = strconv.ParseUint(v, 10, 64); err != nil {
+		if f.Before, err = strconv.ParseUint(v, 10, 63); err != nil { // seq is a signed SQLite INTEGER
 			return model.Invalid("cursor must be a next_cursor from a previous page")
 		}
 	}

@@ -13,7 +13,7 @@ export interface paths {
         };
         /**
          * Read the workspace's audit log
-         * @description Control-plane changes, newest first: tokens minted, rotated and revoked; members invited and removed; identities linked; browser sign-ins and sessions ended; device and MCP client approvals; CI policies added and removed. Each names the actor and the credential it used by its listed id, never a secret or an email. Ticket and workspace settings changes are in the event log (GET /v1/changes), not here. Kept forever.
+         * @description Control-plane changes, newest first: tokens minted, rotated and revoked; members invited and removed; identities linked; browser sign-ins and sessions ended; device and MCP client approvals; CI policies added and removed. Each names the credential that made the change by its listed id, and the actor (none for qt admin and an MCP client's code replay); never a secret or an invitee's email. Ticket and workspace settings changes are in the event log (GET /v1/changes), not here. Kept forever.
          *
          *     Requires `admin` scope.
          */

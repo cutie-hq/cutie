@@ -13,7 +13,8 @@ import (
 
 // The audit log (T-185): every control-plane change writes one row in the
 // same transaction, so a change without its row can't commit. Rows carry
-// ids and names only: never a raw token, session id, code or email.
+// ids and names only: never a raw token, session id, code or an invitee's
+// email.
 
 // By is who made a change: a principal and the credential they used.
 type By struct {

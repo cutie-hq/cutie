@@ -1,8 +1,8 @@
-// Command qtsim fills a workspace with realistic tickets and runs a handful of
-// paced agents against it, so the web UI has something alive to show in
+// Command qtsim fills a workspace with realistic tickets and runs a busy team
+// of paced agents against it, so the web UI has something alive to show in
 // development. It is a demo driver, not a load test (see qtload for that).
 //
-//	qtsim -url http://127.0.0.1:8080 -token $ADMIN_TOKEN -tickets 5000 -agents 6
+//	qtsim -url http://127.0.0.1:8080 -token $ADMIN_TOKEN -tickets 5000 -agents 24
 package main
 
 import (
@@ -60,6 +60,10 @@ var accepts = []string{
 
 var humans = []string{"brendan", "maya", "jon"}
 
+// names are the agents' names, one per agent before they repeat with a suffix.
+var names = []string{"ada", "bo", "cy", "dee", "eli", "fay", "gus", "hal", "ivy", "jo", "kai", "lu", "max",
+	"nia", "oz", "pip", "quinn", "rae", "sol", "tess", "uma", "vic", "wes", "xan", "yui", "zed"}
+
 func pick[T any](r *rand.Rand, xs []T) T { return xs[r.IntN(len(xs))] }
 
 func keys(m map[string][]string) []string {
@@ -115,7 +119,7 @@ func main() {
 	data := flag.String("data", os.Getenv("CUTIE_DATA"), "the server's data directory: agent tokens are minted there with qt admin token add (env CUTIE_DATA)")
 	qt := flag.String("qt", "bin/qt", "the qt binary that mints agent tokens")
 	tickets := flag.Int("tickets", 5000, "tickets to seed (0 = none)")
-	agents := flag.Int("agents", 6, "simulated agents (two thirds implement, one third review)")
+	agents := flag.Int("agents", 24, "simulated agents (two thirds implement, one third review)")
 	speed := flag.Float64("speed", 1, "time multiplier for agent pacing")
 	seedOnly := flag.Bool("seed-only", false, "seed and exit without running agents")
 	seed := flag.Uint64("seed", 20261106, "random seed for the generated data")
@@ -155,12 +159,12 @@ func main() {
 
 	var wg sync.WaitGroup
 	for i := 0; i < *agents; i++ {
-		role, name := "impl", []string{"ada", "bo", "cy", "dee", "eli", "fay", "gus", "hal", "ivy", "jo"}[i%10]
+		role, name := "impl", names[i%len(names)]
 		if i%3 == 2 {
 			role = "review"
 		}
 		principal := fmt.Sprintf("%s-%s", role, name)
-		if i >= 10 {
+		if i >= len(names) {
 			principal = fmt.Sprintf("%s-%d", principal, i)
 		}
 		c := client.New(*url, tokens.mint(principal))
@@ -174,7 +178,7 @@ func main() {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		runTriage(ctx, triage, *speed, rand.New(rand.NewPCG(*seed, 3)), projects)
+		runTriage(ctx, triage, *speed, *agents, rand.New(rand.NewPCG(*seed, 3)), projects)
 	}()
 	fmt.Printf("%d agents and a triage bot are working at %g× (ctrl-c to stop)\n", *agents, *speed)
 	wg.Wait()
@@ -428,8 +432,10 @@ func (a *agent) d(lo, hi time.Duration) time.Duration {
 	return time.Duration((float64(lo) + a.r.Float64()*float64(hi-lo)) / a.speed)
 }
 
-func (a *agent) ttl() time.Duration {
-	return max(5*time.Second, time.Duration(float64(45*time.Second)/a.speed))
+// lease is the length of one claim's lease. Like a real agent's it lasts
+// minutes and -speed doesn't shorten it: 5–15 m, around the server default.
+func (a *agent) lease() time.Duration {
+	return time.Duration(5+a.r.IntN(11)) * time.Minute
 }
 
 func sleep(ctx context.Context, d time.Duration) bool {
@@ -442,24 +448,34 @@ func sleep(ctx context.Context, d time.Duration) bool {
 }
 
 // run loops: claim from this role's queue, heartbeat while "working", then
-// hand the ticket on. Some runs "crash" and let the lease lapse.
+// hand the ticket on. Some runs "crash": they hold a short lease, never
+// heartbeat, and the agent moves on as a restarted worker would, so the lease
+// lapses on the board a minute or two later.
 func (a *agent) run(ctx context.Context) {
 	queue := map[string]string{"impl": "todo", "review": "in_review"}[a.role]
-	for sleep(ctx, a.d(200*time.Millisecond, 1500*time.Millisecond)) {
-		t, err := a.c.Claim(ctx, client.ClaimRequest{Status: queue, TTL: a.ttl().String()})
+	work := map[string][2]time.Duration{"impl": {20 * time.Second, 90 * time.Second}, "review": {10 * time.Second, 40 * time.Second}}[a.role]
+	for sleep(ctx, a.d(200*time.Millisecond, time.Second)) {
+		crash := a.r.Float64() < 0.04
+		ttl := a.lease()
+		if crash {
+			ttl = time.Minute + time.Duration(a.r.IntN(61))*time.Second
+		}
+		t, err := a.c.Claim(ctx, client.ClaimRequest{Status: queue, TTL: ttl.String()})
 		if err != nil || t == nil {
 			if !sleep(ctx, a.d(1500*time.Millisecond, 3500*time.Millisecond)) {
 				return
 			}
 			continue
 		}
-		until := time.Now().Add(a.d(6*time.Second, 40*time.Second))
-		if a.r.Float64() < 0.08 { // crash: stop heartbeating, the lease runs out on the board
-			sleep(ctx, a.ttl()+a.d(time.Second, 2*time.Second))
+		if crash {
 			continue
 		}
+		if a.role == "impl" { // start work as a worker does: move it to in_progress, keeping the lease
+			_ = a.c.Do(ctx, "POST", "/v1/tickets/"+t.ID+"/advance", map[string]any{"to": "in_progress", "hold": true}, nil)
+		}
+		until := time.Now().Add(a.d(work[0], work[1]))
 		for time.Now().Before(until) {
-			if !sleep(ctx, min(a.ttl()/3, time.Until(until))) {
+			if !sleep(ctx, min(a.d(10*time.Second, 30*time.Second), time.Until(until))) {
 				return
 			}
 			if time.Now().Before(until) {
@@ -496,19 +512,25 @@ func (a *agent) finish(ctx context.Context, t *client.Ticket) {
 	set(map[string]any{"status": "todo"})
 }
 
-// runTriage keeps the todo queue fed from the backlog (most urgent first, via
-// claim) and files the occasional new ticket.
-func runTriage(ctx context.Context, c *client.Client, speed float64, r *rand.Rand, projects []string) {
-	for sleep(ctx, time.Duration((3+r.Float64()*3)*float64(time.Second)/speed)) {
+// runTriage keeps about three ready tickets per agent, fed from the backlog
+// (most urgent first, via claim), and files new tickets at about the rate the
+// team finishes them, so the backlog doesn't drain. It counts ready, not todo:
+// blocked todo tickets would otherwise hold the target while the agents idle.
+func runTriage(ctx context.Context, c *client.Client, speed float64, agents int, r *rand.Rand, projects []string) {
+	for sleep(ctx, time.Duration((1+r.Float64())*float64(time.Second)/speed)) {
 		var stats struct {
-			ByStatus map[string]int `json:"by_status"`
+			Ready int `json:"ready"`
 		}
-		if c.Do(ctx, "GET", "/v1/stats", nil, &stats) == nil && stats.ByStatus["todo"] < 60 {
-			if t, err := c.Claim(ctx, client.ClaimRequest{Status: "backlog", TTL: "5s"}); err == nil && t != nil {
+		if c.Do(ctx, "GET", "/v1/stats", nil, &stats) == nil {
+			for n := min(3*agents-stats.Ready, 4); n > 0; n-- {
+				t, err := c.Claim(ctx, client.ClaimRequest{Status: "backlog", TTL: "5s"})
+				if err != nil || t == nil {
+					break
+				}
 				_ = c.Do(ctx, "PATCH", "/v1/tickets/"+t.ID, map[string]any{"status": "todo"}, nil)
 			}
 		}
-		if r.Float64() < 0.35 {
+		if r.Float64() < float64(agents)/70 {
 			t := newTicket(r)
 			t["project"] = projects[0]
 			if len(projects) > 1 && r.Float64() < 0.15 {

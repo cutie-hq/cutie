@@ -44,6 +44,8 @@ type testIssuer struct {
 	verified   bool
 	// name is the ID token's name claim; empty sends none.
 	name string
+	// extra overrides ID token claims; a nil value drops the claim.
+	extra map[string]any
 	// badNonce makes the ID token carry the wrong nonce.
 	badNonce bool
 	// down makes every endpoint answer 503.
@@ -86,6 +88,13 @@ func (is *testIssuer) as(sub, email string, verified bool) {
 	is.sub, is.email, is.verified = sub, email, verified
 }
 
+// with sets the claims extra overrides (see testIssuer.extra).
+func (is *testIssuer) with(extra map[string]any) {
+	is.mu.Lock()
+	defer is.mu.Unlock()
+	is.extra = extra
+}
+
 func (is *testIssuer) named(name string) {
 	is.mu.Lock()
 	defer is.mu.Unlock()
@@ -121,7 +130,7 @@ func (is *testIssuer) token(w http.ResponseWriter, r *http.Request) {
 	is.mu.Lock()
 	g, ok := is.codes[r.PostForm.Get("code")]
 	delete(is.codes, r.PostForm.Get("code"))
-	sub, email, verified, badNonce, name := is.sub, is.email, is.verified, is.badNonce, is.name
+	sub, email, verified, badNonce, name, extra := is.sub, is.email, is.verified, is.badNonce, is.name, is.extra
 	is.mu.Unlock()
 	sum := sha256.Sum256([]byte(r.PostForm.Get("code_verifier")))
 	if !ok || base64.RawURLEncoding.EncodeToString(sum[:]) != g.challenge || r.PostForm.Get("redirect_uri") != g.redirect {
@@ -139,6 +148,13 @@ func (is *testIssuer) token(w http.ResponseWriter, r *http.Request) {
 	}
 	if name != "" {
 		c["name"] = name
+	}
+	for k, v := range extra {
+		if v == nil {
+			delete(c, k)
+		} else {
+			c[k] = v
+		}
 	}
 	claims, _ := json.Marshal(c)
 	w.Header().Set("Content-Type", "application/json")
@@ -291,6 +307,25 @@ func personName(t *testing.T, e *env, principal string) any {
 	return nil
 }
 
+// Microsoft Entra ID sends no email_verified; xms_edov (the email's domain
+// is verified by the user's home tenant) vouches for the email instead
+// (T-176).
+func TestOIDCEntraVerifiedDomain(t *testing.T) {
+	e, is, srv := oidcEnv(t)
+	if _, err := e.svc.Ctl.CreateIdentity(control.ServerAdmin, e.ws, "ann@example.com", "ann", 2); err != nil {
+		t.Fatal(err)
+	}
+	is.as("sub-ann", "ann@example.com", false)
+	is.with(map[string]any{"email_verified": nil, "xms_edov": true})
+	to, c := browserSignIn(t, srv, "/board")
+	if to != "/board" {
+		t.Fatalf("bounce to %q", to)
+	}
+	if r := e.cookieDo(sessionOf(t, c, srv), "GET", "/v1/me", nil); r.code != 200 || r.body["principal"] != "ann" {
+		t.Fatalf("me: %d %s", r.code, r.raw)
+	}
+}
+
 func TestOIDCNotInvited(t *testing.T) {
 	e, is, srv := oidcEnv(t)
 	if _, err := e.svc.Ctl.CreateIdentity(control.ServerAdmin, e.ws, "ann@example.com", "ann", 2); err != nil {
@@ -299,17 +334,23 @@ func TestOIDCNotInvited(t *testing.T) {
 	for _, c := range []struct {
 		name, sub, email string
 		verified         bool
+		extra            map[string]any
 	}{
-		{"uninvited", "sub-x", "mallory@example.com", true},
-		{"unverified", "sub-ann", "ann@example.com", false},
+		{"uninvited", "sub-x", "mallory@example.com", true, nil},
+		{"unverified", "sub-ann", "ann@example.com", false, nil},
+		{"no email_verified", "sub-ann", "ann@example.com", false, map[string]any{"email_verified": nil}},
+		{"xms_edov false", "sub-ann", "ann@example.com", false, map[string]any{"email_verified": nil, "xms_edov": false}},
+		{"uninvited xms_edov", "sub-x", "mallory@example.com", false, map[string]any{"email_verified": nil, "xms_edov": true}},
 	} {
 		is.as(c.sub, c.email, c.verified)
+		is.with(c.extra)
 		to, cl := browserSignIn(t, srv, "/board")
 		if to != "/signin?error=not_invited" || sessionOf(t, cl, srv) != "" {
 			t.Fatalf("%s: bounce %q", c.name, to)
 		}
 	}
 	// Bind ann, then another account claiming her email is refused.
+	is.with(nil)
 	is.as("sub-ann", "ann@example.com", true)
 	browserSignIn(t, srv, "/board")
 	is.as("sub-imposter", "ann@example.com", true)

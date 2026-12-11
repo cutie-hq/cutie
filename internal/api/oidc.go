@@ -136,7 +136,8 @@ func (s *Server) oidcLogin(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, s.oidc.oauth(p, r).AuthCodeURL(st.State, oidc.Nonce(st.Nonce), oauth2.S256ChallengeOption(st.Verifier)), http.StatusFound)
 }
 
-// flexBool reads a claim that providers send as true or "true".
+// flexBool reads a boolean claim that providers send as true or "true";
+// anything else, or no claim, is false.
 type flexBool bool
 
 func (b *flexBool) UnmarshalJSON(d []byte) error {
@@ -206,16 +207,20 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		s.oidcFail(w, r, "failed", "nonce mismatch", nil)
 		return
 	}
+	// The provider vouches for the email with email_verified, or, on
+	// Microsoft Entra ID (which never sends email_verified), with xms_edov:
+	// the email's domain is verified by the user's home tenant (T-176).
 	var claims struct {
 		Email    string   `json:"email"`
 		Verified flexBool `json:"email_verified"`
+		EDOV     flexBool `json:"xms_edov"`
 		Name     string   `json:"name"`
 	}
 	if err := idt.Claims(&claims); err != nil {
 		s.oidcFail(w, r, "failed", "id_token claims", err)
 		return
 	}
-	id, err := ctl.ResolveIdentity(idt.Issuer, idt.Subject, claims.Email, claims.Name, bool(claims.Verified))
+	id, err := ctl.ResolveIdentity(idt.Issuer, idt.Subject, claims.Email, claims.Name, bool(claims.Verified) || bool(claims.EDOV))
 	if errors.Is(err, control.ErrNotInvited) {
 		s.oidcFail(w, r, "not_invited", "not invited: "+claims.Email, nil)
 		return

@@ -64,7 +64,7 @@ tokens come from `qt admin token add`, or from `--insecure-token-minting`.
 | [Auth0](/docs/guides/oidc/auth0/) | `Auth0` | `https://<tenant>.<region>.auth0.com/` | not yet |
 | [Keycloak](/docs/guides/oidc/keycloak/) | `Keycloak` | `https://<host>/realms/<realm>` | not yet |
 | [authentik](/docs/guides/oidc/authentik/) | `authentik` | `https://<host>/application/o/<slug>/` | not yet |
-| [Microsoft Entra ID](/docs/guides/oidc/microsoft-entra-id/) | `Microsoft` | `https://login.microsoftonline.com/<tenant>/v2.0` | known problem |
+| [Microsoft Entra ID](/docs/guides/oidc/microsoft-entra-id/) | `Microsoft` | `https://login.microsoftonline.com/<tenant>/v2.0` | not yet |
 
 Any other OIDC provider works the same way, with a generic button. The name
 only picks the button: a name the sign-in page recognises (case-insensitive:
@@ -78,8 +78,10 @@ documentation and the OIDC standard, and say what to check.
 
 ## What the provider has to send
 
-The ID token needs an `email` claim with `email_verified` set to true. Without
-a verified email, a person's first sign-in is refused. The `name` claim is
+The ID token needs an `email` claim with `email_verified` set to true, or, from
+Microsoft Entra ID (which never sends `email_verified`), `xms_edov` set to true.
+Without a verified email, a person's first sign-in is refused, so nobody can
+take an invite by presenting someone else's address. The `name` claim is
 optional: it is shown in the web UI beside the person's principal. The
 provider is contacted on the first sign-in, not at startup, so `qt serve`
 starts while the provider is down.
@@ -119,7 +121,7 @@ Keep the browser's `Host` header (Caddy does by default; nginx:
 
 | You see | Usually |
 |---|---|
-| A "not invited" page | The email isn't invited, or the ID token has no `email_verified: true`. Check the provider's page here. |
+| A "not invited" page | The email isn't invited, or the ID token has no `email_verified: true` (on Entra, no `xms_edov: true`). Check the provider's page here. |
 | Sign-in fails and the server log says the issuer did not match | The `--oidc-issuer` differs from the discovery document's `issuer`, often by a trailing slash. Use the `curl` above. |
 | The provider says the redirect URI is invalid | The URI registered there must equal `https://<host>/v1/auth/oidc/callback` exactly, with your public host and scheme. |
 

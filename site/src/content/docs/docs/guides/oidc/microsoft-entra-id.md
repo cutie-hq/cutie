@@ -1,21 +1,15 @@
 ---
 title: "Sign in to cutie with Microsoft Entra ID"
-description: "Microsoft Entra ID registration steps for cutie, and the known problem with its missing email_verified claim."
+description: "Set up Microsoft Entra ID as cutie's OpenID Connect sign-in provider, with the xms_edov optional claim that vouches for each email."
 sidebar:
   hidden: true
 ---
 
-:::caution[Known problem]
-cutie refuses a first sign-in unless the ID token says `email_verified: true`,
-and Microsoft Entra ID doesn't send that claim. Until that changes, Entra
-users are most likely stopped at the "not invited" page. We haven't confirmed
-this against a live tenant, and we are looking into it. If you need Entra
-today, put a broker that can assert verified emails (Keycloak or authentik,
-federated to Entra) in front of it.
-:::
+Use your Microsoft Entra ID tenant to sign people in to cutie.
 
 - **Issuer:** `https://login.microsoftonline.com/<tenant id>/v2.0`. Use your
-  tenant's ID, not `common`.
+  tenant's ID: `common` and `organizations` don't work, because their issuer
+  is a template that never matches a token.
 - **`--oidc-name`:** `Microsoft`
 
 ## 1. Register the application
@@ -30,6 +24,21 @@ In the Microsoft Entra admin center:
    as a redirect URI.
 4. Under **Certificates & secrets**, create a client secret and copy its
    value.
+5. Under **Token configuration**, choose **Add optional claim**, pick the
+   token type **ID**, and select `email` and `xms_edov`. If it offers to turn
+   on the Microsoft Graph `email` permission, accept.
+
+If **Add optional claim** doesn't list `xms_edov`, add both claims in the
+**Manifest** instead:
+
+```json
+"optionalClaims": {
+  "idToken": [
+    { "name": "email" },
+    { "name": "xms_edov" }
+  ]
+}
+```
 
 ## 2. Start cutie with it
 
@@ -39,11 +48,28 @@ qt serve --oidc-issuer https://login.microsoftonline.com/<tenant id>/v2.0 \
   --oidc-client-id <application id> --oidc-name Microsoft
 ```
 
+Then [invite](/docs/guides/oidc/) people by their Entra email.
+
+## Why `xms_edov`
+
+cutie lets a first sign-in claim an invite only when the provider vouches for
+the email, so that nobody can take an invite by presenting someone else's
+address. Most providers vouch with `email_verified: true`. Entra never sends
+that claim. Its `xms_edov: true` says the email's domain is verified by the
+user's home tenant, and cutie accepts it the same way. No cutie setting is
+needed.
+
+People whose email Entra can't vouch for still get "not invited":
+
+- members whose email is on a domain your tenant hasn't verified;
+- guests from SAML/WS-Fed or Facebook accounts, which Microsoft says never
+  have a verified domain.
+
 ## Check
 
-Microsoft's token reference lists `xms_edov` and `verified_primary_email` as
-optional claims, but no `email_verified`, and `email` itself must be requested
-for managed users. Microsoft also warns against using the `email` claim to
-decide who has access.
+We haven't run this against a live tenant yet. If a first sign-in ends at "not
+invited", decode the ID token and look for `email` and `xms_edov: true`. Without `email`, Entra doesn't send
+`xms_edov` either. Try a member of your tenant first, then a guest.
 
-Microsoft's own guide: [Register an application](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app).
+Microsoft's own guides: [Register an application](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app)
+and [Optional claims reference](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims-reference).

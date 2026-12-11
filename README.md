@@ -65,6 +65,7 @@ and are published with the site (`make site-dev` serves them locally).
   [MCP tools](site/src/content/docs/docs/reference/mcp-tools.md),
   [HTTP API](site/src/content/docs/docs/reference/api.md),
   [configuration](site/src/content/docs/docs/reference/configuration.md),
+  [export (JSON lines, CSV)](site/src/content/docs/docs/reference/export.md),
   [troubleshooting](site/src/content/docs/docs/troubleshooting.md)
 - **Design:** [`docs/design.md`](docs/design.md), the full design and every
   decision made during the build-out.

@@ -87,39 +87,44 @@ func attachmentGetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			path := "/v1/tickets/" + url.PathEscape(id) + "/attachments/" + strconv.FormatUint(att, 10)
-			if outPath == "" {
-				return server().Download(ctx(), path, os.Stdout)
-			}
-			if st, err := os.Stat(outPath); err == nil && !st.Mode().IsRegular() {
-				f, err := os.OpenFile(outPath, os.O_WRONLY, 0) // e.g. /dev/null
-				if err != nil {
-					return err
-				}
-				defer f.Close()
-				return server().Download(ctx(), path, f)
-			}
-			// Download beside the target and rename on success, so a failed
-			// download never truncates or removes an existing file.
-			f, err := os.CreateTemp(filepath.Dir(outPath), "."+filepath.Base(outPath)+".tmp-*")
-			if err != nil {
-				return err
-			}
-			defer os.Remove(f.Name())
-			err = server().Download(ctx(), path, f)
-			if cerr := f.Close(); err == nil {
-				err = cerr
-			}
-			if err == nil {
-				err = os.Chmod(f.Name(), 0o644)
-			}
-			if err != nil {
-				return err
-			}
-			return os.Rename(f.Name(), outPath)
+			return downloadTo("/v1/tickets/"+url.PathEscape(id)+"/attachments/"+strconv.FormatUint(att, 10), outPath, 0o644)
 		}}
 	cmd.Flags().StringVarP(&outPath, "output", "o", "", "write to this file instead of stdout")
 	return cmd
+}
+
+// downloadTo writes GET path to stdout, or to outPath (created with mode)
+// when it is set.
+func downloadTo(path, outPath string, mode os.FileMode) error {
+	if outPath == "" {
+		return server().Download(ctx(), path, os.Stdout)
+	}
+	if st, err := os.Stat(outPath); err == nil && !st.Mode().IsRegular() {
+		f, err := os.OpenFile(outPath, os.O_WRONLY, 0) // e.g. /dev/null
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		return server().Download(ctx(), path, f)
+	}
+	// Download beside the target and rename on success, so a failed
+	// download never truncates or removes an existing file.
+	f, err := os.CreateTemp(filepath.Dir(outPath), "."+filepath.Base(outPath)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	err = server().Download(ctx(), path, f)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(f.Name(), mode)
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), outPath)
 }
 
 func attachmentLsCmd() *cobra.Command {

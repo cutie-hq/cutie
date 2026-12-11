@@ -134,6 +134,26 @@ Flags:
       --title string
 ```
 
+## qt export
+
+```text
+Export tickets as JSON lines (lossless) or CSV, to stdout or -o
+
+Usage:
+  qt export [flags]
+
+Examples:
+  qt export -o board.jsonl             # the whole workspace, every field
+  qt export --project AUTH -s todo,in_progress --format csv -o open.csv
+
+Flags:
+      --format string    jsonl (every field, comments, attachment metadata) or csv (one row per ticket, for spreadsheets) (default "jsonl")
+  -h, --help             help for export
+  -o, --output string    write to this file instead of stdout
+      --project string   only this project's tickets (its prefix); default: every project
+  -s, --status strings   only these statuses
+```
+
 ## qt get
 
 ```text

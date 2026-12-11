@@ -117,6 +117,7 @@ type header struct {
 type mediaType struct {
 	Schema      *schema `json:"schema"`
 	EventSchema *schema `json:"x-event-schema,omitempty"` // SSE: the data: payload
+	ItemSchema  *schema `json:"x-item-schema,omitempty"`  // JSON lines: each line
 }
 
 type components struct {
@@ -367,6 +368,15 @@ func (g *gen) operation(rt *route) *operation {
 	case rt.Stream == streamWS:
 		ok.Description = "WebSocket upgrade. Frames are JSON text: {type:hello,cursor}, {type:events,events:[Event]}, {type:reset}. Close 4401 = token revoked, 4410 = cursor reset (reload)."
 		ok.MessageSchema = g.of(reflect.TypeFor[wsFrame]())
+	case rt.Lines != nil:
+		ok.Description = "JSON lines (one object per line, x-item-schema), or CSV with format=csv"
+		ok.Content = map[string]mediaType{
+			"application/x-ndjson": {Schema: &schema{Type: "string"}, ItemSchema: g.of(reflect.TypeOf(rt.Lines))},
+			"text/csv":             {Schema: &schema{Type: "string"}},
+		}
+		ok.Headers = map[string]header{
+			"Content-Disposition": {Description: "attachment; filename=...", Schema: &schema{Type: "string"}},
+		}
 	case rt.RawResp:
 		ok.Description = "The file's bytes, with its stored Content-Type"
 		ok.Content = map[string]mediaType{"application/octet-stream": {Schema: &schema{Type: "string", Format: "binary"}}}

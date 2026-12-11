@@ -117,6 +117,22 @@ func (s *State) Snapshot() *Snapshot {
 	return snap
 }
 
+// Export renders every ticket q's project and status clauses match, oldest
+// first, with ExportFields; ns[i] is vs[i]'s ticket number. Caller holds
+// RLock.
+func (s *State) Export(q *Query) (ns []uint32, vs []View, err error) {
+	b, err := s.compile(q)
+	if err != nil {
+		return nil, nil, err
+	}
+	ns = b.ToArray()
+	vs = make([]View, len(ns))
+	for i, n := range ns {
+		vs[i] = s.view(s.ticket(n), ExportFields)
+	}
+	return ns, vs, nil
+}
+
 // Stats summarises a workspace for dashboards and agents.
 type Stats struct {
 	Total      uint64            `json:"total"`

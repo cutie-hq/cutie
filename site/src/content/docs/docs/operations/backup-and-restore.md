@@ -18,6 +18,9 @@ Back all of it up. The two kinds of database are SQLite files, so copying one
 while the server writes to it can give you a torn copy. Use the snapshots below
 instead.
 
+For a portable copy of the tickets themselves, in JSON lines or CSV, see
+[Export](/docs/reference/export/).
+
 ## Snapshots
 
 Start the server with a backup directory and it writes a consistent snapshot

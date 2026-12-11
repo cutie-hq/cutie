@@ -211,6 +211,34 @@ func TestOpenAPIConformance(t *testing.T) {
 		t.Fatalf("download = %q", r.raw)
 	}
 	raw("GET /v1/tickets/{id}/attachments/{attachment}", e.read, "/v1/tickets/T-1/attachments/9", "", 404)
+
+	// Export: each JSON line validates against the item schema; CSV is
+	// declared; errors are the usual JSON.
+	{
+		o := spec["paths"].(map[string]any)["/v1/export"].(map[string]any)["get"].(map[string]any)
+		content := o["responses"].(map[string]any)["200"].(map[string]any)["content"].(map[string]any)
+		if content["text/csv"] == nil {
+			t.Fatal("GET /v1/export: the spec has no text/csv")
+		}
+		item, _ := content["application/x-ndjson"].(map[string]any)["x-item-schema"].(map[string]any)
+		if item == nil {
+			t.Fatal("GET /v1/export: the spec has no x-item-schema")
+		}
+		r := e.do(e.read, "GET", "/v1/export", nil)
+		if r.code != 200 {
+			t.Fatalf("GET /v1/export: %d %s", r.code, r.raw)
+		}
+		for l := range strings.Lines(r.raw) {
+			var x any
+			if err := json.Unmarshal([]byte(l), &x); err != nil {
+				t.Fatalf("GET /v1/export: line is not JSON: %s", l)
+			}
+			if errs := v.check("export line", item, x); errs != nil {
+				t.Errorf("GET /v1/export line %s:\n  %s", l, strings.Join(errs, "\n  "))
+			}
+		}
+		call("GET /v1/export", e.read, "/v1/export?format=xml", "", 400)
+	}
 	agentActor, _ := e.svc.Ctl.Authenticate(e.agent)
 	up := must(e.svc.UploadURL(t.Context(), agentActor, e.srv.URL, "T-1", "signed.txt", ""))
 	raw("PUT /v1/signed/{token}", "", strings.TrimPrefix(up.URL, e.srv.URL), "signed", 201)

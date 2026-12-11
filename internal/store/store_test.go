@@ -518,6 +518,52 @@ func TestSearchCap(t *testing.T) {
 	}
 }
 
+// EachComment pages through comments in (n, id) order up to a seq, and
+// holds no read snapshot while fn runs: a stalled export must not make the
+// idle TRUNCATE checkpoint, and the writer it locks out, wait (T-183).
+func TestEachCommentPages(t *testing.T) {
+	db, _ := open(t, filepath.Join(t.TempDir(), "w.db"))
+	defer db.Close()
+	const total = 2*commentPage + 1
+	tx, err := db.w.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id := 1; id <= total; id++ { // seq = id; n out of id order
+		if _, err := tx.Exec(`INSERT INTO comments(id, n, author, body, seq, created_at) VALUES (?, ?, 'a', 'b', ?, 0)`, id, id*7%13+1, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	var got []model.Comment
+	err = db.EachComment(context.Background(), total-1, func(c model.Comment) error {
+		if got == nil {
+			if _, err := db.w.Exec(`INSERT INTO comments(id, n, author, body, seq, created_at) VALUES (?, 1, 'a', 'later', ?, 0)`, total+1, total+1); err != nil {
+				return err
+			}
+			var busy, logFrames, done int
+			if err := db.ck.QueryRow(`PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &logFrames, &done); err != nil || busy != 0 {
+				t.Fatalf("checkpoint while fn runs: busy %d, %v", busy, err)
+			}
+		}
+		got = append(got, c)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != total-1 { // seq total and total+1 are past maxSeq
+		t.Fatalf("got %d comments, want %d", len(got), total-1)
+	}
+	for i := 1; i < len(got); i++ {
+		if a, b := got[i-1], got[i]; a.N > b.N || a.N == b.N && a.ID >= b.ID {
+			t.Fatalf("out of order at %d: (%d,%d) then (%d,%d)", i, a.N, a.ID, b.N, b.ID)
+		}
+	}
+}
+
 // A database a newer qt migrated is refused with an upgrade hint, not
 // opened on a schema this binary doesn't know.
 func TestOpenRefusesNewerSchema(t *testing.T) {

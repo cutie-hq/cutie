@@ -140,7 +140,8 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 
 - **Single writer per workspace.** `engine.Tenant` drains up to 256 commands,
   applies them under the write lock with an undo journal, commits once, then
-  acks and publishes. No other code path may mutate state.
+  publishes and acks, so an acked write is already on the change feed. No
+  other code path may mutate state.
 - **Events are the source of truth.** Every mutation is an event; tables are
   projections. `qt admin verify` replays the log and must reproduce them
   exactly. A new mutation needs an event type, a payload that replays

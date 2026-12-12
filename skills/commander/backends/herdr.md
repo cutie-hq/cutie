@@ -86,8 +86,9 @@ CUTIE_SCRIPTS="${XDG_DATA_HOME:-$HOME/.local/share}/cutie/commander"
 bash "$CUTIE_SCRIPTS/backends/herdr-phase-done.sh" <agent> --worktree <path> --base <START> --max <S>
 ```
 
-commander's `watch.sh` runs one per `--worker` (with `--max 0`, no clock,
-unless `watch.sh` has one) and prefixes its line with `WORKER <agent>`; run it directly only in the
+commander's `watch.sh` runs one per `--worker` (with `--max` past its own
+clock, an hour while a worker works; `--max 0`, no clock, when it has none)
+and prefixes its line with `WORKER <agent>`; run it directly only in the
 no-`qt`-CLI fallback, with `--max 840` so you wake to heartbeat. It samples every 5 s and counts a
 worker at rest when it is `done`/`idle` with no gate on screen, no running shell
 and an unchanged pane for 20 s (`--quiet`). Herdr reports some agents' gates as

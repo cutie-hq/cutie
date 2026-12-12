@@ -256,34 +256,70 @@ func boardArgs(t *testing.T, env []string) string {
 	return recorded(t, env, ".args", 1)[0]
 }
 
-// By default watch.sh has no clock: a wait on the human (a held ticket, a
-// worker still working or none) wakes the commander only on an event, never
-// with a quiet TIMEOUT, and every event still wakes it.
+// By default watch.sh keeps the hourly clock only while a --worker works.
+// With nothing working (no worker, or only --parked: a wait on the human) it
+// has none, so it wakes the commander only on an event, never with a quiet
+// TIMEOUT, and every event still wakes it.
 func TestWatchNoClock(t *testing.T) {
 	watch := func(t *testing.T, status string, args ...string) (*script, []string, func(string)) {
 		dir, env, set := commanderScripts(t, status)
 		s := startScript(t, env, filepath.Join(dir, "watch.sh"), append([]string{"--ids", "T-1", "--since", "7"}, args...)...)
 		return s, env, set
 	}
-	t.Run("no clock anywhere", func(t *testing.T) {
-		t.Parallel()
+	// fakeWatch runs watch.sh with a backend whose watcher records its
+	// arguments and never exits, and returns the board's and the watchers'.
+	fakeWatch := func(t *testing.T, nWorkers int, args ...string) (board string, workers []string) {
 		dir, env, _ := commanderScripts(t, "working")
-		// a backend whose watcher records its arguments and never exits
 		fake := "#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >>\"$FAKE_QT_EVENT.workers\"\nexec sleep 120\n"
 		if err := os.WriteFile(filepath.Join(dir, "backends/fake-phase-done.sh"), []byte(fake), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		s := startScript(t, env, filepath.Join(dir, "watch.sh"), "--ids", "T-1", "--since", "7",
-			"--backend", "fake", "--worker", "impl-t1", t.TempDir(), "HEAD", "--parked", "hitl-t2")
-		if got := boardArgs(t, env); !strings.Contains(got, "--hold --once --timeout 0s --since 7") {
-			t.Fatalf("board watch args %q, want --timeout 0s (none)", got)
-		}
-		for _, got := range recorded(t, env, ".workers", 2) {
-			if !strings.HasSuffix(got, "--max 0") {
-				t.Fatalf("backend watcher args %q, want --max 0 (none)", got)
-			}
+		s := startScript(t, env, filepath.Join(dir, "watch.sh"), append([]string{"--ids", "T-1", "--since", "7", "--backend", "fake"}, args...)...)
+		board = boardArgs(t, env)
+		if nWorkers > 0 {
+			workers = recorded(t, env, ".workers", nWorkers)
 		}
 		s.running(t, 2*time.Second)
+		return board, workers
+	}
+	// A worker working keeps the hourly clock (checked by its arguments, not
+	// by waiting an hour); the watchers outlive it so the clock decides.
+	t.Run("a working worker gets the hourly clock", func(t *testing.T) {
+		t.Parallel()
+		board, workers := fakeWatch(t, 2, "--worker", "impl-t1", t.TempDir(), "HEAD", "--parked", "hitl-t2")
+		if !strings.Contains(board, "--hold --once --timeout 3660s --since 7") {
+			t.Fatalf("board watch args %q, want --timeout 3660s", board)
+		}
+		for _, got := range workers {
+			if !strings.HasSuffix(got, "--max 3720") {
+				t.Fatalf("backend watcher args %q, want --max 3720", got)
+			}
+		}
+	})
+	t.Run("nothing working: no clock", func(t *testing.T) {
+		t.Parallel()
+		for _, c := range []struct {
+			name     string
+			nWorkers int
+			args     []string
+		}{
+			{"no worker", 0, nil},
+			{"only --parked", 1, []string{"--parked", "hitl-t2"}},
+			{"--max 0 wins over a worker", 1, []string{"--worker", "impl-t1", t.TempDir(), "HEAD", "--max", "0"}},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
+				board, workers := fakeWatch(t, c.nWorkers, c.args...)
+				if !strings.Contains(board, "--hold --once --timeout 0s --since 7") {
+					t.Fatalf("board watch args %q, want --timeout 0s (none)", board)
+				}
+				for _, got := range workers {
+					if !strings.HasSuffix(got, "--max 0") {
+						t.Fatalf("backend watcher args %q, want --max 0 (none)", got)
+					}
+				}
+			})
+		}
 	})
 	t.Run("a comment wakes it", func(t *testing.T) {
 		t.Parallel()

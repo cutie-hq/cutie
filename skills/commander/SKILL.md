@@ -338,7 +338,7 @@ and exits on the first of these with one line, then details, then
 | `WORKER <agent> <outcome>` | the backend's outcome table (FINISHED, BLOCKED → **gate**, GONE, ...) |
 | `COMMENT <event>` | *Outside comments* |
 | `LEASE-LOST <id>: <why>` | someone else has it or it moved: stop that ticket's worker, report it, don't fight over it |
-| `TIMEOUT` | only with `--max` (by default there is no clock), or a job your harness ended at its cap: nothing happened. Re-arm once from the same `--since`. A second in a row with no worker working means you're waiting on the human (below) |
+| `TIMEOUT` | nothing happened in `--max` (by default an hour while a `--worker` works, and no clock when none does), or your harness ended the job at its cap. Re-arm from the same `--since`: its first renewal reports any lease that lapsed meanwhile. A second in a row with no worker working means you're waiting on the human (below) |
 | `ERROR <what>` | fix (qt down, bad args), then re-arm |
 
 - **Re-arm after every wake** with every ticket you still hold and every live
@@ -347,11 +347,11 @@ and exits on the first of these with one line, then details, then
   answered it (the leases are still renewed); a parked one goes in as
   `--parked` (*Parking and the liaison*).
 - **Waiting on the human** with no worker working (none armed as `--worker`,
-  only gates they hold or `--parked`): keep `watch.sh` armed with no `--max`,
-  keep the lease, and end your turn. It wakes you only on an event, and their
-  reply comes as a message. Say once what you're waiting on; a wake that
-  brings nothing new gets no new status. A harness clock you can't avoid (a
-  cap on jobs, polling) stays inside its prompt-cache lifetime (Claude Code's: an hour).
+  only gates they hold or `--parked`): keep `watch.sh` armed with no `--max`
+  (then it has no clock), keep the lease, and end your turn. It wakes you only
+  on an event; their reply comes as a message. Say once what you're waiting on;
+  a quiet wake gets no new status. A harness clock you can't avoid (a cap on
+  jobs, polling) stays inside its prompt-cache lifetime (Claude Code's: an hour).
 - **Stop the running `watch.sh` before you complete, release, or advance
   without `hold`**, then re-arm: it would report the lease you just gave up
   as lost. A hold-advance keeps your lease, so `watch.sh` keeps renewing it.

@@ -87,8 +87,9 @@ Launch args, after the backend's `--`, the same for every stage:
   with an empty `write_stdin` to its session at `yield_time_ms` 300000:
   about 12 polls an hour, each a turn. Its exit line arrives on the poll
   after it exits. Waiting on the human with no worker working (SKILL.md's
-  *Waiting*): stop polling and end your turn. `watch.sh` keeps running and
-  renewing; poll it first when the human writes.
+  *Waiting*): stop polling and end your turn. With nothing working
+  `watch.sh` has no clock, and keeps running and renewing; poll it first
+  when the human writes.
 - **Stopping `watch.sh`** (before you complete, release or advance without
   `hold`): send ctrl-c (`\u0003`) through `write_stdin` to its session, and
   check it has ended.

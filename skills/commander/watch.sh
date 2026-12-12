@@ -14,9 +14,10 @@
 #            plus any outcomes that backend documents), then details. A
 #            --parked worker's watcher runs with --parked: it waits for the
 #            worker to start working again (RESUMED), not to finish.
-#   clock    only with --max: that many seconds with nothing to report. By
-#            default there is none: renewing doesn't need you, and a quiet
-#            wake has nothing to tell you.
+#   clock    --max seconds with nothing to report. By default an hour while
+#            a --worker works, and none when nothing does (no --worker, or
+#            only --parked): you are waiting on the human, renewing doesn't
+#            need you, and a quiet wake has nothing to tell you.
 #
 # Output: one line saying what happened, then details, and always a last line
 # `next: --since N` to re-arm with. First lines:
@@ -24,7 +25,7 @@
 #   COMMENT <the qt watch event line>
 #   LEASE-LOST <id>: <why>     a renewal failed: the lease expired, someone
 #                              else holds it, or the ticket moved without you
-#   TIMEOUT                    --max (if given) passed quietly
+#   TIMEOUT                    the clock ran out quietly
 #   ERROR <what>               the board watch failed; fix, then re-arm
 #
 # usage: watch.sh --ids T-1,T-2 --since N [--exclude-actor me]
@@ -35,19 +36,20 @@
 # --since    your handled-through comment cursor H
 # --worker   a live worker: its agent name, worktree path and START sha
 # --parked   a parked worker (waiting on the human): its agent name
-# --max      a quiet wake-up after S seconds; 0 (the default) means none
+# --max      a quiet wake-up after S seconds; 0 means none. Default: 3600
+#            with a --worker, else 0. Given, it always wins
 #
 # Runs on bash 3.2 (macOS): no associative arrays, and every array that can be
 # empty expands as ${a[@]+"${a[@]}"}, since `set -u` rejects it before 4.4.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-ids=""; since=""; exclude=(); backend=""; max=0; workers=()
+ids=""; since=""; exclude=(); backend=""; max=""; working=0; workers=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --ids) ids="$2"; shift 2 ;;
     --since) since="$2"; shift 2 ;;
     --exclude-actor) exclude=(--exclude-actor "$2"); shift 2 ;;
-    --worker) workers+=("$2|$3|$4"); shift 4 ;;
+    --worker) workers+=("$2|$3|$4"); working=1; shift 4 ;;
     --parked) workers+=("$2|parked|"); shift 2 ;;
     --backend) backend="$2"; shift 2 ;;
     --max) max="$2"; shift 2 ;;
@@ -56,6 +58,9 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$ids" ] || { echo "ERROR --ids is required (the tickets whose leases you hold)"; exit 2; }
 [ -n "$since" ] || { echo "ERROR --since is required (your comment cursor H)"; exit 2; }
+if [ -z "$max" ]; then
+  if [ "$working" = 1 ]; then max=3600; else max=0; fi
+fi
 if [ ${#workers[@]} -gt 0 ]; then
   [ -n "$backend" ] || { echo "ERROR --backend is required with --worker or --parked (the backend you chose for this session)"; exit 2; }
   phase="$here/backends/$backend-phase-done.sh"

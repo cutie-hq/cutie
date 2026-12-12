@@ -21,6 +21,13 @@ on:
 
 permissions: {}
 
+# Whole runs queue per ref, so pushes to main build and deploy in order: a
+# newer push replaces a queued run, never one in flight, and an older build
+# can't deploy after a newer one.
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   site:
     runs-on: ubuntu-latest
@@ -50,10 +57,6 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
-    # One deploy at a time, and a newer push doesn't cancel one in flight.
-    concurrency:
-      group: pages
-      cancel-in-progress: false
     steps:
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -46,7 +46,11 @@
 		// Sign-in returns here (a shared /tickets/AUTH-n link, say). `location`,
 		// not `page.url`: the full view is a shallow route (pushState), which
 		// page.url does not follow.
-		if (board.link === 'signed-out' && !board.holdSignOut) goto('/signin?next=' + encodeURIComponent(location.pathname + location.search));
+		if (board.link !== 'signed-out' || board.holdSignOut) return;
+		// A local board (qt ui, T-199) has no sign-in: its key went stale (qt ui
+		// restarted), and a reload shows qt ui's page saying to open the new link.
+		if (board.local) location.reload();
+		else goto('/signin?next=' + encodeURIComponent(location.pathname + location.search));
 	});
 
 	$effect(() => {

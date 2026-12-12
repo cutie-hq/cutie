@@ -65,6 +65,8 @@ var examples = map[string]string{
 	"status ls": `  qt status ls`,
 	"init": `  qt init                              # a local board next to this repo
   qt init --prefix AUTH --name Auth -y`,
+	"ui": `  qt ui                                # opens the local board in the browser
+  qt ui --addr 127.0.0.1:7070 --no-open`,
 	"auth login": `  qt auth login --url https://cutie.example.com
   qt auth login --url https://cutie.example.com --token-stdin < token.txt`,
 	"config set project": `  qt config set project AUTH           # for a repo that uses a server, not a local board`,

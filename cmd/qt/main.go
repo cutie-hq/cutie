@@ -112,7 +112,7 @@ func newRoot() *cobra.Command {
 		releaseCmd(), heartbeatCmd(), planCmd(), historyCmd(), batchCmd(), watchCmd(), exportCmd(), rmCmd())
 	add(grpParts, commentCmd(), attachmentCmd())
 	add(grpWorkspace, projectCmd(), labelCmd(), statusCmd(), memberCmd(), workspaceCmd(), ciCmd(), auditCmd())
-	add(grpSetup, initCmd(), authCmd(), configCmd(), mcpCmd())
+	add(grpSetup, initCmd(), uiCmd(), authCmd(), configCmd(), mcpCmd())
 	add(grpServer, serverCmds()...)
 	root.SetHelpCommandGroupID(grpSetup)
 	root.SetCompletionCommandGroupID(grpSetup)

@@ -517,6 +517,10 @@ func (a *agent) command(ctx context.Context) {
 	target, surgeUntil := 5, time.Time{}
 	next := map[string]string{"todo": "in_progress", "in_progress": "in_review"}
 	drop := func(i int) { hs = append(hs[:i], hs[i+1:]...) }
+	// gone: the server answered with an error, so the lease is no longer
+	// ours (a restore, an admin release). A transport error (the server
+	// restarting) keeps it to retry: forgetting a live lease strands it.
+	gone := func(err error) bool { return client.Code(err) != "" }
 	for sleep(ctx, a.d(800*time.Millisecond, 2500*time.Millisecond)) {
 		now := time.Now()
 		if now.After(surgeUntil) {
@@ -529,8 +533,10 @@ func (a *agent) command(ctx context.Context) {
 			if now.Before(hs[i].renew) {
 				continue
 			}
-			if a.c.Do(ctx, "POST", "/v1/tickets/"+hs[i].id+"/heartbeat", nil, nil) != nil {
-				drop(i) // the lease is gone (a restore, an admin release)
+			if err := a.c.Do(ctx, "POST", "/v1/tickets/"+hs[i].id+"/heartbeat", nil, nil); err != nil {
+				if gone(err) {
+					drop(i)
+				}
 				continue
 			}
 			hs[i].renew = now.Add(min(a.d(10*time.Second, 30*time.Second), hs[i].ttl/3))
@@ -557,12 +563,15 @@ func (a *agent) command(ctx context.Context) {
 		h := hs[i]
 		to, ok := next[h.status]
 		if !ok {
-			_, _ = a.c.Complete(ctx, h.id, "")
-			drop(i)
+			if _, err := a.c.Complete(ctx, h.id, ""); err == nil || gone(err) {
+				drop(i)
+			}
 			continue
 		}
-		if a.c.Do(ctx, "POST", "/v1/tickets/"+h.id+"/advance", map[string]any{"to": to, "hold": true}, nil) != nil {
-			drop(i)
+		if err := a.c.Do(ctx, "POST", "/v1/tickets/"+h.id+"/advance", map[string]any{"to": to, "hold": true}, nil); err != nil {
+			if gone(err) {
+				drop(i)
+			}
 			continue
 		}
 		hs[i].status = to

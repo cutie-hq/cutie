@@ -65,11 +65,19 @@ export function buildFloor(): Floor {
 				leased.add(s.id);
 			}
 		}
-		const busyPrincipals = new Set([...desks.values()].map((d) => d.holder));
+		// Busy counts every lease, in view or not: an identity whose leases the
+		// filters hide has no desk, never an idle one.
+		const busy = new Set<string>();
+		const busyPrincipals = new Set<string>();
+		for (const t of board.tickets.values())
+			if (t.lease) {
+				busy.add(deskKey(t.lease.holder, t.lease.agent));
+				busyPrincipals.add(t.lease.holder);
+			}
 		const idle = new Map<string, Desk>();
 		const addIdle = (holder: string, agent?: string) => {
 			const key = deskKey(holder, agent);
-			if (desks.has(key) || idle.has(key) || (!agent && busyPrincipals.has(holder))) return;
+			if (busy.has(key) || idle.has(key) || (!agent && busyPrincipals.has(holder))) return;
 			idle.set(key, { key, holder, agent, name: agent ?? board.nameOf(holder), held: 0, wells: new Map() });
 		};
 		for (const m of members) addIdle(m);

@@ -3573,8 +3573,9 @@ the filter bar as Board and List do.
   T-190). Busy desks come first, then idle ones, each group A to Z by
   display name (the agent's name, else the holder's). Sorting by lease count
   was dropped: desks would jump on every claim. Idle desks are the members
-  and the identities with avatars that hold nothing in view, less any
-  principal that has a busy agent identity. More than six collapse into a
+  and the identities with avatars that hold no lease anywhere, less any
+  principal whose agent identity holds one. An identity whose leases the
+  filters all hide has no desk, rather than an idle one. More than six collapse into a
   strip.
 - **Wells** are the statuses holding any lease in view, in board order, the
   same set on every desk. A ticket's well is its status, which is its
@@ -3591,8 +3592,11 @@ the filter bar as Board and List do.
   - claim: off the belt into a well;
   - hop: a well to another (a hold);
   - complete: the lease is gone and the status is in done;
-  - release: the lease is gone and the status is still open;
-  - lapse: the old `expires_at` had passed.
+  - hand-off: the lease is gone and the status moved, but not to done (no
+    hold);
+  - lapse: the lease is gone, the status is unchanged, and the old
+    `expires_at` was at most a second away or had passed;
+  - release: the lease is gone and the status is unchanged, otherwise.
 
   Each move has its own stepped animation (`steps()`, never eased), on
   `transform` and `opacity` only. The budget:

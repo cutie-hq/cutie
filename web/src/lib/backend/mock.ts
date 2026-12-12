@@ -740,6 +740,7 @@ export class MockBackend implements Backend {
 			a.workUntil = now + Math.max(0, a.workUntil - now) * k;
 		}
 		this.commander.nextAt = now + Math.max(0, this.commander.nextAt - now) * k;
+		this.commander.surgeUntil = now + Math.max(0, this.commander.surgeUntil - now) * k;
 		this.speed = x;
 	}
 
@@ -1038,12 +1039,13 @@ export class MockBackend implements Backend {
 		return [...this.tickets.values()].filter((t) => t.lease?.holder === name).sort((a, b) => (a.lease!.acquired_at < b.lease!.acquired_at ? -1 : 1));
 	}
 
-	/** Move a held ticket to another status keeping the lease, as advance with hold does. */
+	/** Move a held ticket to another status keeping the lease and its length, as advance with hold does. */
 	private holdMove(t: Ticket, to: number) {
 		const lease = t.lease!;
 		const moved = this.applyUpdate(lease.holder, t.n, { status_id: to });
 		const now = Date.now();
-		const kept = { ...lease, status_id: to, acquired_at: iso(now), renewed_at: iso(now), expires_at: iso(now + this.ttl()) };
+		const ttl = Date.parse(lease.expires_at) - Date.parse(lease.renewed_at);
+		const kept = { ...lease, status_id: to, acquired_at: iso(now), renewed_at: iso(now), expires_at: iso(now + ttl) };
 		this.put({ ...moved, lease: kept }, 'lease.acquired', lease.holder, `held into ${this.status(to)?.name}`);
 	}
 
@@ -1075,7 +1077,7 @@ export class MockBackend implements Backend {
 				break;
 			}
 			case 'complete': {
-				const t = held.find((x) => x.status_id === 4) ?? held[0];
+				const t = held.find((x) => x.status_id === 4);
 				if (t) this.applyUpdate(name, t.n, { status_id: 5 });
 				break;
 			}

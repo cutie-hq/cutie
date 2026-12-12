@@ -392,6 +392,7 @@ export class Motion {
 	private cloneAt(el: HTMLElement, r: DOMRect): HTMLElement {
 		const c = el.cloneNode(true) as HTMLElement;
 		c.removeAttribute('id');
+		c.inert = true;
 		Object.assign(c.style, { position: 'fixed', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, margin: '0' });
 		(this.layer ?? document.body).appendChild(c);
 		return c;

@@ -32,7 +32,7 @@
 		floored ??= (async () => {
 			await bootBoard();
 			const mock = board.mock!;
-			mock.setSpeed(0.05); // 15-minute leases
+			board.setSpeed(0.05); // 15-minute leases
 			const step = async (m: Move) => {
 				mock.demo(m);
 				await new Promise((r) => setTimeout(r, 30));

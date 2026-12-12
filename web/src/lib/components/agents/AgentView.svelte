@@ -41,12 +41,17 @@
 	const areas = $derived(board.labels.filter((l) => l.name.startsWith('area:')).map((l) => ({ name: l.name.slice(5), fill: board.labelColor(l.name) })));
 
 	// Diff each new floor against the last before the DOM changes; animate after.
-	// A change of view (filters, project, belt width) is not a move: it snaps.
+	// A change of view (filters, project, search hits, the ready status, belt
+	// width) is not a move: it snaps. Each new set of search hits counts as one.
+	let hitsSeen = 0;
+	const hits = $derived.by(() => {
+		void board.searchHits;
+		return ++hitsSeen;
+	});
 	const view = $derived(
 		JSON.stringify([
 			board.q,
-			board.searchHits?.q,
-			board.searchHits?.ids.size,
+			hits,
 			board.labelFilter,
 			board.assigneeFilter,
 			board.reporterFilter,
@@ -54,6 +59,7 @@
 			board.epicFilter,
 			board.hideEpics,
 			board.currentProject,
+			board.readyStatusId,
 			slots
 		])
 	);

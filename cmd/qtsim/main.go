@@ -517,10 +517,14 @@ func (a *agent) command(ctx context.Context) {
 	target, surgeUntil := 5, time.Time{}
 	next := map[string]string{"todo": "in_progress", "in_progress": "in_review"}
 	drop := func(i int) { hs = append(hs[:i], hs[i+1:]...) }
-	// gone: the server answered with an error, so the lease is no longer
-	// ours (a restore, an admin release). A transport error (the server
-	// restarting) keeps it to retry: forgetting a live lease strands it.
-	gone := func(err error) bool { return client.Code(err) != "" }
+	// gone: the server refused the request (a 4xx: no lease, another
+	// holder, no ticket), so the lease is no longer ours. A transport error
+	// or a 5xx (the server restarting) keeps it to retry: forgetting a live
+	// lease strands it.
+	gone := func(err error) bool {
+		var e *client.Error
+		return errors.As(err, &e) && e.Status < 500
+	}
 	for sleep(ctx, a.d(800*time.Millisecond, 2500*time.Millisecond)) {
 		now := time.Now()
 		if now.After(surgeUntil) {

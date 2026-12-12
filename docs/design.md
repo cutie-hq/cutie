@@ -3569,20 +3569,28 @@ from T-182. It is derived from the board store only (snapshot plus
 `/v1/ws`), with no API of its own, and it follows the project in view and
 the filter bar as Board and List do.
 
+- **The layout holds still.** Desks and wells are fixed, so the floor
+  doesn't reflow as agents go busy and idle (T-187 comment 1093). An
+  earlier busy-then-idle split, with more than six idle desks folding into
+  a strip, moved desks and added or removed a whole row every time a qtsim
+  agent paused between tickets.
 - **Desks.** There is one per agent identity (a lease's holder and agent,
-  T-190). Busy desks come first, then idle ones, each group A to Z by
-  display name (the agent's name, else the holder's). Sorting by lease count
-  was dropped: desks would jump on every claim. Idle desks are the members
-  and the identities with avatars that hold no lease anywhere, less any
-  principal whose agent identity holds one. An identity whose leases the
-  filters all hide has no desk, rather than an idle one. More than six collapse into a
-  strip.
-- **Wells** are the statuses holding any lease in view, in board order, the
-  same set on every desk. A ticket's well is its status, which is its
-  lease's status: a move releases the lease, and `hold` re-takes it in the
-  new status.
+  T-190) that has ever leased (`board.knownAgents`, the identities with an
+  avatar), plus any identity holding a lease before its avatar arrives. They
+  are one list, A to Z by display name (the agent's name, else the
+  holder's), and a desk never moves: one holding nothing greys out in place,
+  and the list only grows when a new identity first leases. A desk whose
+  leases the filters all hide is not idle: it says how many are out of view.
+  Members who have never leased (no avatar, e.g. assignee-only people) are a
+  strip of chips under the floor, not desks.
+- **Wells** are the same on every desk, in board order: the ready status and
+  every active-category status, leased or not, plus any other status (e.g.
+  backlog) only while a lease in view sits there. A ticket's well is its
+  status, which is its lease's status: a move releases the lease, and `hold`
+  re-takes it in the new status.
 - **Belt.** It shows the ready queue (`isReady` in the ready status, claim
   order). Only the blocks that fit are drawn; the count is the whole queue.
+  It keeps its height when the queue is empty.
   The draft's "SHIPPED n" is gone: the snapshot has no done-at time and no
   history of moves into done.
 - **Expiring** is LeaseBar's rule: under a fifth of the
@@ -3605,6 +3613,13 @@ the filter bar as Board and List do.
   - `prefers-reduced-motion` turns it all off, the blink too;
   - the belt closing its gap counts as one move, though it steps every
     block behind the gap.
+
+  Desks themselves don't animate: a new agent's desk just appears. A pixel
+  wipe that slid a cover across a desk as it went busy or idle was removed
+  as nauseating.
+- **Type.** The view's text uses `--pixel-font` (Silkscreen, 8-bit) in the
+  cutie themes. Classic sets it to its own `--app-font`, so the view takes
+  Classic's type; avatars and label blocks are the same in every theme.
 - **Measured** with 20k tickets, qtsim at 20× (24 agents plus the
   commander), on a production build in headless Chromium, over 10 s:
   - `/agents`: 56 fps, p99 20 ms, no frame over 33 ms, with about 2k

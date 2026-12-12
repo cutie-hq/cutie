@@ -5,9 +5,10 @@
 // hold hops to the next well in an arc, a completion flashes lime and rises
 // with a "+1", a hand-off to another open status (no hold) lifts off
 // plainly, a release falls back to the belt (a lapse flashes orange first),
-// a new ready ticket drops onto the belt, and desks wipe in or out as they
-// go busy or idle. A change of view (a filter, the project, the belt's
-// width) is not a move: that batch snaps.
+// and a new ready ticket drops onto the belt. Desks never move: they hold
+// their place (model.ts), so a new agent's desk just appears. A change of
+// view (a filter, the project, the belt's width) is not a move: that batch
+// snaps.
 //
 // Rules: only `transform` and `opacity` animate; movement is quantised with
 // steps(), never eased; at most MAX_LIVE animations run at once (a move
@@ -41,7 +42,6 @@ export const T = {
 	warn: 160,
 	ready: 200,
 	shift: 180,
-	wipe: 300,
 	avatar: 240
 };
 
@@ -87,7 +87,7 @@ interface Move {
 }
 
 export class Motion {
-	/** Mounted blocks by ticket (belt and wells), and desks or idle chips by identity key. */
+	/** Mounted blocks by ticket (belt and wells), and desks by identity key. */
 	readonly blocks = new Map<number, HTMLElement>();
 	readonly desks = new Map<string, HTMLElement>();
 	/** The fixed overlay clones fly in. */
@@ -99,8 +99,6 @@ export class Motion {
 	private prev = new Map<number, Place>();
 	/** n → when the lease the board last saw on it runs out (ms). */
 	private prevExpiry = new Map<number, number>();
-	/** Identity key → how its desk was drawn: busy desk, or idle (desk or chip). */
-	private prevDesks = new Map<string, 'busy' | 'idle'>();
 	/** What the floor was filtered by, and the belt's length: a change of view, not of the board. */
 	private prevView = '';
 	/** The whole ready queue last time, drawn or not: a ticket that moves up into the belt's last slots is not new. */
@@ -108,7 +106,7 @@ export class Motion {
 
 	/** Svelte action: keep a block's element by ticket. */
 	block = (node: HTMLElement, n: number) => this.register(this.blocks, node, n);
-	/** Svelte action: keep a desk's (or idle chip's) element by identity key. */
+	/** Svelte action: keep a desk's element by identity key. */
 	desk = (node: HTMLElement, key: string) => this.register(this.desks, node, key);
 
 	private register<K>(map: Map<K, HTMLElement>, node: HTMLElement, k: K) {
@@ -133,7 +131,6 @@ export class Motion {
 		this.primed = false;
 		this.prev = new Map();
 		this.prevExpiry = new Map();
-		this.prevDesks = new Map();
 		this.prevView = '';
 		this.prevQueue = new Set();
 	}
@@ -146,9 +143,7 @@ export class Motion {
 		const next = new Map<number, Place>();
 		belt.forEach((n, i) => next.set(n, { at: 'belt', i }));
 		const expiry = new Map<number, number>();
-		const desks = new Map<string, 'busy' | 'idle'>();
-		for (const d of floor.busy) {
-			desks.set(d.key, 'busy');
+		for (const d of floor.desks) {
 			for (const [status, ns] of d.wells)
 				for (const n of ns) {
 					next.set(n, { at: 'well', desk: d.key, status });
@@ -156,15 +151,12 @@ export class Motion {
 					if (l) expiry.set(n, Date.parse(l.expires_at));
 				}
 		}
-		for (const d of floor.idle) desks.set(d.key, 'idle');
 
 		const prev = this.prev;
 		const prevExpiry = this.prevExpiry;
-		const prevDesks = this.prevDesks;
 		const prevQueue = this.prevQueue;
 		this.prev = next;
 		this.prevExpiry = expiry;
-		this.prevDesks = desks;
 		this.prevQueue = new Set(floor.belt);
 		const viewChanged = view !== this.prevView;
 		this.prevView = view;
@@ -207,12 +199,8 @@ export class Motion {
 				else moves.push({ kind: 'ready', n, to: q });
 			}
 		}
-		const deskIn: string[] = [];
-		const deskOut: string[] = [];
-		for (const [k, was] of prevDesks) if (was === 'busy' && desks.get(k) !== 'busy') deskOut.push(k);
-		for (const [k, is] of desks) if (prevDesks.get(k) !== is) deskIn.push(k);
-		if (!moves.length && !shifted.length && !entered.length && !deskIn.length && !deskOut.length) return;
-		if (moves.length + deskIn.length + deskOut.length > MAX_BATCH) return;
+		if (!moves.length && !shifted.length && !entered.length) return;
+		if (moves.length > MAX_BATCH) return;
 
 		// ── read: where the movers are now ──
 		for (const m of moves) {
@@ -225,24 +213,17 @@ export class Motion {
 			const el = this.blocks.get(n);
 			if (el) shiftFrom.set(n, el.getBoundingClientRect());
 		}
-		const outFrom = new Map<string, DOMRect>();
-		for (const k of deskOut) {
-			const el = this.desks.get(k);
-			if (el) outFrom.set(k, el.getBoundingClientRect());
-		}
 
 		// ── write: clones of what leaves the page, at the same spot ──
 		for (const m of moves) {
 			if (!m.from || !LEAVES.has(m.kind)) continue;
 			m.clone = this.cloneAt(this.blocks.get(m.n)!, m.from);
 		}
-		const outClones = new Map<string, HTMLElement>();
-		for (const [k, r] of outFrom) outClones.set(k, this.cloneAt(this.desks.get(k)!, r));
 
-		return () => this.after(moves, shiftFrom, entered, deskIn, outClones);
+		return () => this.after(moves, shiftFrom, entered);
 	}
 
-	private after(moves: Move[], shiftFrom: Map<number, DOMRect>, entered: number[], deskIn: string[], outClones: Map<string, HTMLElement>) {
+	private after(moves: Move[], shiftFrom: Map<number, DOMRect>, entered: number[]) {
 		// Blocks still shifting from the last batch: stop them so they measure where they rest.
 		for (const n of shiftFrom.keys()) for (const a of this.blocks.get(n)?.getAnimations() ?? []) a.cancel();
 
@@ -273,14 +254,6 @@ export class Motion {
 			const av = this.desks.get(key)?.querySelector<HTMLElement>('[data-avatar]');
 			if (av) this.run(av, poses([{ transform: 'none' }, { transform: 'translateY(-4px)' }, { transform: 'none' }]), { duration: T.avatar });
 		};
-		for (const k of deskIn) {
-			const el = this.desks.get(k);
-			if (el && this.room()) this.wipe(el, 'in');
-		}
-		for (const clone of outClones.values()) {
-			if (this.room()) this.wipe(clone, 'out', () => clone.remove());
-			else clone.remove();
-		}
 		for (const m of moves) {
 			const dest = to.get(m.n);
 			if (!this.room()) {
@@ -388,7 +361,7 @@ export class Motion {
 		return a;
 	}
 
-	/** A copy of `el` on the overlay at `r`, for a block or desk about to leave the page. */
+	/** A copy of `el` on the overlay at `r`, for a block about to leave the page. */
 	private cloneAt(el: HTMLElement, r: DOMRect): HTMLElement {
 		const c = el.cloneNode(true) as HTMLElement;
 		c.removeAttribute('id');
@@ -482,25 +455,6 @@ export class Motion {
 		});
 		if (a) a.finished.then(() => p.remove(), () => p.remove());
 		else p.remove();
-	}
-
-	/** A pixel wipe: a ground-coloured cover slides off a desk (in) or across it (out). */
-	private wipe(el: HTMLElement, dir: 'in' | 'out', after?: () => void) {
-		const box = document.createElement('span');
-		Object.assign(box.style, { position: 'absolute', inset: '0', overflow: 'hidden', pointerEvents: 'none', zIndex: '1' });
-		const cover = document.createElement('span');
-		Object.assign(cover.style, { position: 'absolute', inset: '0', background: 'var(--ground)' });
-		box.appendChild(cover);
-		if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
-		el.appendChild(box);
-		const frames = dir === 'in' ? [{ transform: 'none' }, { transform: 'translateX(101%)' }] : [{ transform: 'translateX(-101%)' }, { transform: 'none' }];
-		const a = this.run(cover, frames, { duration: T.wipe, easing: steps(6), fill: 'forwards' });
-		const end = () => {
-			box.remove();
-			after?.();
-		};
-		if (a) a.finished.then(end, end);
-		else end();
 	}
 }
 

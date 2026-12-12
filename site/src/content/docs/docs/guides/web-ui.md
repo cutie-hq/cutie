@@ -50,9 +50,11 @@ graph draws tickets as cards, dependencies as arrows and epics as nested
 trays; hover a card to trace what it waits on and what waits on it.
 
 **Agents** (`a`) shows what each agent is holding right now, and at which
-stage: a desk per agent, busy desks first and then idle ones, each A to Z.
-Each desk has a well for every status that holds a lease in view, and the
-tickets it holds a lease on stack up from the bottom as small blocks. The colour is the ticket's `area:`
+stage: a desk per agent that has ever claimed work, A to Z. Desks keep
+their place: one with nothing to do greys out where it is. Each desk has the
+same wells, one for the ready status and one for each active status, and
+the tickets it holds a lease on stack up from the bottom as small blocks.
+People who have never claimed anything are listed under the floor. The colour is the ticket's `area:`
 label and the pattern its `kind:`.
 - An orange outline blinks on a lease about to run out.
 - The belt across the top is the ready queue, in the order agents claim it.

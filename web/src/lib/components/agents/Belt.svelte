@@ -36,6 +36,8 @@
 		flex: 1;
 		gap: 3px;
 		overflow: hidden;
+		/* A block's height plus the padding: an empty belt keeps its height. */
+		min-height: calc(14px + 8px + 4px);
 		border-block: 2px dashed #565656;
 		padding: 4px 0;
 	}

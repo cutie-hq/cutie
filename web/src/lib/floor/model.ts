@@ -1,8 +1,14 @@
-// The Agent View's floor (T-187): every lease in view, grouped into one desk
-// per agent identity (a lease's holder and its agent, T-190), with a well per
-// status, plus the ready queue for the belt. Derived from the board store
-// only: the columns (so the project in view and the filter bar apply),
-// members and the agent identities the server has given avatars.
+// The Agent View's floor (T-187): one fixed desk per agent identity (a
+// lease's holder and its agent, T-190) that has ever leased, every lease in
+// view in its desk's wells, and the ready queue for the belt. Derived from the
+// board store only: the columns (so the project in view and the filter bar
+// apply), members and the agent identities the server has given avatars.
+//
+// The layout holds still (comment 1093): desks are one A-to-Z list that only
+// grows when a new identity first leases, and a desk with nothing greys out
+// in place. Every desk has the same wells: the ready status and every active
+// one, plus any other status only while a lease in view sits there. Members
+// who have never leased (no avatar) are chips, not desks.
 import { untrack } from 'svelte';
 import { board } from '$lib/store.svelte';
 import type { Status } from '$lib/types';
@@ -14,16 +20,20 @@ export interface Desk {
 	agent?: string;
 	/** As people read it: the agent's name, else the holder's display name. */
 	name: string;
-	/** Leases held in view; 0 for an idle desk. */
+	/** Leases held in view. */
 	held: number;
+	/** Leases held anywhere, in view or not: 0 is an idle desk. */
+	holds: number;
 	/** Status id → the tickets this desk holds there, in claim order. */
 	wells: Map<number, number[]>;
 }
 
 export interface Floor {
-	busy: Desk[];
-	idle: Desk[];
-	/** The statuses holding any lease in view, in board order: every desk's wells. */
+	/** Every identity that has ever leased (or holds a lease now), A to Z, busy or idle. */
+	desks: Desk[];
+	/** Members who have never leased: no avatar, no desk. A to Z. */
+	chips: Desk[];
+	/** Every desk's wells, in board order: the ready status, every active one, and any other holding a lease in view. */
 	statuses: Status[];
 	/** The ready queue in claim order (all of it; the belt draws what fits). */
 	belt: number[];
@@ -47,17 +57,31 @@ export function buildFloor(): Floor {
 	void board.people; // display names
 	return untrack(() => {
 		const desks = new Map<string, Desk>();
+		const deskOf = (holder: string, agent?: string) => {
+			const key = deskKey(holder, agent);
+			let d = desks.get(key);
+			if (!d) {
+				d = { key, holder, agent, name: agent ?? board.nameOf(holder), held: 0, holds: 0, wells: new Map() };
+				desks.set(key, d);
+			}
+			return d;
+		};
+		for (const a of known) deskOf(a.holder, a.agent);
+		// Every lease counts towards its desk being busy, in view or not, so a
+		// desk whose leases the filters all hide never reads as idle. A lease
+		// whose identity has no avatar yet still gets its desk.
+		const holders = new Set<string>();
+		for (const t of board.tickets.values())
+			if (t.lease) {
+				deskOf(t.lease.holder, t.lease.agent).holds++;
+				holders.add(t.lease.holder);
+			}
 		const leased = new Set<number>();
 		for (const s of ordered) {
 			for (const n of columns.get(s.id) ?? []) {
 				const l = board.tickets.get(n)?.lease;
 				if (!l) continue;
-				const key = deskKey(l.holder, l.agent);
-				let d = desks.get(key);
-				if (!d) {
-					d = { key, holder: l.holder, agent: l.agent, name: l.agent ?? board.nameOf(l.holder), held: 0, wells: new Map() };
-					desks.set(key, d);
-				}
+				const d = deskOf(l.holder, l.agent);
 				d.held++;
 				const w = d.wells.get(s.id);
 				if (w) w.push(n);
@@ -65,31 +89,18 @@ export function buildFloor(): Floor {
 				leased.add(s.id);
 			}
 		}
-		// Busy counts every lease, in view or not: an identity whose leases the
-		// filters hide has no desk, never an idle one.
-		const busy = new Set<string>();
-		const busyPrincipals = new Set<string>();
-		for (const t of board.tickets.values())
-			if (t.lease) {
-				busy.add(deskKey(t.lease.holder, t.lease.agent));
-				busyPrincipals.add(t.lease.holder);
-			}
-		const idle = new Map<string, Desk>();
-		const addIdle = (holder: string, agent?: string) => {
-			const key = deskKey(holder, agent);
-			if (busy.has(key) || idle.has(key) || (!agent && busyPrincipals.has(holder))) return;
-			idle.set(key, { key, holder, agent, name: agent ?? board.nameOf(holder), held: 0, wells: new Map() });
-		};
-		for (const m of members) addIdle(m);
-		for (const a of known) addIdle(a.holder, a.agent);
+		for (const d of desks.values()) holders.add(d.holder);
+		const chips: Desk[] = [];
+		for (const m of members)
+			if (!holders.has(m)) chips.push({ key: deskKey(m), holder: m, name: board.nameOf(m), held: 0, holds: 0, wells: new Map() });
 		const belt = (columns.get(ready) ?? []).filter((n) => {
 			const t = board.tickets.get(n);
 			return !!t && board.isReady(t);
 		});
 		return {
-			busy: [...desks.values()].sort(byName),
-			idle: [...idle.values()].sort(byName),
-			statuses: ordered.filter((s) => leased.has(s.id)),
+			desks: [...desks.values()].sort(byName),
+			chips: chips.sort(byName),
+			statuses: ordered.filter((s) => s.id === ready || s.category === 'active' || leased.has(s.id)),
 			belt
 		};
 	});

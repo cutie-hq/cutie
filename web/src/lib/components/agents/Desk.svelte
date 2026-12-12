@@ -1,7 +1,8 @@
 <script lang="ts">
 	// One agent identity's desk (T-187): its avatar, name and how many leases
 	// it holds, then a well per floor status whose blocks stack from the
-	// bottom, so a busy desk visibly fills. An idle desk greys out.
+	// bottom, so a busy desk visibly fills. A desk holding nothing greys out in
+	// place; one whose leases the filters all hide says so, never idle.
 	import { board } from '$lib/store.svelte';
 	import { statusLabel, type Status } from '$lib/types';
 	import { expiring, type Desk } from '$lib/floor/model';
@@ -12,7 +13,8 @@
 
 	let { desk, statuses }: { desk: Desk; statuses: Status[] } = $props();
 
-	const idle = $derived(desk.held === 0);
+	const idle = $derived(desk.holds === 0);
+	const hidden = $derived(desk.holds - desk.held);
 	const avatar = $derived(board.avatarOf(desk.holder, desk.agent));
 	const late = $derived.by(() => {
 		const now = board.now;
@@ -24,7 +26,15 @@
 			}
 		return k;
 	});
-	const note = $derived(idle ? 'idle · zzz' : late ? `${late} lease${late === 1 ? '' : 's'} expiring` : 'all leases healthy');
+	const note = $derived(
+		idle
+			? 'idle · zzz'
+			: late
+				? `${late} lease${late === 1 ? '' : 's'} expiring`
+				: desk.held === 0
+					? `${hidden} lease${hidden === 1 ? '' : 's'} out of view`
+					: 'all leases healthy'
+	);
 </script>
 
 <article class="desk" class:idle use:motion.desk={desk.key} aria-label="{desk.name}: {idle ? 'idle' : `${desk.held} lease${desk.held === 1 ? '' : 's'}`}">

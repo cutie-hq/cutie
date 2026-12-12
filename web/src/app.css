@@ -47,7 +47,7 @@
 	--lift: 3px 3px 0 var(--ink);
 	--app-font: 'Chivo', ui-sans-serif, system-ui, sans-serif;
 	--app-mono: 'Chivo Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-	/* The Agent View's 8-bit type (T-187), in every theme. */
+	/* The Agent View's 8-bit type (T-187); Classic uses its own font instead. */
 	--pixel-font: 'Silkscreen', var(--app-mono);
 
 	--lime: #c6f432;
@@ -161,6 +161,7 @@
 	--lift: 0 0 #0000;
 	--app-font: 'Schibsted Grotesk', ui-sans-serif, system-ui, sans-serif;
 	--app-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+	--pixel-font: var(--app-font);
 
 	--ground: #eef1f4;
 	--surface: #ffffff;

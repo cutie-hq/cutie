@@ -1,11 +1,12 @@
 <script lang="ts">
 	/*
 	 * The Agent View (T-187, draft B3 "Floor of desks"): what each agent
-	 * holds right now, and at which stage. One desk per agent identity (busy
-	 * first, then idle, each A to Z), a well per status that holds any lease,
-	 * the ready queue on a belt across the top, and stepped 8-bit motion for
-	 * every move ($lib/floor/motion). Read-only by nature: a block opens its
-	 * ticket. It follows the project in view and the filter bar.
+	 * holds right now, and at which stage. One fixed desk per agent identity
+	 * that has ever leased (A to Z, greyed in place when idle), the same wells
+	 * on every desk, members who never leased as chips, the ready queue on a
+	 * belt across the top, and stepped 8-bit motion for every move
+	 * ($lib/floor/motion). Read-only by nature: a block opens its ticket. It
+	 * follows the project in view and the filter bar.
 	 */
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { board } from '$lib/store.svelte';
@@ -14,13 +15,10 @@
 	import { buildFloor } from '$lib/floor/model';
 	import { motion } from '$lib/floor/motion';
 	import LabelBlock from '../LabelBlock.svelte';
-	import AgentAvatar from '../AgentAvatar.svelte';
 	import Belt from './Belt.svelte';
 	import Desk from './Desk.svelte';
 	import IdleGlyph from './IdleGlyph.svelte';
 
-	/** More idle agents than this fold into a strip of chips. */
-	const IDLE_DESKS = 6;
 	/** A belt block and the gap after it. */
 	const SLOT = 14 + 3;
 
@@ -29,7 +27,6 @@
 	const slots = $derived(Math.max(0, Math.floor((beltWidth + 3) / SLOT)));
 	const shown = $derived(floor.belt.slice(0, slots));
 	const readyName = $derived(board.statusById.get(board.readyStatusId));
-	const strip = $derived(floor.idle.length > IDLE_DESKS);
 
 	const KINDS: { name: string; pattern: BlockPattern }[] = [
 		{ name: 'feature', pattern: 'solid' },
@@ -95,24 +92,17 @@
 		<Belt label={(readyName ? statusLabel(readyName) : 'Ready').toUpperCase()} total={floor.belt.length} {shown} bind:width={beltWidth} />
 
 		<div class="floor">
-			{#each floor.busy as d (d.key)}<Desk desk={d} statuses={floor.statuses} />{/each}
-			{#if !strip}
-				{#each floor.idle as d (d.key)}<Desk desk={d} statuses={floor.statuses} />{/each}
-			{/if}
-			{#if !floor.busy.length && !floor.idle.length}
+			{#each floor.desks as d (d.key)}<Desk desk={d} statuses={floor.statuses} />{/each}
+			{#if !floor.desks.length}
 				<p class="empty text-muted-ink">No agents yet. A desk appears when an agent claims a ticket.</p>
 			{/if}
 		</div>
 
-		{#if strip}
-			<section class="strip" aria-label="Idle: {floor.idle.length}">
-				<span class="pixel label">Idle · zzz</span>
-				{#each floor.idle as d (d.key)}
-					{@const avatar = board.avatarOf(d.holder, d.agent)}
-					<span class="chip" use:motion.desk={d.key} title={d.agent ? `${d.agent} (${d.holder})` : d.holder}>
-						{#if avatar !== undefined}<AgentAvatar index={avatar} idle size={16} />{:else}<IdleGlyph size={16} />{/if}
-						{d.name}
-					</span>
+		{#if floor.chips.length}
+			<section class="strip" aria-label="No leases yet: {floor.chips.length}">
+				<span class="pixel label">No leases yet · zzz</span>
+				{#each floor.chips as d (d.key)}
+					<span class="chip" title={d.holder}><IdleGlyph size={16} />{d.name}</span>
 				{/each}
 			</section>
 		{/if}

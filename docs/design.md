@@ -806,6 +806,24 @@ draft above. Where they conflict, this section wins.
   resource `skill://skill/SKILL.md`: in plan mode Claude Code asks before
   loading any MCP skill, whatever the allow rules, and that prompt stalled
   a worker in live QA.
+- **commander's wait has no clock** (T-200). `watch.sh` used to exit with
+  `TIMEOUT` after an hour (`--max 3600`), a number left over from when the
+  clock was the heartbeat (T-83). Once `qt watch --hold` renewed the leases,
+  that wake carried nothing, yet a commander waiting on the human overnight
+  woke every hour to re-arm it, each time a full model turn landing just past
+  Claude Code's one-hour prompt cache. `--max` now defaults to 0 (none; the
+  Herdr watcher takes `--max 0` the same way): every wake is an event
+  (comment, worker outcome, lost lease, error). Waiting on the human with no
+  worker working, the commander keeps `watch.sh` armed and the lease held,
+  ends its turn, and doesn't re-post an unchanged status. Their reply comes
+  as a message, not a board event. Releasing instead was rejected: the
+  ticket could be claimed in between. A lease that lapses while the machine
+  sleeps is still reported: `--hold`'s next renewal fails, within half a
+  lease of waking (Go's timers don't count suspend). Clocks remain only
+  where the harness forces one. Codex polls its job every 300 s, so while
+  waiting on the human it stops polling and ends its turn. The MCP-only
+  fallback, with no `--hold`, wakes every 840 s to heartbeat, under half the
+  1800 s lease.
 - **Outside comments reach the worker through its commander** (T-38). The
   case: Brendan and Fred each run a commander on their own token, and their
   workers share it. Brendan's agent spots that its ticket overlaps Fred's and

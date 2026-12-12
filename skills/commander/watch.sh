@@ -14,7 +14,9 @@
 #            plus any outcomes that backend documents), then details. A
 #            --parked worker's watcher runs with --parked: it waits for the
 #            worker to start working again (RESUMED), not to finish.
-#   clock    --max seconds with nothing to report
+#   clock    only with --max: that many seconds with nothing to report. By
+#            default there is none: renewing doesn't need you, and a quiet
+#            wake has nothing to tell you.
 #
 # Output: one line saying what happened, then details, and always a last line
 # `next: --since N` to re-arm with. First lines:
@@ -22,24 +24,24 @@
 #   COMMENT <the qt watch event line>
 #   LEASE-LOST <id>: <why>     a renewal failed: the lease expired, someone
 #                              else holds it, or the ticket moved without you
-#   TIMEOUT                    --max passed quietly
+#   TIMEOUT                    --max (if given) passed quietly
 #   ERROR <what>               the board watch failed; fix, then re-arm
 #
 # usage: watch.sh --ids T-1,T-2 --since N [--exclude-actor me]
 #                 [--backend NAME --worker AGENT WORKTREE BASE...
-#                  --parked AGENT...] [--max 3600]
+#                  --parked AGENT...] [--max S]
 #
 # --ids      every ticket whose lease you hold (comments on them wake you too)
 # --since    your handled-through comment cursor H
 # --worker   a live worker: its agent name, worktree path and START sha
 # --parked   a parked worker (waiting on the human): its agent name
-# --max      quiet wake-up; long by default, since renewing no longer needs you
+# --max      a quiet wake-up after S seconds; 0 (the default) means none
 #
 # Runs on bash 3.2 (macOS): no associative arrays, and every array that can be
 # empty expands as ${a[@]+"${a[@]}"}, since `set -u` rejects it before 4.4.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-ids=""; since=""; exclude=(); backend=""; max=3600; workers=()
+ids=""; since=""; exclude=(); backend=""; max=0; workers=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --ids) ids="$2"; shift 2 ;;
@@ -69,19 +71,22 @@ trap cleanup EXIT
 trap 'exit 1' INT TERM
 done_line() { echo "next: --since $1"; }
 
-# board: comments, plus renewing the leases on --ids (exit 3: one was lost)
+# board: comments, plus renewing the leases on --ids (exit 3: one was lost);
+# --timeout 0s is none
 qt watch --ids "$ids" --types comment.added ${exclude[@]+"${exclude[@]}"} --hold \
-  --once --timeout "$((max + 60))s" --since "$since" >"$tmp/board" 2>&1 &
+  --once --timeout "$(( max > 0 ? max + 60 : 0 ))s" --since "$since" >"$tmp/board" 2>&1 &
 pids+=($!); board_pid=$!
 
-# workers: one backend watcher each, outliving --max so the clock decides
+# workers: one backend watcher each, outliving --max so the clock decides;
+# --max 0 is none
+wmax=$(( max > 0 ? max + 120 : 0 ))
 wnames=(); wpids=()
 for w in ${workers[@]+"${workers[@]}"}; do
   IFS='|' read -r name wt base <<<"$w"
   if [ "$wt" = parked ]; then
-    bash "$phase" "$name" --parked --max "$((max + 120))" >"$tmp/w-$name" 2>&1 &
+    bash "$phase" "$name" --parked --max "$wmax" >"$tmp/w-$name" 2>&1 &
   else
-    bash "$phase" "$name" --worktree "$wt" --base "$base" --max "$((max + 120))" >"$tmp/w-$name" 2>&1 &
+    bash "$phase" "$name" --worktree "$wt" --base "$base" --max "$wmax" >"$tmp/w-$name" 2>&1 &
   fi
   wnames+=("$name"); wpids+=($!); pids+=($!)
 done
@@ -113,7 +118,7 @@ while :; do
     fi
     i=$((i + 1))
   done
-  if [ $(( $(date +%s) - start )) -ge "$max" ]; then
+  if [ "$max" -gt 0 ] && [ $(( $(date +%s) - start )) -ge "$max" ]; then
     echo "TIMEOUT: nothing for ${max}s"; done_line "$since"; exit 0
   fi
   sleep 2

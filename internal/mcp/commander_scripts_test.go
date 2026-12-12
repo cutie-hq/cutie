@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -28,8 +29,16 @@ case "$1 $2" in
 esac
 `
 
-// fakeQt stands in for watch.sh's board watch: nothing happens on the board.
-const fakeQt = "#!/usr/bin/env bash\nexec sleep 120\n"
+// fakeQt stands in for watch.sh's board watch. It records its arguments in
+// $FAKE_QT_EVENT.args, then waits for $FAKE_QT_EVENT to appear (until then,
+// nothing happens on the board), prints it and exits with the code in
+// $FAKE_QT_EVENT.rc (default 0).
+const fakeQt = `#!/usr/bin/env bash
+printf '%s\n' "$*" >"$FAKE_QT_EVENT.args"
+while [ ! -f "$FAKE_QT_EVENT" ]; do sleep 0.2; done
+cat "$FAKE_QT_EVENT"
+exit "$(cat "$FAKE_QT_EVENT.rc" 2>/dev/null || echo 0)"
+`
 
 // commanderScripts writes the served commander scripts, byte for byte, to a
 // temp dir, and the fakes to a bin dir; it returns the scripts dir and an
@@ -68,7 +77,8 @@ func commanderScripts(t *testing.T, status string) (dir string, env []string, se
 		}
 	}
 	setStatus(status)
-	env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "FAKE_HERDR_STATUS="+statusFile)
+	env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "FAKE_HERDR_STATUS="+statusFile,
+		"FAKE_QT_EVENT="+filepath.Join(bin, "event"))
 	return dir, env, setStatus
 }
 
@@ -196,5 +206,109 @@ func TestHerdrParkedWatch(t *testing.T) {
 		if line := s.firstLine(t, 20*time.Second); !strings.HasPrefix(line, "WORKER impl-t1 RESUMED") {
 			t.Fatalf("first line %q, want WORKER impl-t1 RESUMED", line)
 		}
+	})
+}
+
+// boardEvent makes the fake board watch print out and exit with rc.
+func boardEvent(t *testing.T, env []string, out string, rc int) {
+	t.Helper()
+	for _, e := range env {
+		if f, ok := strings.CutPrefix(e, "FAKE_QT_EVENT="); ok {
+			if err := os.WriteFile(f+".rc", []byte(strconv.Itoa(rc)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(f, []byte(out), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+	}
+	t.Fatal("no FAKE_QT_EVENT in env")
+}
+
+// boardArgs returns the arguments watch.sh gave the board watch, once it
+// has started.
+func boardArgs(t *testing.T, env []string) string {
+	t.Helper()
+	for _, e := range env {
+		if f, ok := strings.CutPrefix(e, "FAKE_QT_EVENT="); ok {
+			for range 50 {
+				if b, err := os.ReadFile(f + ".args"); err == nil {
+					return strings.TrimSpace(string(b))
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+		}
+	}
+	t.Fatal("the board watch never started")
+	return ""
+}
+
+// By default watch.sh has no clock: a wait on the human (a held ticket, a
+// worker still working or none) wakes the commander only on an event, never
+// with a quiet TIMEOUT, and every event still wakes it.
+func TestWatchNoClock(t *testing.T) {
+	watch := func(t *testing.T, status string, args ...string) (*script, []string, func(string)) {
+		dir, env, set := commanderScripts(t, status)
+		s := startScript(t, env, filepath.Join(dir, "watch.sh"), append([]string{"--ids", "T-1", "--since", "7"}, args...)...)
+		return s, env, set
+	}
+	t.Run("no clock anywhere", func(t *testing.T) {
+		t.Parallel()
+		s, env, _ := watch(t, "working", "--backend", "herdr", "--worker", "impl-t1", t.TempDir(), "HEAD")
+		if got := boardArgs(t, env); !strings.Contains(got, "--hold --once --timeout 0s --since 7") {
+			t.Fatalf("board watch args %q, want --timeout 0s (none)", got)
+		}
+		s.running(t, 4*time.Second)
+	})
+	t.Run("a comment wakes it", func(t *testing.T) {
+		t.Parallel()
+		s, env, _ := watch(t, "idle")
+		s.running(t, 2*time.Second)
+		boardEvent(t, env, "16:45:39 T-1 alice commented: hi\n(next: --since 9)\n", 0)
+		if line := s.firstLine(t, 10*time.Second); line != "COMMENT 16:45:39 T-1 alice commented: hi" || !strings.Contains(s.out.String(), "next: --since 9") {
+			t.Fatalf("got:\n%s", s.out.String())
+		}
+	})
+	// A lease that lapsed while the machine slept fails qt watch --hold's
+	// next renewal, which exits 3.
+	t.Run("a lost lease wakes it", func(t *testing.T) {
+		t.Parallel()
+		s, env, _ := watch(t, "idle")
+		s.running(t, 2*time.Second)
+		boardEvent(t, env, "T-1 lease lost: no active lease\n(next: --since 8)\n", 3)
+		if line := s.firstLine(t, 10*time.Second); line != "LEASE-LOST T-1: no active lease" {
+			t.Fatalf("got:\n%s", s.out.String())
+		}
+	})
+	t.Run("a worker's outcome wakes it", func(t *testing.T) {
+		t.Parallel()
+		s, _, set := watch(t, "working", "--backend", "herdr", "--worker", "impl-t1", t.TempDir(), "HEAD")
+		s.running(t, 2*time.Second)
+		set("idle")
+		// the Herdr watcher's --quiet is 20 s at rest
+		if line := s.firstLine(t, 40*time.Second); !strings.HasPrefix(line, "WORKER impl-t1 FINISHED") {
+			t.Fatalf("got:\n%s", s.out.String())
+		}
+	})
+	t.Run("--max still times out", func(t *testing.T) {
+		t.Parallel()
+		s, env, _ := watch(t, "idle", "--max", "2")
+		if got := boardArgs(t, env); !strings.Contains(got, "--timeout 62s") {
+			t.Fatalf("board watch args %q, want --timeout 62s", got)
+		}
+		if line := s.firstLine(t, 10*time.Second); line != "TIMEOUT: nothing for 2s" {
+			t.Fatalf("got:\n%s", s.out.String())
+		}
+	})
+	t.Run("herdr watcher: --max 0 is no clock", func(t *testing.T) {
+		t.Parallel()
+		dir, env, _ := commanderScripts(t, "working")
+		timed := startScript(t, env, filepath.Join(dir, "backends/herdr-phase-done.sh"), "impl-t1", "--interval", "1", "--max", "1")
+		none := startScript(t, env, filepath.Join(dir, "backends/herdr-phase-done.sh"), "impl-t1", "--interval", "1", "--max", "0")
+		if line := timed.firstLine(t, 10*time.Second); !strings.HasPrefix(line, "TIMEOUT") {
+			t.Fatalf("--max 1: first line %q, want TIMEOUT", line)
+		}
+		none.running(t, 3*time.Second)
 	})
 }

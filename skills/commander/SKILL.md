@@ -338,7 +338,7 @@ and exits on the first of these with one line, then details, then
 | `WORKER <agent> <outcome>` | the backend's outcome table (FINISHED, BLOCKED → **gate**, GONE, ...) |
 | `COMMENT <event>` | *Outside comments* |
 | `LEASE-LOST <id>: <why>` | someone else has it or it moved: stop that ticket's worker, report it, don't fight over it |
-| `TIMEOUT` | nothing happened in `--max` (default an hour). Re-arm: its first renewal reports any lease that lapsed meanwhile (say, while the machine slept) |
+| `TIMEOUT` | only with `--max` (by default there is no clock), or a job your harness ended at its cap: nothing happened. Re-arm once from the same `--since`. A second in a row with no worker working means you're waiting on the human (below) |
 | `ERROR <what>` | fix (qt down, bad args), then re-arm |
 
 - **Re-arm after every wake** with every ticket you still hold and every live
@@ -346,6 +346,12 @@ and exits on the first of these with one line, then details, then
   that's your new `H`). A worker blocked at a gate is left out until you've
   answered it (the leases are still renewed); a parked one goes in as
   `--parked` (*Parking and the liaison*).
+- **Waiting on the human** with no worker working (none armed as `--worker`,
+  only gates they hold or `--parked`): keep `watch.sh` armed with no `--max`,
+  keep the lease, and end your turn. It wakes you only on an event, and their
+  reply comes as a message. Say once what you're waiting on; a wake that
+  brings nothing new gets no new status. A harness clock you can't avoid (a
+  cap on jobs, polling) stays inside its prompt-cache lifetime (Claude Code's: an hour).
 - **Stop the running `watch.sh` before you complete, release, or advance
   without `hold`**, then re-arm: it would report the lease you just gave up
   as lost. A hold-advance keeps your lease, so `watch.sh` keeps renewing it.
@@ -379,7 +385,8 @@ own comments and your workers', and keeps everyone else's. The team rule
   with no arguments. After every wake, `H` = the `next: --since N` it printed.
   Comments are only delivered after `H`, so re-arming never drops or repeats one.
 - **No `qt` CLI** (MCP only): `watch.sh` can't run. Fall back to the backend's
-  phase-done watcher in `$CUTIE_SCRIPTS` per worker with `--max 840`, and on every wake
+  phase-done watcher in `$CUTIE_SCRIPTS` per worker with `--max 840` (no `--hold`, so you
+  wake to renew: under half the 1800 s lease, inside an hour-long prompt cache), and on every wake
   `heartbeat` each lease and call
   `wait_for_changes(since, types: ["comment.added"], ids, exclude_actors: ["me"], wait_seconds: 1)`
   (drop `exclude_actors` if the rule is none), keeping its cursor.
@@ -626,9 +633,8 @@ session (its adapter's resume), under the same name, and re-arm it as
 Every status you give the human, and the exit summary, lists each parked
 ticket on its own line: `T-9 · hitl-t9 · <the one-line question>`.
 
-A parked ticket is in flight. With only parked tickets left, keep `watch.sh`
-running and wait for the liaisons; the inbox lines say what's waiting on the
-human.
+A parked ticket is in flight. With only parked tickets left, you are waiting
+on the human (*Waiting*) for the liaisons; the inbox lines say what's waiting.
 
 **After a restart**, a ticket of yours labelled `hitl` is parked. Read its
 comments since the park comment: a `Decision (by …)` there is acted on as in

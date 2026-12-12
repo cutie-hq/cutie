@@ -5,9 +5,9 @@ import svelte from '@astrojs/svelte';
 import starlightRapidoc from '@rapidoc/starlight';
 import { readFileSync } from 'node:fs';
 
-// Placeholder origin until the domain is decided (T-173): the same literal
-// is in public/robots.txt. The reserved .invalid TLD can never resolve.
-const SITE = 'https://site-url.invalid';
+// The site's origin (GitHub Pages, T-173): the same origin is in
+// public/robots.txt.
+const SITE = 'https://cutie.sh';
 
 // The API reference is drawn from the repo's own OpenAPI document. Its server is
 // the relative '/', which would be the docs host here, so name the address

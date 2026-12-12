@@ -3,7 +3,10 @@
 	 * A tiny pixel block with a black edge: a fill colour and a pattern on top.
 	 * It only draws; `board.ticketBlock(t)` derives both from a ticket's labels
 	 * (the Agent View, T-187). Edges and pattern cells land on whole pixels at
-	 * any size, so blocks stay crisp when zoomed.
+	 * any size, so blocks stay crisp when zoomed. Classic draws it soft
+	 * instead: rounded corners, an edge a shade darker than the fill, round
+	 * centre dots and diagonal stripes. CSS picks the drawing from both sets
+	 * of layers, so the theme can change under it.
 	 */
 	import type { BlockPattern } from '$lib/labelColors';
 
@@ -42,18 +45,52 @@
 				return '';
 		}
 	});
-	// One shorthand: the fill is the colour of its final (only) layer.
-	const background = $derived(`${layer} ${fill ?? 'var(--label-none)'}`.trim());
+	/** Classic's layer: the same meaning, softened. */
+	const soft = $derived.by(() => {
+		switch (pattern) {
+			case 'black-centre':
+				return 'radial-gradient(circle, #000 0 22%, transparent 24%)';
+			case 'white-centre':
+				return 'radial-gradient(circle, #fff 0 24%, transparent 26%)';
+			case 'checker': {
+				const q = Math.max(2, Math.round(size / 7));
+				return `repeating-linear-gradient(45deg, ${LIT} 0 ${q}px, transparent ${q}px ${2 * q}px)`;
+			}
+			default:
+				return layer;
+		}
+	});
+	const colour = $derived(fill ?? 'var(--label-none)');
+	// One shorthand each: the fill is the colour of its final layer.
+	const hard = $derived(`${layer} ${colour}`.trim());
+	const softBg = $derived(soft ? `${soft}, ${colour}` : colour);
 </script>
 
 <span
 	aria-hidden="true"
+	class="lb"
 	style:display="inline-block"
 	style:vertical-align="middle"
 	style:box-sizing="border-box"
 	style:width="{size}px"
 	style:height="{size}px"
-	style:border="{edge}px solid #000"
-	style:border-radius="0"
-	style:background
+	style:border-width="{edge}px"
+	style:--lb-fill={colour}
+	style:--lb-hard={hard}
+	style:--lb-soft={softBg}
+	style:--lb-r="{Math.round(size * 0.26)}px"
 ></span>
+
+<style>
+	.lb {
+		border-style: solid;
+		border-color: #000;
+		border-radius: 0;
+		background: var(--lb-hard);
+	}
+	:global(:root[data-theme='classic']) .lb {
+		border-color: color-mix(in srgb, var(--lb-fill) 65%, #000);
+		border-radius: var(--lb-r);
+		background: var(--lb-soft);
+	}
+</style>

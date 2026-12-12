@@ -10,7 +10,8 @@
 	const views = [
 		{ href: '/board', label: 'Board', key: 'b' },
 		{ href: '/list', label: 'List', key: 'l' },
-		{ href: '/graph', label: 'Graph', key: 'g' }
+		{ href: '/graph', label: 'Graph', key: 'g' },
+		{ href: '/agents', label: 'Agents', key: 'a' }
 	];
 	const onTickets = $derived(page.url.pathname !== '/settings');
 	// A fresh /tickets/AUTH-n draws the last view behind the full view.

@@ -3562,6 +3562,107 @@ are tokens, not members, so a person who runs three agents is one member.
 carry identity state and leave clients to work out which acquire was the
 first.
 
+### Agent View: the floor of desks (T-187)
+
+`/agents` shows what each agent holds right now, and at which stage: draft B3
+from T-182. It is derived from the board store only (snapshot plus
+`/v1/ws`), with no API of its own, and it follows the project in view and
+the filter bar as Board and List do.
+
+- **The layout holds still.** Desks and wells are fixed, so the floor
+  doesn't reflow as agents go busy and idle (T-187 comment 1093). An
+  earlier busy-then-idle split, with more than six idle desks folding into
+  a strip, moved desks and added or removed a whole row every time a qtsim
+  agent paused between tickets.
+- **Desks.** There is one per agent identity (a lease's holder and agent,
+  T-190) that has ever leased (`board.knownAgents`, the identities with an
+  avatar), plus any identity holding a lease before its avatar arrives. They
+  are one list, A to Z by display name (the agent's name, else the
+  holder's), and a desk never moves: one holding nothing greys out in place,
+  and the list only grows when a new identity first leases. The exception
+  is an identity with no avatar holding a lease from before T-191: its desk
+  lasts only as long as that lease. A desk whose leases the filters all
+  hide is not idle: it says how many are out of view. Current members with
+  no desk (no avatar and no lease now, e.g. assignee-only people) are a
+  strip of chips under the floor.
+- **Wells** are the same on every desk, in board order: the ready status and
+  every active-category status, leased or not, plus any other status (e.g.
+  backlog) only while a lease in view sits there. A ticket's well is its
+  status, which is its lease's status: a move releases the lease, and `hold`
+  re-takes it in the new status.
+- **Belt.** It shows the ready queue (`isReady` in the ready status, claim
+  order). Only the blocks that fit are drawn; the count is the whole queue.
+  It keeps its height when the queue is empty.
+  The draft's "SHIPPED n" is gone: the snapshot has no done-at time and no
+  history of moves into done.
+- **Expiring** is LeaseBar's rule: under a fifth of the
+  `renewed_at → expires_at` window left. The outline blinks in CSS steps.
+- **Motion** (`web/src/lib/floor/motion.ts`). Each applied batch is diffed
+  against the last. A move is classified from state alone:
+  - claim: off the belt into a well;
+  - hop: a well to another (a hold);
+  - complete: the lease is gone and the status is in done;
+  - hand-off: the lease is gone and the status moved, but not to done (no
+    hold);
+  - lapse: the lease is gone, the status is unchanged, and the old
+    `expires_at` was at most a second away or had passed;
+  - release: the lease is gone and the status is unchanged, otherwise.
+
+  Each move has its own stepped animation (`steps()`, never eased), on
+  `transform` and `opacity` only. The budget:
+  - at most 16 moves in flight, and one over budget snaps;
+  - a batch of more than 12 moves (a reconnect, a burst) snaps whole;
+  - `prefers-reduced-motion` turns it all off, the blink too;
+  - the belt closing its gap counts as one move, though it steps every
+    block behind the gap.
+
+  Desks themselves don't animate: a new agent's desk just appears. A pixel
+  wipe that slid a cover across a desk as it went busy or idle was removed
+  as nauseating.
+- **Type.** The view's text uses `--pixel-font` (Silkscreen, 8-bit) in the
+  cutie themes. Classic sets it to its own `--app-font`, so the view takes
+  Classic's type.
+- **Classic look.** Classic doesn't wear the 8-bit look at all (the
+  canvas choices "avatars C, blocks B, glide"). The cutie themes are
+  untouched, pixel for pixel. CSS decides everything but motion:
+  - Each difference is a rule under `:root[data-theme='classic']`, or a
+    Classic-only element that the cutie themes hide. No component reads the
+    theme in script, so a switch in the theme menu (or Storybook's toolbar)
+    restyles the view at once.
+  - The floor sits on `--ground`. Desks, the legend, the belt and the
+    strip are cards (1 px `--hairline`, `--radius`). The belt and each
+    well's foot read like a board column's header: a category bar, the
+    name, the count. Wells are rounded `--ground` troughs. An idle desk
+    fades in place and says "Idle".
+  - **Avatars** are the same 50 sprites, drawn smooth. `smoothPaths`
+    (`$lib/avatars`) blurs every filled cell (eyes and mouth included) by a
+    Gaussian of σ 0.45 cells, cuts it at 11/24 with marching squares (the
+    canvas's `feGaussianBlur` and alpha threshold), and puts round dots on
+    the eyes and mouth in the tile's colour. It is built once per sprite
+    (about 2 ms), never an SVG filter per avatar. `AgentAvatar` draws both
+    versions, and CSS shows one.
+  - **Label blocks** are rounded (26% of the side), with an edge a shade
+    darker than the fill, round centre dots for bug and docs, and diagonal
+    stripes for chore. `LabelBlock` sets both sets of layers as custom
+    properties, and CSS picks one.
+  - **Motion glides.** `motion.ts` reads `<html data-theme>` as each batch
+    starts to play. In Classic the same moves, durations and budget run
+    eased out instead of stepped, along a smooth arc. Flashes fade, and a
+    completion flashes `--live`, not lime. The "+1" is a green pill, and the
+    expiring outline pulses smoothly.
+- **Measured** with 20k tickets, qtsim at 20× (24 agents plus the
+  commander), on a production build in headless Chromium, over 10 s:
+  - `/agents`: 56 fps, p99 20 ms, no frame over 33 ms, with about 2k
+    animations started. The board under the same load was 56 fps, p99
+    22 ms. With reduced motion, `/agents` ran at 64 fps.
+  - Main-thread time: 509 ms/s on `/agents`, 592 on the board and 376 on
+    the list. Script time is about the same in all three, so the store
+    is the cost.
+- **Test data.** qtsim and `MockBackend` each run a `commander` agent that
+  holds about 5 leases, sometimes 15–20, and moves them on with hold.
+  `MockBackend.demo(move)` plays one move on demand for Storybook
+  (*Views/Agent View*, Motion).
+
 ### Renamed to cutie (T-97)
 
 The product was quick-ticket; it is **cutie** (always lowercase, cutie.sh,

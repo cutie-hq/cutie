@@ -14,6 +14,8 @@ import '@fontsource/chivo/700.css';
 import '@fontsource/chivo-mono/400.css';
 import '@fontsource/chivo-mono/500.css';
 import '@fontsource/chivo-mono/600.css';
+import '@fontsource/silkscreen/400.css';
+import '@fontsource/silkscreen/700.css';
 
 /**
  * The app's global CSS and fonts, as routes/+layout.svelte loads them. The

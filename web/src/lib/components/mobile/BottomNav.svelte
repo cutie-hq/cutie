@@ -1,16 +1,18 @@
-<!-- The phone's view switcher (T-166): Board, List, Graph and Settings. -->
+<!-- The phone's view switcher (T-166): Board, List, Graph, Agents and Settings. -->
 <script lang="ts">
 	import { page } from '$app/state';
 	import { board } from '$lib/store.svelte';
 	import Kanban from '@lucide/svelte/icons/square-kanban';
 	import List from '@lucide/svelte/icons/list';
 	import Network from '@lucide/svelte/icons/network';
+	import Bot from '@lucide/svelte/icons/bot';
 	import Settings from '@lucide/svelte/icons/settings-2';
 
 	const tabs = [
 		{ href: '/board', label: 'Board', icon: Kanban },
 		{ href: '/list', label: 'List', icon: List },
 		{ href: '/graph', label: 'Graph', icon: Network },
+		{ href: '/agents', label: 'Agents', icon: Bot },
 		{ href: '/settings', label: 'Settings', icon: Settings }
 	];
 	// A /tickets/AUTH-n page belongs to the view it was opened from.
@@ -19,7 +21,7 @@
 
 <nav
 	aria-label="Views"
-	class="grid shrink-0 grid-cols-4 border-t border-hairline bg-surface pb-[env(safe-area-inset-bottom)]"
+	class="grid shrink-0 grid-cols-5 border-t border-hairline bg-surface pb-[env(safe-area-inset-bottom)]"
 >
 	{#each tabs as t (t.href)}
 		{@const on = current === t.href}

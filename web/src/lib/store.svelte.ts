@@ -202,11 +202,11 @@ type StoredFilters = {
 	sort?: ListSort;
 };
 
-type View = 'board' | 'list' | 'graph';
+type View = 'board' | 'list' | 'graph' | 'agents';
 function storedView(): View {
 	try {
 		const v = localStorage.getItem(LAST_VIEW);
-		return v === 'list' || v === 'graph' ? v : 'board';
+		return v === 'list' || v === 'graph' || v === 'agents' ? v : 'board';
 	} catch {
 		return 'board';
 	}
@@ -462,6 +462,14 @@ class BoardStore {
 	/** The avatar (an index into the sprite set) the server gave the agent identity (a lease's holder and agent); undefined until its first lease. */
 	avatarOf(holder: string, agent?: string): number | undefined {
 		return this.avatars.get(agentKey(holder, agent));
+	}
+
+	/** Every agent identity the server has given an avatar (it has leased at least once). */
+	get knownAgents(): { holder: string; agent?: string }[] {
+		return [...this.avatars.keys()].map((k) => {
+			const [holder, agent] = k.split('\n');
+			return agent ? { holder, agent } : { holder };
+		});
 	}
 
 	/** A principal as people read it: their display name when known, else the principal (e.g. root). */

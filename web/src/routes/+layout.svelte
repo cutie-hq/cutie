@@ -11,6 +11,8 @@
 	import '@fontsource/chivo-mono/400.css';
 	import '@fontsource/chivo-mono/500.css';
 	import '@fontsource/chivo-mono/600.css';
+	import '@fontsource/silkscreen/400.css';
+	import '@fontsource/silkscreen/700.css';
 	import { ModeWatcher } from 'mode-watcher';
 	import { Toaster } from '$lib/components/ui/sonner';
 	import { phone } from '$lib/phone.svelte';

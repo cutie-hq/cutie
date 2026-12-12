@@ -132,7 +132,7 @@ implements them, with no change to this file:
 | **workspace** | Create a worktree for a ticket's branch from a given base in this repo, and return its path. |
 | **start** | Start a named worker agent in that worktree, in plan or auto mode, with a model and an effort, as its agent adapter says. Verify it really started, in that directory and that mode. |
 | **send** | Deliver a brief to a worker without blocking on it. |
-| **watch** | A script `backends/<name>-phase-done.sh <agent> --worktree PATH --base SHA --max S` that exits with one line starting `FINISHED`, `BLOCKED` (at a gate), `GONE`, `ERROR` or `TIMEOUT` (at `--max`), plus any outcome the backend documents, then details. With `--parked` it waits for a parked worker to start working again: `RESUMED`, `GONE`, `ERROR` or `TIMEOUT`. Never polls from your turns. You don't run it yourself: `watch.sh` runs one per live worker. |
+| **watch** | A script `backends/<name>-phase-done.sh <agent> --worktree PATH --base SHA --max S` that exits with one line starting `FINISHED`, `BLOCKED` (at a gate), `GONE`, `ERROR` or `TIMEOUT` (at `--max`; `--max 0` means no clock, so never), plus any outcome the backend documents, then details. With `--parked` it waits for a parked worker to start working again: `RESUMED`, `GONE`, `ERROR` or `TIMEOUT`. Never polls from your turns. You don't run it yourself: `watch.sh` runs one per live worker. |
 | **gate** | Show a blocked worker's gate (plan gate, question, permission prompt), and answer it with the keys its agent adapter gives: approve, approve with feedback, or pick options. |
 | **stop** | Exit a worker and close its place, after the next stage's place exists. |
 | **list** | Live workers and their directories, for recovery. |
@@ -386,7 +386,7 @@ own comments and your workers', and keeps everyone else's. The team rule
   Comments are only delivered after `H`, so re-arming never drops or repeats one.
 - **No `qt` CLI** (MCP only): `watch.sh` can't run. Fall back to the backend's
   phase-done watcher in `$CUTIE_SCRIPTS` per worker with `--max 840` (no `--hold`, so you
-  wake to renew: under half the 1800 s lease, inside an hour-long prompt cache), and on every wake
+  wake to renew: under half the 1800 s lease, inside Claude Code's hour-long prompt cache), and on every wake
   `heartbeat` each lease and call
   `wait_for_changes(since, types: ["comment.added"], ids, exclude_actors: ["me"], wait_seconds: 1)`
   (drop `exclude_actors` if the rule is none), keeping its cursor.

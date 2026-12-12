@@ -92,7 +92,7 @@ probed:
 | A worker's session id | the backend's listing, or where else |
 | Fork | the command that opens a copy of a session with model and effort applied (the liaison) |
 | Resume | the command that reopens a lost worker's session |
-| Waiting | can it run `watch.sh` as a background job that wakes it, or must it poll, and at what cost? |
+| Waiting | can it run `watch.sh` as a background job that wakes it, or must it poll, and at what cost? Does it cap a job's lifetime, and how long does its prompt cache live? |
 | Stop | how it exits cleanly |
 | Worktree trust | does a new worktree prompt before it works? |
 

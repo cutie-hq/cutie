@@ -226,22 +226,34 @@ func boardEvent(t *testing.T, env []string, out string, rc int) {
 	t.Fatal("no FAKE_QT_EVENT in env")
 }
 
-// boardArgs returns the arguments watch.sh gave the board watch, once it
-// has started.
-func boardArgs(t *testing.T, env []string) string {
+// recorded returns the lines the fakes wrote to $FAKE_QT_EVENT<suffix>, once
+// there are n: ".args" holds the board watch's arguments, ".workers" each
+// fake backend watcher's.
+func recorded(t *testing.T, env []string, suffix string, n int) []string {
 	t.Helper()
 	for _, e := range env {
 		if f, ok := strings.CutPrefix(e, "FAKE_QT_EVENT="); ok {
 			for range 50 {
-				if b, err := os.ReadFile(f + ".args"); err == nil {
-					return strings.TrimSpace(string(b))
+				if b, err := os.ReadFile(f + suffix); err == nil {
+					if s := strings.TrimSpace(string(b)); s != "" {
+						if lines := strings.Split(s, "\n"); len(lines) >= n {
+							return lines
+						}
+					}
 				}
 				time.Sleep(100 * time.Millisecond)
 			}
 		}
 	}
-	t.Fatal("the board watch never started")
-	return ""
+	t.Fatalf("fewer than %d lines in $FAKE_QT_EVENT%s", n, suffix)
+	return nil
+}
+
+// boardArgs returns the arguments watch.sh gave the board watch, once it
+// has started.
+func boardArgs(t *testing.T, env []string) string {
+	t.Helper()
+	return recorded(t, env, ".args", 1)[0]
 }
 
 // By default watch.sh has no clock: a wait on the human (a held ticket, a
@@ -255,11 +267,23 @@ func TestWatchNoClock(t *testing.T) {
 	}
 	t.Run("no clock anywhere", func(t *testing.T) {
 		t.Parallel()
-		s, env, _ := watch(t, "working", "--backend", "herdr", "--worker", "impl-t1", t.TempDir(), "HEAD")
+		dir, env, _ := commanderScripts(t, "working")
+		// a backend whose watcher records its arguments and never exits
+		fake := "#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >>\"$FAKE_QT_EVENT.workers\"\nexec sleep 120\n"
+		if err := os.WriteFile(filepath.Join(dir, "backends/fake-phase-done.sh"), []byte(fake), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		s := startScript(t, env, filepath.Join(dir, "watch.sh"), "--ids", "T-1", "--since", "7",
+			"--backend", "fake", "--worker", "impl-t1", t.TempDir(), "HEAD", "--parked", "hitl-t2")
 		if got := boardArgs(t, env); !strings.Contains(got, "--hold --once --timeout 0s --since 7") {
 			t.Fatalf("board watch args %q, want --timeout 0s (none)", got)
 		}
-		s.running(t, 4*time.Second)
+		for _, got := range recorded(t, env, ".workers", 2) {
+			if !strings.HasSuffix(got, "--max 0") {
+				t.Fatalf("backend watcher args %q, want --max 0 (none)", got)
+			}
+		}
+		s.running(t, 2*time.Second)
 	})
 	t.Run("a comment wakes it", func(t *testing.T) {
 		t.Parallel()

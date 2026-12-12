@@ -45,6 +45,14 @@
 		pointer-events: none;
 		animation: floor-blink 1s steps(2, jump-none) infinite;
 	}
+	/* Classic: it follows the block's rounded corners and pulses smoothly. Only
+	   the timing changes, so reduced motion's `animation: none` still wins. */
+	:global(:root[data-theme='classic']) .late::after {
+		border-radius: 7px;
+		animation-duration: 0.5s;
+		animation-timing-function: ease-in-out;
+		animation-direction: alternate;
+	}
 	@keyframes floor-blink {
 		from {
 			opacity: 1;

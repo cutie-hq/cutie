@@ -11,7 +11,9 @@
 	 * statuses (claimed at a slow speed, so they don't run out while you
 	 * look). "Motion" plays each move on demand through the simulator's
 	 * commander, so the choreography in $lib/floor/motion can be reviewed and
-	 * its timings (T) tuned without running agents.
+	 * its timings (T) tuned without running agents. The Classic stories show
+	 * the same floor in Classic's look (cards, smooth avatars, soft blocks,
+	 * gliding motion); the Board toolbar switches any story too.
 	 */
 	const { Story } = defineMeta({ title: 'Views/Agent View', parameters: { layout: 'fullscreen' } });
 
@@ -46,13 +48,13 @@
 	}
 </script>
 
-<Story name="Floor" asChild>
+{#snippet floorView()}
 	{#await floor() then}
 		<div style="height: 100vh"><AgentView /></div>
 	{/await}
-</Story>
+{/snippet}
 
-<Story name="Motion" asChild>
+{#snippet motionView()}
 	{#await floor() then}
 		<div style="display: flex; height: 100vh; flex-direction: column">
 			<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 2px solid var(--hairline); background: var(--surface); color: var(--ink); font-size: 12px">
@@ -66,4 +68,9 @@
 			<div style="min-height: 0; flex: 1"><AgentView /></div>
 		</div>
 	{/await}
-</Story>
+{/snippet}
+
+<Story name="Floor" asChild>{@render floorView()}</Story>
+<Story name="Motion" asChild>{@render motionView()}</Story>
+<Story name="Floor (Classic)" globals={{ board: 'classic' }} asChild>{@render floorView()}</Story>
+<Story name="Motion (Classic)" globals={{ board: 'classic' }} asChild>{@render motionView()}</Story>

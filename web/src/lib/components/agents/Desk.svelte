@@ -3,6 +3,8 @@
 	// it holds, then a well per floor status whose blocks stack from the
 	// bottom, so a busy desk visibly fills. A desk holding nothing greys out in
 	// place; one whose leases the filters all hide says so, never idle.
+	// Classic draws it as a card, with wells as rounded troughs footed like a
+	// board column's header.
 	import { board } from '$lib/store.svelte';
 	import { statusLabel, type Status } from '$lib/types';
 	import { expiring, type Desk } from '$lib/floor/model';
@@ -26,14 +28,13 @@
 			}
 		return k;
 	});
+	/** A busy desk's note (an idle one says so in the theme's words). */
 	const note = $derived(
-		idle
-			? 'idle · zzz'
-			: late
-				? `${late} lease${late === 1 ? '' : 's'} expiring`
-				: desk.held === 0
-					? `${hidden} lease${hidden === 1 ? '' : 's'} out of view`
-					: 'all leases healthy'
+		late
+			? `${late} lease${late === 1 ? '' : 's'} expiring`
+			: desk.held === 0
+				? `${hidden} lease${hidden === 1 ? '' : 's'} out of view`
+				: 'all leases healthy'
 	);
 </script>
 
@@ -45,7 +46,9 @@
 		<span class="who">
 			<span class="name pixel" title={desk.agent ? `${desk.agent} (${desk.holder})` : desk.holder}>{desk.name}</span>
 			{#if desk.agent}<span class="sub">{board.nameOf(desk.holder)}</span>{/if}
-			<span class="note" class:late>{note}</span>
+			<span class="note" class:late
+				>{#if idle}<span class="b-only">idle · zzz</span><span class="c-only">Idle</span>{:else}{note}{/if}</span
+			>
 		</span>
 		<span class="held pixel">{desk.held}</span>
 	</header>
@@ -57,7 +60,11 @@
 					<div class="well">
 						{#each ns as n (n)}<FloorBlock {n} leased />{/each}
 					</div>
-					<span class="foot"><span class="pixel">{statusLabel(s)}</span><span class="tnum">{ns.length}</span></span>
+					<span class="foot"
+						><span class="bar" aria-hidden="true" style:background="var(--cat-{s.category})"></span><span class="pixel">{statusLabel(s)}</span><span
+							class="tnum">{ns.length}</span
+						></span
+					>
 				</div>
 			{/each}
 		</div>
@@ -157,5 +164,65 @@
 	.pixel {
 		font-family: var(--pixel-font);
 		letter-spacing: 0.02em;
+	}
+	.bar,
+	.c-only {
+		display: none;
+	}
+	:global(:root[data-theme='classic']) .b-only {
+		display: none;
+	}
+	:global(:root[data-theme='classic']) .c-only {
+		display: inline;
+	}
+	:global(:root[data-theme='classic']) .desk {
+		border: 1px solid var(--hairline);
+		border-radius: var(--radius);
+		padding: 12px;
+	}
+	:global(:root[data-theme='classic']) .desk.idle {
+		opacity: 0.7;
+	}
+	:global(:root[data-theme='classic']) .tile {
+		--avatar-tile: var(--ground);
+		border-radius: 8px;
+		background: var(--ground);
+	}
+	:global(:root[data-theme='classic']) .name {
+		font-weight: 600;
+	}
+	:global(:root[data-theme='classic']) .sub,
+	:global(:root[data-theme='classic']) .note {
+		font-size: 12px;
+	}
+	:global(:root[data-theme='classic']) .held {
+		font-size: 20px;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+	}
+	:global(:root[data-theme='classic']) .well {
+		border: 0;
+		border-radius: 6px;
+	}
+	:global(:root[data-theme='classic']) .foot {
+		align-items: center;
+		justify-content: flex-start;
+		gap: 6px;
+		font-size: 12px;
+	}
+	:global(:root[data-theme='classic']) .foot .bar {
+		display: block;
+		flex: none;
+		width: 3px;
+		height: 14px;
+		border-radius: 9999px;
+	}
+	:global(:root[data-theme='classic']) .foot .pixel {
+		font-size: 12px;
+		font-weight: 500;
+	}
+	:global(:root[data-theme='classic']) .foot .tnum {
+		margin-left: auto;
+		color: var(--muted-ink);
 	}
 </style>

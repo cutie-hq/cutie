@@ -6,7 +6,9 @@
 	 * on every desk, members who never leased as chips, the ready queue on a
 	 * belt across the top, and stepped 8-bit motion for every move
 	 * ($lib/floor/motion). Read-only by nature: a block opens its ticket. It
-	 * follows the project in view and the filter bar.
+	 * follows the project in view and the filter bar. Classic (scoped rules
+	 * below, and in each part) draws it as cards on the ground instead, with
+	 * smooth avatars, soft blocks and gliding motion.
 	 */
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { board } from '$lib/store.svelte';
@@ -89,7 +91,7 @@
 			</div>
 		</div>
 
-		<Belt label={(readyName ? statusLabel(readyName) : 'Ready').toUpperCase()} total={floor.belt.length} {shown} bind:width={beltWidth} />
+		<Belt label={readyName ? statusLabel(readyName) : 'Ready'} total={floor.belt.length} {shown} bind:width={beltWidth} />
 
 		<div class="floor">
 			{#each floor.desks as d (d.key)}<Desk desk={d} statuses={floor.statuses} />{/each}
@@ -100,7 +102,7 @@
 
 		{#if floor.chips.length}
 			<section class="strip" aria-label="No leases yet: {floor.chips.length}">
-				<span class="pixel label">No leases yet · zzz</span>
+				<span class="pixel label">No leases yet<span class="zzz">{' · zzz'}</span></span>
 				{#each floor.chips as d (d.key)}
 					<span class="chip" title={d.holder}><IdleGlyph size={16} />{d.name}</span>
 				{/each}
@@ -212,6 +214,29 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 5px;
+	}
+	:global(:root[data-theme='classic']) .title {
+		font-size: 20px;
+		font-weight: 600;
+		text-transform: none;
+	}
+	:global(:root[data-theme='classic']) :is(.legend, .strip, .empty) {
+		border: 1px solid var(--hairline);
+		border-radius: var(--radius);
+	}
+	:global(:root[data-theme='classic']) .rule {
+		width: 1px;
+	}
+	:global(:root[data-theme='classic']) .ring {
+		border-radius: 4px;
+	}
+	:global(:root[data-theme='classic']) .floor {
+		border: 0;
+		background: none;
+		padding: 0;
+	}
+	:global(:root[data-theme='classic']) .zzz {
+		display: none;
 	}
 	.layer {
 		position: fixed;

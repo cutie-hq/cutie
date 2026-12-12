@@ -11,9 +11,14 @@
 // snaps.
 //
 // Rules: only `transform` and `opacity` animate; movement is quantised with
-// steps(), never eased; at most MAX_LIVE animations run at once (a move
-// over budget snaps); a batch of more than MAX_BATCH moves snaps entirely;
-// prefers-reduced-motion turns all of it off.
+// steps(), never eased (but see Classic, below); at most MAX_LIVE
+// animations run at once (a move over budget snaps); a batch of more than
+// MAX_BATCH moves snaps entirely; prefers-reduced-motion turns all of it off.
+//
+// Classic glides instead: the same moves, durations and budget, eased out
+// rather than stepped, with smooth arcs, fading flashes (a completion in
+// `--live`, not lime) and a rounded "+1". The theme is read as each batch
+// starts to play, so a switch applies from the next move.
 //
 // `before` runs before the DOM updates: it reads where the movers are and
 // clones what is about to leave. The function it returns runs after the
@@ -46,27 +51,35 @@ export const T = {
 };
 
 const reducedMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Classic glides; the brutalist themes step. */
+const classic = () => document.documentElement.dataset.theme === 'classic';
+/** Classic's easing for every move: an ease-out. */
+const GLIDE = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
-/** Keyframes that hold each value, then jump: a pose sequence, not a tween. */
-const poses = (frames: Keyframe[]): Keyframe[] => frames.map((f) => ({ ...f, easing: 'step-end' }));
+/** Keyframes that hold each value, then jump: a pose sequence, not a tween (Classic tweens them). */
+const poses = (frames: Keyframe[], glide: boolean): Keyframe[] => (glide ? frames : frames.map((f) => ({ ...f, easing: 'step-end' })));
 const steps = (n: number) => `steps(${n}, jump-end)`;
+/** A move's easing: `n` steps, or Classic's glide. */
+const ease = (glide: boolean, n: number) => (glide ? GLIDE : steps(n));
 const tr = (x: number, y: number) => `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+/** Points along an arc: few for a stepped hop, enough for a smooth curve when gliding. */
+const arcPoints = (glide: boolean) => (glide ? 16 : 6);
 
 /** An arc from (dx, dy) to the origin, `lift` px above the straight line at its middle. */
-function arc(dx: number, dy: number, lift: number): Keyframe[] {
+function arc(dx: number, dy: number, lift: number, n: number): Keyframe[] {
 	const out: Keyframe[] = [];
-	for (let i = 0; i <= 6; i++) {
-		const t = i / 6;
+	for (let i = 0; i <= n; i++) {
+		const t = i / n;
 		out.push({ transform: tr(dx * (1 - t), dy * (1 - t) - lift * 4 * t * (1 - t)), offset: t });
 	}
 	return out;
 }
 
 /** An arc from the origin to (dx, dy), `lift` px above the straight line at its middle. */
-function arcTo(dx: number, dy: number, lift: number): Keyframe[] {
+function arcTo(dx: number, dy: number, lift: number, n: number): Keyframe[] {
 	const out: Keyframe[] = [];
-	for (let i = 0; i <= 6; i++) {
-		const t = i / 6;
+	for (let i = 0; i <= n; i++) {
+		const t = i / n;
 		out.push({ transform: tr(dx * t, dy * t - lift * 4 * t * (1 - t)), offset: t });
 	}
 	return out;
@@ -94,6 +107,8 @@ export class Motion {
 	layer: HTMLElement | null = null;
 
 	private live = 0;
+	/** This batch glides (Classic): read as it starts to play. */
+	private glide = false;
 	private anims = new Set<Animation>();
 	private primed = false;
 	private prev = new Map<number, Place>();
@@ -224,6 +239,7 @@ export class Motion {
 	}
 
 	private after(moves: Move[], shiftFrom: Map<number, DOMRect>, entered: number[]) {
+		const g = (this.glide = classic());
 		// Blocks still shifting from the last batch: stop them so they measure where they rest.
 		for (const n of shiftFrom.keys()) for (const a of this.blocks.get(n)?.getAnimations() ?? []) a.cancel();
 
@@ -252,7 +268,7 @@ export class Motion {
 			if (!key || hopped.has(key)) return;
 			hopped.add(key);
 			const av = this.desks.get(key)?.querySelector<HTMLElement>('[data-avatar]');
-			if (av) this.run(av, poses([{ transform: 'none' }, { transform: 'translateY(-4px)' }, { transform: 'none' }]), { duration: T.avatar });
+			if (av) this.run(av, poses([{ transform: 'none' }, { transform: 'translateY(-4px)' }, { transform: 'none' }], g), { duration: T.avatar, easing: g ? GLIDE : 'linear' });
 		};
 		for (const m of moves) {
 			const dest = to.get(m.n);
@@ -269,7 +285,7 @@ export class Motion {
 				case 'hop':
 					if (dest && m.from) {
 						this.lift(dest.el);
-						const a = this.run(dest.el, arc(m.from.left - dest.r.left, m.from.top - dest.r.top, 24), { duration: T.hop, easing: steps(8) });
+						const a = this.run(dest.el, arc(m.from.left - dest.r.left, m.from.top - dest.r.top, 24, arcPoints(g)), { duration: T.hop, easing: ease(g, 8) });
 						a?.finished.then(() => this.squash(dest.el), () => {});
 					}
 					break;
@@ -293,13 +309,13 @@ export class Motion {
 					const warn = m.kind === 'lapse' ? T.warn : 0;
 					if (m.kind === 'lapse') this.flash(clone, 'var(--expiring)', T.warn, 4);
 					const frames = dest
-						? arcTo(dest.r.left - m.from.left, dest.r.top - m.from.top, 24)
+						? arcTo(dest.r.left - m.from.left, dest.r.top - m.from.top, 24, arcPoints(g))
 						: [
 								{ transform: 'none', opacity: 1 },
 								{ transform: 'translateY(40px)', opacity: 0 }
 							];
 					if (dest) dest.el.style.visibility = 'hidden';
-					const a = this.run(clone, frames, { duration: T.fall, delay: warn, easing: steps(dest ? 8 : 6), fill: 'forwards' });
+					const a = this.run(clone, frames, { duration: T.fall, delay: warn, easing: ease(g, dest ? 8 : 6), fill: 'forwards' });
 					const end = () => {
 						clone.remove();
 						if (dest) dest.el.style.visibility = '';
@@ -309,7 +325,7 @@ export class Motion {
 					break;
 				}
 				case 'ready':
-					if (dest) this.run(dest.el, [{ transform: 'translateY(-16px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: T.ready, easing: steps(4) });
+					if (dest) this.run(dest.el, [{ transform: 'translateY(-16px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: T.ready, easing: ease(g, 4) });
 					break;
 			}
 		}
@@ -332,7 +348,7 @@ export class Motion {
 				if (--left === 0) this.live--;
 			};
 			for (const { el, x, y } of group) {
-				const a = el.animate([{ transform: tr(x, y) }, { transform: 'none' }], { duration: T.shift, easing: steps(3) });
+				const a = el.animate([{ transform: tr(x, y) }, { transform: 'none' }], { duration: T.shift, easing: ease(g, 3) });
 				a.onfinish = done;
 				a.oncancel = done;
 			}
@@ -392,30 +408,34 @@ export class Motion {
 					{ opacity: 1, offset: 0.25 },
 					{ transform: 'none', opacity: 1, offset: 1 }
 				];
-		const a = this.run(el, frames, { duration: T.claim, easing: steps(8), fill: 'backwards' });
+		const a = this.run(el, frames, { duration: T.claim, easing: ease(this.glide, 8), fill: 'backwards' });
 		a?.finished.then(() => this.squash(el), () => {});
 	}
 
 	/** Landing: squash, stretch, settle (bottom-anchored). */
 	private squash(el: HTMLElement) {
 		if (!this.room()) return;
-		this.run(el, poses([{ transform: 'scale(1.3, 0.7)' }, { transform: 'scale(0.9, 1.1)' }, { transform: 'none' }]), { duration: T.squash });
+		const g = this.glide;
+		this.run(el, poses([{ transform: 'scale(1.3, 0.7)' }, { transform: 'scale(0.9, 1.1)' }, { transform: 'none' }], g), { duration: T.squash, easing: g ? GLIDE : 'linear' });
 	}
 
-	/** A coloured square over a block, blinking `blinks` frames (on, off, ...). */
+	/** A coloured square over a block, blinking `blinks` frames (on, off, ...); in Classic a rounded one that fades. */
 	private flash(el: HTMLElement | undefined, color: string, duration: number, blinks: number) {
 		if (!el) return;
 		const f = document.createElement('span');
-		Object.assign(f.style, { position: 'absolute', inset: '0', background: color, pointerEvents: 'none' });
+		Object.assign(f.style, { position: 'absolute', inset: '0', background: color, pointerEvents: 'none', borderRadius: this.glide ? '4px' : '' });
 		el.appendChild(f);
-		const frames = poses(Array.from({ length: blinks + 1 }, (_, i) => ({ opacity: i === blinks ? 0 : i % 2 === 0 ? 1 : 0 })));
+		const frames = poses(
+			Array.from({ length: blinks + 1 }, (_, i) => ({ opacity: i === blinks ? 0 : i % 2 === 0 ? 1 : 0 })),
+			this.glide
+		);
 		const a = f.animate(frames, { duration, fill: 'forwards' });
 		a.onfinish = a.oncancel = () => f.remove();
 	}
 
-	/** Complete: a lime flash, then the block rises off the desk and is gone. */
+	/** Complete: a lime flash (green in Classic), then the block rises off the desk and is gone. */
 	private complete(clone: HTMLElement) {
-		this.flash(clone, 'var(--lime)', T.flash, 2);
+		this.flash(clone, this.glide ? 'var(--live)' : 'var(--lime)', T.flash, 2);
 		this.rise(clone, T.flash);
 	}
 
@@ -424,14 +444,14 @@ export class Motion {
 		const a = this.run(clone, [{ transform: 'none', opacity: 1 }, { transform: 'translateY(-36px)', opacity: 0 }], {
 			duration: T.rise,
 			delay,
-			easing: steps(6),
+			easing: ease(this.glide, 6),
 			fill: 'forwards'
 		});
 		if (a) a.finished.then(() => clone.remove(), () => clone.remove());
 		else clone.remove();
 	}
 
-	/** A pixel "+1" popping above a desk's header. */
+	/** A pixel "+1" popping above a desk's header; in Classic a green pill. */
 	private plusOne(desk: DOMRect) {
 		const p = document.createElement('span');
 		p.textContent = '+1';
@@ -440,17 +460,14 @@ export class Motion {
 			position: 'fixed',
 			left: `${desk.right - 44}px`,
 			top: `${desk.top - 6}px`,
-			font: '700 13px var(--pixel-font)',
-			color: '#000',
-			background: 'var(--lime)',
-			border: '2px solid #000',
-			padding: '0 3px',
-			lineHeight: '16px'
+			...(this.glide
+				? { font: '600 12px var(--app-font)', color: '#fff', background: 'var(--live)', borderRadius: '999px', padding: '0 7px', lineHeight: '18px' }
+				: { font: '700 13px var(--pixel-font)', color: '#000', background: 'var(--lime)', border: '2px solid #000', padding: '0 3px', lineHeight: '16px' })
 		});
 		(this.layer ?? document.body).appendChild(p);
 		const a = this.run(p, [{ transform: 'none', opacity: 1, offset: 0 }, { opacity: 1, offset: 0.66 }, { transform: 'translateY(-24px)', opacity: 0, offset: 1 }], {
 			duration: T.plus,
-			easing: steps(6),
+			easing: ease(this.glide, 6),
 			fill: 'forwards'
 		});
 		if (a) a.finished.then(() => p.remove(), () => p.remove());

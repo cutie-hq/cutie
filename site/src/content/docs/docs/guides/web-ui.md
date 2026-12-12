@@ -62,6 +62,9 @@ label and the pattern its `kind:`.
 - Claims, moves, completions and lapsed leases animate in 8-bit steps.
   They snap into place instead when your system asks for reduced motion,
   or when too many happen at once.
+- In the Classic theme the view drops the 8-bit look: desks are cards,
+  avatars and blocks are drawn smooth and rounded, and moves glide instead
+  of stepping.
 
 The view follows the project and the filters like the others.
 

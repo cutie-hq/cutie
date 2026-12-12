@@ -3619,7 +3619,35 @@ the filter bar as Board and List do.
   as nauseating.
 - **Type.** The view's text uses `--pixel-font` (Silkscreen, 8-bit) in the
   cutie themes. Classic sets it to its own `--app-font`, so the view takes
-  Classic's type; avatars and label blocks are the same in every theme.
+  Classic's type.
+- **Classic look.** Classic doesn't wear the 8-bit look at all (the
+  canvas choices "avatars C, blocks B, glide"). The cutie themes are
+  untouched, pixel for pixel. CSS decides everything but motion:
+  - Each difference is a rule under `:root[data-theme='classic']`, or a
+    Classic-only element that the cutie themes hide. No component reads the
+    theme in script, so a switch in the theme menu (or Storybook's toolbar)
+    restyles the view at once.
+  - The floor sits on `--ground`. Desks, the legend, the belt and the
+    strip are cards (1 px `--hairline`, `--radius`). The belt and each
+    well's foot read like a board column's header: a category bar, the
+    name, the count. Wells are rounded `--ground` troughs. An idle desk
+    fades in place and says "Idle".
+  - **Avatars** are the same 50 sprites, drawn smooth. `smoothPaths`
+    (`$lib/avatars`) blurs every filled cell (eyes and mouth included) by a
+    Gaussian of σ 0.45 cells, cuts it at 11/24 with marching squares (the
+    canvas's `feGaussianBlur` and alpha threshold), and puts round dots on
+    the eyes and mouth in the tile's colour. It is built once per sprite
+    (about 2 ms), never an SVG filter per avatar. `AgentAvatar` draws both
+    versions, and CSS shows one.
+  - **Label blocks** are rounded (26% of the side), with an edge a shade
+    darker than the fill, round centre dots for bug and docs, and diagonal
+    stripes for chore. `LabelBlock` sets both sets of layers as custom
+    properties, and CSS picks one.
+  - **Motion glides.** `motion.ts` reads `<html data-theme>` as each batch
+    starts to play. In Classic the same moves, durations and budget run
+    eased out instead of stepped, along a smooth arc. Flashes fade, and a
+    completion flashes `--live`, not lime. The "+1" is a green pill, and the
+    expiring outline pulses smoothly.
 - **Measured** with 20k tickets, qtsim at 20× (24 agents plus the
   commander), on a production build in headless Chromium, over 10 s:
   - `/agents`: 56 fps, p99 20 ms, no frame over 33 ms, with about 2k

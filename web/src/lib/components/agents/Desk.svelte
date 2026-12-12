@@ -128,6 +128,12 @@
 	.idle .held {
 		color: var(--muted-ink);
 	}
+	/* Idle (nothing held anywhere) fades far and sits flat, in every theme, so
+	   an idle fleet reads at a glance. Leases out of view are not idle. */
+	.desk.idle {
+		box-shadow: none;
+		opacity: 0.4;
+	}
 	.wells {
 		display: grid;
 		gap: 8px;
@@ -179,9 +185,6 @@
 		border: 1px solid var(--hairline);
 		border-radius: var(--radius);
 		padding: 12px;
-	}
-	:global(:root[data-theme='classic']) .desk.idle {
-		opacity: 0.7;
 	}
 	:global(:root[data-theme='classic']) .tile {
 		--avatar-tile: var(--ground);

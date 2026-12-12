@@ -30,7 +30,7 @@ HttpOnly cookie.
 - The Docker image, the Homebrew formula and the packages include the UI. So
   does `make release`. A `go install` build or `make build` has none, and the
   UI is then not served at `/` (`--no-ui` also turns it off).
-- A local board (`qt init`) has no server: `qt ui` serves its web UI on
+- A local board (`qt init`) has no web UI by default: `qt ui` serves one on
   `127.0.0.1` for as long as it runs, with no sign-in
   ([Local boards](/docs/guides/local-boards/#see-it-in-the-browser)).
 - A `read` scope gives a view-only board. Changing projects and statuses, and

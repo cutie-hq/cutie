@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -140,13 +141,20 @@ func TestUIWarnsOffLoopback(t *testing.T) {
 			t.Fatalf("warning lacks %q:\n%s", s, w)
 		}
 	}
-	if strings.Contains(u.url, "0.0.0.0") || !strings.Contains(out.String(), "On this machine: http://127.0.0.1:") {
-		t.Fatalf("printed %q", out.String())
+	// One URL per network IPv4 address, and the one this machine opens.
+	port := strconv.Itoa(u.ln.Addr().(*net.TCPAddr).Port)
+	if !strings.HasPrefix(u.url, "http://127.0.0.1:"+port+"/") || !strings.Contains(out.String(), "On this machine: "+u.url+"\n") {
+		t.Fatalf("opens %q, printed %q", u.url, out.String())
 	}
-	// The URL for this machine opens it too.
-	i := strings.Index(out.String(), "On this machine: ")
-	local := strings.TrimSpace(strings.SplitN(out.String()[i+len("On this machine: "):], "\n", 2)[0])
-	if c, _, base := uiClient(t, local); c == nil || !strings.HasPrefix(base, "http://127.0.0.1:") {
+	as, _ := net.InterfaceAddrs()
+	for _, a := range as {
+		if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && !n.IP.IsLoopback() && !n.IP.IsLinkLocalUnicast() {
+			if !strings.Contains(out.String(), "  http://"+n.IP.String()+":"+port+"/?key=") {
+				t.Fatalf("no URL for %s in %q", n.IP, out.String())
+			}
+		}
+	}
+	if c, _, base := uiClient(t, u.url); c == nil || !strings.HasPrefix(base, "http://127.0.0.1:") {
 		t.Fatalf("base %q", base)
 	}
 }

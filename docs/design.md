@@ -3713,17 +3713,19 @@ boundary as it was: the socket's file mode.
 board on the network. Any address that isn't loopback gets a large banner on
 stderr before serving: the board is reachable from the network, the URL's
 key gives admin, and plain HTTP carries the key and cookie in clear. On a
-wildcard the printed URL uses the first non-loopback, non-link-local IPv4
-interface address (else IPv6, else the hostname), the one another machine
-can reach, plus a `127.0.0.1` URL for this machine.
+wildcard it prints a URL for every non-loopback, non-link-local IPv4
+interface address (else every such IPv6 one, else the hostname), since
+which one another machine can reach (LAN, VPN, a Docker bridge) is not
+ours to guess, plus a `127.0.0.1` URL for this machine, which is the one
+it opens in the browser.
 
 **The UI.** `Me.local` (omitempty) is set when the server has no control
 database, which only a local daemon lacks; the UI reads it from the
 snapshot's `me` (`board.local`) and leaves out sign-out, Tokens, People,
-Sessions, CI jobs and Audit, desktop and phone. Projects, statuses, labels,
-webhooks and About stay. `/device` and `/oauth/authorize` are not linked
-from the UI; opened by hand they show the API's "a local board has no
-tokens or sessions" error.
+Sessions, CI jobs and Audit, in both the desktop and phone layouts.
+Projects, statuses, labels, webhooks and About stay. `/device` and
+`/oauth/authorize` are not linked from the UI; opened by hand they show the
+API's "a local board has no tokens or sessions" error.
 
 ### Renamed to cutie (T-97)
 

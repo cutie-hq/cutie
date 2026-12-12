@@ -7,7 +7,6 @@ package main
 // this process holds the only one, and only proxies.
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -84,7 +83,7 @@ func runUI(ctx context.Context, db, as, addr string, open bool) error {
 // uiServer is a running qt ui.
 type uiServer struct {
 	ln   net.Listener
-	url  string // the URL with the key, as printed
+	url  string // the URL with the key for this machine, as printed
 	hs   *http.Server
 	done chan error
 }
@@ -111,13 +110,19 @@ func startUI(db, as, addr string, stdout, stderr io.Writer) (*uiServer, error) {
 	u := &uiServer{ln: ln, done: make(chan error, 1),
 		hs: &http.Server{Handler: api.LocalUIGuard(key, bound.Port, hosts, mux), ReadHeaderTimeout: 10 * time.Second}}
 	link := func(host string) string { return "http://" + host + "/?key=" + key }
-	u.url = link(shown)
 	if !bound.IP.IsLoopback() {
 		fmt.Fprint(stderr, uiWarning(ln.Addr().String()))
 	}
-	fmt.Fprintf(stdout, "cutie: serving the board in %s at\n\n  %s\n\n", filepath.Dir(db), u.url)
+	fmt.Fprintf(stdout, "cutie: serving the board in %s at\n\n", filepath.Dir(db))
+	for _, h := range shown {
+		fmt.Fprintf(stdout, "  %s\n", link(h))
+	}
+	fmt.Fprintln(stdout)
 	if bound.IP.IsUnspecified() {
-		fmt.Fprintf(stdout, "On this machine: %s\n", link(net.JoinHostPort("127.0.0.1", strconv.Itoa(bound.Port))))
+		u.url = link(net.JoinHostPort("127.0.0.1", strconv.Itoa(bound.Port)))
+		fmt.Fprintf(stdout, "On this machine: %s\n", u.url)
+	} else {
+		u.url = link(shown[0])
 	}
 	fmt.Fprintln(stdout, "Ctrl-C stops it.")
 	go func() {
@@ -135,22 +140,23 @@ func (u *uiServer) close() error {
 }
 
 // uiHosts is what the Host header may be for a qt ui bound at bound (asked
-// for as addr), and the one to print in its URL. A specific address is
+// for as addr), and the hosts to print URLs for. A specific address is
 // itself, plus localhost when it is loopback, plus the name given in addr.
 // A wildcard (0.0.0.0, [::]) is every address of this machine's interfaces,
-// its hostname and localhost; the URL shows the first non-loopback IPv4
-// address (else IPv6, else the hostname), the one another machine can reach.
-func uiHosts(addr string, bound *net.TCPAddr) (hosts []string, shown string) {
+// its hostname and localhost; the URLs show every non-loopback,
+// non-link-local IPv4 address (else every such IPv6 one, else the
+// hostname): which one another machine can reach is not ours to guess.
+func uiHosts(addr string, bound *net.TCPAddr) (hosts, shown []string) {
 	port := strconv.Itoa(bound.Port)
 	hp := func(h string) string { return strings.ToLower(net.JoinHostPort(h, port)) }
 	if !bound.IP.IsUnspecified() {
-		shown = hp(bound.IP.String())
-		hosts = append(hosts, shown)
+		shown = []string{hp(bound.IP.String())}
+		hosts = append(hosts, shown[0])
 		if bound.IP.IsLoopback() {
 			hosts = append(hosts, hp("localhost"))
 		}
 	} else {
-		var v6 string
+		var v6 []string
 		if as, err := net.InterfaceAddrs(); err == nil {
 			for _, a := range as {
 				n, ok := a.(*net.IPNet)
@@ -160,10 +166,10 @@ func uiHosts(addr string, bound *net.TCPAddr) (hosts []string, shown string) {
 				hosts = append(hosts, hp(n.IP.String()))
 				switch {
 				case n.IP.IsLoopback() || n.IP.IsLinkLocalUnicast():
-				case n.IP.To4() != nil && shown == "":
-					shown = hp(n.IP.String())
-				case n.IP.To4() == nil && v6 == "":
-					v6 = hp(n.IP.String())
+				case n.IP.To4() != nil:
+					shown = append(shown, hp(n.IP.String()))
+				default:
+					v6 = append(v6, hp(n.IP.String()))
 				}
 			}
 		}
@@ -172,11 +178,11 @@ func uiHosts(addr string, bound *net.TCPAddr) (hosts []string, shown string) {
 		if name != "" {
 			hosts = append(hosts, hp(name))
 		}
-		if shown == "" {
+		if len(shown) == 0 {
 			shown = v6
 		}
-		if shown == "" {
-			shown = hp(cmp.Or(name, "127.0.0.1"))
+		if len(shown) == 0 && name != "" {
+			shown = []string{hp(name)}
 		}
 	}
 	if h, _, err := net.SplitHostPort(addr); err == nil && h != "" && net.ParseIP(h) == nil {

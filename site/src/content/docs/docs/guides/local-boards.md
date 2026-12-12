@@ -54,9 +54,11 @@ over MCP appear without a reload.
 It prints a URL with a key, `http://127.0.0.1:PORT/?key=…`. Opening it
 swaps the key for a cookie, and every request after that needs the cookie,
 must name the address `qt ui` listens on as its host, and, when it writes,
-must come from the page itself. So another program or a web page in your
-browser can't use the board through `qt ui`. The key lasts until `qt ui`
-stops; the next `qt ui` prints a new one. The browser acts as `--as` /
+must come from the page itself. Those checks stop other websites open in
+your browser from using the cookie. They don't stop anyone, or any program,
+that has the printed URL: its key is all it takes to get in, so treat the
+URL like a password. The key lasts until `qt ui` stops; the next `qt ui`
+prints a new one. The browser acts as `--as` /
 `CUTIE_AS` (default `$USER`), as an admin, like every other `qt` on a local
 board. `qt ui` only forwards the API to the daemon: the daemon still listens
 on its Unix socket and nowhere else.
@@ -76,8 +78,9 @@ a free port). It never reads `CUTIE_ADDR`, which belongs to `qt serve`.
 - anyone who can reach the address and has the URL's key gets admin on the board;
 - the traffic is plain HTTP, so the key and the cookie travel in clear.
 
-On `0.0.0.0` or `[::]` it prints a URL with this machine's first network
-address, which another machine can open, and the `127.0.0.1` one for this
+On `0.0.0.0` or `[::]` it prints a URL for each of this machine's network
+addresses (IPv4 ones, or IPv6 when it has no IPv4), since only you know which
+one another machine can reach, and opens the `127.0.0.1` one on this
 machine. To share a board with a team, run [a server](/docs/deploy/server/) instead.
 
 ## Which board qt uses

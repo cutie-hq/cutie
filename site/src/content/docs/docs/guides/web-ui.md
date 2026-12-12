@@ -54,8 +54,8 @@ stage: a desk per agent that has ever claimed work, A to Z. Desks keep
 their place: one with nothing to do greys out where it is. Each desk has the
 same wells, one for the ready status and one for each active status, and
 the tickets it holds a lease on stack up from the bottom as small blocks.
-People who have never claimed anything are listed under the floor. The colour is the ticket's `area:`
-label and the pattern its `kind:`.
+The colour is the ticket's `area:` label and the pattern its `kind:`.
+People who have never claimed anything are listed under the floor.
 - An orange outline blinks on a lease about to run out.
 - The belt across the top is the ready queue, in the order agents claim it.
 - Hover a block for its id and title; click it to open the ticket.

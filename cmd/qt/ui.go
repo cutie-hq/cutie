@@ -229,7 +229,7 @@ func uiProxy(db, as string) http.Handler {
 			return nil, err
 		}
 		return dial(ctx)
-	}}
+	}, ExpectContinueTimeout: time.Second}
 	return &httputil.ReverseProxy{
 		Transport: tr,
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -238,6 +238,12 @@ func uiProxy(db, as string) http.Handler {
 			h.Del("Cookie")
 			h.Del("Authorization")
 			h.Set(api.AsHeader, as)
+			// The daemon refuses an upload over the limit from its length
+			// alone, without reading it: wait for that answer before sending
+			// the body, or writing on brings a broken pipe (502) in its place.
+			if pr.Out.ContentLength > 0 {
+				h.Set("Expect", "100-continue")
+			}
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			w.Header().Set("Content-Type", "application/json")

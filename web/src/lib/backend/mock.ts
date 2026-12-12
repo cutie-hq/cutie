@@ -159,10 +159,16 @@ export class MockBackend implements Backend {
 		{ name: 'review-eli', role: 'review', nextAt: 0, workUntil: 0, crashed: false },
 		{ name: 'review-fay', role: 'review', nextAt: 0, workUntil: 0, crashed: false }
 	];
+	/**
+	 * A commander-style agent (T-187): it holds a lease on every ticket it
+	 * drives, usually about 5 and now and then 15-20, and moves them on with
+	 * hold, as a commander session does.
+	 */
+	private commander = { name: 'commander', target: 5, nextAt: 0, surgeUntil: 0 };
 	private triageAt = 0;
 	private timer: ReturnType<typeof setInterval> | null = null;
-	/** Current members' principals, sorted: the humans, the agents and ci-bot. */
-	private members: string[] = [...new Set([...HUMANS, ...this.agents.map((a) => a.name), 'ci-bot'])].sort();
+	/** Current members' principals, sorted: the humans, the agents (the commander too) and ci-bot. */
+	private members: string[] = [...new Set([...HUMANS, ...this.agents.map((a) => a.name), this.commander.name, 'ci-bot'])].sort();
 	/** Removed members: still named on history, never newly assigned. */
 	private former = new Set<string>();
 	/** Each lease holder's avatar, given on its first lease (T-191); the simulated agents have no token names. */
@@ -733,6 +739,7 @@ export class MockBackend implements Backend {
 			a.nextAt = now + Math.max(0, a.nextAt - now) * k;
 			a.workUntil = now + Math.max(0, a.workUntil - now) * k;
 		}
+		this.commander.nextAt = now + Math.max(0, this.commander.nextAt - now) * k;
 		this.speed = x;
 	}
 
@@ -750,6 +757,7 @@ export class MockBackend implements Backend {
 			a.nextAt += gap;
 			a.workUntil += gap;
 		}
+		this.commander.nextAt += gap;
 		for (const t of this.tickets.values()) {
 			if (!t.lease) continue;
 			const lease = {
@@ -1024,6 +1032,93 @@ export class MockBackend implements Backend {
 		return this.put(next, type, actor, type === 'lease.expired' ? `lease expired (${holder})` : `released by ${actor}`);
 	}
 
+	/** What the commander holds, in the order it took them. */
+	private commanderHeld(): Ticket[] {
+		const name = this.commander.name;
+		return [...this.tickets.values()].filter((t) => t.lease?.holder === name).sort((a, b) => (a.lease!.acquired_at < b.lease!.acquired_at ? -1 : 1));
+	}
+
+	/** Move a held ticket to another status keeping the lease, as advance with hold does. */
+	private holdMove(t: Ticket, to: number) {
+		const lease = t.lease!;
+		const moved = this.applyUpdate(lease.holder, t.n, { status_id: to });
+		const now = Date.now();
+		const kept = { ...lease, status_id: to, acquired_at: iso(now), renewed_at: iso(now), expires_at: iso(now + this.ttl()) };
+		this.put({ ...moved, lease: kept }, 'lease.acquired', lease.holder, `held into ${this.status(to)?.name}`);
+	}
+
+	/**
+	 * One commander move, played on demand (Storybook's Agent View motion
+	 * story) or by the simulator: claim from todo, hop a held ticket to the
+	 * next status with hold, hand one to the next status without hold (its
+	 * lease ends), complete one from review, release one, let one lapse, or
+	 * file a new ready ticket.
+	 */
+	demo(move: 'claim' | 'hop' | 'handoff' | 'complete' | 'release' | 'lapse' | 'ready') {
+		const name = this.commander.name;
+		const held = this.commanderHeld();
+		// Prefer a ticket still in todo for release and lapse: it falls back onto the belt.
+		const inTodo = held.find((t) => t.status_id === 2) ?? held[0];
+		switch (move) {
+			case 'claim':
+				this.claim(name, 'todo', this.ttl());
+				break;
+			case 'hop': {
+				// The furthest along first, so held work moves on toward review.
+				const t = held.find((x) => x.status_id === 3) ?? held.find((x) => x.status_id === 2);
+				if (t) this.holdMove(t, t.status_id + 1);
+				break;
+			}
+			case 'handoff': {
+				const t = held.find((x) => x.status_id === 2 || x.status_id === 3);
+				if (t) this.applyUpdate(name, t.n, { status_id: t.status_id + 1 });
+				break;
+			}
+			case 'complete': {
+				const t = held.find((x) => x.status_id === 4) ?? held[0];
+				if (t) this.applyUpdate(name, t.n, { status_id: 5 });
+				break;
+			}
+			case 'release':
+				if (inTodo) this.dropLease(name, inTodo, 'lease.released');
+				break;
+			case 'lapse': {
+				if (!inTodo) break;
+				// The board sees it about to run out, then the server expires it.
+				const lease = { ...inTodo.lease!, expires_at: iso(Date.now() + 700) };
+				const t = this.put({ ...inTodo, lease }, 'lease.renewed', name);
+				setTimeout(() => {
+					if (this.tickets.get(t.n)?.lease?.holder === name) this.dropLease('system', this.tickets.get(t.n)!, 'lease.expired');
+				}, 700);
+				break;
+			}
+			case 'ready':
+				this.createTicket('triage-bot', { ...this.makeTicket(), priority: 0, status_id: 2, project: 1 });
+				break;
+		}
+	}
+
+	/** The commander's turn: heartbeat, then claim toward its target or move one ticket on. */
+	private stepCommander(now: number, sp: number) {
+		const c = this.commander;
+		if (now < c.nextAt) return;
+		c.nextAt = now + (800 + this.rnd() * 1700) / sp;
+		if (now >= c.surgeUntil) {
+			const surge = this.rnd() < 0.04;
+			c.target = surge ? 15 + Math.floor(this.rnd() * 6) : 4 + Math.floor(this.rnd() * 3);
+			c.surgeUntil = surge ? now + 60_000 / sp : 0;
+		}
+		const held = this.commanderHeld();
+		for (const t of held) {
+			if (Date.parse(t.lease!.expires_at) - now < (this.ttl() * 2) / 3) {
+				const lease = { ...t.lease!, renewed_at: iso(now), expires_at: iso(now + this.ttl()) };
+				this.put({ ...t, lease }, 'lease.renewed', c.name, `heartbeat from ${c.name}`);
+			}
+		}
+		if (held.length < c.target && this.rnd() < 0.6) this.demo('claim');
+		else if (held.length) this.demo(this.rnd() < (held.length > c.target ? 0.3 : 0.65) ? 'hop' : 'complete');
+	}
+
 	// ── simulation loop ────────────────────────────────────────────────────
 
 	private startSim() {
@@ -1099,6 +1194,8 @@ export class MockBackend implements Backend {
 			a.n = undefined;
 			a.nextAt = now + (500 + this.rnd() * 1500) / sp;
 		}
+
+		this.stepCommander(now, sp);
 
 		if (now >= this.triageAt) {
 			this.triageAt = now + (3000 + this.rnd() * 3000) / sp;

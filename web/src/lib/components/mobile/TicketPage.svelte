@@ -9,7 +9,7 @@
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 
 	let { n }: { n: number } = $props();
-	const back = $derived({ board: 'Board', list: 'List', graph: 'Graph' }[board.lastView] ?? 'Board');
+	const back = $derived({ board: 'Board', list: 'List', graph: 'Graph', agents: 'Agents' }[board.lastView] ?? 'Board');
 </script>
 
 <div class="fixed inset-0 z-40 flex flex-col bg-surface" role="region" aria-label="{fmtId(n)} details">

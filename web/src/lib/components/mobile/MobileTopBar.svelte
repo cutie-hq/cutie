@@ -1,5 +1,5 @@
 <!--
-	The phone's top bar (T-166) on Board, List and Graph: the workspace (tap
+	The phone's top bar (T-166) on Board, List, Graph and Agents: the workspace (tap
 	to switch project), the live state, Filters (with the number active) and
 	Create.
 -->

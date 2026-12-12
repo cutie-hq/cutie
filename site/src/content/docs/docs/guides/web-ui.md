@@ -1,12 +1,12 @@
 ---
 title: "Web UI"
-description: "The board, list and graph views, members and settings."
+description: "The board, list, graph and agent views, members and settings."
 sidebar:
   order: 7
 ---
 
-The web UI is an admin view over the same API: a board, list and graph of a
-workspace, live over a WebSocket. It is built into `qt serve`, so there is
+The web UI is an admin view over the same API: a board, list, graph and
+agent view of a workspace, live over a WebSocket. It is built into `qt serve`, so there is
 nothing else to run.
 
 ## Open it
@@ -48,6 +48,19 @@ lanes show "N of M". Epics
 panel shows the parent chain and an epic's plan in `get_plan`'s waves. The
 graph draws tickets as cards, dependencies as arrows and epics as nested
 trays; hover a card to trace what it waits on and what waits on it.
+
+**Agents** (`a`) shows what each agent is holding right now, and at which
+stage: a desk per agent, busy desks first and then idle ones, each A to Z.
+Each desk has a well per status, and the tickets it holds a lease on stack
+up from the bottom as small blocks. The colour is the ticket's `area:`
+label and the pattern its `kind:`.
+- An orange outline blinks on a lease about to run out.
+- The belt across the top is the ready queue, in the order agents claim it.
+- Hover a block for its id and title; click it to open the ticket.
+- Claims, moves, completions and lapsed leases animate in 8-bit steps,
+  unless your system asks for reduced motion.
+
+The view follows the project and the filters like the others.
 
 ## Theme
 

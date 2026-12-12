@@ -91,6 +91,9 @@ export function onKey(e: KeyboardEvent) {
 		case 'g':
 			goto('/graph');
 			break;
+		case 'a':
+			goto('/agents');
+			break;
 		case 'Escape':
 			if (board.open !== null) board.closeTicket();
 			else board.selected = null;

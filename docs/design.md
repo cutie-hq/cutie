@@ -3562,6 +3562,58 @@ are tokens, not members, so a person who runs three agents is one member.
 carry identity state and leave clients to work out which acquire was the
 first.
 
+### Agent View: the floor of desks (T-187)
+
+`/agents` shows what each agent holds right now, and at which stage: draft B3
+from T-182. It is derived from the board store only (snapshot plus
+`/v1/ws`), with no API of its own, and it follows the project in view and
+the filter bar as Board and List do.
+
+- **Desks.** There is one per agent identity (a lease's holder and agent,
+  T-190). Busy desks come first, then idle ones, each group A to Z by
+  display name (the agent's name, else the holder's). Sorting by lease count
+  was dropped: desks would jump on every claim. Idle desks are the members
+  and the identities with avatars that hold nothing in view, less any
+  principal that has a busy agent identity. More than six collapse into a
+  strip.
+- **Wells** are the statuses holding any lease in view, in board order, the
+  same set on every desk. A ticket's well is its status, which is its
+  lease's status: a move releases the lease, and `hold` re-takes it in the
+  new status.
+- **Belt.** It shows the ready queue (`isReady` in the ready status, claim
+  order). Only the blocks that fit are drawn; the count is the whole queue.
+  The draft's "SHIPPED n" is gone: the snapshot has no done-at time and no
+  history of moves into done.
+- **Expiring** is LeaseBar's rule: under a fifth of the
+  `renewed_at → expires_at` window left. The outline blinks in CSS steps.
+- **Motion** (`web/src/lib/floor/motion.ts`). Each applied batch is diffed
+  against the last. A move is classified from state alone:
+  - claim: off the belt into a well;
+  - hop: a well to another (a hold);
+  - complete: the lease is gone and the status is in done;
+  - release: the lease is gone and the status is still open;
+  - lapse: the old `expires_at` had passed.
+
+  Each move has its own stepped animation (`steps()`, never eased), on
+  `transform` and `opacity` only. The budget:
+  - at most 16 moves in flight, and one over budget snaps;
+  - a batch of more than 12 moves (a reconnect, a burst) snaps whole;
+  - `prefers-reduced-motion` turns it all off, the blink too;
+  - the belt closing its gap counts as one move, though it steps every
+    block behind the gap.
+- **Measured** with 20k tickets, qtsim at 20× (24 agents plus the
+  commander), on a production build in headless Chromium, over 10 s:
+  - `/agents`: 56 fps, p99 20 ms, no frame over 33 ms, with about 2k
+    animations started. The board under the same load was 56 fps, p99
+    22 ms. With reduced motion, `/agents` ran at 64 fps.
+  - Main-thread time: 509 ms/s on `/agents`, 592 on the board and 376 on
+    the list. Script time is about the same in all three, so the store
+    is the cost.
+- **Test data.** qtsim and `MockBackend` each run a `commander` agent that
+  holds about 5 leases, sometimes 15–20, and moves them on with hold.
+  `MockBackend.demo(move)` plays one move on demand for Storybook
+  (*Views/Agent View*, Motion).
+
 ### Renamed to cutie (T-97)
 
 The product was quick-ticket; it is **cutie** (always lowercase, cutie.sh,

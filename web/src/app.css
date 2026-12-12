@@ -47,6 +47,8 @@
 	--lift: 3px 3px 0 var(--ink);
 	--app-font: 'Chivo', ui-sans-serif, system-ui, sans-serif;
 	--app-mono: 'Chivo Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+	/* The Agent View's 8-bit type (T-187), in every theme. */
+	--pixel-font: 'Silkscreen', var(--app-mono);
 
 	--lime: #c6f432;
 	--ground: #f4f4f4;

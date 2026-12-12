@@ -96,6 +96,19 @@ test('the graph renders nodes and a dependency edge', async ({ page, api }) => {
 	await expect(page.locator('path.edge').first()).toBeAttached();
 });
 
+test('the agent view gives a claiming agent a desk with the ticket\'s block; the block opens the ticket', async ({ page, api }) => {
+	const t = tag();
+	const id = await newTicket(api, { title: `Held by the bot ${t}`, labels: ['area:smoke', 'kind:bug'] });
+	const claimed = await api.post('/v1/tickets/claim', { headers: { Authorization: `Bearer ${tokens.bot}` }, data: { ids: [id] } });
+	expect(claimed.ok(), await claimed.text()).toBe(true);
+
+	await page.goto('/agents');
+	await search(page, t);
+	const desk = page.getByRole('article', { name: /^e2e-bot: 1 lease$/ });
+	await desk.getByRole('button', { name: `${id} Held by the bot ${t}` }).click();
+	await expect(panel(page, id)).toBeVisible();
+});
+
 test('phone: the graph shows an epic in waves, says what runs after what, its longest chain and one ticket\'s chain', async ({ api, phone }) => {
 	const t = tag();
 	const epic = await newTicket(api, { title: `Phone epic ${t}` });

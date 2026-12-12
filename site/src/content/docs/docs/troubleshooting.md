@@ -47,6 +47,43 @@ Release builds of OpenCode load a server's skills only with
 `experimental.mcp_skills: true`. A repo-level `qt mcp setup` sets it for you. A
 user-level setup never edits your global OpenCode config, so set it yourself.
 
+## Claude Code asks again to use a cutie skill
+
+Claude Code asks before it loads a skill served by an MCP server:
+
+```
+Use skill "cutie:skill"?
+Skill changed. This skill can direct Claude to run code.
+Version sha256:92de3380… · Its provider can change it at any time.
+From the MCP server "cutie"
+```
+
+An agent nobody is watching, such as a commander worker, waits there until
+someone answers.
+
+**Allow this version** saves a rule pinned to that version,
+`Skill(cutie:skill@sha256:…)`, one per skill. When the server serves a new
+version (after a cutie upgrade or a server update), the rule stops matching and
+the prompt comes back with "Skill changed". A rule that names only the skill,
+`Skill(cutie:skill)`, doesn't stop it. To trust every version of every cutie
+skill, add one rule to `permissions.allow` in `~/.claude/settings.json`:
+
+```json
+{ "permissions": { "allow": ["Skill(mcp__cutie__*)"] } }
+```
+
+Any version the server serves then loads without asking, so add it only for a
+server you trust, such as your own or your team's. It replaces the pinned
+rules. It needs Claude Code 2.1.331 or later and a cutie server added at user
+or local scope (`qt mcp setup`'s defaults), not in `.mcp.json`. Claude Code
+reads it only from your user settings, not from a repo's `.claude/` files. A
+prompt already on screen still needs one answer.
+
+Plan mode asks every time, whatever the rules say (`Cannot call cutie:skill
+while in plan mode.`). No setting turns that off: only a session started with
+`--allow-dangerously-skip-permissions` skips it. Answer **Allow once**, or load
+the skill after leaving plan mode.
+
 ## The browser board stops updating
 
 The board follows `/v1/ws`. WebSocket handshakes from a browser must pass a

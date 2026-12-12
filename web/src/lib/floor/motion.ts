@@ -103,6 +103,8 @@ export class Motion {
 	private prevDesks = new Map<string, 'busy' | 'idle'>();
 	/** What the floor was filtered by, and the belt's length: a change of view, not of the board. */
 	private prevView = '';
+	/** The whole ready queue last time, drawn or not: a ticket that moves up into the belt's last slots is not new. */
+	private prevQueue = new Set<number>();
 
 	/** Svelte action: keep a block's element by ticket. */
 	block = (node: HTMLElement, n: number) => this.register(this.blocks, node, n);
@@ -133,6 +135,7 @@ export class Motion {
 		this.prevExpiry = new Map();
 		this.prevDesks = new Map();
 		this.prevView = '';
+		this.prevQueue = new Set();
 	}
 
 	/**
@@ -158,9 +161,11 @@ export class Motion {
 		const prev = this.prev;
 		const prevExpiry = this.prevExpiry;
 		const prevDesks = this.prevDesks;
+		const prevQueue = this.prevQueue;
 		this.prev = next;
 		this.prevExpiry = expiry;
 		this.prevDesks = desks;
+		this.prevQueue = new Set(floor.belt);
 		const viewChanged = view !== this.prevView;
 		this.prevView = view;
 		if (!this.primed || viewChanged) {
@@ -173,6 +178,8 @@ export class Motion {
 		const now = Date.now();
 		const moves: Move[] = [];
 		const shifted: number[] = [];
+		/** Already queued past the belt's end, now drawn: it steps in with the shift. */
+		const entered: number[] = [];
 		for (const n of new Set([...prev.keys(), ...next.keys()])) {
 			const p = prev.get(n);
 			const q = next.get(n);
@@ -196,14 +203,15 @@ export class Motion {
 								: 'release';
 				moves.push({ kind, n, desk: p.desk, to: q });
 			} else if (!p && q?.at === 'belt') {
-				moves.push({ kind: 'ready', n, to: q });
+				if (prevQueue.has(n)) entered.push(n);
+				else moves.push({ kind: 'ready', n, to: q });
 			}
 		}
 		const deskIn: string[] = [];
 		const deskOut: string[] = [];
 		for (const [k, was] of prevDesks) if (was === 'busy' && desks.get(k) !== 'busy') deskOut.push(k);
 		for (const [k, is] of desks) if (prevDesks.get(k) !== is) deskIn.push(k);
-		if (!moves.length && !shifted.length && !deskIn.length && !deskOut.length) return;
+		if (!moves.length && !shifted.length && !entered.length && !deskIn.length && !deskOut.length) return;
 		if (moves.length + deskIn.length + deskOut.length > MAX_BATCH) return;
 
 		// ── read: where the movers are now ──
@@ -231,10 +239,10 @@ export class Motion {
 		const outClones = new Map<string, HTMLElement>();
 		for (const [k, r] of outFrom) outClones.set(k, this.cloneAt(this.desks.get(k)!, r));
 
-		return () => this.after(moves, shiftFrom, deskIn, outClones);
+		return () => this.after(moves, shiftFrom, entered, deskIn, outClones);
 	}
 
-	private after(moves: Move[], shiftFrom: Map<number, DOMRect>, deskIn: string[], outClones: Map<string, HTMLElement>) {
+	private after(moves: Move[], shiftFrom: Map<number, DOMRect>, entered: number[], deskIn: string[], outClones: Map<string, HTMLElement>) {
 		// Blocks still shifting from the last batch: stop them so they measure where they rest.
 		for (const n of shiftFrom.keys()) for (const a of this.blocks.get(n)?.getAnimations() ?? []) a.cancel();
 
@@ -332,16 +340,26 @@ export class Motion {
 					break;
 			}
 		}
-		// The belt closes (or opens) its gap: the blocks behind step over together.
-		if (shiftTo.size && this.room()) {
+		// The belt closes (or opens) its gap: the blocks behind step over together,
+		// and those moving up from past its end step in by the widest gap closed.
+		const group = [...shiftTo].map(([n, { el, r }]) => {
+			const f = shiftFrom.get(n)!;
+			return { el, x: f.left - r.left, y: f.top - r.top };
+		});
+		const gap = Math.max(0, ...group.map((g) => g.x));
+		if (gap > 0)
+			for (const n of entered) {
+				const el = this.blocks.get(n);
+				if (el) group.push({ el, x: gap, y: 0 });
+			}
+		if (group.length && this.room()) {
 			this.live++;
-			let left = shiftTo.size;
+			let left = group.length;
 			const done = () => {
 				if (--left === 0) this.live--;
 			};
-			for (const [n, { el, r }] of shiftTo) {
-				const f = shiftFrom.get(n)!;
-				const a = el.animate([{ transform: tr(f.left - r.left, f.top - r.top) }, { transform: 'none' }], { duration: T.shift, easing: steps(3) });
+			for (const { el, x, y } of group) {
+				const a = el.animate([{ transform: tr(x, y) }, { transform: 'none' }], { duration: T.shift, easing: steps(3) });
 				a.onfinish = done;
 				a.oncancel = done;
 			}

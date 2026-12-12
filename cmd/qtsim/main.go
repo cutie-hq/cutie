@@ -119,7 +119,7 @@ func main() {
 	data := flag.String("data", os.Getenv("CUTIE_DATA"), "the server's data directory: agent tokens are minted there with qt admin token add (env CUTIE_DATA)")
 	qt := flag.String("qt", "bin/qt", "the qt binary that mints agent tokens")
 	tickets := flag.Int("tickets", 5000, "tickets to seed (0 = none)")
-	agents := flag.Int("agents", 24, "simulated agents (two thirds implement, one third review)")
+	agents := flag.Int("agents", 24, "simulated agents (two thirds implement, one third review), plus one commander holding many leases")
 	speed := flag.Float64("speed", 1, "time multiplier for agent pacing")
 	seedOnly := flag.Bool("seed-only", false, "seed and exit without running agents")
 	seed := flag.Uint64("seed", 20261106, "random seed for the generated data")
@@ -174,13 +174,19 @@ func main() {
 			(&agent{c: c, name: principal, role: role, speed: *speed, r: rand.New(rand.NewPCG(seed, 2))}).run(ctx)
 		}(*seed + uint64(i))
 	}
+	cmd := client.New(*url, tokens.mint("commander"))
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		(&agent{c: cmd, name: "commander", role: "commander", speed: *speed, r: rand.New(rand.NewPCG(*seed, 4))}).command(ctx)
+	}()
 	triage := client.New(*url, tokens.mint("triage-bot"))
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		runTriage(ctx, triage, *speed, *agents, rand.New(rand.NewPCG(*seed, 3)), projects)
 	}()
-	fmt.Printf("%d agents and a triage bot are working at %g× (ctrl-c to stop)\n", *agents, *speed)
+	fmt.Printf("%d agents, a commander and a triage bot are working at %g× (ctrl-c to stop)\n", *agents, *speed)
 	wg.Wait()
 }
 
@@ -494,6 +500,72 @@ func (a *agent) run(ctx context.Context) {
 			}
 		}
 		a.finish(ctx, t)
+	}
+}
+
+// command plays a commander session (T-187): it holds a lease on every
+// ticket it drives, usually 4–6 and now and then 15–20, and moves each on
+// with hold (todo → in_progress → in_review), completing it from review.
+// So the Agent View has a desk with many leases across several statuses.
+func (a *agent) command(ctx context.Context) {
+	type held struct {
+		id, status string
+		ttl        time.Duration
+		renew      time.Time
+	}
+	var hs []held
+	target, surgeUntil := 5, time.Time{}
+	next := map[string]string{"todo": "in_progress", "in_progress": "in_review"}
+	drop := func(i int) { hs = append(hs[:i], hs[i+1:]...) }
+	for sleep(ctx, a.d(800*time.Millisecond, 2500*time.Millisecond)) {
+		now := time.Now()
+		if now.After(surgeUntil) {
+			target, surgeUntil = 4+a.r.IntN(3), time.Time{}
+			if a.r.Float64() < 0.04 {
+				target, surgeUntil = 15+a.r.IntN(6), now.Add(a.d(time.Minute, time.Minute))
+			}
+		}
+		for i := len(hs) - 1; i >= 0; i-- {
+			if now.Before(hs[i].renew) {
+				continue
+			}
+			if a.c.Do(ctx, "POST", "/v1/tickets/"+hs[i].id+"/heartbeat", nil, nil) != nil {
+				drop(i) // the lease is gone (a restore, an admin release)
+				continue
+			}
+			hs[i].renew = now.Add(min(a.d(10*time.Second, 30*time.Second), hs[i].ttl/3))
+		}
+		if len(hs) < target && a.r.Float64() < 0.6 {
+			ttl := a.lease()
+			if t, err := a.c.Claim(ctx, client.ClaimRequest{Status: "todo", TTL: ttl.String()}); err == nil && t != nil {
+				hs = append(hs, held{id: t.ID, status: "todo", ttl: ttl, renew: now.Add(ttl / 3)})
+			}
+			continue
+		}
+		if len(hs) == 0 {
+			continue
+		}
+		i := a.r.IntN(len(hs))
+		if len(hs) > target { // past a surge: finish work first
+			for j, h := range hs {
+				if h.status == "in_review" {
+					i = j
+					break
+				}
+			}
+		}
+		h := hs[i]
+		to, ok := next[h.status]
+		if !ok {
+			_, _ = a.c.Complete(ctx, h.id, "")
+			drop(i)
+			continue
+		}
+		if a.c.Do(ctx, "POST", "/v1/tickets/"+h.id+"/advance", map[string]any{"to": to, "hold": true}, nil) != nil {
+			drop(i)
+			continue
+		}
+		hs[i].status = to
 	}
 }
 

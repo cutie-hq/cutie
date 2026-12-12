@@ -1,7 +1,8 @@
+import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Page, WebSocketRoute } from '@playwright/test';
 import { card, column, expect, fitsWidth, longPress, newTicket, panel, search, swipe, tag, test, tokens, viaProvider } from './fixtures';
-import { seed, ssoAdminEmail, ssoEmail } from './global-setup';
+import { localQtEnv, qt, seed, ssoAdminEmail, ssoEmail } from './global-setup';
 
 /*
  * Board and live updates, plus the pinned read-only and reconnect failures.
@@ -301,4 +302,26 @@ test('after the connection drops, the board catches up without a reload', async 
 	await expect(card(page, id)).toContainText(`After the drop ${t}`, { timeout: 10_000 });
 	await expect(page.getByText('Live', { exact: true })).toBeVisible();
 	expect(await page.evaluate(() => (window as { stayed?: boolean }).stayed)).toBe(true);
+});
+
+/*
+ * A local board (qt init) through qt ui (T-199): the printed key URL opens
+ * it with no sign-in, the hosted-only parts are gone, and a ticket made
+ * with qt appears live.
+ */
+test('a local board through qt ui: the key URL opens it, no sign-in or tokens, qt changes appear live', async ({ page }) => {
+	const url = process.env.CUTIE_E2E_LOCAL_URL!;
+	await page.goto(url);
+	await expect(page).toHaveURL(/\/board$/);
+	await expect(column(page, 'Todo')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
+
+	const title = `Made with qt ${tag()}`;
+	execFileSync(qt, ['new', title], { cwd: process.env.CUTIE_E2E_LOCAL_DIR, env: localQtEnv() });
+	await expect(column(page, 'Todo').getByRole('button', { name: new RegExp(` ${title}$`) })).toBeVisible();
+
+	await page.getByRole('link', { name: 'Settings' }).click();
+	await expect(page.getByRole('heading', { name: 'Statuses' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Agent tokens' })).toHaveCount(0);
+	await expect(page.getByRole('heading', { name: 'People' })).toHaveCount(0);
 });

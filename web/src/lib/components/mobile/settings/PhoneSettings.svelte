@@ -22,9 +22,11 @@
 	let { authRev, onchange }: { authRev: number; onchange: () => void } = $props();
 	const section = $derived(page.url.hash.slice(1));
 	const admin = new Set(['people', 'sessions', 'ci', 'hooks', 'audit']);
+	/** Sections a local board (qt ui, T-199) doesn't have: they need sign-in. */
+	const hosted = new Set(['tokens', 'people', 'sessions', 'ci', 'audit']);
 </script>
 
-{#if admin.has(section) && !board.isAdmin}
+{#if (admin.has(section) && !board.isAdmin) || (hosted.has(section) && board.local)}
 	<SettingsIndex />
 {:else if section === 'projects'}
 	<Projects />

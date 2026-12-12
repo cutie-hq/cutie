@@ -189,6 +189,7 @@ export class MockBackend implements Backend {
 			me: this.me,
 			scope: this.scope,
 			canMint: true,
+			local: false,
 			workspace: this.workspace,
 			version: 'dev',
 			projects: this.projects.map((p) => ({ ...p })),

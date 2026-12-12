@@ -64,14 +64,14 @@
 			<Command class="size-[18px]" />
 		</button>
 		<ThemeMenu class={btn} />
-		{#if !board.mock}
+		{#if !board.mock && !board.local}
 			<button class={btn} onclick={() => signOut.start()} title="Sign out" aria-label="Sign out">
 				<LogOut class="size-[18px]" />
 			</button>
 		{/if}
 		<span
 			class="mt-2 flex size-8 items-center justify-center rounded-full bg-muted text-[12px] font-semibold"
-			title="Signed in as {board.me} ({board.scope} access)"
+			title="{board.local ? 'Acting as' : 'Signed in as'} {board.me} ({board.scope} access)"
 		>
 			{board.me.charAt(0).toUpperCase()}
 		</span>

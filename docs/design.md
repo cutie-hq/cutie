@@ -3579,10 +3579,12 @@ the filter bar as Board and List do.
   avatar), plus any identity holding a lease before its avatar arrives. They
   are one list, A to Z by display name (the agent's name, else the
   holder's), and a desk never moves: one holding nothing greys out in place,
-  and the list only grows when a new identity first leases. A desk whose
-  leases the filters all hide is not idle: it says how many are out of view.
-  Members who have never leased (no avatar, e.g. assignee-only people) are a
-  strip of chips under the floor, not desks.
+  and the list only grows when a new identity first leases. The exception
+  is an identity with no avatar holding a lease from before T-191: its desk
+  lasts only as long as that lease. A desk whose leases the filters all
+  hide is not idle: it says how many are out of view. Current members with
+  no desk (no avatar and no lease now, e.g. assignee-only people) are a
+  strip of chips under the floor.
 - **Wells** are the same on every desk, in board order: the ready status and
   every active-category status, leased or not, plus any other status (e.g.
   backlog) only while a lease in view sits there. A ticket's well is its

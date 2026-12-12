@@ -119,7 +119,7 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 
 | Path | What |
 |---|---|
-| `cmd/qt` | CLI, `serve`, `admin` (one binary); local boards (`init.go`: `qt init`; `local.go`: the `qt serve --db` socket daemon), `qt mcp` stdio bridge (`mcpbridge.go`), the board resolution chain (`target.go`) |
+| `cmd/qt` | CLI, `serve`, `admin` (one binary); local boards (`init.go`: `qt init`; `local.go`: the `qt serve --db` socket daemon; `ui.go`: `qt ui`), `qt mcp` stdio bridge (`mcpbridge.go`), the board resolution chain (`target.go`) |
 | `cmd/qtload` | load generator; verifies invariants from the event log |
 | `cmd/qtchaos` | fault-injection harness (kill/stop/term, network faults, a change-feed follower) |
 | `cmd/qtsim` | dev data: seeds realistic tickets, runs paced agents and a triage bot |
@@ -204,7 +204,9 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 - **Local boards** (`qt init`, a `.cutie/db` next to the repo) are served by a
   `qt serve --db` daemon on a Unix socket only: no token, admin scope, actor
   from `X-Cutie-As`. Only `api.Server.LocalHandler` reads that header; never
-  give that handler to a TCP listener. One daemon per db (flock on
+  give that handler to a TCP listener: `qt ui` (`cmd/qt/ui.go`) reaches it
+  only by proxying from its own listener behind `api.LocalUIGuard` (Host
+  check, key cookie, same origin). One daemon per db (flock on
   `.cutie/db.lock`) keeps the single writer across processes.
 - MCP's `X-Cutie-Project` header (on every request) sets the client's default
   project; it grants nothing.

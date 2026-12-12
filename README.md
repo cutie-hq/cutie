@@ -36,6 +36,7 @@ qt new "Token store"    # T-1
 qt claim                # leases the next ready ticket
 qt done T-1             # → done; prints what it unblocked
 qt mcp setup            # registers the board with Claude Code, OpenCode and Codex
+qt ui                   # opens the board in the browser (on 127.0.0.1, until Ctrl-C)
 ```
 
 For a board the whole team shares, run a server (`qt serve`, or the Docker

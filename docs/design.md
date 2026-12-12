@@ -3663,6 +3663,68 @@ the filter bar as Board and List do.
   `MockBackend.demo(move)` plays one move on demand for Storybook
   (*Views/Agent View*, Motion).
 
+### Web UI for a local board: `qt ui` (T-199)
+
+A local board's daemon serves `LocalHandler` (no tokens, admin scope, the
+actor from `X-Cutie-As`) on a Unix socket only, and that stays true. `qt ui`
+is a separate foreground process: it listens on TCP, serves the embedded UI,
+and reverse-proxies `/v1` and `/v1/…` (WebSocket included) to the daemon's
+socket. Nothing else is forwarded: not `/local/*` (the daemon's own info and
+shutdown), not `/mcp`. The proxy drops the browser's `Cookie`,
+`Authorization` and `X-Cutie-As`, and sets `X-Cutie-As` itself to the
+`--as` / `CUTIE_AS` / `$USER` actor. A failed dial (the daemon idled out
+while no tab was open) runs `ensureDaemon` and retries once. An open
+`/v1/ws` is a request in flight and a hub watcher in the daemon, so it never
+idles out under an open tab.
+
+**The guard** (`api.LocalUIGuard`), because a loopback port is reachable by
+every local process and, through DNS rebinding and CSRF, by any page in the
+user's browser. In order:
+
+1. **Host check.** The Host header must be the address `qt ui` bound
+   (plus `localhost:PORT` when that is loopback). On a wildcard (`0.0.0.0`,
+   `[::]`) it is any address of this machine's interfaces, its hostname, or
+   `localhost`. A rebinding attack sends its own host name, so it stops here.
+2. **Key exchange.** `qt ui` makes a 32-byte random key, held only in its
+   memory, and prints `http://HOST:PORT/?key=…`. A GET outside `/v1` with
+   the right key sets the cookie `cutie_ui_<PORT>` (the key; HttpOnly,
+   SameSite=Strict, Path=/) and 303s to the same URL without the key. A
+   wrong key is 403. The key is valid until `qt ui` exits, so a second tab
+   or browser can open the same URL.
+3. **The cookie** on every other request, else 401 (JSON under `/v1`, a
+   short page elsewhere). The port is in its name because browsers don't
+   scope cookies by port: `cutie_session` from a `qt serve` on another
+   127.0.0.1 port, or another `qt ui`, must not collide with it.
+4. **Same origin** (`sameOrigin`) on unsafe methods and on the WebSocket
+   upgrade, as for cookie-authenticated requests on a server.
+
+**Why a key, not a minted token.** A local board has no control database:
+no tokens, sessions or identities (`errNoControl`). Reusing the hosted
+session login would mean adding a token store to local boards, and a
+credential that outlives the process, on disk. The key dies with `qt ui`.
+
+**Why not `qt serve --db … --ui`.** That process is the auto-spawned daemon
+that owns `LocalHandler`; giving it a TCP listener is what the invariant
+forbids. Keeping TCP in a process that only proxies leaves the daemon's
+boundary as it was: the socket's file mode.
+
+**`--addr`.** Default `127.0.0.1:0` (loopback, a free port). No
+`CUTIE_ADDR` default: a hosted server's environment must not put a local
+board on the network. Any address that isn't loopback gets a large banner on
+stderr before serving: the board is reachable from the network, the URL's
+key gives admin, and plain HTTP carries the key and cookie in clear. On a
+wildcard the printed URL uses the first non-loopback, non-link-local IPv4
+interface address (else IPv6, else the hostname), the one another machine
+can reach, plus a `127.0.0.1` URL for this machine.
+
+**The UI.** `Me.local` (omitempty) is set when the server has no control
+database, which only a local daemon lacks; the UI reads it from the
+snapshot's `me` (`board.local`) and leaves out sign-out, Tokens, People,
+Sessions, CI jobs and Audit, desktop and phone. Projects, statuses, labels,
+webhooks and About stay. `/device` and `/oauth/authorize` are not linked
+from the UI; opened by hand they show the API's "a local board has no
+tokens or sessions" error.
+
 ### Renamed to cutie (T-97)
 
 The product was quick-ticket; it is **cutie** (always lowercase, cutie.sh,

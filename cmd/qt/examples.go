@@ -79,7 +79,8 @@ var examples = map[string]string{
                                        # with CUTIE_OIDC_CLIENT_SECRET set`,
 	"admin workspace add": `  qt admin workspace add acme`,
 	"admin token add": `  qt admin token add acme anna --scope write    # printed once
-  qt admin token add acme root --scope admin`,
+  qt admin token add acme root --scope admin
+  qt admin token add acme anna --name fizz      # anna's agent "fizz"`,
 	"admin token rotate": `  qt admin token ls acme
   qt admin token rotate acme 4b8901216809`,
 	"admin invite add": `  qt admin invite add acme anna@example.com --scope admin`,

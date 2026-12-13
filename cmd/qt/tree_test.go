@@ -125,6 +125,61 @@ func TestAdminCommands(t *testing.T) {
 	}
 }
 
+// qt admin token add --name mints a named token: its leases carry the name
+// as their agent beside the holder (T-190, T-202). A bad name is refused.
+func TestAdminTokenName(t *testing.T) {
+	dir := t.TempDir()
+	data := dir + "/data"
+	admin := func(args ...string) result {
+		return qtIn(t, dir, nil, "", append(append([]string{"admin"}, args...), "--data", data)...)
+	}
+	admin("workspace", "add", "w").ok(t, "workspace add")
+	var root struct{ Token string }
+	if err := json.Unmarshal([]byte(admin("token", "add", "w", "root", "--scope", "admin").ok(t, "token add root").out), &root); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{strings.Repeat("x", 65), "fi\x07zz"} {
+		if r := admin("token", "add", "w", "anna", "--name", bad); r.code == 0 || !strings.Contains(r.err, "token name") {
+			t.Fatalf("--name %q: code %d %s", bad, r.code, r.err)
+		}
+	}
+	var anna struct {
+		Token string
+		Info  struct{ Principal, Name, Owner string }
+	}
+	if err := json.Unmarshal([]byte(admin("token", "add", "w", "anna", "--name", "fizz").ok(t, "token add anna").out), &anna); err != nil {
+		t.Fatal(err)
+	}
+	if anna.Info.Principal != "anna" || anna.Info.Name != "fizz" || anna.Info.Owner != "" {
+		t.Fatalf("token add --name: %+v", anna.Info)
+	}
+
+	srv := startServe(t, data)
+	srv.waitReady(t)
+	apiCall(t, srv, root.Token, "POST", "/v1/projects", `{"prefix":"T","name":"Main"}`, 201)
+	apiCall(t, srv, root.Token, "POST", "/v1/tickets", `{"title":"for fizz","status":"todo"}`, 201)
+	req, _ := http.NewRequest("POST", "http://"+srv.addr+"/v1/claim", strings.NewReader(`{}`))
+	req.Header.Set("Authorization", "Bearer "+anna.Token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var claimed struct {
+		Ticket struct {
+			Lease struct{ Holder, Agent string }
+		}
+	}
+	body, _ := io.ReadAll(resp.Body)
+	if err := json.Unmarshal(body, &claimed); err != nil || resp.StatusCode != 200 {
+		t.Fatalf("claim = %d %s", resp.StatusCode, body)
+	}
+	if l := claimed.Ticket.Lease; l.Holder != "anna" || l.Agent != "fizz" {
+		t.Fatalf("lease = %+v, want holder anna, agent fizz: %s", l, body)
+	}
+}
+
 // qt admin invite runs alongside a live server, as an operator bootstraps
 // SSO from the server (T-120).
 func TestAdminInvite(t *testing.T) {

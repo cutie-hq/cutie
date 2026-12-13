@@ -1262,7 +1262,7 @@ Use "qt admin token [command] --help" for more information about a command.
 #### qt admin token add
 
 ```text
-Mint an API token (printed once)
+Mints a token that acts as <principal> and prints it once. A token made here has no owner, so only admins see it (Agent tokens → All, or qt admin token ls). --name labels it: leases it takes carry the name as their agent beside the holder (leased by anna (fizz)), so one person's agents tell apart on the board.
 
 Usage:
   qt admin token add <workspace> <principal> [flags]
@@ -1270,9 +1270,11 @@ Usage:
 Examples:
   qt admin token add acme anna --scope write    # printed once
   qt admin token add acme root --scope admin
+  qt admin token add acme anna --name fizz      # anna's agent "fizz"
 
 Flags:
   -h, --help           help for add
+      --name string    the token's name: the agent identity its leases carry
       --scope string   read, write or admin (default "write")
 ```
 

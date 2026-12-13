@@ -48,18 +48,19 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
 	const ref = /^\/tickets\/([A-Za-z][A-Za-z0-9]*-[1-9]\d*)$/.exec(href);
 	const n = ref ? parseId(ref[1]) : undefined;
 	if (n) node.setAttribute('data-ticket', String(n));
-	// External links open in a new tab without handing it this window.
-	if (/^https?:\/\//i.test(href)) {
-		let external = true;
-		try {
-			external = new URL(href).origin !== location.origin;
-		} catch {
-			// unparseable: treat as external
-		}
-		if (external) {
-			node.setAttribute('target', '_blank');
-			node.setAttribute('rel', 'noopener noreferrer');
-		}
+	// External links open in a new tab without handing it this window. Resolve the
+	// href as the browser will, so //host and /\host count as external too.
+	let external = false;
+	try {
+		const u = new URL(href, location.href);
+		external = (u.protocol === 'http:' || u.protocol === 'https:') && u.origin !== location.origin;
+	} catch {
+		// unparseable but absolute or protocol-relative: treat as external
+		external = /^(https?:|\/\/)/i.test(href);
+	}
+	if (external) {
+		node.setAttribute('target', '_blank');
+		node.setAttribute('rel', 'noopener noreferrer');
 	}
 });
 

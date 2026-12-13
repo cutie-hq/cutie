@@ -3,7 +3,7 @@
 	import { board } from '$lib/store.svelte';
 	import type { Lease } from '$lib/types';
 	import LeaseBar from '$lib/components/LeaseBar.svelte';
-	import { seedAgent } from '../board';
+	import { keepAgents, seedAgent } from '../board';
 
 	/*
 	 * The lease bar on a leased card and in the ticket detail (T-26): who
@@ -17,15 +17,15 @@
 		title: 'Components/LeaseBar',
 		component: LeaseBar,
 		parameters: { layout: 'padded' },
-		// Seed before each story: another story booting the simulator replaces the board's avatars and people.
-		loaders: [
-			async () => {
-				seedAgent('anna', undefined, 3, 'Anna Kowalski');
-				seedAgent('anna', 'fizz', 17);
-				seedAgent('anna', 'honey', 29);
-				return {};
-			}
-		]
+		// Seed before each story (another story booting the simulator replaces the board's avatars and
+		// people), and put the shared board back afterwards, so Anna doesn't turn up in later stories.
+		beforeEach: () => {
+			const restore = keepAgents();
+			seedAgent('anna', undefined, 3, 'Anna Kowalski');
+			seedAgent('anna', 'fizz', 17);
+			seedAgent('anna', 'honey', 29);
+			return restore;
+		}
 	});
 
 	const MIN = 60_000;

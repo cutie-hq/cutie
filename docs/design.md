@@ -389,6 +389,11 @@ them. Cycle checks run over the whole batch before commit.
 - Filters, on all three feeds (`/v1/watch`, `/v1/changes`,
   `wait_for_changes`): `types` (or prefixes), `ids`, `project`, and
   `exclude_actors` (principals whose events to drop; `me` is the caller).
+- The SSE stream (`/v1/watch`) re-checks its credential (cached; revoking
+  clears the cache) before every batch and after every keepalive, like
+  `/v1/ws`. A revoked token, signed-out session or removed person gets no
+  further event, and the stream ends at the next event or keepalive (at
+  most 15 s idle); the reconnect gets the 401 (T-207).
 
 ### 6.6 Web UI transport
 
@@ -410,8 +415,9 @@ The one exception is the search box, since bodies are not in the snapshot.
 - On `cursor_reset` the server sends a `reset` frame and closes with 4410;
   the browser reloads the snapshot. Unloading the workspace closes with
   1012 and the browser reconnects from its cursor. The token is re-checked
-  before every batch and keepalive, so a revoked token's stream ends with
-  an `error` frame and close 4401.
+  before every batch and after every keepalive ping, so a revoked token
+  gets no further event, and the socket ends with an `error` frame and
+  close 4401 at the next event or ping (at most 20 s idle).
 - Writes use the ordinary REST endpoints with `if_version` and are shown
   optimistically, rolled back if rejected. A browser's writes to one ticket
   chain (T-194): each waits for the one before and sends the version it
@@ -1814,12 +1820,12 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
   person, or changing an invite's scope takes effect through the same
   30 s auth cache tokens use (revocations clear it: immediate on this
   node). The middleware maps bearer token or session to the same Actor,
-  so routes, scopes, `sameOrigin()`, `/v1/ws` re-auth (4401 on a revoked
-  session) and `/mcp` (bearer only) are unchanged. Signing out deletes the
-  session; admins list and end sessions (`/v1/sessions`, Settings →
-  Sessions). Expired rows are pruned when a session is created. **A cookie
-  from before T-114 holds a raw token and is refused:** those browsers sign
-  in once more.
+  so routes, scopes, `sameOrigin()`, `/v1/ws` and `/v1/watch` re-auth (4401
+  or the end of the stream on a revoked session) and `/mcp` (bearer only)
+  are unchanged. Signing out deletes the session; admins list and end
+  sessions (`/v1/sessions`, Settings → Sessions). Expired rows are pruned
+  when a session is created. **A cookie from before T-114 holds a raw
+  token and is refused:** those browsers sign in once more.
 - **Tokens are owned by people.** `tokens` gains `owner` (the principal who
   minted it) and `name` (a label: "laptop", "claude-code"; T-115's device
   tokens use it). A token minted

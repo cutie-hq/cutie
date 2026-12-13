@@ -1016,6 +1016,13 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	keepalive := 15 * time.Second
 	for {
+		// The stream outlives the middleware's auth check: re-check (cached)
+		// so a revoked token or a signed-out session stops receiving events.
+		// Headers are already sent, so just end the stream; the client's
+		// reconnect gets the 401.
+		if _, _, err := s.authenticate(r, true); err != nil {
+			return nil
+		}
 		evs, err := h.Hub.Since(ctx, cursor, 500)
 		if err != nil {
 			return nil // headers already sent; client will reconnect

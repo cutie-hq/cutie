@@ -1262,7 +1262,7 @@ export interface paths {
         };
         /**
          * Server-Sent Events stream
-         * @description Committed events as they happen. Without `since` only new events are sent.
+         * @description Committed events as they happen. Without `since` only new events are sent. The stream ends if the credential is revoked.
          *
          *     Requires `read` scope.
          */

@@ -56,6 +56,10 @@ func TestDeviceGrantExpires(t *testing.T) {
 	if _, err := c.StartDevice("ann\nlaptop", "qt-cli", ""); code(err) != model.CodeInvalid {
 		t.Fatalf("control character in device: %v", err)
 	}
+	// Display text (model.CheckDisplayName): an emoji's zero-width joiner is fine.
+	if _, err := c.StartDevice("👩\u200d💻@laptop", "qt-cli", ""); err != nil {
+		t.Fatalf("emoji device: %v", err)
+	}
 	if _, err := c.StartDevice(strings.Repeat("x", maxDevice+1), "qt-cli", ""); code(err) != model.CodeInvalid {
 		t.Fatalf("long device: %v", err)
 	}

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/cutie-hq/cutie/internal/model"
 )
@@ -66,10 +65,8 @@ func deviceLabel(s, what string, max int) (string, error) {
 	if s == "" || len(s) > max {
 		return "", model.Invalid("%s must be 1-%d bytes", what, max)
 	}
-	for _, r := range s {
-		if !unicode.IsPrint(r) {
-			return "", model.Invalid("%s must be printable text", what)
-		}
+	if err := model.CheckDisplayName(what, s); err != nil {
+		return "", err
 	}
 	return s, nil
 }

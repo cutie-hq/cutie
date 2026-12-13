@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/cutie-hq/cutie/internal/model"
@@ -1368,24 +1367,10 @@ func validProjectName(n string) (string, error) {
 	if n == "" || utf8.RuneCountInString(n) > MaxProjectName {
 		return "", model.Invalid("project name must be 1-%d characters", MaxProjectName)
 	}
-	// The name is rendered into the MCP server instructions and tool
-	// descriptions, so it must stay one line of visible text: no control
-	// characters, line breaks or invisible format characters (Unicode tags
-	// carry text an agent reads but the UI doesn't show). The zero-width
-	// joiners stay: emoji sequences and some scripts need them. They show
-	// nothing alone, so a name needs a visible character too (T-212).
-	visible := false
-	for _, r := range n {
-		joiner := r == '\u200c' || r == '\u200d'
-		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) && !joiner {
-			return "", model.Invalid("project name %q has invalid character %q", n, r).
-				WithHint("a project name is one line of printable text")
-		}
-		visible = visible || !joiner && !unicode.IsSpace(r)
-	}
-	if !visible {
-		return "", model.Invalid("project name %q has no visible character", n).
-			WithHint("a project name is one line of printable text")
+	// The MCP server instructions and tool descriptions render the name,
+	// so it is display text (T-212).
+	if err := model.CheckDisplayName("project name", n); err != nil {
+		return "", err
 	}
 	return n, nil
 }

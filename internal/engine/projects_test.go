@@ -202,9 +202,7 @@ func TestProjectRules(t *testing.T) {
 		return err
 	}
 	for _, bad := range [][2]string{{"", "x"}, {"1AB", "x"}, {"A-B", "x"}, {"ABCDEFGHIJK", "x"}, {"OK", " "}, {"OK", strings.Repeat("n", 65)},
-		{"OK", "a\nb"}, {"OK", "a\rb"}, {"OK", "a\tb"}, {"OK", "a\u2028b"}, {"OK", "a\u2029b"}, {"OK", "a\x00b"}, {"OK", "a\u0085b"},
-		{"OK", "a\U000E0041b"}, {"OK", "a\u202eb"}, {"OK", "a\u200bb"},
-		{"OK", "\u200c\u200d"}, {"OK", " \u200d \u200c\u3000\u200d "}} {
+		{"OK", "a\nb"}, {"OK", " \u200d \u200c "}} { // model.CheckDisplayName (its own table test)
 		if code(mk(bad[0], bad[1])) != model.CodeInvalid {
 			t.Errorf("created %q %q", bad[0], bad[1])
 		}

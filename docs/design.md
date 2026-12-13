@@ -3313,8 +3313,10 @@ and dark. The original dispatch palette stays as **Classic**.
   command palette.
 - **No flash on load.** The app is client-only, so mode-watcher's own head
   script only runs once the app boots, and dark mode used to paint light
-  first. A few lines in `app.html` apply the stored theme and mode before
-  first paint, using mode-watcher's keys and rules.
+  first. A few lines in `web/static/theme.js`, loaded by a blocking
+  `<script src>` in `app.html`'s head, apply the stored theme and mode
+  before first paint, using mode-watcher's keys and rules. The file was
+  inline in `app.html` until the CSP (T-214).
 - **Frame times.** Measured on the board: 20k tickets, six agents and a
   triage bot at 20×, production build, 10 s of rAF deltas, 4× CPU
   throttle. Default theme: 111 fps, 8–9% of frames over 17.5 ms. Classic:
@@ -3991,6 +3993,42 @@ Sessions, CI jobs and Audit, in both the desktop and phone layouts.
 Projects, statuses, labels, webhooks and About stay. `/device` and
 `/oauth/authorize` are not linked from the UI; opened by hand they show the
 API's "a local board has no tokens or sessions" error.
+
+### Content-Security-Policy on the web app (T-214)
+
+Markdown from any write-scope token reaches every viewer through one
+`{@html}` sink (`Markdown.svelte`), and DOMPurify there was the only XSS
+control. The CSP is the second layer, so that a future DOMPurify or marked
+regression is blocked rather than becoming stored XSS. Both stay pinned to
+exact versions.
+
+- **Enforced from the start**, not report-only first. The app is
+  first-party end to end, and the smoke suite exercises every screen.
+- **One source: `kit.csp` in `web/svelte.config.js`**, mode `hash`.
+  SvelteKit hashes its own inline bootstrap script and writes the policy
+  into index.html as a `<meta>` tag. `internal/ui` copies that tag's
+  policy into a `Content-Security-Policy` header on index.html responses,
+  plus `frame-ancestors 'none'`, which a meta policy can't carry. This
+  covers `qt serve` and `qt ui` alike. A build without the tag gets only
+  `frame-ancestors`, never a header that would block its scripts.
+  `X-Frame-Options: DENY` stays for old browsers.
+- **Policy:** `default-src 'self'`; `script-src 'self'` plus the bootstrap
+  hash; `style-src 'self' 'unsafe-inline'` (Svelte and bits-ui set `style`
+  attributes, and the concern is script); `img-src` and `font-src` `'self'
+  data:` (assets Vite inlines); `connect-src 'self'`; `worker-src 'self'`
+  (the graph layout worker); `object-src 'none'`; `base-uri 'none'`;
+  `form-action 'self'`.
+- **`connect-src 'self'`, not `ws: wss:`.** `'self'` matches same-host
+  ws/wss under CSP3. `ws: wss:` would allow a WebSocket to any host.
+  Checked with WebKit 26.6 and Chromium 153: `/v1/ws` connects and live
+  changes arrive.
+- **No inline script in `app.html`.** SvelteKit hashes only the scripts it
+  generates, and the fallback page is prerendered, which rules out nonces.
+  Put such a script in `web/static/` (as `theme.js` is).
+- **Guarded by the smoke suite.** The e2e `page` and `phone` fixtures fail
+  any test whose page logs a CSP violation, and the first smoke spec checks
+  the header. Attachments keep their own `sandbox; default-src 'none'`,
+  and API JSON responses carry no CSP.
 
 ### Renamed to cutie (T-97)
 

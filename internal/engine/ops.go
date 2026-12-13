@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/cutie-hq/cutie/internal/model"
@@ -1366,6 +1367,15 @@ func validProjectName(n string) (string, error) {
 	n = strings.TrimSpace(n)
 	if n == "" || utf8.RuneCountInString(n) > MaxProjectName {
 		return "", model.Invalid("project name must be 1-%d characters", MaxProjectName)
+	}
+	// The name is rendered into the MCP server instructions and tool
+	// descriptions, so it must stay one line: no control characters or line
+	// breaks (T-212).
+	for _, r := range n {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Zl, unicode.Zp) {
+			return "", model.Invalid("project name %q has invalid character %q", n, r).
+				WithHint("a project name is one line of printable text")
+		}
 	}
 	return n, nil
 }

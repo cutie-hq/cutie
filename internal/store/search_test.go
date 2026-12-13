@@ -343,6 +343,8 @@ func TestSearchTextCap(t *testing.T) {
 	}
 	for _, q := range []string{
 		words(SearchMaxWords + 1),
+		// One term, but a phrase of every word: 1,023 of them took 2 s.
+		strings.TrimSuffix(strings.Repeat("a-", SearchMaxWords+1), "-"),
 		strings.Repeat("a", SearchMaxBytes+1),
 		words(20000), // the pentest's shape
 	} {

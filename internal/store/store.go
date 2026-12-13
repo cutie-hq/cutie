@@ -731,7 +731,8 @@ func (db *DB) Comments(ctx context.Context, n uint32, limit int) ([]model.Commen
 const SearchCap = 10000
 
 // SearchMaxWords and SearchMaxBytes cap a search's text (T-211); past
-// either the search is refused as invalid before any SQL runs. Uncapped,
+// either the search is refused as invalid before any SQL runs. Words are
+// counted as the tokenizer splits them (searchWords). Uncapped,
 // thousands of words cost seconds of MATCH and failed inside SQLite (one
 // statement stems every word, two variables each) as an internal error.
 // Agents search with 3–10 words (the eval's most is 10, 73 bytes); the
@@ -810,11 +811,11 @@ func (db *DB) SearchWith(ctx context.Context, q string, o SearchOpts) (*SearchRe
 		return nil, model.Invalid("search: %d bytes, over the %d allowed", len(q), SearchMaxBytes).
 			WithHint("search with fewer words")
 	}
-	raw := ftsTerms(q)
-	if len(raw) > SearchMaxWords {
-		return nil, model.Invalid("search: %d words, over the %d allowed", len(raw), SearchMaxWords).
+	if n := searchWords(q); n > SearchMaxWords {
+		return nil, model.Invalid("search: %d words, over the %d allowed", n, SearchMaxWords).
 			WithHint("search with fewer words")
 	}
+	raw := ftsTerms(q)
 	if len(raw) == 0 {
 		r := &SearchResult{Hits: roaring.New()}
 		if o.Rank {
@@ -945,6 +946,13 @@ func ftsTerms(q string) []string {
 		terms = append(terms, t)
 	}
 	return terms
+}
+
+// searchWords counts the words FTS5 searches in q, split as the tokenizer
+// splits them: claim-next is two, a phrase, and punctuation is none. A
+// hyphenated run is one term but every word of it is matched (T-211).
+func searchWords(q string) int {
+	return len(strings.FieldsFunc(q, func(r rune) bool { return !isTokenRune(r) }))
 }
 
 // isTokenRune: the unicode61 tokenizer's word characters (categories L*, N*

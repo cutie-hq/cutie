@@ -10,7 +10,9 @@ project_name: cutie
 
 before:
   hooks:
-    # The admin UI, embedded by qt; the UI shows the same version.
+    # The admin UI, embedded by qt; the UI shows the same version. The tag's
+    # run builds it in its own step instead and skips this (--skip=before),
+    # so npm's install scripts never run with the release's tokens around.
     - make web VERSION={{ .Version }}
 
 builds:
@@ -58,6 +60,8 @@ homebrew_casks:
     binaries: [qt]
     homepage: https://cutie.sh
     description: Fast, simple ticket board for teams of agents
+    # Prereleases don't reach the tap.
+    skip_upload: auto
     license: MIT
     repository:
       owner: cutie-hq
@@ -81,6 +85,14 @@ homebrew_casks:
           on_macos do
             run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ "{{staged_path}}" }}/qt"]
           end
+
+release:
+  # A tag with a hyphen (v0.11.0-rc.1) is a prerelease: never GitHub's
+  # "latest", so install.sh and the latest/download links skip it.
+  prerelease: auto
+  # A re-run of a tag whose run failed part-way (say, at the tap push) then
+  # finishes the release instead of failing on assets already uploaded.
+  replace_existing_artifacts: true
 
 changelog:
   use: github-native

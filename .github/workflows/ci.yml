@@ -1,6 +1,6 @@
-# The GitHub port of .gitlab-ci.yml's test, test-web, release and
-# build-image jobs (T-178). Since T-171 a merge pushes only the edge image;
-# releases are release.yml. The Makefile sets GOFLAGS=-tags=sqlite_fts5, and
+# Tests every pull request and push to main, and pushes the :edge image for
+# each push to main (first ported from .gitlab-ci.yml, T-178). Releases are
+# release.yml (T-171). The Makefile sets GOFLAGS=-tags=sqlite_fts5, and
 # ubuntu-latest ships gcc, which CGO (mattn/go-sqlite3) needs.
 #
 # Pull requests against main and pushes to main run it. Feature-branch pushes
@@ -101,9 +101,9 @@ jobs:
           retention-days: 7
 
   # Edge image: every push to main that passed the tests is pushed to GHCR as
-  # :edge and :<short sha>; prod deploys :edge, so a broken merge shows up
-  # right away. Releases are separate and on demand (release.yml, a vX.Y.Z
-  # tag), and they push :X.Y.Z, :X.Y and :latest. The stamp is the nearest
+  # :edge and :<short sha>, for deployments that follow main. Releases are
+  # separate and on demand (release.yml, a vX.Y.Z tag), and they push
+  # :X.Y.Z, :X.Y and :latest. The stamp is the nearest
   # release plus the commits since it (git describe, e.g.
   # v0.10.0-3-gabc1234), or the short sha before the first one. The `image`
   # concurrency group runs pushes one at a time; GitHub keeps only one pending

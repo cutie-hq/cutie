@@ -320,7 +320,9 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   (`gh pr create`). Merge only once CI passes.
 - CI (`.github/workflows/`) runs gofmt, `make vet`, `make test` and the UI
   smoke suite on pull requests and pushes to main, plus storybook, the
-  site, release + image to GHCR and the post-merge `qt done`. Run the same
+  site, the `:edge` image to GHCR on pushes to main, and the post-merge
+  `qt done`. Releases are on demand: a `vX.Y.Z` tag runs `release.yml`
+  (GoReleaser). Run the same
   checks locally first; CI is the gate, not the first test.
 
 ## Conventions

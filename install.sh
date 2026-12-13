@@ -68,6 +68,9 @@ fi
 [ "$got" = "$want" ] || fail "checksum mismatch for $archive: the download is corrupt or was tampered with"
 
 tar -xzf "$tmp/$archive" -C "$tmp" qt
+# Run it before it replaces anything: Linux builds need glibc 2.28+ (not
+# Alpine's musl), macOS builds need macOS 12+.
+version=$("$tmp/qt" --version 2>/dev/null) || fail "this qt can't run here: it needs Linux with glibc 2.28 or newer, or macOS 12 or newer"
 mkdir -p "$CUTIE_BIN_DIR" || fail "cannot create $CUTIE_BIN_DIR: set CUTIE_BIN_DIR, or run as root"
 # Write beside the target, then rename over it, so a running qt is never
 # left half-written.
@@ -75,7 +78,7 @@ cp "$tmp/qt" "$CUTIE_BIN_DIR/.qt.new" 2>/dev/null || fail "cannot write to $CUTI
 chmod 755 "$CUTIE_BIN_DIR/.qt.new"
 mv -f "$CUTIE_BIN_DIR/.qt.new" "$CUTIE_BIN_DIR/qt"
 
-echo "Installed $("$CUTIE_BIN_DIR/qt" --version) to $CUTIE_BIN_DIR/qt"
+echo "Installed $version to $CUTIE_BIN_DIR/qt"
 case :$PATH: in
 *:"$CUTIE_BIN_DIR":*) ;;
 *) echo "$CUTIE_BIN_DIR is not on your PATH: add it in your shell's profile." ;;

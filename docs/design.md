@@ -3901,8 +3901,8 @@ The cask sets `zap trash:` (qt's config directory). Without it, GoReleaser
 only secret is `HOMEBREW_TAP_TOKEN`, in the `release` Environment.
 
 **Edge images.** Every merge to `main` that passes the tests pushes
-`:edge` and `:<short sha>` (the `image` job in `ci.yml`). Prod deploys
-`:edge`, so a broken merge shows up right away. Its stamp is
+`:edge` and `:<short sha>` (the `image` job in `ci.yml`), for deployments
+that want every merge as soon as it lands. Its stamp is
 `git describe --tags --match 'v[0-9]*' --always`, e.g.
 `v0.10.0-3-gabc1234`: the last release and how far past it. The job is in
 the `image` concurrency group. GitHub keeps one running and at most one

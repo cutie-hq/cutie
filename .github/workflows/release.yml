@@ -54,6 +54,9 @@ jobs:
           dist/qt_darwin_amd64*/qt --version
           codesign -dv dist/qt_darwin_arm64*/qt
           ls -l dist/*.tar.gz dist/*.deb dist/*.rpm
+      # install.sh's macOS path (shasum, BSD tar, macOS sh) against the
+      # snapshot's archives.
+      - run: CUTIE_DOWNLOAD_URL="file://$PWD/dist" CUTIE_BIN_DIR="$RUNNER_TEMP/bin" sh install.sh
 
   goreleaser:
     if: github.event_name == 'push'
@@ -68,6 +71,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.26"
@@ -80,10 +84,13 @@ jobs:
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: 0.17.1
+      # The UI is built here, with no secret in reach of npm's install
+      # scripts, rather than in GoReleaser's before hook.
+      - run: make web VERSION="${GITHUB_REF_NAME#v}"
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.20.6
-          args: release --clean
+          args: release --clean --skip=before
         env:
           GITHUB_TOKEN: ${{ github.token }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}

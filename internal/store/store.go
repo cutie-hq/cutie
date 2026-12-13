@@ -241,7 +241,7 @@ func (db *DB) prepare() error {
 	db.insProject = p(`INSERT INTO projects(id, name, prefix, next_num) VALUES (?, ?, ?, ?)`)
 	db.delProject = p(`DELETE FROM projects WHERE id = ?`)
 	db.insLabel = p(`INSERT INTO labels(id, name) VALUES (?, ?)`)
-	db.insComment = p(`INSERT INTO comments(id, n, author, body, seq, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+	db.insComment = p(`INSERT INTO comments(id, n, author, body, outcome, seq, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
 	db.delComment = p(`DELETE FROM comments WHERE id = ?`)
 	db.delTicketComments = p(`DELETE FROM comments WHERE n = ?`)
 	db.insAttachment = p(`INSERT INTO attachments(id, n, name, size, content_type, sha256, object, author, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -373,7 +373,7 @@ func (db *DB) Commit(ctx context.Context, b *engine.Batch) error {
 	if len(b.Comments) > 0 {
 		s := st(db.insComment)
 		for _, c := range b.Comments {
-			if _, err := s.Exec(c.ID, c.N, c.Author, c.Body, c.Seq, c.CreatedAt.UnixNano()); err != nil {
+			if _, err := s.Exec(c.ID, c.N, c.Author, c.Body, c.Outcome, c.Seq, c.CreatedAt.UnixNano()); err != nil {
 				return fmt.Errorf("comment %d: %w", c.ID, err)
 			}
 		}
@@ -706,7 +706,7 @@ func (db *DB) Comments(ctx context.Context, n uint32, limit int) ([]model.Commen
 	if limit <= 0 || limit > 1000 {
 		limit = 1000
 	}
-	rows, err := db.r.QueryContext(ctx, `SELECT id, author, body, seq, created_at FROM comments WHERE n = ? ORDER BY id LIMIT ?`, n, limit)
+	rows, err := db.r.QueryContext(ctx, `SELECT id, author, body, outcome, seq, created_at FROM comments WHERE n = ? ORDER BY id LIMIT ?`, n, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -715,7 +715,7 @@ func (db *DB) Comments(ctx context.Context, n uint32, limit int) ([]model.Commen
 	for rows.Next() {
 		c := model.Comment{N: n}
 		var at int64
-		if err := rows.Scan(&c.ID, &c.Author, &c.Body, &c.Seq, &at); err != nil {
+		if err := rows.Scan(&c.ID, &c.Author, &c.Body, &c.Outcome, &c.Seq, &at); err != nil {
 			return nil, err
 		}
 		c.CreatedAt = time.Unix(0, at).UTC()
@@ -1034,7 +1034,7 @@ func (db *DB) EachComment(ctx context.Context, maxSeq uint64, fn func(model.Comm
 	var n uint32
 	var id uint64
 	for {
-		rows, err := db.r.QueryContext(ctx, `SELECT id, n, author, body, created_at FROM comments
+		rows, err := db.r.QueryContext(ctx, `SELECT id, n, author, body, outcome, created_at FROM comments
 			WHERE (n, id) > (?, ?) AND seq <= ? ORDER BY n, id LIMIT ?`, n, id, maxSeq, commentPage)
 		if err != nil {
 			return err
@@ -1043,7 +1043,7 @@ func (db *DB) EachComment(ctx context.Context, maxSeq uint64, fn func(model.Comm
 		for rows.Next() {
 			var c model.Comment
 			var at int64
-			if err := rows.Scan(&c.ID, &c.N, &c.Author, &c.Body, &at); err != nil {
+			if err := rows.Scan(&c.ID, &c.N, &c.Author, &c.Body, &c.Outcome, &at); err != nil {
 				rows.Close()
 				return err
 			}
@@ -1069,7 +1069,7 @@ func (db *DB) EachComment(ctx context.Context, maxSeq uint64, fn func(model.Comm
 
 // AllComments returns every comment (used by rebuild verification).
 func (db *DB) AllComments(ctx context.Context) ([]model.Comment, error) {
-	rows, err := db.w.QueryContext(ctx, `SELECT id, n, author, body, seq, created_at FROM comments ORDER BY id`)
+	rows, err := db.w.QueryContext(ctx, `SELECT id, n, author, body, outcome, seq, created_at FROM comments ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -1078,7 +1078,7 @@ func (db *DB) AllComments(ctx context.Context) ([]model.Comment, error) {
 	for rows.Next() {
 		var c model.Comment
 		var at int64
-		if err := rows.Scan(&c.ID, &c.N, &c.Author, &c.Body, &c.Seq, &at); err != nil {
+		if err := rows.Scan(&c.ID, &c.N, &c.Author, &c.Body, &c.Outcome, &c.Seq, &at); err != nil {
 			return nil, err
 		}
 		c.CreatedAt = time.Unix(0, at).UTC()

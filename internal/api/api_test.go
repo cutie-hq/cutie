@@ -511,6 +511,47 @@ func TestChangesExcludeActors(t *testing.T) {
 	t.Fatalf("watch ended: %v", sc.Err())
 }
 
+// An outcome comment (T-224) reads back with its outcome, an invalid one is
+// refused, and types=comment.outcome delivers only outcome comments, which
+// exclude_actors deliberately doesn't drop.
+func TestCommentOutcome(t *testing.T) {
+	e := newEnv(t)
+	if r := e.do(e.agent, "POST", "/v1/tickets", `{"title":"t"}`); r.code != 201 {
+		t.Fatal(r.raw)
+	}
+	since := itoa(e.cursor())
+	e.do(e.agent, "POST", "/v1/tickets/T-1/comments", `{"body":"note"}`)
+	if r := e.do(e.agent, "POST", "/v1/tickets/T-1/comments", `{"body":"built","outcome":"passed"}`); r.code != 201 {
+		t.Fatal(r.raw)
+	}
+	e.do(e.admin, "POST", "/v1/tickets/T-1/comments", `{"body":"outside"}`)
+	if r := e.do(e.agent, "POST", "/v1/tickets/T-1/comments", `{"body":"x","outcome":"done"}`); r.code != 400 || !strings.Contains(r.raw, "outcome is passed or failed") {
+		t.Fatalf("outcome done: %d %s", r.code, r.raw)
+	}
+	r := e.do(e.agent, "GET", "/v1/tickets/T-1/comments", nil)
+	if !strings.Contains(r.raw, `"body":"note","created_at"`) || !strings.Contains(r.raw, `"body":"built","outcome":"passed"`) {
+		t.Fatalf("comments: %s", r.raw)
+	}
+	bodies := func(r resp) string {
+		var out []string
+		for _, ev := range r.body["events"].([]any) {
+			out = append(out, ev.(map[string]any)["data"].(map[string]any)["body"].(string))
+		}
+		return strings.Join(out, ",")
+	}
+	for q, want := range map[string]string{
+		"types=comment.outcome":                                 "built",
+		"types=comment.outcome&exclude_actors=me":               "built",
+		"types=comment.added,comment.outcome&exclude_actors=me": "built,outside",
+		"types=comment.added&exclude_actors=me":                 "outside",
+		"types=comment.outcome&ids=T-2":                         "",
+	} {
+		if r := e.do(e.agent, "GET", "/v1/changes?since="+since+"&"+q, nil); r.code != 200 || bodies(r) != want {
+			t.Errorf("changes?%s: want %q, got %d %s", q, want, r.code, r.raw)
+		}
+	}
+}
+
 func itoa(i int) string { b, _ := json.Marshal(i); return string(b) }
 
 // cursor is the workspace's current event seq.

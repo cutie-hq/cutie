@@ -161,6 +161,7 @@ func TestOpenAPIConformance(t *testing.T) {
 	call("PATCH /v1/tickets/{id}", e.agent, "/v1/tickets/T-1", `{"title":"Token store v2","add_labels":["type:feat"]}`, 200, "If-Match", "1")
 	call("PATCH /v1/tickets/{id}", e.agent, "/v1/tickets/T-1", `{"title":"stale","if_version":1}`, 409)
 	call("POST /v1/tickets/{id}/comments", e.agent, "/v1/tickets/T-1/comments", `{"body":"note"}`, 201)
+	call("POST /v1/tickets/{id}/comments", e.agent, "/v1/tickets/T-1/comments", `{"body":"stage done","outcome":"passed"}`, 201)
 	call("GET /v1/tickets/{id}/comments", e.agent, "/v1/tickets/T-1/comments", "", 200)
 	call("GET /v1/tickets/{id}", e.agent, "/v1/tickets/T-1?fields=all,comments", "", 200)
 

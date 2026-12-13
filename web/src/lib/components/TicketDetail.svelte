@@ -3,6 +3,7 @@
 	import * as Select from '$lib/components/ui/select';
 	import { Button } from '$lib/components/ui/button';
 	import { Textarea } from '$lib/components/ui/textarea';
+	import { Badge } from '$lib/components/ui/badge';
 	import { board } from '$lib/store.svelte';
 	import { drafts, editForm, commentForm, type Draft, type DraftField } from '$lib/drafts.svelte';
 	import { unkept, when } from '$lib/stash';
@@ -871,6 +872,10 @@
 						<div class="flex items-baseline gap-2 text-[12.5px]">
 							<span class="font-medium" class:text-signal={board.isAgent(c.author)}>{c.author}</span>
 							<span class="text-muted-ink">{ago(c.created_at, board.now)}</span>
+							{#if c.outcome}
+								<!-- The author's stage result (T-224): a report to whoever drives the ticket. -->
+								<Badge variant={c.outcome === 'failed' ? 'destructive' : 'outline'} title="Stage outcome">{c.outcome}</Badge>
+							{/if}
 							{#if board.canDeleteComment(c.author)}
 								<button class="ml-auto text-muted-ink hover:text-destructive" onclick={() => (doomedComment = c)}>Delete</button>
 							{/if}

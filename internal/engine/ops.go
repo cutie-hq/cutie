@@ -978,7 +978,9 @@ func (tx *Tx) ExpireLeases() int {
 
 // --- comments -------------------------------------------------------------
 
-func (tx *Tx) Comment(n uint32, body string) (*CommentResult, error) {
+// Comment adds a comment; outcome is "" (an ordinary comment) or a stage's
+// result, model.OutcomePassed or model.OutcomeFailed.
+func (tx *Tx) Comment(n uint32, body, outcome string) (*CommentResult, error) {
 	s := tx.s
 	if _, err := tx.mustTicket(n); err != nil {
 		return nil, err
@@ -989,13 +991,20 @@ func (tx *Tx) Comment(n uint32, body string) (*CommentResult, error) {
 	if len(body) > MaxComment {
 		return nil, model.Invalid("comment larger than %d bytes", MaxComment)
 	}
+	if outcome != "" && outcome != model.OutcomePassed && outcome != model.OutcomeFailed {
+		return nil, model.Invalid("outcome is passed or failed, not %q", outcome)
+	}
 	id := s.nextComment
 	s.nextComment++
 	tx.undo = append(tx.undo, func() { s.nextComment-- })
 	tx.setCommentOwner(id, n, tx.actor.Name)
-	tx.emit(model.EvCommentAdded, n, map[string]any{"comment": id, "body": body})
+	p := map[string]any{"comment": id, "body": body}
+	if outcome != "" {
+		p["outcome"] = outcome
+	}
+	tx.emit(model.EvCommentAdded, n, p)
 	tx.comments = append(tx.comments, model.Comment{
-		ID: id, N: n, Author: tx.actor.Name, Body: body, Seq: tx.seq(), CreatedAt: tx.now,
+		ID: id, N: n, Author: tx.actor.Name, Body: body, Outcome: outcome, Seq: tx.seq(), CreatedAt: tx.now,
 	})
 	return &CommentResult{ID: tx.s.id(n), Comment: id}, nil
 }

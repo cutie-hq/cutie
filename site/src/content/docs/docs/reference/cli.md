@@ -324,6 +324,7 @@ Examples:
   qt watch --ids T-12 --until T-12:done --timeout 14m
   qt watch -l area:api --types ticket,comment.added
   qt watch --once --timeout 14m        # one event, then the cursor to resume from
+  qt watch --ids T-12 --types comment.outcome --once   # wait for a stage's outcome comment
 
 Flags:
       --all-projects            every project, not just the default one
@@ -336,7 +337,7 @@ Flags:
       --project string          only this project's tickets (its prefix; default: the repo's or login's project, unless --ids)
       --since string            resume after this cursor
       --timeout duration        exit after this long (e.g. 14m), printing the cursor to resume from
-      --types strings           event types or prefixes (ticket, lease, comment.added...)
+      --types strings           event types or prefixes (ticket, lease, comment.added...); comment.outcome: outcome comments, from anyone (--exclude-actor never drops them)
       --until string            exit 0 when a ticket reaches a status: ID[:STATUS] (default: done or cancelled); with --timeout, exit 1 if it doesn't
 ```
 
@@ -434,7 +435,8 @@ Available Commands:
   rm          Permanently delete a comment (yours, or any as admin); cannot be undone (ids: qt get -f +comments)
 
 Flags:
-  -h, --help   help for comment
+  -h, --help             help for comment
+      --outcome string   passed or failed: this comment is your stage's result, a report to whoever drives the ticket
 Use "qt comment [command] --help" for more information about a command.
 ```
 
@@ -449,9 +451,11 @@ Usage:
 Examples:
   qt comment T-12 "Root cause is the stale cookie; fixing it in the session store"
   qt comment "Plan approved"           # on the ticket this branch is named after
+  qt comment T-12 --outcome passed "Implemented in 3 commits; make test 812 ok"   # a stage's result
 
 Flags:
-  -h, --help   help for add
+  -h, --help             help for add
+      --outcome string   passed or failed: this comment is your stage's result, a report to whoever drives the ticket
 ```
 
 ### qt comment rm

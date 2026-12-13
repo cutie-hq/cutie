@@ -268,7 +268,7 @@ func TestProjectReplay(t *testing.T) {
 	a := create(t, tn, CreateInput{Project: "AUTH", Title: "a"})
 	o := create(t, tn, CreateInput{Project: "OPS", Title: "o", DependsOn: []string{a}, Parent: a})
 	on := resolve(t, tn, o)
-	must(do(t, tn, alice, func(tx *Tx) (*CommentResult, error) { return tx.Comment(on, "hi") }))
+	must(do(t, tn, alice, func(tx *Tx) (*CommentResult, error) { return tx.Comment(on, "hi", "") }))
 	v := uint64(1)
 	gone := resolve(t, tn, create(t, tn, CreateInput{Project: "OPS", Title: "gone"}))
 	must(do(t, tn, admin, func(tx *Tx) (*DeleteResult, error) { return tx.Delete(gone, &v) }))

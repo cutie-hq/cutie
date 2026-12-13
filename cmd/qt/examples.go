@@ -49,11 +49,13 @@ var examples = map[string]string{
 	"watch": `  qt watch                             # everything, until interrupted
   qt watch --ids T-12 --until T-12:done --timeout 14m
   qt watch -l area:api --types ticket,comment.added
-  qt watch --once --timeout 14m        # one event, then the cursor to resume from`,
+  qt watch --once --timeout 14m        # one event, then the cursor to resume from
+  qt watch --ids T-12 --types comment.outcome --once   # wait for a stage's outcome comment`,
 	"export": `  qt export -o board.jsonl             # the whole workspace, every field
   qt export --project AUTH -s todo,in_progress --format csv -o open.csv`,
 	"comment add": `  qt comment T-12 "Root cause is the stale cookie; fixing it in the session store"
-  qt comment "Plan approved"           # on the ticket this branch is named after`,
+  qt comment "Plan approved"           # on the ticket this branch is named after
+  qt comment T-12 --outcome passed "Implemented in 3 commits; make test 812 ok"   # a stage's result`,
 	"attachment add": `  qt attachment add T-12 screenshot.png
   qt attachment add T-12 - --name test.log < test.log`,
 	"project add": `  qt project add AUTH "Authentication"   # tickets become AUTH-1, AUTH-2, ...`,

@@ -553,12 +553,13 @@ func (s *srv) batch(ctx context.Context, in batchIn) (any, error) {
 }
 
 type commentIn struct {
-	ID   string `json:"id"`
-	Body string `json:"body"`
+	ID      string `json:"id"`
+	Body    string `json:"body"`
+	Outcome string `json:"outcome,omitempty" jsonschema:"passed or failed: this comment is your stage's result. Omit otherwise"`
 }
 
 func (s *srv) comment(ctx context.Context, in commentIn) (any, error) {
-	return s.write(ctx, "", model.ScopeWrite, byID(in.ID, func(tx *engine.Tx, n uint32) (any, error) { return tx.Comment(n, in.Body) }))
+	return s.write(ctx, "", model.ScopeWrite, byID(in.ID, func(tx *engine.Tx, n uint32) (any, error) { return tx.Comment(n, in.Body, in.Outcome) }))
 }
 
 type deleteTicketIn struct {
@@ -649,10 +650,10 @@ type changesIn struct {
 	Since         *uint64    `json:"since,omitempty" jsonschema:"cursor from a previous call"`
 	SinceTS       *time.Time `json:"since_ts,omitempty" jsonschema:"cursor_ts from the previous call; lets the server detect a history reset (cursor_reset error: start again without since)"`
 	WaitSeconds   int        `json:"wait_seconds,omitempty" jsonschema:"max 60; default 30"`
-	Types         []string   `json:"types,omitempty" jsonschema:"event types or prefixes, e.g. ticket.updated, lease"`
+	Types         []string   `json:"types,omitempty" jsonschema:"event types or prefixes, e.g. ticket.updated, lease; comment.outcome: outcome comments, from anyone"`
 	IDs           []string   `json:"ids,omitempty" jsonschema:"only these tickets"`
 	Project       string     `json:"project,omitempty" jsonschema:"only this project's tickets (its prefix, e.g. AUTH); default: the whole workspace"`
-	ExcludeActors []string   `json:"exclude_actors,omitempty" jsonschema:"drop events by these principals; me is you"`
+	ExcludeActors []string   `json:"exclude_actors,omitempty" jsonschema:"drop events by these principals; me is you. Never drops comment.outcome matches (on purpose)"`
 }
 
 func (s *srv) changes(ctx context.Context, in changesIn) (any, error) {

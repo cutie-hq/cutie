@@ -647,6 +647,8 @@ func TestMCPSmoke(t *testing.T) {
 	want("heartbeat", call("heartbeat", map[string]any{"id": "T-1"}), `"expires_at"`)
 	want("add_comment", call("add_comment", map[string]any{"id": "T-1", "body": "note"}), `"comment":1`)
 	want("delete_comment", call("delete_comment", map[string]any{"id": "T-1", "comment": 1}), `"deleted":true`)
+	want("add_comment outcome", call("add_comment", map[string]any{"id": "T-1", "body": "stage done", "outcome": "passed"}), `"comment":2`)
+	want("get_ticket outcome", call("get_ticket", map[string]any{"id": "T-1", "fields": "+comments"}), `"outcome":"passed"`)
 	// Attachments: the tools hand out URLs; the bytes go over plain HTTP.
 	var link api.SignedURL
 	_ = json.Unmarshal([]byte(call("attach_file", map[string]any{"id": "T-1", "name": "log.txt"})), &link)

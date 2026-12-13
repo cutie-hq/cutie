@@ -143,6 +143,14 @@ func TestHostedRepoProject(t *testing.T) {
 	if r := qtIn(t, wt, nil, "", "get", "-f", "comments").ok(t, "comments"); !strings.Contains(r.out, "\n  add\n") {
 		t.Fatalf("comment -- add: %s", r.out)
 	}
+	// --outcome marks a stage's result, shown on the comment's header line (T-224).
+	qtIn(t, wt, nil, "", "comment", "--outcome", "passed", "stage done").ok(t, "comment --outcome")
+	if r := qtIn(t, wt, nil, "", "get", "-f", "comments").ok(t, "comments"); !strings.Contains(r.out, " outcome passed\n  stage done\n") {
+		t.Fatalf("comment --outcome: %s", r.out)
+	}
+	if r := qtIn(t, wt, nil, "", "comment", "--outcome", "done", "x"); r.code == 0 || !strings.Contains(r.err, "outcome is passed or failed") {
+		t.Fatalf("comment --outcome done: %+v", r)
+	}
 	if r := qtIn(t, wt, nil, "", "claim", "--next").ok(t, "claim --next"); r.out != "nothing to claim\n" {
 		t.Fatalf("claim --next (OPS has nothing left): %s", r.out)
 	}

@@ -175,7 +175,7 @@ func watchCmd() *cobra.Command {
 	}}
 	f := cmd.Flags()
 	f.StringVar(&since, "since", "", "resume after this cursor")
-	f.StringSliceVar(&types, "types", nil, "event types or prefixes (ticket, lease, comment.added...)")
+	f.StringSliceVar(&types, "types", nil, "event types or prefixes (ticket, lease, comment.added...); comment.outcome: outcome comments, from anyone (--exclude-actor never drops them)")
 	f.StringSliceVar(&ids, "ids", nil, "only these tickets")
 	f.StringVar(&project, "project", "", "only this project's tickets (its prefix; default: the repo's or login's project, unless --ids)")
 	f.BoolVar(&all, "all-projects", false, "every project, not just the default one")
@@ -369,6 +369,9 @@ func eventLine(e client.Event, layout string) string {
 	}
 	switch e.Type {
 	case "comment.added":
+		if o := str("outcome"); o != "" {
+			return head + "outcome " + o + ": " + oneLine(str("body"), 200)
+		}
 		return head + "commented: " + oneLine(str("body"), 200)
 	case "comment.deleted":
 		return head + "deleted comment " + fmt.Sprint(d["comment"])

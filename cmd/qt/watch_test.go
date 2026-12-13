@@ -116,6 +116,30 @@ func TestWatchOnceExcludesMe(t *testing.T) {
 	}
 }
 
+// --types comment.outcome wakes on an outcome comment and not on an
+// ordinary one, whoever posts it: --exclude-actor me never drops it (T-224).
+func TestWatchOutcome(t *testing.T) {
+	agent, fred := watchEnv(t)
+	comment(t, agent, "mine")                                                                                                                                   // seq 7
+	comment(t, fred, "an outside note")                                                                                                                         // seq 8
+	if err := agent.Do(context.Background(), "POST", "/v1/tickets/T-1/comments", map[string]string{"body": "built it", "outcome": "passed"}, nil); err != nil { // seq 9
+		t.Fatal(err)
+	}
+	out, errOut, err := runWatch("--since", "6", "--ids", "T-1", "--types", "comment.outcome", "--exclude-actor", "me", "--once", "--timeout", "5s")
+	if err != nil || out != "T-1 agent-1 outcome passed: built it\n" || errOut != "(next: --since 9)\n" {
+		t.Fatalf("outcomes only: got %q %q %v", out, errOut, err)
+	}
+	// With comment.added too: outside comments, and still my own outcome.
+	out, _, err = runWatch("--since", "6", "--ids", "T-1", "--types", "comment.added,comment.outcome", "--exclude-actor", "me", "--once", "--timeout", "5s")
+	if err != nil || out != "T-1 fred commented: an outside note\n" {
+		t.Fatalf("outside first: got %q %v", out, err)
+	}
+	out, _, err = runWatch("--since", "8", "--ids", "T-1", "--types", "comment.added,comment.outcome", "--exclude-actor", "me", "--once", "--timeout", "5s")
+	if err != nil || out != "T-1 agent-1 outcome passed: built it\n" {
+		t.Fatalf("own outcome: got %q %v", out, err)
+	}
+}
+
 // --timeout with nothing matching exits cleanly with an empty stdout and
 // the stream position, here the cursor at connect.
 func TestWatchTimeout(t *testing.T) {
@@ -158,6 +182,7 @@ func TestWatchLine(t *testing.T) {
 	for _, c := range []struct{ typ, id, data, want string }{
 		{"comment.added", "T-12", `{"body":"` + long + `","comment":3}`, "commented: " + strings.Repeat("é", 200) + "…"},
 		{"comment.added", "T-12", `{"body":"two\n  lines","comment":3}`, "commented: two lines"},
+		{"comment.added", "T-12", `{"body":"all green","comment":4,"outcome":"passed"}`, "outcome passed: all green"},
 		{"ticket.created", "T-75", `{"priority":2,"status":"backlog","status_id":1,"title":"Another","version":1}`, `created "Another" (backlog, p2)`},
 		{"ticket.updated", "T-75", `{"status":"done","status_id":5,"assignee":"","labels":["a","b"],"body":"x","version":2}`, "updated status=done assignee=- labels=a,b body"},
 		{"ticket.deleted", "T-75", `{"version":1}`, "deleted"},

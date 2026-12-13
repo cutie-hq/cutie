@@ -163,24 +163,31 @@ func main() {
 		if i%3 == 2 {
 			role = "review"
 		}
-		principal := fmt.Sprintf("%s-%s", role, name)
+		agentName := fmt.Sprintf("%s-%s", role, name)
 		if i >= len(names) {
-			principal = fmt.Sprintf("%s-%d", principal, i)
+			agentName = fmt.Sprintf("%s-%d", agentName, i)
 		}
-		c := client.New(*url, tokens.mint(principal))
+		// Each worker runs on a named token of one of the humans, as a
+		// person's agents do (T-190): its leases carry holder = the human,
+		// agent = its name, so the Agent View shows the owner (T-202). Owners
+		// go round by threes, the role cycle, so each human runs both roles.
+		owner := humans[(i/3)%len(humans)]
+		c := client.New(*url, tokens.mint(owner, agentName))
 		wg.Add(1)
 		go func(seed uint64) {
 			defer wg.Done()
-			(&agent{c: c, name: principal, role: role, speed: *speed, r: rand.New(rand.NewPCG(seed, 2))}).run(ctx)
+			(&agent{c: c, name: agentName, owner: owner, role: role, speed: *speed, r: rand.New(rand.NewPCG(seed, 2))}).run(ctx)
 		}(*seed + uint64(i))
 	}
-	cmd := client.New(*url, tokens.mint("commander"))
+	// The commander and the triage bot stay their own principals on unnamed
+	// tokens, so the floor also shows a bare-principal desk.
+	cmd := client.New(*url, tokens.mint("commander", ""))
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		(&agent{c: cmd, name: "commander", role: "commander", speed: *speed, r: rand.New(rand.NewPCG(*seed, 4))}).command(ctx)
 	}()
-	triage := client.New(*url, tokens.mint("triage-bot"))
+	triage := client.New(*url, tokens.mint("triage-bot", ""))
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -405,11 +412,16 @@ func dedupe(xs []string) []string {
 
 // minter mints agent tokens with the server's qt admin, as an operator
 // would: tokens don't mint tokens (T-169), so this runs where the server's
-// data directory is.
+// data directory is. A name ("" for none) is the agent identity the token's
+// leases carry.
 type minter struct{ qt, data, workspace string }
 
-func (m minter) mint(principal string) string {
-	out, err := exec.Command(m.qt, "admin", "--data", m.data, "token", "add", m.workspace, principal, "--scope", "write").Output()
+func (m minter) mint(principal, name string) string {
+	args := []string{"admin", "--data", m.data, "token", "add", m.workspace, principal, "--scope", "write"}
+	if name != "" {
+		args = append(args, "--name", name)
+	}
+	out, err := exec.Command(m.qt, args...).Output()
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		err = fmt.Errorf("%w: %s", err, ee.Stderr)
@@ -421,7 +433,7 @@ func (m minter) mint(principal string) string {
 		err = json.Unmarshal(out, &res)
 	}
 	if err != nil {
-		fatal(fmt.Errorf("qt admin token add %s: %w", principal, err))
+		fatal(fmt.Errorf("qt admin token add %s %s: %w", principal, name, err))
 	}
 	return res.Token
 }
@@ -429,6 +441,7 @@ func (m minter) mint(principal string) string {
 type agent struct {
 	c     *client.Client
 	name  string
+	owner string // the human its token acts as (workers only)
 	role  string
 	speed float64
 	r     *rand.Rand
@@ -595,7 +608,9 @@ func (a *agent) finish(ctx context.Context, t *client.Ticket) {
 		}
 		fields := map[string]any{"status": "in_review"}
 		if t.Assignee == "" {
-			fields["assignee"] = a.name
+			// The agent's owner: an agent name is not a member, and only
+			// members can be assigned (T-128).
+			fields["assignee"] = a.owner
 		}
 		set(fields)
 		return

@@ -49,6 +49,9 @@
 	const hint = $derived.by(() => {
 		if (!status || !total) return '';
 		if (status.category === 'active') return `${total.leased.toLocaleString()} leased by agents`;
+		// The ready column also counts its leases, as the desktop column header does.
+		if (status.id === board.readyStatusId && total.leased)
+			return `${total.leased.toLocaleString()} leased · ${total.ready.toLocaleString()} ready to claim`;
 		if (status.category === 'todo') return `${total.ready.toLocaleString()} ready to claim`;
 		return 'Newest first';
 	});

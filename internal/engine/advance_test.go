@@ -105,7 +105,7 @@ func TestAdvanceHold(t *testing.T) {
 	tn, p, c := newTenant(t)
 	a := create(t, tn, CreateInput{Title: "A"})
 	claimIDs(t, tn, alice, a) // default TTL
-	c.t = c.t.Add(time.Minute)
+	c.add(time.Minute)
 
 	res := must(advanceHold(t, tn, alice, a, "in_progress"))
 	if statusOf(t, tn, a) != "in_progress" || res.Version != 2 {

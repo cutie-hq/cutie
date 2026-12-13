@@ -562,9 +562,15 @@ func adminWorkspaceCmd(dataDir *string) *cobra.Command {
 }
 
 func adminTokenCmd(dataDir *string) *cobra.Command {
-	var scope string
+	var scope, name string
 	add := &cobra.Command{
-		Use: "add <workspace> <principal>", Short: "Mint an API token (printed once)", Args: cobra.ExactArgs(2),
+		Use: "add <workspace> <principal>", Short: "Mint an API token (printed once)",
+		Long: "Mints a token that acts as <principal> and prints it once. A token made here has no owner, so only admins " +
+			"see it (Agent tokens → All, or qt admin token ls). With --name, leases the token takes " +
+			"carry the name as their agent, and the web UI shows that name with the holder (the " +
+			"principal) under it on the Agent View and after it on lease bars. Without --name, it " +
+			"shows the holder alone.",
+		Args: cobra.ExactArgs(2),
 		RunE: func(_ *cobra.Command, args []string) error {
 			ctl, err := openControl(*dataDir)
 			if err != nil {
@@ -579,7 +585,7 @@ func adminTokenCmd(dataDir *string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			raw, info, err := ctl.CreateToken(w.ID, args[1], sc)
+			raw, info, err := ctl.MintToken(control.ServerAdmin, w.ID, args[1], sc, "", name)
 			if err != nil {
 				return err
 			}
@@ -587,6 +593,7 @@ func adminTokenCmd(dataDir *string) *cobra.Command {
 		},
 	}
 	add.Flags().StringVar(&scope, "scope", "write", "read, write or admin")
+	add.Flags().StringVar(&name, "name", "", "the token's name: the agent identity its leases carry")
 	return group(&cobra.Command{Use: "token", Short: "List, mint, rotate and revoke API tokens", SuggestFor: []string{"create-token", "revoke-token"}},
 		&cobra.Command{
 			Use: "ls <workspace>", Short: "List tokens", Args: cobra.ExactArgs(1),

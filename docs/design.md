@@ -3648,12 +3648,12 @@ hand on PR #3 is now a served skill, `mr-review`.
 - **Waiting.** With outcome comments (T-224), commander learns the worker is
   done from its outcome, not from it going quiet, so the wait doesn't have to
   keep the worker busy. The worker waits however its harness waits: Claude
-  Code refuses a foreground sleep, so a background job is normal. That costs
-  commander nothing extra. Herdr's watcher counts a running shell as busy,
-  so commander wakes on the outcome, or with `IDLE-WITH-SHELL` after 10 quiet
-  minutes. The approved plan preferred a blocking wait, to save an `IDLE`
-  and a `RESUMED` wake each round, but a background wait never reads as
-  `IDLE`.
+  Code refuses a foreground sleep, so a background job is normal. Herdr's
+  watcher counts a running shell as busy, so commander wakes on the outcome,
+  or with `IDLE-WITH-SHELL` after 10 quiet minutes (it reads the pane and
+  re-arms): about one wake per 10 minutes of waiting, never the `IDLE` and
+  `RESUMED` pair. The approved plan preferred a blocking wait to save that
+  pair, but a background wait never reads as `IDLE`.
 - **Scope and cap.** The worker may push to the merge request's own branch
   only: it only adds commits, and never force-pushes, rebases, merges or
   pushes to the default branch. Merging stays with the human. At most 5

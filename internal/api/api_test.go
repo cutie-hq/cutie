@@ -123,7 +123,7 @@ func (e *env) doErr(tok, method, path string, body any, hdr ...string) (resp, er
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
 	for i := 0; i+1 < len(hdr); i += 2 {
-		req.Header.Set(hdr[i], hdr[i+1])
+		req.Header.Add(hdr[i], hdr[i+1]) // a repeated name sends each line
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {

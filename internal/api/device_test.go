@@ -37,9 +37,13 @@ func (e *env) startDevice(t *testing.T, device string) (string, string) {
 func TestDeviceSignInAddress(t *testing.T) {
 	e := newEnv(t).withOIDC()
 	sess := e.sso("agent-1", model.ScopeWrite)
-	ip := func(xff string) any {
+	ip := func(xff ...string) any { // one X-Forwarded-For line each
 		t.Helper()
-		r := e.do("", "POST", "/v1/auth/device", map[string]any{"device": "ann@laptop"}, "X-Forwarded-For", xff)
+		var hdr []string
+		for _, line := range xff {
+			hdr = append(hdr, "X-Forwarded-For", line)
+		}
+		r := e.do("", "POST", "/v1/auth/device", map[string]any{"device": "ann@laptop"}, hdr...)
 		if r.code != 200 {
 			t.Fatalf("start: %d %s", r.code, r.raw)
 		}
@@ -59,7 +63,12 @@ func TestDeviceSignInAddress(t *testing.T) {
 	if got := ip("203.0.113.9, 198.51.100.7"); got != "198.51.100.7" {
 		t.Fatalf("behind a trusted proxy: %v, want the last hop", got)
 	}
-	if got := ip(""); got != "127.0.0.1" {
+	// A proxy that adds its own line (HAProxy's option forwardfor) leaves
+	// the client's first: the last line's last hop is the proxy's view.
+	if got := ip("9.9.9.9", "203.0.113.9, 198.51.100.7"); got != "198.51.100.7" {
+		t.Fatalf("behind a trusted proxy, two lines: %v, want the last line's last hop", got)
+	}
+	if got := ip(); got != "127.0.0.1" {
 		t.Fatalf("trusted proxy, no header: %v", got)
 	}
 }

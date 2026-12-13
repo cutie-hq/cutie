@@ -44,13 +44,14 @@ type deviceApproveReq struct {
 
 // clientIP is the address a request came from: behind a trusted proxy
 // (qt serve --trusted-proxy), as the nearest proxy saw it (the last
-// X-Forwarded-For hop: earlier ones are the client's to write); otherwise
-// the connection's, since a client reaching us directly writes the whole
-// header (T-213). It is shown to the person approving, to help spot a
-// sign-in that isn't theirs.
+// X-Forwarded-For hop, of the header's last line, since a proxy may add
+// its own line rather than extend the client's: earlier hops are the
+// client's to write); otherwise the connection's, since a client reaching
+// us directly writes the whole header (T-213). It is shown to the person
+// approving, to help spot a sign-in that isn't theirs.
 func (s *Server) clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); s.TrustedProxy && xff != "" {
-		hops := strings.Split(xff, ",")
+	if xff := r.Header.Values("X-Forwarded-For"); s.TrustedProxy && len(xff) > 0 {
+		hops := strings.Split(xff[len(xff)-1], ",")
 		if ip := strings.TrimSpace(hops[len(hops)-1]); ip != "" {
 			return ip
 		}

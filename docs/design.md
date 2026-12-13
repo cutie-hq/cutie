@@ -2652,8 +2652,10 @@ with neither, MCP OAuth isn't offered (T-169). Code: `internal/api/oauth.go`,
 Two unauthenticated endpoints write a `system.db` row per call:
 `POST /v1/auth/device` (`device_grants`) and `POST /v1/oauth/register`
 (`oauth_clients`). A pentest flood (~1,700 rps on one box) could grow the
-system DB without limit. Both are now capped by row count, so growth is
-bounded and only an attack reaches a cap:
+system DB without limit. Device grants and unapproved client
+registrations are now capped by row count, so an unauthenticated caller's
+growth is bounded and only an attack reaches a cap. Approved clients are
+not capped: approving one takes a signed-in person.
 
 - **Device grants: 100,000 rows, refuse at the cap.** Grants live 10
   minutes, so the cap takes ~170 rps sustained to reach (10,000 would fall
@@ -2684,8 +2686,10 @@ bounded and only an attack reaches a cap:
 pentest's flood; per-IP limits don't stop a distributed attacker; and
 per-principal limits would throttle agents, who are bursty, legitimate
 heavy users. The T-209 auth-cache fix removed the one measured slowdown.
-Self-hosters are told to rate-limit `/v1/session`, `/v1/auth/*` and
-`/v1/oauth/register` at their proxy (operations docs, "Rate limiting");
+Self-hosters are told to rate-limit the public sign-in routes
+(`/v1/session`, the unauthenticated `/v1/auth/` paths, `/v1/oauth/register`
+and `/v1/oauth/token`) at their proxy, by exact path (operations docs,
+"Rate limiting");
 edge rate limiting for the hosted deployment is its own infra ticket
 (T-222).
 

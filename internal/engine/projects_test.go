@@ -201,7 +201,8 @@ func TestProjectRules(t *testing.T) {
 		})
 		return err
 	}
-	for _, bad := range [][2]string{{"", "x"}, {"1AB", "x"}, {"A-B", "x"}, {"ABCDEFGHIJK", "x"}, {"OK", " "}, {"OK", strings.Repeat("n", 65)}} {
+	for _, bad := range [][2]string{{"", "x"}, {"1AB", "x"}, {"A-B", "x"}, {"ABCDEFGHIJK", "x"}, {"OK", " "}, {"OK", strings.Repeat("n", 65)},
+		{"OK", "a\nb"}, {"OK", "a\rb"}, {"OK", "a\tb"}, {"OK", "a\u2028b"}, {"OK", "a\u2029b"}, {"OK", "a\x00b"}, {"OK", "a\u0085b"}} {
 		if code(mk(bad[0], bad[1])) != model.CodeInvalid {
 			t.Errorf("created %q %q", bad[0], bad[1])
 		}
@@ -216,6 +217,7 @@ func TestProjectRules(t *testing.T) {
 		t.Fatal("duplicate prefix accepted")
 	}
 	must0(t, mk("OPS", "Ops"))
+	must0(t, mk("INTL", "Équipe 🚀"))
 	upd := func(prefix string, p ProjectPatch) (*ProjectView, error) {
 		return do(t, tn, admin, func(tx *Tx) (*ProjectView, error) { return tx.UpdateProject(prefix, &p) })
 	}
@@ -235,6 +237,10 @@ func TestProjectRules(t *testing.T) {
 	name := "Security"
 	if v, err := upd("SEC", ProjectPatch{Name: &name}); err != nil || v.Name != "Security" {
 		t.Fatalf("rename issued project's name: %+v %v", v, err)
+	}
+	multiLine := "x\ny"
+	if _, err := upd("SEC", ProjectPatch{Name: &multiLine}); code(err) != model.CodeInvalid {
+		t.Fatalf("rename to a multi-line name: %v", err)
 	}
 	if err := del("SEC"); code(err) != model.CodeInUse {
 		t.Fatalf("delete issued project: %v", err)

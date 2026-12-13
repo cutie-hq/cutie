@@ -260,14 +260,18 @@ func (c *Control) RevokeSession(by By, workspaceID, id string) error {
 }
 
 // DeleteSession ends the session with this raw id (signing out). Unknown
-// ids are not an error.
+// ids are not an error, and leave the auth cache alone: signing out needs
+// no credential, so clearing it for any id would let anyone flush it (T-209).
 func (c *Control) DeleteSession(raw string) error {
 	if !strings.HasPrefix(raw, SessionPrefix) {
 		return nil
 	}
-	if _, err := c.db.Exec(`DELETE FROM sessions WHERE hash = ?`, hashToken(raw)); err != nil {
+	res, err := c.db.Exec(`DELETE FROM sessions WHERE hash = ?`, hashToken(raw))
+	if err != nil {
 		return err
 	}
-	c.clearCache()
+	if n, _ := res.RowsAffected(); n > 0 {
+		c.clearCache()
+	}
 	return nil
 }

@@ -66,7 +66,8 @@ func TestAuthenticateAndRevoke(t *testing.T) {
 }
 
 // The auth cache is bounded without ever flushing valid entries wholesale,
-// and a revocation during a lookup wins over the lookup's answer (T-209).
+// a revocation during a lookup wins over the lookup's answer, and no
+// unauthenticated request flushes it (T-209).
 func TestAuthCacheBounds(t *testing.T) {
 	c := open(t)
 	w, _ := c.CreateWorkspace("acme")
@@ -138,6 +139,19 @@ func TestAuthCacheBounds(t *testing.T) {
 		c.cachedAuth("h", unauth, lookup)
 		if calls != 2 {
 			t.Fatalf("lookups = %d, want 2 (the second answer is cached)", calls)
+		}
+	})
+
+	t.Run("signing out an unknown session keeps valid entries", func(t *testing.T) {
+		if _, err := c.Authenticate(raw); err != nil {
+			t.Fatal(err)
+		}
+		// DELETE /v1/session needs no credential: any cs_ cookie reaches this.
+		if err := c.DeleteSession(SessionPrefix + "unknown"); err != nil {
+			t.Fatal(err)
+		}
+		if _, there := c.cache[hashToken(raw)]; !there {
+			t.Fatal("signing out an unknown session flushed the auth cache")
 		}
 	})
 }

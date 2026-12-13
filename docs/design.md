@@ -1982,7 +1982,11 @@ credential, therefore evicted every valid entry: QA measured `/v1/me` at
   caches nothing, so a credential read just before its revocation committed
   is not re-cached for 30 s. This costs no extra query, unlike re-reading
   the row after writing the entry.
-- **Tests.** `TestAuthCacheBounds` covers all three.
+- **Signing out an unknown session clears nothing.** `DELETE /v1/session`
+  needs no credential, and used to clear the whole cache for any `cs_`
+  cookie, the same flush as the spray for one request. It now clears the
+  cache only when it deleted a session.
+- **Tests.** `TestAuthCacheBounds` covers all four.
 
 ### Workspace membership (T-129)
 

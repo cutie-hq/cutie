@@ -2343,17 +2343,20 @@ Two decisions (brendan, 2026-12-13) on the approval page:
 - **`X-Forwarded-For` is trusted only behind a declared proxy.** `qt
   serve --trusted-proxy` (`CUTIE_TRUSTED_PROXY=1`), default off. On,
   `clientIP` (`internal/api/device.go`) reads the last hop, the nearest
-  proxy's view (earlier hops are the client's to write); off, the
-  connection's address, so a directly exposed server's page can't show an
-  address the requester chose. Behind a proxy without the setting the page
-  shows the proxy's address: harmless, just less useful. Only the client
-  address: `X-Forwarded-Proto` (secure cookies, the OIDC redirect) is out
-  of scope. The VM template (`deploy/tofu`, behind Caddy) sets it.
+  proxy's view (earlier hops are the client's to write; behind a chain of
+  proxies it is the next proxy out, unless the nearest one puts the client
+  last); off, the connection's address, so a directly exposed server's page
+  can't show an address the requester chose. Behind a proxy without the
+  setting the page shows the proxy's address: harmless, just less useful.
+  Only the client address: `X-Forwarded-Proto` (secure cookies, the OIDC
+  redirect) is out of scope. The VM template (`deploy/tofu`, behind Caddy)
+  sets it.
 - **Any signed-in member may deny a pending sign-in, by design.** Denying
-  needs the user code, which only the requester's terminal shows, so the
-  code is the capability. Whoever holds it can approve, the greater power,
-  which mints a token as the *approver*, not the requester. A pending
-  grant has no owner to restrict denial to. No code change.
+  needs the user code, which `qt auth login` gives only the requester (in
+  the terminal and the `?code=` link it opens), so the code is the
+  capability: whoever obtains it can deny or approve, and approving is the
+  greater power, which mints a token as the *approver*, not the requester.
+  A pending grant has no owner to restrict denial to. No code change.
 
 ### One-command MCP setup (T-116)
 

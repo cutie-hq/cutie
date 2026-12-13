@@ -224,6 +224,8 @@ class BoardStore {
 	scope = $state<Scope>('read');
 	/** Whether this sign-in may mint and rotate tokens (an SSO sign-in, or a server allowing insecure minting; T-169). */
 	canMint = $state(false);
+	/** A local board served by qt ui (T-199): there is no sign-in, and no tokens, sessions, invites, CI or audit to manage. */
+	local = $state(false);
 	/** The server's build (the version shown), and this UI bundle's. */
 	serverVersion = $state('dev');
 	readonly uiVersion = __CUTIE_VERSION__;
@@ -531,6 +533,7 @@ class BoardStore {
 		this.me = snap.me;
 		this.scope = snap.scope;
 		this.canMint = snap.canMint;
+		this.local = snap.local;
 		this.serverVersion = snap.version || 'dev';
 		this.setProjects(snap.projects);
 		this.members = snap.members;

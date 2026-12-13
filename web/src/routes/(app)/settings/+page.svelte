@@ -327,13 +327,18 @@
 				</ul>
 			</section>
 
-			<Tokens rev={authRev} onchange={() => authRev++} />
-			{#if board.isAdmin}
-				<People onchange={() => authRev++} />
-				<Sessions rev={authRev} />
-				<CIPolicies onchange={() => authRev++} />
-				<Hooks />
-				<Audit rev={authRev} />
+			{#if board.local}
+				<!-- A local board (qt ui, T-199) has no sign-in: no tokens, people, sessions, CI or audit. -->
+				{#if board.isAdmin}<Hooks />{/if}
+			{:else}
+				<Tokens rev={authRev} onchange={() => authRev++} />
+				{#if board.isAdmin}
+					<People onchange={() => authRev++} />
+					<Sessions rev={authRev} />
+					<CIPolicies onchange={() => authRev++} />
+					<Hooks />
+					<Audit rev={authRev} />
+				{/if}
 			{/if}
 
 			<section id="about" class="mt-4 rounded-lg border border-hairline bg-surface">

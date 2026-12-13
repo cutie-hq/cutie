@@ -1818,6 +1818,8 @@ export interface components {
             scope: "read" | "write" | "admin";
             /** @description you may create and rotate tokens and approve device sign-ins and MCP clients: you signed in with SSO, or the server allows tokens to mint (qt serve --insecure-token-minting) */
             can_mint?: boolean;
+            /** @description a local board (qt init): no sign-in, tokens, sessions or invites */
+            local?: boolean;
         };
         MemberRequest: {
             /** @description who joins: 1-64 of a-z 0-9 - _ ., not me, - or system */

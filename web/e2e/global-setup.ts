@@ -14,7 +14,14 @@ import { CLIENT_ID, CLIENT_SECRET, startIssuer } from './oidc-issuer';
  */
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const qt = join(root, 'bin/qt');
+export const qt = join(root, 'bin/qt');
+
+/** The environment for qt on the local board: nothing pointing it at a server. */
+export function localQtEnv(): NodeJS.ProcessEnv {
+	const env = { ...process.env };
+	for (const k of ['CUTIE_URL', 'CUTIE_TOKEN', 'CUTIE_DB', 'CUTIE_AS']) delete env[k];
+	return env;
+}
 
 /** Invited to sign in through the fake identity provider (oidc-issuer.ts). */
 export const ssoEmail = 'sso@example.test';
@@ -96,10 +103,16 @@ export default async function globalSetup() {
 			CUTIE_HOOKS_ALLOW_PRIVATE: '1'
 		}
 	});
+	// A local board (qt init) and its web UI (qt ui, T-199), in their own dir.
+	const localDir = mkdtempSync(join(tmpdir(), 'cutie-e2e-local-'));
+	let ui: ChildProcess | undefined;
 	const teardown = async () => {
 		await stop(child);
+		if (ui) await stop(ui);
 		await issuer.close();
 		rmSync(data, { recursive: true, force: true });
+		// Removing the board ends its daemon (it exits when its db is gone).
+		rmSync(localDir, { recursive: true, force: true });
 	};
 
 	try {
@@ -118,6 +131,12 @@ export default async function globalSetup() {
 		await api('POST', '/v1/identities', { email: ssoEmail, principal: 'e2e-sso', scope: 'write' });
 		await api('POST', '/v1/identities', { email: ssoAdminEmail, principal: 'e2e-sso-admin', scope: 'admin' });
 
+		execFileSync('git', ['init', '-q'], { cwd: localDir });
+		execFileSync(qt, ['init', '--yes'], { cwd: localDir, env: localQtEnv(), stdio: 'pipe' });
+		ui = spawn(qt, ['ui', '--no-open'], { cwd: localDir, env: localQtEnv(), stdio: ['ignore', 'pipe', out] });
+		process.env.CUTIE_E2E_LOCAL_URL = await printedURL(ui);
+		process.env.CUTIE_E2E_LOCAL_DIR = localDir;
+
 		process.env.CUTIE_E2E_URL = url;
 		process.env.CUTIE_E2E_ADMIN = admin;
 		process.env.CUTIE_E2E_READ = read;
@@ -125,12 +144,31 @@ export default async function globalSetup() {
 		process.env.CUTIE_E2E_FRESH = fresh;
 	} catch (e) {
 		await stop(child);
+		if (ui) await stop(ui);
 		await issuer.close();
 		console.error(`qt serve log:\n` + safeRead(log));
 		rmSync(data, { recursive: true, force: true });
+		rmSync(localDir, { recursive: true, force: true });
 		throw e;
 	}
 	return teardown;
+}
+
+/** The key URL qt ui prints on stdout. */
+function printedURL(ui: ChildProcess): Promise<string> {
+	return new Promise((resolve, reject) => {
+		let seen = '';
+		const timer = setTimeout(() => reject(new Error(`qt ui printed no URL within 10 s: ${seen}`)), 10_000);
+		ui.stdout!.on('data', (b: Buffer) => {
+			seen += b.toString();
+			const m = seen.match(/http:\/\/127\.0\.0\.1:\d+\/\?key=\S+/);
+			if (m) {
+				clearTimeout(timer);
+				resolve(m[0]);
+			}
+		});
+		ui.once('exit', (code) => reject(new Error(`qt ui exited with ${code}: ${seen}`)));
+	});
 }
 
 async function waitHealthy(url: string, child: ChildProcess) {

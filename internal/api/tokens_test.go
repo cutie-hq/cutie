@@ -44,7 +44,7 @@ func TestTokenOwnership(t *testing.T) {
 	if info["principal"] != "agent-1" || info["owner"] != "agent-1" || info["name"] != "laptop" {
 		t.Fatalf("self-minted: %v", info)
 	}
-	if r := e.do(mine, "GET", "/v1/me", nil); r.body["principal"] != "agent-1" || r.body["scope"] != "write" {
+	if r := e.do(mine, "GET", "/v1/me", nil); r.body["principal"] != "agent-1" || r.body["scope"] != "write" || r.body["local"] != nil {
 		t.Fatalf("acts as: %s", r.raw)
 	}
 	// Capped at their own scope; no other principal.

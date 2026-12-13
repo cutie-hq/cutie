@@ -86,6 +86,8 @@ export interface Snapshot {
 	scope: Scope;
 	/** This sign-in may mint and rotate tokens and approve device and MCP sign-ins (T-169): the server decides. */
 	canMint: boolean;
+	/** A local board (qt ui, T-199): no sign-in, tokens, sessions or invites. */
+	local: boolean;
 	workspace: string;
 	/** The server's build: short git commit, or "dev". */
 	version: string;

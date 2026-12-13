@@ -42,6 +42,8 @@
 				]
 			}
 		];
+		// A local board (qt ui) has no sign-in: no tokens, people, sessions, CI or audit (T-199).
+		if (board.local) out.splice(1, 1);
 		if (board.isAdmin) out.push({ name: 'Integrations', rows: [{ href: '#hooks', name: 'Webhooks' }] });
 		return out;
 	});
@@ -75,13 +77,13 @@
 			<span class="flex-1 font-medium">Mode</span>
 			<span class="text-[14px] text-muted-ink">{modes[modeAt].label}</span>
 		</button>
-		{#if !board.mock}
+		{#if !board.mock && !board.local}
 			<button class="{kit.row} text-destructive" onclick={() => signOut.start()}>
 				<span class="flex-1 font-medium">Sign out</span>
 			</button>
 		{/if}
 	</div>
 	<p class="mx-4 mt-4 text-[14px] text-muted-ink">
-		Signed in as {board.me}, {board.scope} access.{#if !board.isAdmin}{' '}Only an admin can change workspace settings.{/if}
+		{board.local ? 'Acting as' : 'Signed in as'} {board.me}, {board.scope} access.{#if !board.isAdmin}{' '}Only an admin can change workspace settings.{/if}
 	</p>
 </div>

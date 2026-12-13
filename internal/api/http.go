@@ -544,6 +544,7 @@ func (s *Server) meOf(a model.Actor, cred string) Me {
 		_, err := s.mintOwnerOf(cred)
 		m.CanMint = err == nil
 	}
+	m.Local = s.Svc.Ctl == nil // only a local board's daemon runs without one
 	return m
 }
 

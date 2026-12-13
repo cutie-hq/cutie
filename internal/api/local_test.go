@@ -45,7 +45,7 @@ func TestLocalActor(t *testing.T) {
 	if r.code != 200 || lease["holder"] != "impl-7" {
 		t.Fatalf("claim: %d %s", r.code, r.raw)
 	}
-	if r := e.do("", "GET", "/v1/me", nil); r.code != 200 || r.body["principal"] != "owner" || r.body["workspace"] != "local" || r.body["scope"] != "admin" {
+	if r := e.do("", "GET", "/v1/me", nil); r.code != 200 || r.body["principal"] != "owner" || r.body["workspace"] != "local" || r.body["scope"] != "admin" || r.body["local"] != true {
 		t.Fatalf("me (fallback): %d %s", r.code, r.raw)
 	}
 	if r := e.do("", "GET", "/v1/me", nil, "X-Cutie-As", "Not Valid"); r.code != 400 || r.errCode() != "invalid" {

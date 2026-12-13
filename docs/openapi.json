@@ -5288,6 +5288,10 @@
           "can_mint": {
             "type": "boolean",
             "description": "you may create and rotate tokens and approve device sign-ins and MCP clients: you signed in with SSO, or the server allows tokens to mint (qt serve --insecure-token-minting)"
+          },
+          "local": {
+            "type": "boolean",
+            "description": "a local board (qt init): no sign-in, tokens, sessions or invites"
           }
         },
         "required": [

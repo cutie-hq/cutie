@@ -189,6 +189,7 @@ export class HttpBackend implements Backend {
 			me: s.me.principal,
 			scope: s.me.scope,
 			canMint: s.me.can_mint ?? false,
+			local: s.me.local ?? false,
 			workspace: s.workspace_name,
 			version: s.version,
 			projects: s.projects,

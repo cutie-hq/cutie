@@ -39,6 +39,50 @@ or replaced (`rm -rf .cutie`, a new `qt init`), so it never serves a stale
 board. A `qt init` that fails removes what it created, so it can be retried.
 `qt admin verify` (no workspace) checks the local board.
 
+## See it in the browser
+
+```sh
+qt ui                    # serves the web UI on 127.0.0.1, a free port, and opens it
+```
+
+`qt ui` serves the [web UI](/docs/guides/web-ui/) for the repo's local board
+and opens it in your browser (`--no-open` only prints the link). It runs in
+the foreground until Ctrl-C. Board, list, graph, the Agent View and the
+ticket panel work as on a server, and changes made with `qt` or by agents
+over MCP appear without a reload.
+
+It prints a URL with a key, `http://127.0.0.1:PORT/?key=…`. Opening it
+swaps the key for a cookie, and every request after that needs the cookie,
+must name the address `qt ui` listens on as its host, and, when it writes,
+must come from the page itself. Those checks stop other websites open in
+your browser from using the cookie. They don't stop anyone, or any program,
+that has the printed URL: its key is all it takes to get in, so treat the
+URL like a password. The key lasts until `qt ui` stops; the next `qt ui`
+prints a new one. The browser acts as `--as` /
+`CUTIE_AS` (default `$USER`), as an admin, like every other `qt` on a local
+board. `qt ui` only forwards the API to the daemon: the daemon still listens
+on its Unix socket and nowhere else.
+
+There is no sign-in, so the UI leaves out sign-out, agent tokens, people,
+sessions, CI jobs and the audit log. Projects, statuses, labels and
+[webhooks](/docs/guides/webhooks/) are in Settings as usual. Webhooks are
+delivered by the daemon, so they fire only while it is up: it stays up while
+a delivery is pending or retrying, and an idle daemon that has exited starts
+again with the next `qt` command or page load.
+
+`--addr host:port` picks where it listens (default `127.0.0.1:0`: loopback,
+a free port). It never reads `CUTIE_ADDR`, which belongs to `qt serve`.
+**Any address that isn't loopback puts the board on the network**, and
+`qt ui` prints a large warning before it serves:
+
+- anyone who can reach the address and has the URL's key gets admin on the board;
+- the traffic is plain HTTP, so the key and the cookie travel in clear.
+
+On `0.0.0.0` or `[::]` it prints a URL for each of this machine's network
+addresses (IPv4 ones, or IPv6 when it has no IPv4), since only you know which
+one another machine can reach, and opens the `127.0.0.1` one on this
+machine. To share a board with a team, run [a server](/docs/deploy/server/) instead.
+
 ## Which board qt uses
 
 First match wins:

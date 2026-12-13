@@ -1103,6 +1103,31 @@ Flags:
       --url string        server to sign in to when there is no login, e.g. https://cutie.example.com
 ```
 
+## qt ui
+
+```text
+Serves the web UI for this repo's local board (qt init) and opens it in the
+browser. It listens on 127.0.0.1 on a free port (--addr to choose) and prints a
+URL with a key: opening it gives that browser the board, as admin, acting as
+--as (CUTIE_AS, default $USER). The key lasts until qt ui stops.
+
+A server's board has its own web UI at the server's URL; qt ui is for local
+boards only. An --addr that isn't loopback puts the board on the network,
+unencrypted: qt ui warns before it serves.
+
+Usage:
+  qt ui [flags]
+
+Examples:
+  qt ui                                # opens the local board in the browser
+  qt ui --addr 127.0.0.1:7070 --no-open
+
+Flags:
+      --addr string   listen address, host:port (port 0: a free one); anything but loopback reaches the network, unencrypted (default "127.0.0.1:0")
+  -h, --help          help for ui
+      --no-open       print the URL without opening a browser
+```
+
 ## qt admin
 
 ```text

@@ -28,7 +28,7 @@ curl -s -X POST "$CUTIE_URL/v1/hooks" -H "Authorization: Bearer $CUTIE_TOKEN" \
   "created_by": "root",
   "created_at": "2026-12-08T22:05:15.408015471Z",
   "url": "https://ci.example.com/qt",
-  "secret": "cutiewh_6d3df24924938f06220d99c963f7a04c0d3d9bbd5c403326"
+  "secret": "cutiewh_example_not_a_real_secret"
 }
 ```
 
@@ -50,7 +50,7 @@ Content-Type: application/json
 User-Agent: qt/13635a8
 X-Cutie-Hook: h_bfda932ee9548446
 X-Cutie-Timestamp: 1796767525
-X-Cutie-Signature: sha256=ddf8ad6d75b03ec95eaf5a9f7cc06966676e04f05ebba4028483d89709ec67c8
+X-Cutie-Signature: sha256=958fe3f8c5606c5772d1df9e5a12a1f1536d5a3959e3de9972c4ad2d0a1d8420
 ```
 
 A ticket is created (`ticket.created` carries the full set of fields):
@@ -131,7 +131,7 @@ Every claim, heartbeat and release across the workspace.
   old ones to stop replays. `X-Cutie-Hook` names the hook.
 
   ```python
-  expected = "sha256=" + hmac.new(secret, ts.encode() + b"." + body, hashlib.sha256).hexdigest()
+  expected = "sha256=" + hmac.new(secret.encode(), ts.encode() + b"." + body, hashlib.sha256).hexdigest()
   ok = hmac.compare_digest(expected, request.headers["X-Cutie-Signature"])
   ```
 - **Failures** (non-2xx, timeout after 10 s, a redirect) retry with backoff

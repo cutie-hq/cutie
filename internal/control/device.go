@@ -33,11 +33,13 @@ var DevicePollInterval = 5 * time.Second
 // is unauthenticated and writes a row, so without a cap a flood grows the
 // system DB without limit. Grants live DeviceCodeTTL (10 minutes), so real
 // sign-ins never come near it: reaching it takes ~170 requests a second
-// sustained, and a full table is ~20 MB. At the cap StartDevice sweeps the
+// sustained, and a full table is ~45 MB. At the cap StartDevice sweeps the
 // expired grants, then refuses (unavailable) rather than evict a grant
 // someone may be approving. The cap counts every row, so StartDevice counts
-// the table each time: a walk of the user_hash index, trivial in normal use
-// and a few milliseconds only once a flood has filled it.
+// the table each time. The expires_at index (control migration 0006) keeps
+// that count and both prunes to tens of microseconds even on a full table;
+// they run under the control DB's write lock, so a table scan there would
+// stall every other system.db write during a flood.
 const MaxDeviceGrants = 100_000
 
 // slowDownStep is how much a too-early poll adds to the interval (RFC 8628

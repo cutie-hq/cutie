@@ -195,7 +195,9 @@ spec:
 ```
 
 Whatever you use must keep the browser's `Host` header (cutie checks it on
-WebSocket upgrades) and allow WebSocket upgrades on `/v1/ws`. Metrics and
+WebSocket upgrades) and allow WebSocket upgrades on `/v1/ws`. Behind an
+ingress, set `CUTIE_TRUSTED_PROXY=1` so the device sign-in page shows the
+client's address, not the ingress's. Metrics and
 `/healthz` stay on port 9090, which the Service doesn't expose.
 
 ## Attachments in S3 (optional)

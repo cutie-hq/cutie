@@ -169,7 +169,7 @@ func serveCmd(dataDir *string) *cobra.Command {
 	var addr, internalAddr, level, syncMode, backupDir, localDB string
 	var idle, backupEvery, idleExit, handoffHold time.Duration
 	var backupKeep int
-	var enablePprof, noUI, create, s3PathStyle, hooksAllowPrivate, insecureMinting bool
+	var enablePprof, noUI, create, s3PathStyle, hooksAllowPrivate, insecureMinting, trustedProxy bool
 	var blobBucket string
 	var oidcIssuer, oidcClientID, oidcName string
 	var ciIssuers []string
@@ -331,7 +331,7 @@ func serveCmd(dataDir *string) *cobra.Command {
 				}
 			}
 			srv := &api.Server{Svc: svc, Log: log, Metrics: m, MCP: mcp.Handler(svc, log), Version: version, OIDC: oidcCfg, CIIssuers: ciIssuers,
-				InsecureTokenMinting: insecureMinting}
+				InsecureTokenMinting: insecureMinting, TrustedProxy: trustedProxy}
 			if oidcCfg != nil {
 				log.Info("oidc sign-in", "issuer", oidcCfg.Issuer, "client_id", oidcCfg.ClientID)
 			}
@@ -371,6 +371,9 @@ func serveCmd(dataDir *string) *cobra.Command {
 	cmd.Flags().BoolVar(&insecureMinting, "insecure-token-minting", os.Getenv("CUTIE_INSECURE_TOKEN_MINTING") == "1",
 		"INSECURE: let a token, or a browser signed in with one, mint and rotate tokens and approve device sign-ins and MCP clients, "+
 			"as without OIDC you otherwise can't; a leaked token's tokens then outlive its revocation until its owner's tokens are revoked (env CUTIE_INSECURE_TOKEN_MINTING=1)")
+	cmd.Flags().BoolVar(&trustedProxy, "trusted-proxy", os.Getenv("CUTIE_TRUSTED_PROXY") == "1",
+		"trust the last X-Forwarded-For hop as the client's address (shown when approving a device sign-in); "+
+			"set it only behind a reverse proxy that sets that header (env CUTIE_TRUSTED_PROXY=1)")
 	cmd.Flags().DurationVar(&idle, "idle-evict", 30*time.Minute, "unload workspaces idle this long")
 	cmd.Flags().StringVar(&backupDir, "backup-dir", envOr("CUTIE_BACKUP_DIR", ""), "write periodic consistent snapshots of active workspaces here (ship with rclone/aws s3 sync)")
 	cmd.Flags().DurationVar(&backupEvery, "backup-every", 15*time.Minute, "snapshot interval")

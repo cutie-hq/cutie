@@ -2261,8 +2261,8 @@ through `qt auth login`), and
      has a desktop (`--no-browser` doesn't).
   3. At `/device`, signed out goes through sign-in and back, since `next`
      keeps its query. The page shows the device (`user@host`), the client,
-     the time and the address (the last `X-Forwarded-For` hop, else the
-     peer). It asks the person to check the code matches, and offers
+     the time and the address (the connection's, or behind
+     `--trusted-proxy` the last `X-Forwarded-For` hop; T-213). It asks the person to check the code matches, and offers
      Approve or Deny.
   4. The CLI polls `POST /v1/auth/device/token`. The RFC's answers are
      our error codes (HTTP 400): `authorization_pending`, `slow_down` (the
@@ -2276,7 +2276,8 @@ through `qt auth login`), and
   the same-origin check applies, and refuses a bearer token. Approving makes
   a credential, so since T-169 it takes an SSO sign-in (a token sign-in is
   `forbidden` unless the server runs with `--insecure-token-minting`);
-  denying doesn't. Any scope may approve. The token's scope defaults to write (or the approver's own, if
+  denying doesn't: any signed-in member may deny a pending sign-in (T-213).
+  Any scope may approve. The token's scope defaults to write (or the approver's own, if
   lower), at most their own, so the admin option appears only for admins.
   A leaked laptop token can't manage people or tokens unless admin was
   chosen on purpose.
@@ -2334,6 +2335,25 @@ through `qt auth login`), and
   - The smoke suite runs the browser step through the fake provider:
     signed out → provider → `/device` → Approve → the poll's token is the
     SSO user's, write.
+
+### Client address and denial on device sign-in (T-213)
+
+Two decisions (brendan, 2026-12-13) on the approval page:
+
+- **`X-Forwarded-For` is trusted only behind a declared proxy.** `qt
+  serve --trusted-proxy` (`CUTIE_TRUSTED_PROXY=1`), default off. On,
+  `clientIP` (`internal/api/device.go`) reads the last hop, the nearest
+  proxy's view (earlier hops are the client's to write); off, the
+  connection's address, so a directly exposed server's page can't show an
+  address the requester chose. Behind a proxy without the setting the page
+  shows the proxy's address: harmless, just less useful. Only the client
+  address: `X-Forwarded-Proto` (secure cookies, the OIDC redirect) is out
+  of scope. The VM template (`deploy/tofu`, behind Caddy) sets it.
+- **Any signed-in member may deny a pending sign-in, by design.** Denying
+  needs the user code, which only the requester's terminal shows, so the
+  code is the capability. Whoever holds it can approve, the greater power,
+  which mints a token as the *approver*, not the requester. A pending
+  grant has no owner to restrict denial to. No code change.
 
 ### One-command MCP setup (T-116)
 

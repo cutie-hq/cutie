@@ -131,7 +131,7 @@ Every claim, heartbeat and release across the workspace.
   old ones to stop replays. `X-Cutie-Hook` names the hook.
 
   ```python
-  expected = "sha256=" + hmac.new(secret, ts.encode() + b"." + body, hashlib.sha256).hexdigest()
+  expected = "sha256=" + hmac.new(secret.encode(), ts.encode() + b"." + body, hashlib.sha256).hexdigest()
   ok = hmac.compare_digest(expected, request.headers["X-Cutie-Signature"])
   ```
 - **Failures** (non-2xx, timeout after 10 s, a redirect) retry with backoff

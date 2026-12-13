@@ -73,7 +73,7 @@ either `done` or `idle`.
   who answers is in SKILL.md's *Gates*.
 - **Plan in a plain reply** (the plan gate, too): the `plan` agent often ends
   its turn with the plan and a request for approval instead of a form, so the
-  watcher reports it at rest (`FINISHED`), not `BLOCKED`. A worker in `plan`
+  watcher reports it at rest (`IDLE`), not `BLOCKED`. A worker in `plan`
   that comes to rest is at its plan gate: read the plan from its report. To
   approve with changes, send the feedback as a prompt while it stays in `plan`.
 - **Plan to build, only after approval.** Keep the session in `plan` while the

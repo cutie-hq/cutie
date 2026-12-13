@@ -4,16 +4,17 @@
 #
 # Run it as a background job of your agent harness (never `&`), one at a time,
 # re-armed after every wake. It watches three sources and exits on the first:
-#   board    `qt watch --hold`: outside comments on --ids, and renews the leases
-#            you hold on them, each at half its ttl (never claims; exits 3 when
-#            one can't be renewed).
+#   board    `qt watch --hold`: outside comments on --ids, plus outcome
+#            comments from anyone (your workers' included: a stage's result),
+#            and renews the leases you hold on them, each at half its ttl
+#            (never claims; exits 3 when one can't be renewed).
 #   workers  the backend's per-worker watcher, one per --worker. This script
 #            knows nothing about any backend beyond that contract:
 #              backends/<name>-phase-done.sh <agent> --worktree P --base SHA --max S
-#            exits with one line (FINISHED, BLOCKED, GONE, ERROR or TIMEOUT,
+#            exits with one line (IDLE, BLOCKED, GONE, ERROR or TIMEOUT,
 #            plus any outcomes that backend documents), then details. A
 #            --parked worker's watcher runs with --parked: it waits for the
-#            worker to start working again (RESUMED), not to finish.
+#            worker to start working again (RESUMED), not to come to rest.
 #   clock    --max seconds with nothing to report. By default 45 minutes
 #            while a --worker works, inside Claude Code's one-hour prompt
 #            cache, and none when nothing does (no --worker, or
@@ -23,7 +24,8 @@
 # Output: one line saying what happened, then details, and always a last line
 # `next: --since N` to re-arm with. First lines:
 #   WORKER <agent> <the backend watcher's own output, unchanged>
-#   COMMENT <the qt watch event line>
+#   OUTCOME <the qt watch event line>   an outcome comment: a stage's result
+#   COMMENT <the qt watch event line>   an outside comment
 #   LEASE-LOST <id>: <why>     a renewal failed: the lease expired, someone
 #                              else holds it, or the ticket moved without you
 #   TIMEOUT                    the clock ran out quietly
@@ -78,8 +80,9 @@ trap 'exit 1' INT TERM
 done_line() { echo "next: --since $1"; }
 
 # board: comments, plus renewing the leases on --ids (exit 3: one was lost);
+# comment.outcome adds outcome comments, which --exclude-actor never drops;
 # --timeout 0s is none
-qt watch --ids "$ids" --types comment.added ${exclude[@]+"${exclude[@]}"} --hold \
+qt watch --ids "$ids" --types comment.added,comment.outcome ${exclude[@]+"${exclude[@]}"} --hold \
   --once --timeout "$(( max > 0 ? max + 60 : 0 ))s" --since "$since" >"$tmp/board" 2>&1 &
 pids+=($!); board_pid=$!
 
@@ -108,7 +111,13 @@ while :; do
       printf 'LEASE-LOST %s\n' "$(printf '%s\n' "$event" | sed 's/ lease lost: /: /')"
       done_line "${next:-$since}"
     elif [ -n "$event" ] && [ "$rc" -eq 0 ] && [ -n "$next" ]; then
-      printf 'COMMENT %s\n' "$event"; done_line "$next"
+      # qt prints an outcome comment as "<time> <id> <actor> outcome <value>: <body>"
+      if printf '%s\n' "$event" | head -1 | grep -q -E '^[^ ]+ [^ ]+ [^ ]+ outcome (passed|failed): '; then
+        printf 'OUTCOME %s\n' "$event"
+      else
+        printf 'COMMENT %s\n' "$event"
+      fi
+      done_line "$next"
     elif [ "$rc" -eq 0 ] && [ -n "$next" ]; then
       echo "TIMEOUT: nothing for ${max}s"; done_line "$next"
     else

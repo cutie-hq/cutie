@@ -81,8 +81,9 @@ says (under Herdr, `herdr agent prompt <address> "<message>"` without
 ## Hand on
 
 When the human says they're done, run the repo's checks (its instruction file),
-then post **one outcome comment** and move the ticket (under a commander,
-send it the hand-on message instead of moving it):
+then post **one outcome comment**, with `outcome: "passed"` (`"failed"` if the
+session settled nothing; `qt comment --outcome`), and move the ticket (under a
+commander, send it the hand-on message instead of moving it):
 
 - **Built** (the change is meant to ship): the comment names the commits, the
   checks with counts, and `Review BASE: <BASE>`. Then

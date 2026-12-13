@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# herdr-phase-done.sh: has this Herdr worker agent finished its stage?
+# herdr-phase-done.sh: has this Herdr worker agent come to rest, or stopped at
+# a gate? Rest is never a completion: a stage reports by its outcome comment on
+# the board (watch.sh wakes on it). At rest without one, the worker has a plan
+# or question in a plain reply, stopped without its outcome, or is waiting.
 #
 # Run it as a background job of your agent harness (never `&`): it exits with
 # one line saying what happened, then details.
@@ -18,17 +21,17 @@
 # in the pane footer, and the pane text unchanged.
 #
 # Outcomes (first line):
-#   FINISHED         at rest; prints commits since --base and the report tail
+#   IDLE             at rest; prints commits since --base and the report tail
 #   BLOCKED          a gate on 2 consecutive samples (Herdr's `blocked`, or a
 #                    plan dialog / question on screen); prints the visible gate
 #   IDLE-WITH-SHELL  idle, pane unchanged for --shell-quiet seconds, a shell
-#                    still listed: a kept server (finished) or a long job
+#                    still listed: a kept server or a long job
 #   TIMEOUT          --max seconds passed (never with --max 0); still working (re-arm)
 #   GONE             the agent is no longer listed (2 samples)
 #   ERROR            herdr's agent list couldn't be read for 5 samples
 #
 # --parked: the worker is parked, waiting on the human's decision. At rest or
-# at a gate is expected, so FINISHED, BLOCKED and IDLE-WITH-SHELL don't fire;
+# at a gate is expected, so IDLE, BLOCKED and IDLE-WITH-SHELL don't fire;
 # it exits only with GONE, ERROR, TIMEOUT or
 #   RESUMED          seen not working, then `working` on 2 consecutive samples:
 #                    a message (the decision, or a liaison's question) reached
@@ -181,11 +184,11 @@ while :; do
           fi
           prev="$cur"
           if [ -z "$shell_since" ] && [ $((now - since)) -ge "$quiet" ]; then
-            echo "FINISHED: $agent ($st, no running shell, pane unchanged for $((now - since))s)"
+            echo "IDLE: $agent ($st, no running shell, pane unchanged for $((now - since))s) - at rest, not a completion: read the pane"
             details; exit 0
           fi
           if [ -n "$shell_since" ] && [ $((now - shell_since)) -ge "$shell_quiet" ]; then
-            echo "IDLE-WITH-SHELL: $agent idle for $((now - shell_since))s with a shell still listed - read the pane: kept server (finished) or long job (re-arm)"
+            echo "IDLE-WITH-SHELL: $agent idle for $((now - shell_since))s with a shell still listed - read the pane: kept server or long job (re-arm)"
             details; exit 0
           fi ;;
         *) since=""; shell_since=""; prev="" ;;

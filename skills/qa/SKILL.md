@@ -58,6 +58,9 @@ kill a process by pattern.
 
 ## Outcome comment
 
+Post it last, with `outcome: "passed"`, or `"failed"` when it's broken and you
+can't fix it (`qt comment --outcome`):
+
 ```
 QA: probed <flows>. Broke: <what> → fixed in 4d5e6f7. Pre-existing: 🔧 1a2b3c4; filed T-40.
 Not run: <probe> — <why>.

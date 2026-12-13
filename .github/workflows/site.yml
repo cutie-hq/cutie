@@ -2,17 +2,19 @@
 # .gitlab-ci.yml's site job. It type-checks, prerenders, and fails if the home
 # page stops being prerendered HTML (the hero headline must be in
 # build/index.html), so a change can't quietly switch it to client-side
-# rendering. It runs only when site/ changes. Release doesn't need it, since
-# the site isn't part of qt or its image. Deployment is not defined yet.
+# rendering. It runs only when site/ or install.sh changes (the site serves
+# install.sh at /install.sh, through a symlink in site/public). Release
+# doesn't need it, since the site isn't part of qt or its image. Deployment
+# is not defined yet.
 name: site
 
 on:
   pull_request:
     branches: [main]
-    paths: ["site/**"]
+    paths: ["site/**", "install.sh"]
   push:
     branches: [main]
-    paths: ["site/**"]
+    paths: ["site/**", "install.sh"]
 
 permissions: {}
 

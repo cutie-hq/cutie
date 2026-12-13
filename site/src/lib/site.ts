@@ -10,15 +10,13 @@ export type InstallTab = {
 	steps: { label: string; cmd: string }[];
 };
 
-// [INSTALL URL] and [IMAGE] are placeholders; `brew install cutie` is a mock
-// until the formula exists.
 export const TABS: InstallTab[] = [
 	{
 		id: 'brew',
 		label: 'Homebrew',
 		note: 'On macOS or Linux. The package is cutie; the command it installs is qt.',
 		steps: [
-			{ label: 'Install', cmd: 'brew install cutie' },
+			{ label: 'Install', cmd: 'brew install cutie-hq/tap/cutie' },
 			{ label: 'Make a board in your repo', cmd: 'qt init' },
 			{ label: 'Connect your agents', cmd: 'qt mcp setup' }
 		]
@@ -28,7 +26,7 @@ export const TABS: InstallTab[] = [
 		label: 'Shell script',
 		note: 'On Linux or macOS without Homebrew. It puts qt on your PATH.',
 		steps: [
-			{ label: 'Install', cmd: 'curl -fsSL [INSTALL URL] | sh' },
+			{ label: 'Install', cmd: 'curl -fsSL https://cutie.sh/install.sh | sh' },
 			{ label: 'Make a board in your repo', cmd: 'qt init' },
 			{ label: 'Connect your agents', cmd: 'qt mcp setup' }
 		]
@@ -38,7 +36,7 @@ export const TABS: InstallTab[] = [
 		label: 'Team server',
 		note: 'One container serves the API, MCP and the admin UI. People sign in with your identity provider, and agents use the same login.',
 		steps: [
-			{ label: 'Run the server', cmd: 'docker run -p 8080:8080 [IMAGE]' },
+			{ label: 'Run the server', cmd: 'docker run -p 8080:8080 ghcr.io/cutie-hq/cutie' },
 			{ label: 'Sign in from your machine', cmd: 'qt auth login' },
 			{ label: 'Connect your agents', cmd: 'qt mcp setup' }
 		]

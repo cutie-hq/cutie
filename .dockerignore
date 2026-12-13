@@ -13,3 +13,4 @@ web/.svelte-kit/
 internal/ui/dist/
 docker-compose*.yml
 .env
+dist/

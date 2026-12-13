@@ -123,11 +123,15 @@ most ingresses do). Then the page that approves a `qt auth login` shows the
 address the sign-in came from. Leave it off when clients reach `qt serve`
 directly. Otherwise anyone starting a sign-in could write the address that
 page shows. Without it, behind a proxy, the page shows the proxy's address.
+cutie reads only the last hop, the address the nearest proxy saw. Behind a
+chain of proxies (a CDN in front of an ingress) that is the next proxy out,
+not the client, unless the nearest proxy puts the client's address last.
 
-Anyone signed in can deny a pending sign-in, but only with its code, which
-only the requester's terminal shows. Whoever holds the code could approve it
-instead, which is the greater power. That approval makes a token for the
-approver, not the requester.
+Anyone signed in can deny a pending sign-in, but only with its code.
+`qt auth login` gives the code to the requester alone, in their terminal and
+in the link it opens. Whoever obtains the code can deny the sign-in or
+approve it, and approving is the greater power. That approval makes a token
+for the approver, not the requester.
 
 ## Troubleshooting
 

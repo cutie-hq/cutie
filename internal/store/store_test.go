@@ -178,10 +178,11 @@ func TestRoundTripAndReplay(t *testing.T) {
 	if _, err := db.Search(context.Background(), `"OR NEAR(`); err != nil {
 		t.Fatalf("hostile query should be quoted, got %v", err)
 	}
-	// One MATCH, so no limit on the number of words (an INTERSECT per word
-	// stopped at SQLite's 500 compound terms).
-	if hits, err := db.Search(context.Background(), strings.Repeat("session ", 600)); err != nil || !hits.Contains(3) {
-		t.Fatalf("600-word search: %v %v", hits.ToArray(), err)
+	// One MATCH, so the words up to SearchMaxWords search fine (an
+	// INTERSECT per word stopped at SQLite's 500 compound terms); past it
+	// the search is invalid (T-211, TestSearchTextCap).
+	if hits, err := db.Search(context.Background(), strings.Repeat("session ", SearchMaxWords)); err != nil || !hits.Contains(3) {
+		t.Fatalf("%d-word search: %v", SearchMaxWords, err)
 	}
 	// Comments are searchable, and words AND across the whole ticket: a
 	// title word with a comment word finds it, as prefixes too. A word with

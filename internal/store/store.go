@@ -730,6 +730,18 @@ func (db *DB) Comments(ctx context.Context, n uint32, limit int) ([]model.Commen
 // in full first. A ranked any-word fallback keeps its best SearchCap.
 const SearchCap = 10000
 
+// SearchMaxWords and SearchMaxBytes cap a search's text (T-211); past
+// either the search is refused as invalid before any SQL runs. Uncapped,
+// thousands of words cost seconds of MATCH and failed inside SQLite (one
+// statement stems every word, two variables each) as an internal error.
+// Agents search with 3–10 words (the eval's most is 10, 73 bytes); the
+// headroom is for a pasted error line or a title plus a sentence, since a
+// refusal costs the agent a turn.
+const (
+	SearchMaxWords = 64
+	SearchMaxBytes = 2048
+)
+
 // Match modes for SearchOpts.
 const (
 	MatchAuto = ""    // every word, then partial matches (see SearchWith)
@@ -791,9 +803,18 @@ func (db *DB) Search(ctx context.Context, q string) (*roaring.Bitmap, error) {
 // ranked one that fewer than partialBelow tickets match in full gets the best
 // partialMax partial matches of that same OR appended (T-131), with Full
 // marking the every-word hits. Unranked, nothing is appended: an order other
-// than relevance would mix the two.
+// than relevance would mix the two. Text over SearchMaxBytes or
+// SearchMaxWords is invalid.
 func (db *DB) SearchWith(ctx context.Context, q string, o SearchOpts) (*SearchResult, error) {
+	if len(q) > SearchMaxBytes {
+		return nil, model.Invalid("search: %d bytes, over the %d allowed", len(q), SearchMaxBytes).
+			WithHint("search with fewer words")
+	}
 	raw := ftsTerms(q)
+	if len(raw) > SearchMaxWords {
+		return nil, model.Invalid("search: %d words, over the %d allowed", len(raw), SearchMaxWords).
+			WithHint("search with fewer words")
+	}
 	if len(raw) == 0 {
 		r := &SearchResult{Hits: roaring.New()}
 		if o.Rank {

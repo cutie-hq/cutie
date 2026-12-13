@@ -86,8 +86,10 @@ posted last, after its final commit, and marked as the stage's result:
 passed "..."`). That comment is what commander waits for. Its watch wakes on an
 outcome comment from anyone, its own workers' included, even though it ignores
 its own side's ordinary comments. A worker that goes quiet without one is
-never taken as done: commander looks at it and asks for the outcome. Leave
-`outcome` off every other comment.
+never taken as done: commander reads its pane. A plain-text plan or question
+there is a gate; a worker waiting on something (CI, a reviewer) is parked; only
+a worker that stopped without an outcome is asked to post one. Leave `outcome`
+off every other comment.
 
 | Option | Effect |
 |---|---|

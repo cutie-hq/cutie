@@ -3606,7 +3606,7 @@ any agent.
 - **Commander waits on outcomes.** `watch.sh` asks for
   `comment.added,comment.outcome` and prints `OUTCOME <event>` for an outcome
   comment (`COMMENT` for an outside one). Briefs and the stage skills (skill,
-  review-loop, qa, pair) say to post the one outcome comment with `outcome`,
+  review-loop, qa, pair, and since T-188 mr-review) say to post the one outcome comment with `outcome`,
   last, after the final commit. Pairing's hand-on message and its `OUTCOME`
   are acted on once, whichever arrives first.
 - **The Herdr watcher's `FINISHED` is renamed `IDLE`**, and being idle is
@@ -3617,6 +3617,49 @@ any agent.
   asked to post one. A worker waiting on something is re-armed as `--parked`,
   so it doesn't wake commander again every 20 s, and goes back to `--worker`
   on `RESUMED`. `BLOCKED` and `GONE` are unchanged.
+
+### Answering the merge request's review bot: mr-review (T-188)
+
+After a merge request opens, a review bot (Cubic on this repo) reviews it, and
+someone had to ask an agent to answer each round. The procedure worked out by
+hand on PR #3 is now a served skill, `mr-review`.
+
+- **A skill, not a commander reference file.** It is useful without
+  commander: a person's agent after it opens a merge request, or a pairing
+  session. Under commander it is one more worker, `mrr-<id>`, that close-out
+  starts once the merge request is open. Commander keeps the lease and makes
+  the final move, as it does for review-loop and QA. review-loop, the local
+  review before the merge request exists, is unchanged.
+- **Host-agnostic, with the specifics in a team rule.** The skills ship to any
+  repo. *Merge request review* (default `none`) holds the bot, how its review
+  starts, and the commands to wait, read, reply, resolve and read CI. Its
+  value is what the skill defers to. Without the row, commander's close-out
+  ends at the open merge request, as before. setup proposes the row when it
+  finds a bot's config in the repo or its reviews on recent merged merge
+  requests.
+- **A clean pass may post no review.** Cubic posts only its check, so the
+  worker waits on what says the bot finished the head, not on reviews
+  alone. Wake events carry no details and miss anything that happened before
+  listening started, so it re-reads the merge request after every wake.
+- **Waiting.** With outcome comments (T-224), commander learns the worker is
+  done from its outcome, not from it going quiet, so the wait no longer has
+  to keep the worker busy. A blocking wait is still preferred and a
+  background job is the fallback, because a worker idle in a background job
+  costs commander an `IDLE` and a `RESUMED` wake every round.
+- **Scope and cap.** The worker may push to the merge request's own branch
+  only: it only adds commits, and never force-pushes, rebases, merges or
+  pushes to the default branch. Merging stays with the human. At most 5
+  rounds, like review-loop's passes. The outcome is `passed` when the bot is
+  clean on the head, every bot thread is answered and resolved, and CI is
+  green. It is `failed` otherwise, with why: the cap hit, a CI failure the
+  change didn't cause, or a comment that needs a human. Either result goes on
+  to the rest of close-out (complete, or release under *Complete on merge*),
+  and commander's report says ready or not ready.
+- **commander's line budget.** SKILL.md was at its 650 lines. The story,
+  judging rules and relay template of *Outside comments* moved to
+  `outside-comments.md` beside it, read on the first `COMMENT` wake. The
+  cursor, the no-CLI fallback and `cursor_reset` stay inline, because every
+  arm needs them.
 
 ### Acked writes are on the change feed (T-189)
 

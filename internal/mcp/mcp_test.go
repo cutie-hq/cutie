@@ -751,7 +751,7 @@ func TestMCPSmoke(t *testing.T) {
 			}
 		}
 	}
-	if want := []string{"commander", "pair", "qa", "review-loop", "review", "setup", "skill"}; !slices.Equal(names, want) {
+	if want := []string{"commander", "mr-review", "pair", "qa", "review-loop", "review", "setup", "skill"}; !slices.Equal(names, want) {
 		t.Errorf("skills %v, want %v", names, want)
 	}
 	if caps := agent.InitializeResult().Capabilities; caps.Prompts != nil || caps.Tools.ListChanged {

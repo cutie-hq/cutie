@@ -74,7 +74,8 @@ For each ticket:
 7. **Close-out.** commander checks the worktree is clean and runs the repo's
    fast checks itself, rebases onto the fresh base, pushes, and opens the merge
    request the way your repo says to. The description lists the *Calls made*:
-   everything commander decided on your behalf.
+   everything commander decided on your behalf. Then it completes the ticket,
+   after step 8 when that runs.
 8. **The merge request's reviewer, when your team has one.** With a *Merge
    request review* team rule, a fresh worker runs `cutie:mr-review` on the open
    merge request until it is ready or needs you. Then commander completes the
@@ -114,10 +115,10 @@ override per stage (implement, QA, review, conflict resolution).
 or CodeRabbit reviews it. Each round it waits for the bot's review and CI on
 the newest commit, and judges each comment against the code. It fixes the
 ones that hold up, in one commit pushed to the merge request's own branch,
-and declines the rest with a reason. It then answers and resolves every
-thread. It stops when the bot is clean, every thread is answered and CI is
-green, or after five rounds, and reports with an outcome comment. It never
-merges.
+and declines the rest with a reason. It then answers every thread and
+resolves the bot's. It stops when every finding on the newest commit is fixed
+or answered and CI is green, when what's left needs you, or after five
+rounds, and reports with an outcome comment. It never merges.
 
 The skill works with any host and any bot. How yours behaves goes in the
 *Merge request review* team rule: the bot, how its review starts, and the

@@ -75,7 +75,8 @@ of the workspace, so tickets can be assigned to it.
 On the server, `qt admin token add <workspace> <principal> --scope <scope>`
 always works. It is how the first admin gets in, and how tokens are made on a
 server without OIDC. A token made there has no owner, and only admins see it
-(Agent tokens → All, or `qt admin token ls`).
+(Agent tokens → All, or `qt admin token ls`). Add `--name fizz` to name it,
+which gives its agent an identity as above.
 
 The API is `POST /v1/tokens` with `{"scope", "name", "principal"}`.
 

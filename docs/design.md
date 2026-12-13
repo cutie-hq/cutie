@@ -3541,6 +3541,15 @@ Commander runs on the token of the agent it is, so its leases carry that
 token's name. Its workers never claim, so they need no identity of their
 own.
 
+**From the server (T-202).** `qt admin token add <workspace> <principal>
+--name <name>` mints a named token the way the browser's Mint does, still
+with no owner and no kind, as every admin-made token. qtsim uses it: each
+worker agent runs on a token acting as one of the simulated humans (brendan,
+maya, jon, by threes so each has both roles) and named after the agent
+(`impl-eli`), so its leases read `maya (impl-eli)`. The commander and the
+triage bot stay their own principals on unnamed tokens, so the floor shows
+both kinds of desk, and the members are the humans plus those two.
+
 ### Agent avatars: assigned once, on the first lease (T-191)
 
 Each agent identity (holder, agent; T-190) has an 8-bit avatar from a fixed
@@ -3682,6 +3691,8 @@ the filter bar as Board and List do.
     is the cost.
 - **Test data.** qtsim and `MockBackend` each run a `commander` agent that
   holds about 5 leases, sometimes 15–20, and moves them on with hold.
+  qtsim's other agents run on named tokens of its humans (T-202), so their
+  desks show an owner; the commander and triage bot are bare principals.
   `MockBackend.demo(move)` plays one move on demand for Storybook
   (*Views/Agent View*, Motion).
 

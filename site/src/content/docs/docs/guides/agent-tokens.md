@@ -62,8 +62,10 @@ acts as you and you own it.
 
 **The name is the agent's identity.** Mint one token per agent (`fizz`,
 `honey`) and run each agent on its own. A lease it takes records the token's
-name as `agent` beside the holder (`leased by anna (fizz)`), so the board tells
-your agents apart. A CLI login's token gives one identity per machine
+name as `agent` beside the holder. The web UI shows that name with the holder
+under it on the Agent View, and after it on lease bars (`fizz · Anna`), so the
+board tells your agents apart; a refused claim reads `leased by anna (fizz)`.
+A CLI login's token gives one identity per machine
 (`anna@laptop qt-cli`). Rotating keeps the name, and with it the identity. A
 token with no name, or the browser itself, leases without an agent label:
 the lease shows only the principal it acts as.

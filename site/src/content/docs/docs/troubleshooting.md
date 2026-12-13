@@ -17,7 +17,7 @@ do next.
 | `unauthorized` | No token, a wrong one, or a revoked one. | Check `qt auth status`, or sign in again. |
 | `forbidden` | Your token's scope is too low for this, or the action isn't allowed. | Use a token with the needed scope (read, write or admin). |
 | `cursor_reset` | A watch cursor no longer matches history (HTTP 410, WebSocket close 4410), for example after a restore. | Reload from a fresh snapshot and watch from there. |
-| `invalid` | The request is malformed, a field is unknown (cutie rejects unknown fields on purpose), or a body is too large. | Fix the request. Bodies hold up to 512 KiB, comments up to 64 KiB, and a search up to 64 words and 2 KiB. |
+| `invalid` | The request is malformed, a field is unknown (cutie rejects unknown fields on purpose), or a body is too large. | Fix the request. Bodies hold up to 512 KiB, comments up to 64 KiB, and a search up to 64 words and 2 KiB, where punctuation splits words (`claim-next` is two). |
 | `too_broad` | A text search matched more than 10,000 tickets. | Add more words, or filter by status or label. |
 
 ## Claiming says nothing was leased

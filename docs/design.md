@@ -1258,10 +1258,12 @@ draft above. Where they conflict, this section wins.
     the parent. A bare number (`12`) resolves only when there is one
     project; otherwise it is `invalid`. A prefix can change only while the
     project has issued no ids (ids are never reused or renamed); the name
-    can always change. A name is 1-64 characters on one line: no control
-    characters or line breaks, since the MCP instructions and tool
-    descriptions render it (T-212). Only a project that has issued no ids, and not the
-    last one, can be deleted (`in_use` otherwise); nothing cascades.
+    can always change. A name is 1-64 characters of visible text on one
+    line: no control, line-break or invisible format characters (bar the
+    zero-width joiners emoji need), since the MCP instructions and tool
+    descriptions render it (T-212). Only a project that has issued no ids,
+    and not the last one, can be deleted (`in_use` otherwise); nothing
+    cascades.
   - **API.** `GET /v1/projects`; admin `POST /v1/projects`, `PATCH` and
     `DELETE /v1/projects/{prefix}`; events `project.created` / `.updated` /
     `.deleted` (by id, with prefix and name). The `project` filter (a

@@ -77,7 +77,8 @@ hook blocks you, stop and report it**; never `--no-verify` or any other bypass.
   - File the rest in **one `batch`** of creates. Title = the headline; body opens
     with the abstract, then the details. Each gets `links: [{type: "relates", id: "T-12"}]`
     and the label `found-in:review`. Leave them unassigned.
-- **Outcome comment** on T-12, terse:
+- **Outcome comment** on T-12, terse, with `outcome: "passed"` (clean), or
+  `"failed"` (can't finish clean); `qt comment --outcome`. Post it last:
 
   ```
   Review: clean after 2 passes (BASE 1a2b3c4).

@@ -29,8 +29,8 @@ with the server's name, the same prefix as this skill's own name (Claude Code:
   move. Workers never claim, advance or release: they do one stage and report.
 - **cutie holds the state.** Your leases show what's in flight. Workers
   comment their own decisions and outcomes; you comment only what they can't
-  know (approved plans, gate answers, why a ticket was sent back, close-out).
-  Nothing is written to disk.
+  know (approved plans, gate answers, why a ticket was sent back, close-out),
+  never with an `outcome` (a worker's stage result). Nothing is written to disk.
 - **Workers run through a pluggable backend** (*Backends* below). This file is
   the workflow and is the same for every backend; `backends/<name>.md` beside it
   says how to do each step with that tool, and `agents/<kind>.md` says how to
@@ -132,7 +132,7 @@ implements them, with no change to this file:
 | **workspace** | Create a worktree for a ticket's branch from a given base in this repo, and return its path. |
 | **start** | Start a named worker agent in that worktree, in plan or auto mode, with a model and an effort, as its agent adapter says. Verify it really started, in that directory and that mode. |
 | **send** | Deliver a brief to a worker without blocking on it. |
-| **watch** | A script `backends/<name>-phase-done.sh <agent> --worktree PATH --base SHA --max S` that exits with one line starting `FINISHED`, `BLOCKED` (at a gate), `GONE`, `ERROR` or `TIMEOUT` (at `--max`; `--max 0` means no clock, so never), plus any outcome the backend documents, then details. With `--parked` it waits for a parked worker to start working again: `RESUMED`, `GONE`, `ERROR` or `TIMEOUT`. Never polls from your turns. You don't run it yourself: `watch.sh` runs one per live worker. |
+| **watch** | A script `backends/<name>-phase-done.sh <agent> --worktree PATH --base SHA --max S` that exits with one line starting `IDLE` (at rest: never a completion, which only an outcome comment reports), `BLOCKED` (at a gate), `GONE`, `ERROR` or `TIMEOUT` (at `--max`; `--max 0` means no clock, so never), plus any outcome the backend documents, then details. With `--parked` it waits for a parked worker to start working again: `RESUMED`, `GONE`, `ERROR` or `TIMEOUT`. Never polls from your turns. You don't run it yourself: `watch.sh` runs one per live worker. |
 | **gate** | Show a blocked worker's gate (plan gate, question, permission prompt), and answer it with the keys its agent adapter gives: approve, approve with feedback, or pick options. |
 | **stop** | Exit a worker and close its place, after the next stage's place exists. |
 | **list** | Live workers and their directories, for recovery. |
@@ -241,8 +241,8 @@ Below, *the repo's instruction file* means the one your agents read
 
 ## 3. Review, then QA (only when routed)
 
-When a worker reports, read its outcome (its report and its comment on the
-ticket) and check its commits are on the branch. When implement reports, also
+A worker reports with its outcome comment (`OUTCOME`): read it and its
+report, and check its commits are on the branch. When implement reports, also
 judge the built change's size and spread (`git diff --stat START..HEAD`)
 against the ticket and the approved plan, as you judged the plan: work nobody
 asked for (a refactor, an extra feature, a speculative option) goes back to
@@ -274,9 +274,9 @@ A worker starts with zero context. Every brief carries:
 - **"I hold this ticket's lease and move it on the board. Don't claim,
   heartbeat, advance, complete or release it. Comment on the ticket yourself:
   any decision, blocker or spec change the next stage must know, as it happens,
-  and one outcome comment when your stage is done. Then report: passed, or
-  failed and why. (The approved plan is already on the ticket: I post it, so
-  you don't.)"**;
+  and, last (after your final commit), one outcome comment with `outcome`
+  `passed` or `failed`. Then report: passed, or failed and why. (The approved
+  plan is already on the ticket: I post it, so you don't.)"**;
 - "If your change overlaps another active ticket, comment on that ticket
   yourself (the `skill` skill's step 4) and mention it in your report.";
 - the worktree path, the branch and **`START`** (literal SHA);
@@ -329,13 +329,13 @@ report only if it still fails.
 `--backend` is the one you chose (*Backends*); `watch.sh` itself knows no backend.
 
 It renews every lease in `--ids` while it runs, wakes you on an outside comment
-on them (*Outside comments*), runs the backend's **watch** for each `--worker`,
-and exits on the first of these with one line, then details, then
-`next: --since N`:
+or anyone's outcome comment on them, runs the backend's **watch** per `--worker`,
+and exits on the first with one line, then details, then `next: --since N`:
 
 | First line | Do |
 |---|---|
-| `WORKER <agent> <outcome>` | the backend's outcome table (FINISHED, BLOCKED → **gate**, GONE, ...) |
+| `OUTCOME <event>` | a stage's result: the worker's report (*3. Review, then QA*), whoever posted it |
+| `WORKER <agent> <outcome>` | the backend's outcome table (BLOCKED → **gate**, GONE, ...). `IDLE` is at rest with no outcome comment, never a completion. Read its pane: a plan or question in a plain reply is a **gate**; stopped without its outcome comment: **send** it "Post your outcome comment, with `outcome`"; waiting on something (a bot, CI): re-arm it as `--parked` (not `hitl`: on its `RESUMED`, re-arm it as `--worker`) |
 | `COMMENT <event>` | *Outside comments* |
 | `LEASE-LOST <id>: <why>` | someone else has it or it moved: stop that ticket's worker, report it, don't fight over it |
 | `TIMEOUT` | nothing happened in `--max` (by default 45 minutes while a `--worker` works, inside Claude Code's one-hour prompt cache, and no clock when none does), or your harness ended the job at its cap. Re-arm from the same `--since`: its first renewal reports any lease that lapsed meanwhile. A second in a row with no worker working means you're waiting on the human (below) |
@@ -375,8 +375,8 @@ Other people comment on the tickets you run. Say alice's agent notices its
 ticket overlaps bob's and comments on bob's ticket instead of messaging bob.
 bob's commander has to get that to the worker building it. Each person runs on
 their own token and their workers share it, so `--exclude-actor me` drops your
-own comments and your workers', and keeps everyone else's. The team rule
-*Outside comments: exclude* says what to exclude (`none` drops nothing).
+own comments and your workers' (not outcomes), and keeps everyone else's. The
+team rule *Outside comments: exclude* says what to exclude (`none` drops nothing).
 
 - **`watch.sh` delivers them**: `COMMENT 16:45:39 T-12 alice commented: <body>`,
   for any ticket in its `--ids`, minus what the team rule excludes.
@@ -388,7 +388,7 @@ own comments and your workers', and keeps everyone else's. The team rule
   phase-done watcher in `$CUTIE_SCRIPTS` per worker with `--max 840` (no `--hold`, so you
   wake to renew: under half the 1800 s lease, inside Claude Code's hour-long prompt cache), and on every wake
   `heartbeat` each lease and call
-  `wait_for_changes(since, types: ["comment.added"], ids, exclude_actors: ["me"], wait_seconds: 1)`
+  `wait_for_changes(since, types: ["comment.added", "comment.outcome"], ids, exclude_actors: ["me"], wait_seconds: 1)`
   (drop `exclude_actors` if the rule is none), keeping its cursor.
 - **Judge each comment:** does it change what the worker should build? A "+1",
   a question to someone else or your own worker's note doesn't: ignore it. If

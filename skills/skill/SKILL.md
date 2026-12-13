@@ -61,9 +61,11 @@ hard-code a status name another team might not have.
      `advance(id, to: "in_review")` (`qt advance --to in_review`), since the
      next status after `todo` may be `in_progress`, not review.
    - **Started by a commander?** It holds the lease and moves the ticket: don't
-     claim, heartbeat, advance or release. Do your stage, comment the outcome,
-     and report. It may relay other people's comments mid-stage: they take
-     precedence over the body where they conflict. One that contradicts work
+     claim, heartbeat, advance or release. Do your stage, post your outcome
+     comment (below) last, after your final commit, and report. That comment
+     is what tells the commander your stage is done. It may relay other
+     people's comments mid-stage: they take precedence over the body where
+     they conflict. One that contradicts work
      you've already done: stop and report the conflict, don't silently rework.
    - Both return `unblocked`: tickets that just became claimable. Dependents
      unblock when a ticket reaches done, or earlier at any status the team
@@ -91,9 +93,12 @@ hard-code a status name another team might not have.
   why it matters. Then the spec, then a **Done when** list that someone else could
   check.
 - **Comment what the next reader needs, as you learn it.** Whoever works the
-  ticket comments directly: one outcome comment when the stage ends, plus, as
-  they happen, any decision that narrows or changes the spec, a blocker you found,
-  or why something can't be done as written. Never progress logs ("starting
+  ticket comments directly: one outcome comment when the stage ends, marked
+  with `outcome: "passed"` or `"failed"` (`qt comment --outcome passed "..."`):
+  your stage's result, a report to whoever drives the ticket (never set it on
+  any other comment). Plus, as they happen, any decision that narrows or
+  changes the spec, a blocker you found, or why something can't be done as
+  written. Never progress logs ("starting
   tests now"): every comment is input for every agent that reads the ticket
   later.
 - **Comment, don't rewrite.** Edit the body (`qt edit T-12 --body-file <file>`)

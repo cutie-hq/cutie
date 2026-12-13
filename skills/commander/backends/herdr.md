@@ -94,13 +94,14 @@ no-`qt`-CLI fallback, with `--max 840` so you wake to heartbeat. It samples ever
 worker at rest when it is `done`/`idle` with no gate on screen, no running shell
 and an unchanged pane for 20 s (`--quiet`). Herdr reports some agents' gates as
 `idle` or `done`, not `blocked` (the adapter says which), so the script also looks for
-gate prompts at the bottom of the screen.
+gate prompts at the bottom of the screen. Being at rest is never a completion:
+a stage reports by its outcome comment on the board, which `watch.sh` wakes on.
 
 | Outcome | Meaning | Do |
 |---|---|---|
-| FINISHED | at rest; prints the commits since base and the report's tail | check the board, read the report |
+| IDLE | at rest; prints the commits since base and the report's tail | read the pane (SKILL.md, *Waiting*): a plan or question in a plain reply, a stop without an outcome comment, or a wait |
 | BLOCKED | a gate on 2 samples (Herdr's `blocked`, or a gate prompt on screen) | **gate** |
-| IDLE-WITH-SHELL | idle and unchanged for 10 minutes but a shell is still listed | read the pane: a kept server (finished) or a long job (re-arm) |
+| IDLE-WITH-SHELL | idle and unchanged for 10 minutes but a shell is still listed | read the pane: a kept server or a long job (re-arm) |
 | TIMEOUT | still working after `--max` seconds (never with `--max 0`) | re-arm |
 | GONE | the agent is not listed | find out why |
 | RESUMED | `--parked` only: seen at rest, then `working` on 2 samples | SKILL.md, *On `RESUMED`* |

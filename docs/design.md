@@ -633,7 +633,7 @@ draft above. Where they conflict, this section wins.
 | 2 | Ticket ids | Per-project `<PREFIX>-<n>` (T-50, see Projects below): a project owns the prefix and numbers its tickets. The internal `n` is a workspace-wide dense index that is never shown. Before T-50 it was per-workspace `T-<n>`. |
 | 3 | Does `cancelled` satisfy a dependency? | **Yes** — cancelled unblocks dependents, same as done. |
 | 4 | `claim_next` ordering | Priority ascending, then creation order (oldest first). No critical-path boost yet. |
-| 5 | Comments | First-class records (`comments` table), also emitted as `comment.added` events. Read with `fields=+comments`. Immutable; the author (write scope) or an admin can delete one (`comment.deleted`, see below). |
+| 5 | Comments | First-class records (`comments` table), also emitted as `comment.added` events. Read with `fields=+comments`. Immutable; the author (write scope) or an admin can delete one (`comment.deleted`, see below). A comment can carry an `outcome`, `passed` or `failed`: its stage's result (§12, "Outcome comments"). |
 | 6 | Body edits | Full replace. |
 | 7 | Leases | Claim TTL default 5 min, min 5 s, max 1 h; a heartbeat takes no TTL and renews by the lease's own length. Only the holder (or an admin) may heartbeat/release. Any writer may complete/advance; a status change releases the lease, except the holder's own `advance(hold: true)`. |
 | 8 | Auth | Per-principal workspace API tokens (`cutie_...`), sha256-hashed at rest, scopes read/write/admin. 30 s auth cache, so revocation takes up to 30 s. IdP later. **Since T-114:** humans sign in to the web UI through an OIDC provider (explicit invites), browsers hold server-side sessions, and tokens are owned by the person who minted them (§12, "Web sign-in"). |
@@ -3562,6 +3562,61 @@ file that looks complete. The response is gzipped when the client accepts it.
 There is no MCP tool: agents don't need a whole-board dump, and it would cost
 them tokens. `query_tickets` and `get_ticket` cover what agents read.
 Attachment bytes stay out (they are in the backups).
+
+### Outcome comments (T-224)
+
+Commander used to learn that a worker had finished its stage only by guessing.
+Herdr's phase-done watcher said `FINISHED` once the agent had been idle for
+20 s, so any worker that waited (on a review bot, on CI) looked finished while
+it waited. Every stage skill already ends with one outcome comment, so that
+comment now carries the signal, on the board. This works with any backend and
+any agent.
+
+- **`outcome` is optional on a new comment:** `passed`, `failed`, or absent
+  for an ordinary comment. Any other value is `invalid`. Setting it is the
+  author declaring this comment to be their stage's result, a report to
+  whoever drives the ticket. Commander's own comments (plans, gate answers,
+  close-out) never carry one. It is set through `POST
+  /v1/tickets/{id}/comments` `{body, outcome}`, MCP `add_comment`, or
+  `qt comment --outcome passed`. The batch `comment` op doesn't take it.
+  `comment.added` carries `outcome` only when it is set, and reads show it
+  only when set, so existing comments, events and clients are unchanged. It
+  replays (`engine/replay.go`), and `qt admin verify` compares it with the
+  comment rows. The web UI shows a small badge on such a comment and doesn't
+  set it.
+- **Migration 0015** adds `comments.outcome` (`TEXT NOT NULL DEFAULT ''`).
+  It bumps the workspace schema to 15. An older binary refuses a newer
+  database, so rolling back to an image from before T-224 needs a restore
+  from a backup taken before the upgrade.
+- **The watch filter's pseudo-type `comment.outcome`.** In `types` (changes,
+  watch, `wait_for_changes`, `qt watch --types`, webhooks) it matches the
+  `comment.added` events that carry an outcome. The event delivered is still
+  `comment.added`. It uses the existing filter, with no new parameter.
+  **`exclude_actors` deliberately doesn't drop an event that
+  `comment.outcome` matched**; `ids` and `project` still apply. This is
+  intentional, not a bug. Commander shares its token with its workers, so
+  `exclude_actors: me` hides their comments, and it wants exactly this:
+  `types=comment.added,comment.outcome&exclude_actors=me` gives everyone
+  else's comments plus anyone's outcome, its workers' included, in one
+  stream. Its own side's comments are ignored unless they carry an outcome.
+  A filter without `comment.outcome` behaves as before. We rejected waking
+  commander on every worker comment: workers comment liberally (decisions,
+  overlaps), and each wake costs a full-context turn for something commander
+  already knows. The comment's kind carries the meaning, not its author.
+- **Commander waits on outcomes.** `watch.sh` asks for
+  `comment.added,comment.outcome` and prints `OUTCOME <event>` for an outcome
+  comment (`COMMENT` for an outside one). Briefs and the stage skills (skill,
+  review-loop, qa, pair) say to post the one outcome comment with `outcome`,
+  last, after the final commit. Pairing's hand-on message and its `OUTCOME`
+  are acted on once, whichever arrives first.
+- **The Herdr watcher's `FINISHED` is renamed `IDLE`**, and being idle is
+  never a completion. The watcher keeps it for what the board can't see: a
+  plan or question in a plain reply (OpenCode's `plan` agent), and a worker
+  that stopped without its outcome. On `IDLE` commander reads the pane. A plan
+  or question is a gate. A worker that stopped without its outcome comment is
+  asked to post one. A worker waiting on something is re-armed as `--parked`,
+  so it doesn't wake commander again every 20 s, and goes back to `--worker`
+  on `RESUMED`. `BLOCKED` and `GONE` are unchanged.
 
 ### Acked writes are on the change feed (T-189)
 

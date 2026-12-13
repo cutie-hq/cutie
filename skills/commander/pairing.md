@@ -23,11 +23,11 @@ status move; the pairing agent never claims, advances or releases.
    you hand on, post your outcome comment, then send `Pairing done on T-n
    (comment N)` to my address." Focus it for the human. It is **not** a
    `--worker` in `watch.sh`: it sits at rest while the human looks, so the
-   backend's watch would report it finished again and again. Its message is
-   what wakes you.
-3. **On `Pairing done on T-n (comment N)`** (it can arrive while `watch.sh`
-   runs: stop that job, act, then re-arm from the same `--since`), read that
-   outcome comment:
+   backend's watch would report it at rest again and again. Its message, or
+   its outcome comment (`OUTCOME` from `watch.sh`), is what wakes you.
+3. **On `Pairing done on T-n (comment N)` or its `OUTCOME`**, whichever comes
+   first (the message can arrive while `watch.sh` runs: stop that job, act,
+   then re-arm from the same `--since`; act once), read that outcome comment:
    - **Built** (it names `Review BASE`): hold-advance to the first review
      stage (*Leases*), take that BASE as `START`, and start review (*Review*),
      then **stop** the pairing agent.

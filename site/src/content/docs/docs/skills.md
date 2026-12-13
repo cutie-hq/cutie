@@ -80,6 +80,15 @@ plain message and keeps the other tickets moving. Each worker is a fresh agent
 with zero context, so the board is its memory: workers comment their own
 decisions on the ticket, and commander comments only what they can't know.
 
+**How a stage reports.** A worker ends its stage with one outcome comment,
+posted last, after its final commit, and marked as the stage's result:
+`add_comment` with `outcome: "passed"` or `"failed"` (`qt comment --outcome
+passed "..."`). That comment is what commander waits for. Its watch wakes on an
+outcome comment from anyone, its own workers' included, even though it ignores
+its own side's ordinary comments. A worker that goes quiet without one is
+never taken as done: commander looks at it and asks for the outcome. Leave
+`outcome` off every other comment.
+
 | Option | Effect |
 |---|---|
 | `with QA` | Run QA on these tickets whatever their labels say. |

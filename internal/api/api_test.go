@@ -696,6 +696,7 @@ func TestHTTPDelete(t *testing.T) {
 
 // A search over store.SearchCap matches is refused with too_broad (422) and a
 // hint, never answered with an arbitrary subset; a narrower one still works.
+// One over store.SearchMaxWords words is invalid.
 func TestSearchTooBroad(t *testing.T) {
 	e := newEnv(t)
 	if r := e.do(e.agent, "POST", "/v1/tickets", `{"title":"zzbroad zznarrow"}`); r.code != 201 {
@@ -738,6 +739,12 @@ func TestSearchTooBroad(t *testing.T) {
 	r = e.do(e.agent, "GET", "/v1/tickets?q=zznarrow", nil)
 	if r.code != 200 || r.body["total"].(float64) != 1 {
 		t.Fatalf("narrow search: %d %s", r.code, r.raw)
+	}
+	// Search text over the word cap is invalid (400), never internal (T-211).
+	long := strings.Repeat("zznarrow+", store.SearchMaxWords+1)
+	r = e.do(e.agent, "GET", "/v1/tickets?q="+long, nil)
+	if r.code != 400 || r.errCode() != model.CodeInvalid {
+		t.Fatalf("search over %d words: %d %s", store.SearchMaxWords, r.code, r.raw)
 	}
 }
 

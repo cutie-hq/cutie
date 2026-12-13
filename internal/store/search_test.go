@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/cutie-hq/cutie/internal/engine"
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // searchFixture is a workspace with one ticket per title, the n of each.
@@ -313,5 +315,41 @@ func TestSearchPartialsOnlyBelowAPage(t *testing.T) {
 	r, err = db.SearchWith(ctx, "quokka wombat", SearchOpts{Rank: true})
 	if err != nil || r.Any || r.Full != nil || len(r.Ranked) != partialBelow {
 		t.Fatalf("%d every-word hits: ranked %d any=%v (%v), want them alone", partialBelow, len(r.Ranked), r.Any, err)
+	}
+}
+
+// Search text is capped at SearchMaxWords words and SearchMaxBytes bytes
+// (T-211): past them the search is refused as invalid before any SQL runs.
+// Thousands of words used to fail inside SQLite and surface as internal.
+func TestSearchTextCap(t *testing.T) {
+	db, _, ns := searchFixture(t, "lease expiry heap")
+	ctx := context.Background()
+	words := func(n int) string {
+		w := make([]string, n)
+		for i := range w {
+			w[i] = fmt.Sprintf("w%d", i)
+		}
+		return strings.Join(w, " ")
+	}
+	// At the cap: searched (no ticket has every word, so the any-word
+	// fallback runs; it finds nothing).
+	if r, err := db.SearchWith(ctx, words(SearchMaxWords), SearchOpts{Rank: true}); err != nil || r.Hits.GetCardinality() != 0 {
+		t.Fatalf("%d words: %v", SearchMaxWords, err)
+	}
+	// Punctuation-only tokens aren't searched, so they don't count.
+	q := "lease " + strings.Repeat("- ", SearchMaxWords)
+	if got := searchHits(t, db, q); !slices.Equal(got, ns) {
+		t.Fatalf("lease plus %d dashes = %v, want %v", SearchMaxWords, got, ns)
+	}
+	for _, q := range []string{
+		words(SearchMaxWords + 1),
+		strings.Repeat("a", SearchMaxBytes+1),
+		words(20000), // the pentest's shape
+	} {
+		_, err := db.SearchWith(ctx, q, SearchOpts{Rank: true})
+		var me *model.Error
+		if !errors.As(err, &me) || me.Code != model.CodeInvalid || me.Hint == "" {
+			t.Fatalf("%d bytes: %v, want invalid with a hint", len(q), err)
+		}
 	}
 }

@@ -87,7 +87,9 @@ bash "$CUTIE_SCRIPTS/backends/herdr-phase-done.sh" <agent> --worktree <path> --b
 ```
 
 commander's `watch.sh` runs one per `--worker` (with `--max` past its own
-clock) and prefixes its line with `WORKER <agent>`; run it directly only in the
+clock, 45 minutes by default while a worker works; `--max 0`, no clock, only
+with an explicit `--max 0` or when `watch.sh` has none: no `--worker` armed)
+and prefixes its line with `WORKER <agent>`; run it directly only in the
 no-`qt`-CLI fallback, with `--max 840` so you wake to heartbeat. It samples every 5 s and counts a
 worker at rest when it is `done`/`idle` with no gate on screen, no running shell
 and an unchanged pane for 20 s (`--quiet`). Herdr reports some agents' gates as
@@ -99,7 +101,7 @@ gate prompts at the bottom of the screen.
 | FINISHED | at rest; prints the commits since base and the report's tail | check the board, read the report |
 | BLOCKED | a gate on 2 samples (Herdr's `blocked`, or a gate prompt on screen) | **gate** |
 | IDLE-WITH-SHELL | idle and unchanged for 10 minutes but a shell is still listed | read the pane: a kept server (finished) or a long job (re-arm) |
-| TIMEOUT | still working after `--max` seconds | re-arm |
+| TIMEOUT | still working after `--max` seconds (never with `--max 0`) | re-arm |
 | GONE | the agent is not listed | find out why |
 | RESUMED | `--parked` only: seen at rest, then `working` on 2 samples | SKILL.md, *On `RESUMED`* |
 | ERROR | herdr's agent list couldn't be read for 5 samples | check herdr is running; fix, then re-arm |

@@ -132,7 +132,7 @@ implements them, with no change to this file:
 | **workspace** | Create a worktree for a ticket's branch from a given base in this repo, and return its path. |
 | **start** | Start a named worker agent in that worktree, in plan or auto mode, with a model and an effort, as its agent adapter says. Verify it really started, in that directory and that mode. |
 | **send** | Deliver a brief to a worker without blocking on it. |
-| **watch** | A script `backends/<name>-phase-done.sh <agent> --worktree PATH --base SHA --max S` that exits with one line starting `FINISHED`, `BLOCKED` (at a gate), `GONE`, `ERROR` or `TIMEOUT` (at `--max`), plus any outcome the backend documents, then details. With `--parked` it waits for a parked worker to start working again: `RESUMED`, `GONE`, `ERROR` or `TIMEOUT`. Never polls from your turns. You don't run it yourself: `watch.sh` runs one per live worker. |
+| **watch** | A script `backends/<name>-phase-done.sh <agent> --worktree PATH --base SHA --max S` that exits with one line starting `FINISHED`, `BLOCKED` (at a gate), `GONE`, `ERROR` or `TIMEOUT` (at `--max`; `--max 0` means no clock, so never), plus any outcome the backend documents, then details. With `--parked` it waits for a parked worker to start working again: `RESUMED`, `GONE`, `ERROR` or `TIMEOUT`. Never polls from your turns. You don't run it yourself: `watch.sh` runs one per live worker. |
 | **gate** | Show a blocked worker's gate (plan gate, question, permission prompt), and answer it with the keys its agent adapter gives: approve, approve with feedback, or pick options. |
 | **stop** | Exit a worker and close its place, after the next stage's place exists. |
 | **list** | Live workers and their directories, for recovery. |
@@ -338,7 +338,7 @@ and exits on the first of these with one line, then details, then
 | `WORKER <agent> <outcome>` | the backend's outcome table (FINISHED, BLOCKED → **gate**, GONE, ...) |
 | `COMMENT <event>` | *Outside comments* |
 | `LEASE-LOST <id>: <why>` | someone else has it or it moved: stop that ticket's worker, report it, don't fight over it |
-| `TIMEOUT` | nothing happened in `--max` (default an hour). Re-arm: its first renewal reports any lease that lapsed meanwhile (say, while the machine slept) |
+| `TIMEOUT` | nothing happened in `--max` (by default 45 minutes while a `--worker` works, inside Claude Code's one-hour prompt cache, and no clock when none does), or your harness ended the job at its cap. Re-arm from the same `--since`: its first renewal reports any lease that lapsed meanwhile. A second in a row with no worker working means you're waiting on the human (below) |
 | `ERROR <what>` | fix (qt down, bad args), then re-arm |
 
 - **Re-arm after every wake** with every ticket you still hold and every live
@@ -346,6 +346,12 @@ and exits on the first of these with one line, then details, then
   that's your new `H`). A worker blocked at a gate is left out until you've
   answered it (the leases are still renewed); a parked one goes in as
   `--parked` (*Parking and the liaison*).
+- **Waiting on the human** with no worker working (none armed as `--worker`,
+  only gates they hold or `--parked`): keep `watch.sh` armed with no `--max`
+  (then it has no clock), keep the lease, and end your turn. It wakes you only
+  on an event; their reply comes as a message. Say once what you're waiting on;
+  a quiet wake gets no new status. A harness clock you can't avoid (a cap on
+  jobs, polling) stays inside its prompt-cache lifetime (Claude Code's: an hour).
 - **Stop the running `watch.sh` before you complete, release, or advance
   without `hold`**, then re-arm: it would report the lease you just gave up
   as lost. A hold-advance keeps your lease, so `watch.sh` keeps renewing it.
@@ -379,7 +385,8 @@ own comments and your workers', and keeps everyone else's. The team rule
   with no arguments. After every wake, `H` = the `next: --since N` it printed.
   Comments are only delivered after `H`, so re-arming never drops or repeats one.
 - **No `qt` CLI** (MCP only): `watch.sh` can't run. Fall back to the backend's
-  phase-done watcher in `$CUTIE_SCRIPTS` per worker with `--max 840`, and on every wake
+  phase-done watcher in `$CUTIE_SCRIPTS` per worker with `--max 840` (no `--hold`, so you
+  wake to renew: under half the 1800 s lease, inside Claude Code's hour-long prompt cache), and on every wake
   `heartbeat` each lease and call
   `wait_for_changes(since, types: ["comment.added"], ids, exclude_actors: ["me"], wait_seconds: 1)`
   (drop `exclude_actors` if the rule is none), keeping its cursor.
@@ -626,9 +633,8 @@ session (its adapter's resume), under the same name, and re-arm it as
 Every status you give the human, and the exit summary, lists each parked
 ticket on its own line: `T-9 · hitl-t9 · <the one-line question>`.
 
-A parked ticket is in flight. With only parked tickets left, keep `watch.sh`
-running and wait for the liaisons; the inbox lines say what's waiting on the
-human.
+A parked ticket is in flight. With only parked tickets left, you are waiting
+on the human (*Waiting*) for the liaisons; the inbox lines say what's waiting.
 
 **After a restart**, a ticket of yours labelled `hitl` is parked. Read its
 comments since the park comment: a `Decision (by …)` there is acted on as in

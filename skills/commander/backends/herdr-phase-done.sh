@@ -23,7 +23,7 @@
 #                    plan dialog / question on screen); prints the visible gate
 #   IDLE-WITH-SHELL  idle, pane unchanged for --shell-quiet seconds, a shell
 #                    still listed: a kept server (finished) or a long job
-#   TIMEOUT          --max seconds passed; still working (re-arm)
+#   TIMEOUT          --max seconds passed (never with --max 0); still working (re-arm)
 #   GONE             the agent is no longer listed (2 samples)
 #   ERROR            herdr's agent list couldn't be read for 5 samples
 #
@@ -43,6 +43,7 @@
 # short; --quiet is what guards against firing between turns.
 # --max defaults to 840 s, under half of commander's 1800 s lease, so the
 # commander wakes in time to heartbeat even while a worker is still busy.
+# --max 0 means no clock: commander's watch.sh passes it when it has none.
 # --shell-quiet must stay under --max, or IDLE-WITH-SHELL could never fire.
 set -u
 agent="${1:?usage: herdr-phase-done.sh <agent> [--worktree PATH --base SHA] [--parked] [--interval S] [--quiet S] [--shell-quiet S] [--max S] [--report N]}"
@@ -191,7 +192,7 @@ while :; do
       esac
     fi
   fi
-  if [ $((now - start)) -ge "$max" ]; then
+  if [ "$max" -gt 0 ] && [ $((now - start)) -ge "$max" ]; then
     echo "TIMEOUT: $agent still $st after ${max}s - re-arm this watcher"
     details | tail -15; exit 0
   fi

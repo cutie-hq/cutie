@@ -1369,10 +1369,12 @@ func validProjectName(n string) (string, error) {
 		return "", model.Invalid("project name must be 1-%d characters", MaxProjectName)
 	}
 	// The name is rendered into the MCP server instructions and tool
-	// descriptions, so it must stay one line: no control characters or line
-	// breaks (T-212).
+	// descriptions, so it must stay one line of visible text: no control
+	// characters, line breaks or invisible format characters (Unicode tags
+	// carry text an agent reads but the UI doesn't show). The zero-width
+	// joiners stay: emoji sequences and some scripts need them (T-212).
 	for _, r := range n {
-		if unicode.IsControl(r) || unicode.In(r, unicode.Zl, unicode.Zp) {
+		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) && r != '\u200c' && r != '\u200d' {
 			return "", model.Invalid("project name %q has invalid character %q", n, r).
 				WithHint("a project name is one line of printable text")
 		}

@@ -202,7 +202,8 @@ func TestProjectRules(t *testing.T) {
 		return err
 	}
 	for _, bad := range [][2]string{{"", "x"}, {"1AB", "x"}, {"A-B", "x"}, {"ABCDEFGHIJK", "x"}, {"OK", " "}, {"OK", strings.Repeat("n", 65)},
-		{"OK", "a\nb"}, {"OK", "a\rb"}, {"OK", "a\tb"}, {"OK", "a\u2028b"}, {"OK", "a\u2029b"}, {"OK", "a\x00b"}, {"OK", "a\u0085b"}} {
+		{"OK", "a\nb"}, {"OK", "a\rb"}, {"OK", "a\tb"}, {"OK", "a\u2028b"}, {"OK", "a\u2029b"}, {"OK", "a\x00b"}, {"OK", "a\u0085b"},
+		{"OK", "a\U000E0041b"}, {"OK", "a\u202eb"}, {"OK", "a\u200bb"}} {
 		if code(mk(bad[0], bad[1])) != model.CodeInvalid {
 			t.Errorf("created %q %q", bad[0], bad[1])
 		}
@@ -217,7 +218,7 @@ func TestProjectRules(t *testing.T) {
 		t.Fatal("duplicate prefix accepted")
 	}
 	must0(t, mk("OPS", "Ops"))
-	must0(t, mk("INTL", "Équipe 🚀"))
+	must0(t, mk("INTL", "Équipe 🚀 👩\u200d💻"))
 	upd := func(prefix string, p ProjectPatch) (*ProjectView, error) {
 		return do(t, tn, admin, func(tx *Tx) (*ProjectView, error) { return tx.UpdateProject(prefix, &p) })
 	}

@@ -24,10 +24,15 @@ status move; the pairing agent never claims, advances or releases.
    (comment N)` to my address." Focus it for the human. It is **not** a
    `--worker` in `watch.sh`: it sits at rest while the human looks, so the
    backend's watch would report it at rest again and again. Its message, or
-   its outcome comment (`OUTCOME` from `watch.sh`), is what wakes you.
-3. **On `Pairing done on T-n (comment N)` or its `OUTCOME`**, whichever comes
-   first (the message can arrive while `watch.sh` runs: stop that job, act,
-   then re-arm from the same `--since`; act once), read that outcome comment:
+   its outcome comment (`OUTCOME` from `watch.sh`), is what wakes you. Only
+   an `OUTCOME` on T-n is the pairing's: `watch.sh` reports outcomes on every
+   ticket in `--ids`, and workers share your token, so the actor can't tell
+   them apart; the ticket id can. An `OUTCOME` on another ticket is that
+   ticket's worker reporting.
+3. **On `Pairing done on T-n (comment N)` or an `OUTCOME` on T-n**, whichever
+   comes first (the message can arrive while `watch.sh` runs: stop that job,
+   act, then re-arm from the same `--since`; act once), read that outcome
+   comment:
    - **Built** (it names `Review BASE`): hold-advance to the first review
      stage (*Leases*), take that BASE as `START`, and start review (*Review*),
      then **stop** the pairing agent.

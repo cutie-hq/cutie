@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { board } from '$lib/store.svelte';
 	import type { Lease } from '$lib/types';
+	import AgentAvatar from './AgentAvatar.svelte';
 
 	let { n, lease }: { n: number; lease: Lease } = $props();
 
@@ -9,10 +10,17 @@
 	const left = $derived(Math.max(0, exp - board.now));
 	const clock = $derived(`${Math.floor(left / 60000)}:${String(Math.floor((left % 60000) / 1000)).padStart(2, '0')}`);
 	const late = $derived(left < (exp - at) * 0.2);
+	// Who holds it, as the Agent View names a desk: the agent's avatar and name, else the holder's.
+	const avatar = $derived(board.avatarOf(lease.holder, lease.agent));
+	const who = $derived(lease.agent ?? board.nameOf(lease.holder));
+	const tip = $derived(lease.agent ? `${lease.agent} (${board.nameOf(lease.holder)})` : lease.holder);
 </script>
 
 <div class="flex items-center gap-2 text-[12px] leading-none">
-	<span class="truncate font-medium text-signal" class:!text-expiring={late} title={lease.holder}>{board.nameOf(lease.holder)}</span>
+	<span class="flex min-w-0 items-center gap-1.5">
+		<AgentAvatar index={avatar} size={12} />
+		<span class="truncate font-medium text-signal" class:!text-expiring={late} title={tip}>{who}</span>
+	</span>
 	<span class="tnum ml-auto text-muted-ink" title="Lease expires {new Date(exp).toLocaleTimeString()}">{clock}</span>
 </div>
 <div class="mt-1.5 h-[3px] overflow-hidden rounded-full bg-muted">

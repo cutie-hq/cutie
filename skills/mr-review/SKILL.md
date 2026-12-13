@@ -60,7 +60,8 @@ your outcome comment, so the team can write the row.
    job costs it two extra wakes per round (`IDLE`, then `RESUMED`). Wake events
    often carry no details, and miss anything from before you started
    listening, so re-read the merge request after every wake. Your own replies
-   can fire review events too.
+   can fire review events too. Still waiting on the same head after an hour:
+   stop, not ready (say what never finished).
 2. **List what needs answering**: the bot's unanswered threads, its result on
    the head, and every failed CI job.
 3. **Judge each comment against the code**, not by the bot's confidence or its
@@ -80,13 +81,15 @@ your outcome comment, so the team can write the row.
    `fix(review): <bot> on <merge request ref>: <summary>` in the repo's commit
    conventions and trailers, and push it to the merge request's branch.
 6. **Answer every bot thread**, after the push so the commit exists: what
-   changed and in which commit, or why nothing did. Then resolve it. A thread a
-   person opened is theirs: answer it if you can, never resolve it, and report
-   it.
-7. **Ready** when the bot's latest result on the head is clean (no new
-   findings), no bot thread is unanswered, and CI is green on the head: stop.
-   Otherwise the next round starts with your push (a bot that re-reviews each
-   push), or with the wait.
+   changed and in which commit, or why nothing did. Then resolve it, unless
+   step 3 left it for the human. A thread a person opened is theirs: answer it
+   if you can, never resolve it, and report it.
+7. **Ready** when the bot has finished with the head, each of its findings is
+   fixed or answered (a reasoned decline counts), and CI is green on the head:
+   stop. Pushed a fix: the next round waits for the bot on the new head
+   (request its review again if the rule says each push needs it). Pushed
+   nothing and not ready (left for the human, a CI failure this change didn't
+   cause): stop, not ready.
 
 **Stall check**: a finding you already fixed in an earlier round, raised again
 for the same defect, gets one materially different fix or a reasoned decline,
@@ -104,7 +107,8 @@ other bypass. Merging stays with the human.
 Post one outcome comment on the ticket, last, after your final push:
 `outcome: "passed"` when the merge request is ready, `"failed"` when it isn't,
 with why (the cap hit with findings open, a CI failure the change didn't cause,
-a conflict with the default branch, a comment that needs a human). `qt comment --outcome`:
+a conflict with the default branch, a comment that needs a human, a bot or CI
+that never finished). `qt comment --outcome`:
 
 ```
 MR review: ready after 2 rounds (PR #34, head 1a2b3c4).

@@ -3649,10 +3649,12 @@ hand on PR #3 is now a served skill, `mr-review`.
 - **Scope and cap.** The worker may push to the merge request's own branch
   only: it only adds commits, and never force-pushes, rebases, merges or
   pushes to the default branch. Merging stays with the human. At most 5
-  rounds, like review-loop's passes. The outcome is `passed` when the bot is
-  clean on the head, every bot thread is answered and resolved, and CI is
-  green. It is `failed` otherwise, with why: the cap hit, a CI failure the
-  change didn't cause, or a comment that needs a human. Either result goes on
+  rounds, like review-loop's passes. The outcome is `passed` when the bot has
+  finished with the head, each of its findings is fixed or answered (a
+  reasoned decline counts, so a round that pushes nothing can be ready), and
+  CI is green. It is `failed` otherwise, with why: the cap hit, a CI failure
+  the change didn't cause, a comment that needs a human, or a bot or CI that
+  hasn't finished the head after an hour. Either result goes on
   to the rest of close-out (complete, or release under *Complete on merge*),
   and commander's report says ready or not ready.
 - **commander's line budget.** SKILL.md was at its 650 lines. The story,

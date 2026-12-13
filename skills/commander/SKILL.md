@@ -408,8 +408,8 @@ Per ticket, after the last stage reports:
    calls), from your comments on the ticket. Record
    it on the ticket in the same step: `update_ticket(T-n, add_links: [{type: "mr",
    url: "<its URL>"}])` (a no-op when the link is already there).
-4. **Merge request review** (skip with `none`): **start** `mrr-<id>` (`mrr-t12`) at
-   the Review setting in the worktree, then **stop** the last stage's worker. Brief:
+4. **Merge request review** (skip with `none`): **start** `mrr-<id>` (`mrr-t12`) as a
+   review worker (auto mode, the Review setting) in the worktree, then **stop** the last stage's worker. Brief:
    "Use the mr-review skill from the cutie MCP server: answer the review on
    <its URL> for T-n", with *Briefs*' items, but "push only to `<branch>`; never
    force-push, merge or open a merge request" for "do not push". Arm it as

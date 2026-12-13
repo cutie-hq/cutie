@@ -389,6 +389,10 @@ them. Cycle checks run over the whole batch before commit.
 - Filters, on all three feeds (`/v1/watch`, `/v1/changes`,
   `wait_for_changes`): `types` (or prefixes), `ids`, `project`, and
   `exclude_actors` (principals whose events to drop; `me` is the caller).
+- The SSE stream (`/v1/watch`) re-checks its credential (cached) before
+  every batch and keepalive, like `/v1/ws`; a revoked token, signed-out
+  session or removed person ends the stream, and the reconnect gets the 401
+  (T-207).
 
 ### 6.6 Web UI transport
 
@@ -1814,8 +1818,8 @@ qt, no authorization engine (scopes stay workspace read/write/admin). Code:
   person, or changing an invite's scope takes effect through the same
   30 s auth cache tokens use (revocations clear it: immediate on this
   node). The middleware maps bearer token or session to the same Actor,
-  so routes, scopes, `sameOrigin()`, `/v1/ws` re-auth (4401 on a revoked
-  session) and `/mcp` (bearer only) are unchanged. Signing out deletes the
+  so routes, scopes, `sameOrigin()`, `/v1/ws` and `/v1/watch` re-auth (4401
+  or the end of the stream on a revoked session) and `/mcp` (bearer only) are unchanged. Signing out deletes the
   session; admins list and end sessions (`/v1/sessions`, Settings →
   Sessions). Expired rows are pruned when a session is created. **A cookie
   from before T-114 holds a raw token and is refused:** those browsers sign

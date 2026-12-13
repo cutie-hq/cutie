@@ -3389,7 +3389,7 @@
       "get": {
         "operationId": "watch",
         "summary": "Server-Sent Events stream",
-        "description": "Committed events as they happen. Without `since` only new events are sent.\n\nRequires `read` scope.",
+        "description": "Committed events as they happen. Without `since` only new events are sent. The stream ends if the credential is revoked.\n\nRequires `read` scope.",
         "tags": [
           "sync"
         ],

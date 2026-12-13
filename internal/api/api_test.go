@@ -417,6 +417,49 @@ func TestSSEWatch(t *testing.T) {
 	t.Fatalf("stream ended: %v", sc.Err())
 }
 
+// Revoking a token ends its open SSE stream before the next event (T-207).
+func TestSSEWatchStopsOnRevocation(t *testing.T) {
+	e := newEnv(t)
+	a, err := e.svc.Ctl.Authenticate(e.read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, info, err := e.svc.Ctl.CreateToken(a.Workspace, "watcher", model.ScopeRead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", e.srv.URL+"/v1/watch?since="+itoa(e.cursor()), nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		t.Fatalf("watch: %d", res.StatusCode)
+	}
+	sc := bufio.NewScanner(res.Body)
+	if !sc.Scan() || !strings.HasPrefix(sc.Text(), ": cursor ") {
+		t.Fatalf("want the cursor comment first, got %q (%v)", sc.Text(), sc.Err())
+	}
+	if err := e.svc.Ctl.RevokeToken(control.ServerAdmin, a.Workspace, info.ID); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.do(e.agent, "POST", "/v1/tickets", `{"title":"secret"}`); r.code != 201 {
+		t.Fatalf("create: %d %s", r.code, r.raw)
+	}
+	for sc.Scan() {
+		if line := sc.Text(); strings.HasPrefix(line, "data: ") {
+			t.Fatalf("revoked token received %s", line)
+		}
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatalf("stream did not end after revocation: %v", err)
+	}
+}
+
 // exclude_actors drops events by the named principals (me is the caller) on
 // both change feeds, so a commander can ignore its own workers' comments.
 func TestChangesExcludeActors(t *testing.T) {

@@ -325,7 +325,7 @@ func (s *Server) routes() []route {
 		{
 			Method: "GET", Path: "/v1/watch", Handler: s.watch, Stream: streamSSE,
 			Tag: "sync", ID: "watch", Summary: "Server-Sent Events stream",
-			Desc:  "Committed events as they happen. Without `since` only new events are sent.",
+			Desc:  "Committed events as they happen. Without `since` only new events are sent. The stream ends if the credential is revoked.",
 			Query: watchQuery{},
 		},
 		{

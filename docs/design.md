@@ -3640,12 +3640,20 @@ hand on PR #3 is now a served skill, `mr-review`.
 - **A clean pass may post no review.** Cubic posts only its check, so the
   worker waits on what says the bot finished the head, not on reviews
   alone. Wake events carry no details and miss anything that happened before
-  listening started, so it re-reads the merge request after every wake.
+  listening started, so it re-reads the merge request after every wake. On
+  this repo the rule polls the head's check runs every 30 s (capped at
+  55 min) instead: `gh event listen` on `review.submitted` and
+  `check_suite.status.changed` fired for none of Cubic's check, a push or
+  thread replies on PR #35 (2026-12-13).
 - **Waiting.** With outcome comments (T-224), commander learns the worker is
-  done from its outcome, not from it going quiet, so the wait no longer has
-  to keep the worker busy. A blocking wait is still preferred and a
-  background job is the fallback, because a worker idle in a background job
-  costs commander an `IDLE` and a `RESUMED` wake every round.
+  done from its outcome, not from it going quiet, so the wait doesn't have to
+  keep the worker busy. The worker waits however its harness waits: Claude
+  Code refuses a foreground sleep, so a background job is normal. That costs
+  commander nothing extra. Herdr's watcher counts a running shell as busy,
+  so commander wakes on the outcome, or with `IDLE-WITH-SHELL` after 10 quiet
+  minutes. The approved plan preferred a blocking wait, to save an `IDLE`
+  and a `RESUMED` wake each round, but a background wait never reads as
+  `IDLE`.
 - **Scope and cap.** The worker may push to the merge request's own branch
   only: it only adds commits, and never force-pushes, rebases, merges or
   pushes to the default branch. Merging stays with the human. At most 5

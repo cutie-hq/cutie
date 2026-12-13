@@ -54,14 +54,15 @@ your outcome comment, so the team can write the row.
 
 1. **Read the merge request first**, then wait for what is still missing: the
    bot finished with the head commit (its check, as the rule says, not reviews
-   alone), and CI finished on the head. Prefer a blocking wait (the rule's
-   listener, rerun under your tool's timeout); use a background job only when
-   your harness can't block. Under a commander, a worker idle in a background
-   job costs it two extra wakes per round (`IDLE`, then `RESUMED`). Wake events
-   often carry no details, and miss anything from before you started
-   listening, so re-read the merge request after every wake. Your own replies
-   can fire review events too. Still waiting on the same head after an hour:
-   stop, not ready (say what never finished).
+   alone), and CI finished on the head. Wait as the rule says, however your
+   harness waits best: a background job is normal (Claude Code refuses a
+   foreground sleep). Under a commander that's fine: its watcher counts a
+   running shell as busy, so commander wakes on your outcome (Herdr's watcher
+   also says `IDLE-WITH-SHELL` after 10 quiet minutes). Wake events often
+   carry no details, and miss anything from before you started listening, so
+   re-read the merge request after every wake. Your own replies can fire
+   review events too. Still waiting on the same head after an hour: stop, not
+   ready (say what never finished).
 2. **List what needs answering**: the bot's unanswered threads, its result on
    the head, and every failed CI job.
 3. **Judge each comment against the code**, not by the bot's confidence or its

@@ -21,3 +21,32 @@ export function bootBoard(): Promise<void> {
 	})();
 	return booting;
 }
+
+/**
+ * Give an agent identity an avatar and its holder a display name, as the
+ * server's agent.added and /v1/people do, for stories that draw fixed leases
+ * without booting the simulator. The store keeps avatars private (only
+ * changes from the backend set them), so this writes the field directly.
+ */
+export function seedAgent(holder: string, agent: string | undefined, avatar: number | undefined, name?: string) {
+	const store = board as unknown as { avatars: Map<string, number> };
+	if (avatar !== undefined) store.avatars = new Map(store.avatars).set(holder + '\n' + (agent ?? ''), avatar);
+	if (name) board.people = [...board.people.filter((p) => p.principal !== holder), { principal: holder, name }];
+}
+
+/**
+ * Remember the board's avatars and people as they are now, and return the
+ * function that puts them back: a story's `beforeEach` that calls seedAgent
+ * returns it, so its seeds don't leak into later stories on the shared board
+ * (an extra idle desk in the Agent View). seedAgent replaces both rather than
+ * mutating them, so keeping the references is enough.
+ */
+export function keepAgents(): () => void {
+	const store = board as unknown as { avatars: Map<string, number> };
+	const avatars = store.avatars;
+	const people = board.people;
+	return () => {
+		store.avatars = avatars;
+		board.people = people;
+	};
+}

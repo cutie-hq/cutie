@@ -14,6 +14,8 @@
 	const total = $derived(board.totals.get(status.id));
 	const collapsed = $derived(board.collapsed.has(status.id));
 	const recency = $derived(status.category === 'done' || status.category === 'cancelled');
+	/** Leased tickets: on active columns, and on the ready column, where a claimed ticket stays until it's moved. */
+	const leased = $derived(status.category === 'active' || status.id === board.readyStatusId ? (total?.leased ?? 0) : 0);
 
 	let scroller = $state<HTMLElement | null>(null);
 	let list = $state<VirtualList<number> | null>(null);
@@ -74,10 +76,11 @@
 				{board.filtering ? `${ids.length} of ${total?.all ?? 0}` : (total?.all ?? 0).toLocaleString()}
 			</span>
 			<span class="tnum ml-auto text-[12px] text-muted-ink">
-				{#if status.category === 'active' && total?.leased}
-					<span class="text-signal">{total.leased} leased</span>
-				{:else if status.category === 'todo' && total}
-					{total.ready.toLocaleString()} ready
+				{#if leased}
+					<span class="text-signal">{leased.toLocaleString()} leased</span>
+				{/if}
+				{#if status.category === 'todo' && total}
+					{leased ? '· ' : ''}{total.ready.toLocaleString()} ready
 				{/if}
 			</span>
 			<button onclick={toggle} class="rounded p-1 text-muted-ink hover:bg-surface hover:text-ink" title="Collapse">

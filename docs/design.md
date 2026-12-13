@@ -1611,7 +1611,10 @@ carry.
   - Every download is `Content-Disposition: attachment` (RFC 2231 file
     name), `X-Content-Type-Options: nosniff` and `Content-Security-Policy:
     sandbox; default-src 'none'`, so an uploaded HTML file can't run on our
-    origin. `ETag` is the sha256 and caching is `private, immutable`.
+    origin. A JavaScript type is sent as `text/plain` (the metadata keeps
+    the uploaded type), so no browser runs an upload as a script either:
+    the web app's CSP allows same-origin scripts (T-214). `ETag` is the
+    sha256 and caching is `private, immutable`.
 - **Signed URLs (MCP).** An MCP agent doesn't know its token, and MCP
   doesn't carry bytes.
   - `attach_file` returns a URL that plain `curl -T <file> <url>` can PUT
@@ -3995,6 +3998,12 @@ exact versions.
   data:` (assets Vite inlines); `connect-src 'self'`; `worker-src 'self'`
   (the graph layout worker); `object-src 'none'`; `base-uri 'none'`;
   `form-action 'self'`.
+- **Uploads are never scripts.** `'self'` covers attachments, which any
+  write-scope token can upload. A `<script src>` pointing at an uploaded
+  `.js`, in a `srcdoc` frame (which inherits the policy), ran with the
+  app's privileges until downloads stopped carrying a JavaScript type:
+  they go as `text/plain`, and `nosniff` makes every browser refuse them
+  as a script or worker (`servedType`, `internal/api/attach.go`).
 - **`connect-src 'self'`, not `ws: wss:`.** `'self'` matches same-host
   ws/wss under CSP3. `ws: wss:` would allow a WebSocket to any host.
   Checked with WebKit 26.6 and Chromium 153: `/v1/ws` connects and live

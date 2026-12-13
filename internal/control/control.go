@@ -49,18 +49,28 @@ type TokenInfo struct {
 type Control struct {
 	db *sql.DB
 
+	// The auth cache (cachedAuth). Valid and refused credentials live in
+	// separate maps, so unauthenticated traffic (a spray of bogus tokens) only
+	// ever churns neg and cannot evict a valid entry. gen counts clearCache
+	// calls: a lookup that spans one does not cache its answer.
 	mu    sync.Mutex
-	cache map[string]cached // hash → actor
+	cache map[string]cached    // hash → actor, valid credentials only
+	neg   map[string]time.Time // hash → when it was refused
+	gen   uint64
 }
 
 type cached struct {
 	actor model.Actor
-	ok    bool
 	at    time.Time
 	exp   time.Time // the credential's own expiry; zero for none
 }
 
-const authCacheTTL = 30 * time.Second
+const (
+	authCacheTTL = 30 * time.Second
+	// authCacheMax bounds each auth cache map. A full neg map is dropped
+	// whole; a full cache map evicts one entry per insert.
+	authCacheMax = 100_000
+)
 
 func Open(path string) (*Control, error) {
 	// Requests write this DB concurrently (sessions, sign-ins, tokens), and
@@ -76,14 +86,17 @@ func Open(path string) (*Control, error) {
 		db.Close()
 		return nil, err
 	}
-	return &Control{db: db, cache: map[string]cached{}}, nil
+	return &Control{db: db, cache: map[string]cached{}, neg: map[string]time.Time{}}, nil
 }
 
 // clearCache drops every cached authentication, so a revocation takes
-// effect at once on this node.
+// effect at once on this node, and bumps gen so a lookup already in flight
+// does not cache what it read before the revocation.
 func (c *Control) clearCache() {
 	c.mu.Lock()
 	c.cache = map[string]cached{}
+	c.neg = map[string]time.Time{}
+	c.gen++
 	c.mu.Unlock()
 }
 
@@ -532,16 +545,21 @@ func (c *Control) Authenticate(raw string) (model.Actor, error) {
 // zero) and caches the answer, either way, for authCacheTTL, never past
 // that expiry. Token and session hashes share the cache: they
 // are hashes of differently prefixed secrets, so they cannot collide.
+// The answer is not cached when clearCache ran during the lookup (T-209):
+// the lookup may have read the credential just before its revocation
+// committed.
 func (c *Control) cachedAuth(h string, unauth error, lookup func(h string) (model.Actor, time.Time, error)) (model.Actor, error) {
 	now := time.Now()
 	c.mu.Lock()
 	if e, ok := c.cache[h]; ok && now.Sub(e.at) < authCacheTTL && (e.exp.IsZero() || now.Before(e.exp)) {
 		c.mu.Unlock()
-		if !e.ok {
-			return model.Actor{}, unauth
-		}
 		return e.actor, nil
 	}
+	if at, ok := c.neg[h]; ok && now.Sub(at) < authCacheTTL {
+		c.mu.Unlock()
+		return model.Actor{}, unauth
+	}
+	gen := c.gen
 	c.mu.Unlock()
 
 	a, exp, err := lookup(h)
@@ -550,10 +568,24 @@ func (c *Control) cachedAuth(h string, unauth error, lookup func(h string) (mode
 		return model.Actor{}, err
 	}
 	c.mu.Lock()
-	if len(c.cache) > 100_000 {
-		c.cache = map[string]cached{}
+	if c.gen == gen {
+		if ok {
+			if _, there := c.cache[h]; !there && len(c.cache) >= authCacheMax {
+				for k := range c.cache { // iteration starts at random: evict one
+					delete(c.cache, k)
+					break
+				}
+			}
+			c.cache[h] = cached{actor: a, at: now, exp: exp}
+			delete(c.neg, h)
+		} else {
+			if len(c.neg) >= authCacheMax {
+				c.neg = map[string]time.Time{}
+			}
+			c.neg[h] = now
+			delete(c.cache, h) // a stale valid entry, e.g. past its expiry
+		}
 	}
-	c.cache[h] = cached{actor: a, ok: ok, at: now, exp: exp}
 	c.mu.Unlock()
 	if !ok {
 		return model.Actor{}, unauth

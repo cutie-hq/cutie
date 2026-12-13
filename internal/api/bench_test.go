@@ -429,7 +429,7 @@ func newSearchBench(b *testing.B) *bench {
 					}
 				}
 				for _, c := range comments {
-					if _, err := tx.Comment(n, join(c)); err != nil {
+					if _, err := tx.Comment(n, join(c), ""); err != nil {
 						return nil, err
 					}
 				}
@@ -586,7 +586,7 @@ func BenchmarkCommentAdd(b *testing.B) {
 	const long, plain = 1, 2 // T-1 gets the thread; T-2 stays without comments
 	bn.write(b, func(tx *engine.Tx) (any, error) {
 		for range 50 {
-			if _, err := tx.Comment(long, twoKB()); err != nil {
+			if _, err := tx.Comment(long, twoKB(), ""); err != nil {
 				return nil, err
 			}
 		}
@@ -610,7 +610,7 @@ func BenchmarkCommentAdd(b *testing.B) {
 			var id uint64
 			timedAfter(b, func(i int) {
 				r, err := bn.svc.Write(ctx, bn.a, model.ScopeWrite, "", func(tx *engine.Tx) (any, error) {
-					return tx.Comment(c.n, bodies[i%len(bodies)])
+					return tx.Comment(c.n, bodies[i%len(bodies)], "")
 				})
 				if err != nil {
 					b.Fatal(err)

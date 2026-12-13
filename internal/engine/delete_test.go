@@ -162,11 +162,26 @@ func TestDeleteRollsBackInBatch(t *testing.T) {
 	}
 }
 
+// A comment's outcome is passed, failed or absent (T-224); the store
+// round-trip test checks it replays.
+func TestCommentOutcome(t *testing.T) {
+	tn, _, _ := newTenant(t)
+	a := create(t, tn, CreateInput{Title: "a"})
+	for _, o := range []string{"", model.OutcomePassed, model.OutcomeFailed} {
+		if _, err := do(t, tn, alice, func(tx *Tx) (*CommentResult, error) { return tx.Comment(n(a), "c", o) }); err != nil {
+			t.Fatalf("outcome %q: %v", o, err)
+		}
+	}
+	if _, err := do(t, tn, alice, func(tx *Tx) (*CommentResult, error) { return tx.Comment(n(a), "c", "done") }); code(err) != model.CodeInvalid {
+		t.Fatalf("outcome done: %v", err)
+	}
+}
+
 func TestDeleteComment(t *testing.T) {
 	tn, p, _ := newTenant(t)
 	a := create(t, tn, CreateInput{Title: "a"})
 	b := create(t, tn, CreateInput{Title: "b"})
-	c := must(do(t, tn, alice, func(tx *Tx) (*CommentResult, error) { return tx.Comment(n(a), "hello") }))
+	c := must(do(t, tn, alice, func(tx *Tx) (*CommentResult, error) { return tx.Comment(n(a), "hello", "") }))
 	delC := func(actor model.Actor, id string, cid uint64) (*DeleteResult, error) {
 		return do(t, tn, actor, func(tx *Tx) (*DeleteResult, error) { return tx.DeleteComment(n(id), cid) })
 	}
@@ -180,7 +195,7 @@ func TestDeleteComment(t *testing.T) {
 		t.Fatalf("read scope: %v", err)
 	}
 	// The author deletes their own with a write token.
-	mine := must(do(t, tn, alice, func(tx *Tx) (*CommentResult, error) { return tx.Comment(n(a), "mine") }))
+	mine := must(do(t, tn, alice, func(tx *Tx) (*CommentResult, error) { return tx.Comment(n(a), "mine", "") }))
 	if r, err := delC(alice, a, mine.Comment); err != nil || !r.Deleted {
 		t.Fatalf("own comment: %+v %v", r, err)
 	}
@@ -218,7 +233,7 @@ func TestDeleteComment(t *testing.T) {
 		t.Fatalf("second delete: %v", err)
 	}
 	// A comment id is never reused, and comments go with their ticket.
-	c2 := must(do(t, tn, alice, func(tx *Tx) (*CommentResult, error) { return tx.Comment(n(b), "on b") }))
+	c2 := must(do(t, tn, alice, func(tx *Tx) (*CommentResult, error) { return tx.Comment(n(b), "on b", "") }))
 	if c2.Comment != mine.Comment+1 {
 		t.Fatalf("comment id %d reused", c2.Comment)
 	}
@@ -235,9 +250,9 @@ func TestReplayDelete(t *testing.T) {
 	done := create(t, tn, CreateInput{Title: "done", DependsOn: []string{x}})
 	create(t, tn, CreateInput{Title: "linker", Links: []LinkView{{Type: "relates", Target: x}}})
 	must(do(t, tn, alice, func(tx *Tx) (*WriteResult, error) { return tx.Complete(n(done), nil) }))
-	must(do(t, tn, alice, func(tx *Tx) (*CommentResult, error) { return tx.Comment(n(x), "gone with x") }))
-	keep := must(do(t, tn, alice, func(tx *Tx) (*CommentResult, error) { return tx.Comment(n(done), "keep") }))
-	drop := must(do(t, tn, alice, func(tx *Tx) (*CommentResult, error) { return tx.Comment(n(done), "drop") }))
+	must(do(t, tn, alice, func(tx *Tx) (*CommentResult, error) { return tx.Comment(n(x), "gone with x", "") }))
+	keep := must(do(t, tn, alice, func(tx *Tx) (*CommentResult, error) { return tx.Comment(n(done), "keep", "") }))
+	drop := must(do(t, tn, alice, func(tx *Tx) (*CommentResult, error) { return tx.Comment(n(done), "drop", "") }))
 	claimIDs(t, tn, admin, x)
 	c.add(time.Second)
 	must(do(t, tn, admin, func(tx *Tx) (*DeleteResult, error) { return tx.DeleteComment(n(done), drop.Comment) }))

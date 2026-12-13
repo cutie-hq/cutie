@@ -451,7 +451,7 @@
           {
             "name": "types",
             "in": "query",
-            "description": "event types to include",
+            "description": "event types or prefixes to include; comment.outcome matches comment.added events that carry an outcome (an author's stage result), from anyone: exclude_actors never drops them, on purpose, so a driver sharing its token with its workers still sees their outcomes",
             "schema": {
               "type": "array",
               "items": {
@@ -481,7 +481,7 @@
           {
             "name": "exclude_actors",
             "in": "query",
-            "description": "drop events by these principals; me is you",
+            "description": "drop events by these principals; me is you. Intentionally keeps outcome comments matched by the comment.outcome type: they are reports to whoever drives the ticket",
             "schema": {
               "type": "array",
               "items": {
@@ -3414,7 +3414,7 @@
           {
             "name": "types",
             "in": "query",
-            "description": "event types to include",
+            "description": "event types or prefixes to include; comment.outcome matches comment.added events that carry an outcome (an author's stage result), from anyone: exclude_actors never drops them, on purpose, so a driver sharing its token with its workers still sees their outcomes",
             "schema": {
               "type": "array",
               "items": {
@@ -3444,7 +3444,7 @@
           {
             "name": "exclude_actors",
             "in": "query",
-            "description": "drop events by these principals; me is you",
+            "description": "drop events by these principals; me is you. Intentionally keeps outcome comments matched by the comment.outcome type: they are reports to whoever drives the ticket",
             "schema": {
               "type": "array",
               "items": {
@@ -4453,6 +4453,13 @@
           "body": {
             "type": "string"
           },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "failed"
+            ]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -4471,6 +4478,14 @@
         "properties": {
           "body": {
             "type": "string"
+          },
+          "outcome": {
+            "type": "string",
+            "description": "optional: marks this comment as the author's stage result (passed or failed), a report to whoever drives the ticket; omit for an ordinary comment",
+            "enum": [
+              "passed",
+              "failed"
+            ]
           }
         },
         "required": [

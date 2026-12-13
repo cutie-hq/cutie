@@ -343,7 +343,11 @@ export class HttpBackend implements Backend {
 				return { ...base, deleted: cur.n, summary: 'deleted' };
 			case 'comment.added':
 				if (!n) return null;
-				return { ...base, comment: { id: Number(d.comment), author: e.actor, body: String(d.body ?? ''), created_at: e.ts, n }, summary: 'commented' };
+				return {
+					...base,
+					comment: { id: Number(d.comment), author: e.actor, body: String(d.body ?? ''), ...(d.outcome ? { outcome: d.outcome as Comment['outcome'] } : {}), created_at: e.ts, n },
+					summary: d.outcome ? `outcome: ${d.outcome}` : 'commented'
+				};
 			case 'comment.deleted':
 				if (!n) return null;
 				return { ...base, deletedComment: { id: Number(d.comment), n }, summary: 'deleted a comment' };
@@ -510,7 +514,7 @@ export class HttpBackend implements Backend {
 					summary = `lease expired (${d.holder})`;
 					break;
 				case 'comment.added':
-					summary = 'commented';
+					summary = d.outcome ? `outcome: ${d.outcome}` : 'commented';
 					break;
 				case 'comment.deleted':
 					summary = 'deleted a comment';

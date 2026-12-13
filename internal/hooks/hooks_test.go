@@ -288,7 +288,7 @@ func TestFilterAdvancesCursorPastUnmatched(t *testing.T) {
 	if n := len(rc.deliveries()); n != 0 {
 		t.Fatalf("%d deliveries for unmatched events", n)
 	}
-	e.do(func(tx *engine.Tx) (any, error) { return tx.Comment(1, "hi") })
+	e.do(func(tx *engine.Tx) (any, error) { return tx.Comment(1, "hi", "") })
 	waitFor(t, "the comment", func() bool { return len(rc.seqs()) == 1 })
 	if d := rc.deliveries()[0]; d.Events[0].Type != model.EvCommentAdded || d.Events[0].ID != "T-1" {
 		t.Fatalf("delivered %+v", d.Events)

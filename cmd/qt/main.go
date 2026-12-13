@@ -660,7 +660,8 @@ branch a comment that is exactly "add" or "rm" needs --: qt comment -- add`
 }
 
 func commentAddCmd(use, short string) *cobra.Command {
-	return &cobra.Command{Use: use, Short: short, Args: cobra.RangeArgs(1, 2), RunE: func(_ *cobra.Command, a []string) error {
+	var outcome string
+	cmd := &cobra.Command{Use: use, Short: short, Args: cobra.RangeArgs(1, 2), RunE: func(_ *cobra.Command, a []string) error {
 		// A lone ticket id is a comment missing its text, not one saying "T-12".
 		if _, _, err := model.SplitID(a[0]); len(a) == 1 && err == nil {
 			return fmt.Errorf("missing comment text: qt comment %s \"<text>\" (or qt comment \"<text>\" on the ticket's branch)", a[0])
@@ -669,8 +670,14 @@ func commentAddCmd(use, short string) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return call(server(), "POST", "/v1/tickets/"+id+"/comments", map[string]string{"body": a[len(a)-1]}, as(commentedText))
+		body := map[string]string{"body": a[len(a)-1]}
+		if outcome != "" {
+			body["outcome"] = outcome
+		}
+		return call(server(), "POST", "/v1/tickets/"+id+"/comments", body, as(commentedText))
 	}}
+	cmd.Flags().StringVar(&outcome, "outcome", "", "passed or failed: this comment is your stage's result, a report to whoever drives the ticket")
+	return cmd
 }
 
 func commentRmCmd() *cobra.Command {

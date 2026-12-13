@@ -1580,11 +1580,18 @@ export interface components {
             id: number;
             author: string;
             body: string;
+            /** @enum {string} */
+            outcome?: "passed" | "failed";
             /** Format: date-time */
             created_at: string;
         };
         CommentRequest: {
             body: string;
+            /**
+             * @description optional: marks this comment as the author's stage result (passed or failed), a report to whoever drives the ticket; omit for an ordinary comment
+             * @enum {string}
+             */
+            outcome?: "passed" | "failed";
         };
         CommentResult: {
             id: string;
@@ -2384,13 +2391,13 @@ export interface operations {
                 since_ts?: string;
                 /** @description long-poll up to this long when nothing is new: seconds or a duration like 30s */
                 wait?: string;
-                /** @description event types to include */
+                /** @description event types or prefixes to include; comment.outcome matches comment.added events that carry an outcome (an author's stage result), from anyone: exclude_actors never drops them, on purpose, so a driver sharing its token with its workers still sees their outcomes */
                 types?: string[];
                 /** @description only events for these tickets */
                 ids?: string[];
                 /** @description only events for this project's tickets (its prefix, e.g. AUTH) */
                 project?: string;
-                /** @description drop events by these principals; me is you */
+                /** @description drop events by these principals; me is you. Intentionally keeps outcome comments matched by the comment.outcome type: they are reports to whoever drives the ticket */
                 exclude_actors?: string[];
                 limit?: number;
             };
@@ -4116,13 +4123,13 @@ export interface operations {
                 since?: number;
                 /** @description cursor_ts paired with since; detects history resets */
                 since_ts?: string;
-                /** @description event types to include */
+                /** @description event types or prefixes to include; comment.outcome matches comment.added events that carry an outcome (an author's stage result), from anyone: exclude_actors never drops them, on purpose, so a driver sharing its token with its workers still sees their outcomes */
                 types?: string[];
                 /** @description only events for these tickets */
                 ids?: string[];
                 /** @description only events for this project's tickets (its prefix, e.g. AUTH) */
                 project?: string;
-                /** @description drop events by these principals; me is you */
+                /** @description drop events by these principals; me is you. Intentionally keeps outcome comments matched by the comment.outcome type: they are reports to whoever drives the ticket */
                 exclude_actors?: string[];
             };
             header?: {

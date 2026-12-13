@@ -2,6 +2,7 @@ package watch
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -98,6 +99,34 @@ func TestFilterPrefix(t *testing.T) {
 	} {
 		if got := f.Match(&model.Event{Type: c.typ, ID: c.id}); got != c.want {
 			t.Errorf("%s/%s = %v", c.typ, c.id, got)
+		}
+	}
+}
+
+// comment.outcome matches only comment.added events with an outcome, and
+// on purpose exclude_actors doesn't drop them (T-224); ids still apply.
+func TestFilterOutcome(t *testing.T) {
+	f := &Filter{Types: map[string]bool{"comment.added": true, TypeOutcome: true}, IDs: map[string]bool{"T-3": true}, NotActors: map[string]bool{"me": true}}
+	only := &Filter{Types: map[string]bool{TypeOutcome: true}}
+	plain, outcome := `{"comment":1,"body":"hi"}`, `{"comment":2,"body":"done","outcome":"passed"}`
+	for _, c := range []struct {
+		typ, id, actor, data string
+		want, wantOnly       bool
+	}{
+		{"comment.added", "T-3", "alice", plain, true, false},
+		{"comment.added", "T-3", "me", plain, false, false},
+		{"comment.added", "T-3", "me", outcome, true, true},
+		{"comment.added", "T-3", "alice", outcome, true, true},
+		{"comment.added", "T-4", "me", outcome, false, true},
+		{"comment.added", "T-3", "me", `{"comment":3,"body":"\"outcome\":\"passed\""}`, false, false},
+		{"ticket.updated", "T-3", "alice", `{"outcome":"passed"}`, false, false},
+	} {
+		e := &model.Event{Type: c.typ, ID: c.id, Actor: c.actor, Payload: json.RawMessage(c.data)}
+		if got := f.Match(e); got != c.want {
+			t.Errorf("%s %s by %s %s = %v", c.typ, c.id, c.actor, c.data, got)
+		}
+		if got := only.Match(e); got != c.wantOnly {
+			t.Errorf("only outcomes: %s %s by %s %s = %v", c.typ, c.id, c.actor, c.data, got)
 		}
 	}
 }

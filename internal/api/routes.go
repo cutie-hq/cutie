@@ -612,7 +612,8 @@ type advanceReq struct {
 }
 
 type commentReq struct {
-	Body string `json:"body"`
+	Body    string `json:"body"`
+	Outcome string `json:"outcome,omitempty" enum:"passed,failed" jsonschema:"optional: marks this comment as the author's stage result (passed or failed), a report to whoever drives the ticket; omit for an ordinary comment"`
 }
 
 type commentsResp struct {
@@ -751,20 +752,20 @@ type changesQuery struct {
 	Since         uint64   `query:"since" jsonschema:"cursor from the previous response or the snapshot seq"`
 	SinceTS       string   `query:"since_ts" jsonschema:"cursor_ts from the previous response; detects history resets"`
 	Wait          string   `query:"wait" jsonschema:"long-poll up to this long when nothing is new: seconds or a duration like 30s"`
-	Types         []string `query:"types" jsonschema:"event types to include"`
+	Types         []string `query:"types" jsonschema:"event types or prefixes to include; comment.outcome matches comment.added events that carry an outcome (an author's stage result), from anyone: exclude_actors never drops them, on purpose, so a driver sharing its token with its workers still sees their outcomes"`
 	IDs           []string `query:"ids" jsonschema:"only events for these tickets"`
 	Project       string   `query:"project" jsonschema:"only events for this project's tickets (its prefix, e.g. AUTH)"`
-	ExcludeActors []string `query:"exclude_actors" jsonschema:"drop events by these principals; me is you"`
+	ExcludeActors []string `query:"exclude_actors" jsonschema:"drop events by these principals; me is you. Intentionally keeps outcome comments matched by the comment.outcome type: they are reports to whoever drives the ticket"`
 	Limit         int      `query:"limit"`
 }
 
 type watchQuery struct {
 	Since         uint64   `query:"since" jsonschema:"resume after this cursor"`
 	SinceTS       string   `query:"since_ts" jsonschema:"cursor_ts paired with since; detects history resets"`
-	Types         []string `query:"types" jsonschema:"event types to include"`
+	Types         []string `query:"types" jsonschema:"event types or prefixes to include; comment.outcome matches comment.added events that carry an outcome (an author's stage result), from anyone: exclude_actors never drops them, on purpose, so a driver sharing its token with its workers still sees their outcomes"`
 	IDs           []string `query:"ids" jsonschema:"only events for these tickets"`
 	Project       string   `query:"project" jsonschema:"only events for this project's tickets (its prefix, e.g. AUTH)"`
-	ExcludeActors []string `query:"exclude_actors" jsonschema:"drop events by these principals; me is you"`
+	ExcludeActors []string `query:"exclude_actors" jsonschema:"drop events by these principals; me is you. Intentionally keeps outcome comments matched by the comment.outcome type: they are reports to whoever drives the ticket"`
 }
 
 type wsQuery struct {

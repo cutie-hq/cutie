@@ -152,7 +152,8 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   `ticket.updated` carries only changed fields plus `version`, with cleared
   values explicit (`""` for no parent or assignee, `[]`). Labels travel by name,
   statuses by name *and* `status_id`. `lease.*` carry holder, `status_id`,
-  `expires_at`. Lease events do not bump `version`.
+  `expires_at`. Lease events do not bump `version`. `comment.added` carries
+  `outcome` (`passed`/`failed`) only when the comment reports a stage's result.
 - **Reads can be one group commit ahead of durability.** A snapshot's `seq`
   may exceed the hub's committed cursor; `/v1/ws` waits (`AwaitCursor`) before
   `CheckCursor` instead of resetting. Watch/changes deliver committed events

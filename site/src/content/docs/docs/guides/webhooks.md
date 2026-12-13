@@ -95,10 +95,10 @@ including the `hook.*` events that record hook configuration.
 
 | Field | Matches |
 |---|---|
-| `types` | Event types by prefix: `ticket` matches `ticket.created` and `ticket.updated`, `lease` matches every lease event, `comment.added` matches exactly that one. |
+| `types` | Event types by prefix: `ticket` matches `ticket.created` and `ticket.updated`, `lease` matches every lease event, `comment.added` matches exactly that one. `comment.outcome` matches the `comment.added` events that carry an `outcome` (a stage's result). |
 | `ids` | Only events on these tickets. |
 | `project` | Only events on this project's tickets (its prefix). |
-| `exclude_actors` | Drop events caused by these principals, such as a bot that would otherwise hear itself. |
+| `exclude_actors` | Drop events caused by these principals, such as a bot that would otherwise hear itself. It never drops an event matched by `comment.outcome`. That is on purpose: an outcome is a report to whoever drives the ticket, even when that driver shares the poster's token. |
 
 The fields combine, so an event has to pass all of them. Some examples:
 

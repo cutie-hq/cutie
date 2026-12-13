@@ -306,7 +306,7 @@ func TestMembersFirstWriteAndFormer(t *testing.T) {
 	}
 	a := model.Actor{Workspace: e.ws, Name: "fresh", Scope: model.ScopeWrite}
 	_, err := e.svc.Write(context.Background(), a, model.ScopeWrite, "", func(tx *engine.Tx) (any, error) {
-		return tx.Comment(1, "late")
+		return tx.Comment(1, "late", "")
 	})
 	if me, ok := err.(*model.Error); !ok || me.Code != model.CodeForbidden || !strings.Contains(me.Hint, "qt member add fresh") {
 		t.Fatalf("former member's write: %v", err)

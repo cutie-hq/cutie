@@ -49,7 +49,7 @@ func TestSearchPrefixPastStem(t *testing.T) {
 		"running happily",                       // 5
 		"using the contact form",                // 6
 	)
-	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Comment(ns[3], "the connection reset") })
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Comment(ns[3], "the connection reset", "") })
 	for q, want := range map[string][]uint32{
 		// Past the stem: searching → search, connection → connect,
 		// running → run. "searchi" also finds "search" (2), the stem family
@@ -91,7 +91,7 @@ func TestSearchPrefixExpandCap(t *testing.T) {
 	for i := range words {
 		words[i] = fmt.Sprintf("runnix%d", i)
 	}
-	r := do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Comment(ns[1], strings.Join(words, " ")) })
+	r := do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Comment(ns[1], strings.Join(words, " "), "") })
 	if got := searchHits(t, db, "runni*"); !slices.Equal(got, []uint32{ns[1]}) {
 		t.Fatalf("over the cap: runni* = %v, want only the stem-prefix match %v", got, ns[1])
 	}
@@ -160,7 +160,7 @@ func TestSearchWordsBackfill(t *testing.T) {
 		return tx.Create(&engine.CreateInput{Title: "connection pool", Body: "searching for leaks"})
 	})
 	n := num(r.Value.(*engine.WriteResult).ID)
-	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Comment(n, "running out of handles") })
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Comment(n, "running out of handles", "") })
 	tn.Close()
 	dropSearchWords(t, db)
 	db.Close()

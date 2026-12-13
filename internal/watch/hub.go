@@ -6,6 +6,7 @@ package watch
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -182,8 +183,15 @@ func (h *Hub) Watching(delta int64) { h.watchers.Add(delta) }
 
 func (h *Hub) Watchers() int64 { return h.watchers.Load() }
 
+// TypeOutcome is a pseudo-type for Filter.Types: it matches comment.added
+// events that carry an outcome (T-224). The event delivered is still
+// comment.added, with outcome in its data.
+const TypeOutcome = "comment.outcome"
+
 // Filter selects events by type, ticket and project.
 type Filter struct {
+	// Types are event types or prefixes ("lease" is lease.*), plus
+	// TypeOutcome.
 	Types map[string]bool
 	// IDs are canonical ticket ids (AUTH-3), matched against Event.ID, so a
 	// filter can name a ticket that doesn't exist yet.
@@ -195,7 +203,21 @@ type Filter struct {
 	NotActors map[string]bool
 }
 
+// Match reports whether e passes every clause of f.
+//
+// An outcome comment matched by TypeOutcome passes the type clause and is
+// deliberately not dropped by NotActors (ids and project still apply). This
+// is intentional, not a bug: a comment's outcome is its author declaring the
+// stage's result, a report to whoever drives the ticket, and that driver
+// (commander) shares its token with its own workers. With types
+// comment.added,comment.outcome and exclude_actors me it watches everyone
+// else's comments plus anyone's outcome, its workers' included, in one
+// stream: its own side's comments are ignored unless they carry an outcome.
+// Without TypeOutcome in Types, nothing changes.
 func (f *Filter) Match(e *model.Event) bool {
+	if f.Types[TypeOutcome] && e.Type == model.EvCommentAdded && hasOutcome(e.Payload) {
+		return f.where(e)
+	}
 	if len(f.Types) > 0 && !f.Types[e.Type] {
 		// Allow prefix match: "lease" matches lease.*.
 		ok := false
@@ -209,16 +231,29 @@ func (f *Filter) Match(e *model.Event) bool {
 			return false
 		}
 	}
-	if len(f.IDs) > 0 && !f.IDs[e.ID] {
+	if f.NotActors[e.Actor] {
 		return false
 	}
-	if f.NotActors[e.Actor] {
+	return f.where(e)
+}
+
+// where applies the ticket and project clauses.
+func (f *Filter) where(e *model.Event) bool {
+	if len(f.IDs) > 0 && !f.IDs[e.ID] {
 		return false
 	}
 	if f.Project != "" && !(len(e.ID) > len(f.Project) && e.ID[:len(f.Project)] == f.Project && e.ID[len(f.Project)] == '-') {
 		return false
 	}
 	return true
+}
+
+// hasOutcome reports whether a comment.added payload carries an outcome.
+func hasOutcome(payload json.RawMessage) bool {
+	var p struct {
+		Outcome string `json:"outcome"`
+	}
+	return json.Unmarshal(payload, &p) == nil && p.Outcome != ""
 }
 
 // CheckCursor rejects a cursor that is not part of this workspace's

@@ -870,7 +870,7 @@ func (s *Server) addComment(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	res, err := s.Svc.Write(r.Context(), actor(r), model.ScopeWrite, idem(r), byID(r, func(tx *engine.Tx, n uint32) (any, error) {
-		return tx.Comment(n, in.Body)
+		return tx.Comment(n, in.Body, in.Outcome)
 	}))
 	if err != nil {
 		return err

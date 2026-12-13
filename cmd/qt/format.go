@@ -120,7 +120,11 @@ func ticketText(w io.Writer, t *engine.View) {
 	if len(t.Comments) > 0 {
 		fmt.Fprintln(w, "\ncomments:")
 		for _, c := range t.Comments {
-			fmt.Fprintf(w, "#%d %s %s\n", c.ID, c.Author, stamp(c.CreatedAt))
+			if c.Outcome != "" {
+				fmt.Fprintf(w, "#%d %s %s outcome %s\n", c.ID, c.Author, stamp(c.CreatedAt), c.Outcome)
+			} else {
+				fmt.Fprintf(w, "#%d %s %s\n", c.ID, c.Author, stamp(c.CreatedAt))
+			}
 			for _, l := range strings.Split(strings.TrimRight(c.Body, "\n"), "\n") {
 				fmt.Fprintf(w, "  %s\n", l)
 			}

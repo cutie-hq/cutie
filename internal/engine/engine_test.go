@@ -666,7 +666,7 @@ func TestInvariantsRandomized(t *testing.T) {
 				_, err = tx.Delete(id, v)
 			case op < 11:
 				var r *CommentResult
-				if r, err = tx.Comment(res(pick()), "c"); err == nil && rng.Intn(2) == 0 {
+				if r, err = tx.Comment(res(pick()), "c", ""); err == nil && rng.Intn(2) == 0 {
 					_, err = tx.DeleteComment(res(r.ID), r.Comment)
 				}
 			default:

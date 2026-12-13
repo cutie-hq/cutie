@@ -300,7 +300,7 @@ func TestDeleteRoundTrip(t *testing.T) {
 		return num(r.Value.(*engine.WriteResult).ID)
 	}
 	comment := func(n uint32, body string) uint64 {
-		r := do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Comment(n, body) })
+		r := do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Comment(n, body, "") })
 		return r.Value.(*engine.CommentResult).Comment
 	}
 	y := create(engine.CreateInput{Title: "keeper"})
@@ -309,12 +309,12 @@ func TestDeleteRoundTrip(t *testing.T) {
 		return tx.Update(y, &engine.UpdateInput{Links: &[]engine.LinkView{{Type: "relates", Target: model.FormatID("T", x)}}})
 	})
 	comment(x, "goes with x")
-	keep := comment(y, "stays")
+	keep := do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Comment(y, "stays", model.OutcomePassed) }).Value.(*engine.CommentResult).Comment
 	drop := comment(y, "dropped")
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.DeleteComment(y, drop) })
 	// Added and deleted in one command (so one group commit): no row left.
 	do(t, tn, "", func(tx *engine.Tx) (any, error) {
-		c, err := tx.Comment(y, "fleeting")
+		c, err := tx.Comment(y, "fleeting", "")
 		if err != nil {
 			return nil, err
 		}
@@ -349,7 +349,7 @@ func TestDeleteRoundTrip(t *testing.T) {
 	}
 	cj, _ := json.Marshal(comments)
 	rj, _ := json.Marshal(rp.Comments)
-	if string(cj) != string(rj) || len(comments) != 1 || comments[0].ID != keep {
+	if string(cj) != string(rj) || len(comments) != 1 || comments[0].ID != keep || comments[0].Outcome != model.OutcomePassed {
 		t.Fatalf("comments: stored %s, replayed %s", cj, rj)
 	}
 	// Deleted comments, and a deleted ticket's, leave the index.
@@ -433,10 +433,11 @@ func ftsIntact(t *testing.T, db *DB) {
 // dropSearchWords takes a database back to before migration 0007 (schema
 // 6): no search_words, its vocabulary view or its triggers, no 0008
 // tickets_fts_v, no 0009 attachments, no 0010 members, no 0011 reporter
-// no 0013 leases.agent and no 0014 agents.
+// no 0013 leases.agent, no 0014 agents and no 0015 comments.outcome.
 func dropSearchWords(t *testing.T, db *DB) {
 	t.Helper()
 	if _, err := db.w.Exec(`
+		ALTER TABLE comments DROP COLUMN outcome;
 		ALTER TABLE tickets DROP COLUMN reporter;
 		ALTER TABLE leases DROP COLUMN agent;
 		DROP TABLE agents;
@@ -464,8 +465,8 @@ func TestSearchRowBackfill(t *testing.T) {
 	}
 	n := create("session keys", "rotate nightly")
 	m := create("other", "")
-	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Comment(n, "walrus sighting") })
-	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Comment(n, "careful with expiry") })
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Comment(n, "walrus sighting", "") })
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Comment(n, "careful with expiry", "") })
 	tn.Close()
 	// Back to a schema-5 database: 0001's tickets_fts and 0005's
 	// comments_fts with their triggers, both filled.

@@ -159,7 +159,7 @@ func (tx *Tx) batchOp(r refs, op *BatchOp) (any, error) {
 	case "update":
 		return tx.update(r, n, op.Update)
 	case "comment":
-		return tx.Comment(n, op.Comment)
+		return tx.Comment(n, op.Comment, "")
 	case "complete":
 		return tx.Complete(n, nil)
 	case "advance":

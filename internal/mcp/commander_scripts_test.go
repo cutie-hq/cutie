@@ -145,7 +145,7 @@ func (s *script) firstLine(t *testing.T, d time.Duration) string {
 
 // Codex's plan menu ("Implement this plan?") leaves the agent `done`, not
 // `blocked`: the watcher must find it on screen and report a gate, not a
-// finished stage.
+// worker at rest.
 func TestHerdrCodexPlanMenu(t *testing.T) {
 	dir, env, _ := commanderScripts(t, "done")
 	for _, e := range env {
@@ -162,15 +162,15 @@ func TestHerdrCodexPlanMenu(t *testing.T) {
 	}
 }
 
-// A parked worker waits on the human: at rest it must not read as FINISHED,
+// A parked worker waits on the human: at rest it must not read as IDLE,
 // and the watcher reports RESUMED only once a message makes it work again.
 func TestHerdrParkedWatch(t *testing.T) {
-	t.Run("idle, not parked: finished", func(t *testing.T) {
+	t.Run("idle, not parked: at rest", func(t *testing.T) {
 		t.Parallel()
 		dir, env, _ := commanderScripts(t, "idle")
 		s := startScript(t, env, filepath.Join(dir, "backends/herdr-phase-done.sh"), "impl-t1", "--interval", "1", "--quiet", "2", "--max", "30")
-		if line := s.firstLine(t, 15*time.Second); !strings.HasPrefix(line, "FINISHED") {
-			t.Fatalf("first line %q, want FINISHED", line)
+		if line := s.firstLine(t, 15*time.Second); !strings.HasPrefix(line, "IDLE: ") {
+			t.Fatalf("first line %q, want IDLE", line)
 		}
 	})
 	t.Run("idle, parked: waits, then resumed", func(t *testing.T) {
@@ -330,6 +330,20 @@ func TestWatchNoClock(t *testing.T) {
 			t.Fatalf("got:\n%s", s.out.String())
 		}
 	})
+	// An outcome comment (anyone's: the board watch asks for comment.outcome)
+	// is a stage's result, told apart from an outside comment (T-224).
+	t.Run("an outcome comment wakes it", func(t *testing.T) {
+		t.Parallel()
+		s, env, _ := watch(t, "idle", "--exclude-actor", "me")
+		if got := boardArgs(t, env); !strings.Contains(got, "--types comment.added,comment.outcome --exclude-actor me --hold") {
+			t.Fatalf("board watch args %q, want comment.outcome", got)
+		}
+		s.running(t, 2*time.Second)
+		boardEvent(t, env, "16:45:39 T-1 brendan outcome passed: built, 3 commits\n(next: --since 9)\n", 0)
+		if line := s.firstLine(t, 10*time.Second); line != "OUTCOME 16:45:39 T-1 brendan outcome passed: built, 3 commits" || !strings.Contains(s.out.String(), "next: --since 9") {
+			t.Fatalf("got:\n%s", s.out.String())
+		}
+	})
 	// A lease that lapsed while the machine slept fails qt watch --hold's
 	// next renewal, which exits 3.
 	t.Run("a lost lease wakes it", func(t *testing.T) {
@@ -341,13 +355,13 @@ func TestWatchNoClock(t *testing.T) {
 			t.Fatalf("got:\n%s", s.out.String())
 		}
 	})
-	t.Run("a worker's outcome wakes it", func(t *testing.T) {
+	t.Run("a worker at rest wakes it", func(t *testing.T) {
 		t.Parallel()
 		s, _, set := watch(t, "working", "--backend", "herdr", "--worker", "impl-t1", t.TempDir(), "HEAD")
 		s.running(t, 2*time.Second)
 		set("idle")
 		// the Herdr watcher's --quiet is 20 s at rest
-		if line := s.firstLine(t, 40*time.Second); !strings.HasPrefix(line, "WORKER impl-t1 FINISHED") {
+		if line := s.firstLine(t, 40*time.Second); !strings.HasPrefix(line, "WORKER impl-t1 IDLE: ") {
 			t.Fatalf("got:\n%s", s.out.String())
 		}
 	})

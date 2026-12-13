@@ -50,6 +50,7 @@ qt advance AUTH-2 --to in_review   # hand off to a named stage (default: the nex
 qt advance AUTH-2 --to in_progress --hold   # move it and keep your lease (you must hold it)
 qt done --merged         # post-merge CI: every ticket HEAD's merge brings in; --merged=A..B for a push (see Complete tickets on merge)
 qt comment AUTH-2 "found it"   # short for qt comment add; qt comment rm AUTH-2 N deletes one (yours, or any as admin)
+qt comment AUTH-2 --outcome passed "built: 3 commits, make test ok"   # your stage's result (passed or failed), a report to whoever drives the ticket
 qt edit AUTH-2 --add-link mr=https://git.example.com/g/r/-/merge_requests/7   # a link is a ticket (relates=AUTH-1) or a URL; mr = its merge request
 qt rm AUTH-9             # admin: permanently delete a ticket (prompts; prefer cancelling)
 qt plan AUTH-1 ; qt ls --ready ; qt watch
@@ -58,6 +59,8 @@ qt watch --ids AUTH-2 --types comment.added --exclude-actor me --once --timeout 
                          # wait for someone else's comment; prints "(next: --since N)" to resume
 qt watch --ids AUTH-2 --hold --types comment.added --once
                          # the same, renewing your lease on AUTH-2 meanwhile (never claims); exit 3 if it's lost
+qt watch --ids AUTH-2 --types comment.added,comment.outcome --exclude-actor me --once
+                         # the same, plus outcome comments from anyone, yours included: --exclude-actor never drops them
 qt watch --until AUTH-2 --timeout 1h   # exit 0 once AUTH-2 is done or cancelled (AUTH-2:in_review for a status)
 qt watch --label area:auth             # only tickets with the label (key:* and prefix* too)
 ```

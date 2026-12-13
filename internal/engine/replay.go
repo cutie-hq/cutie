@@ -160,10 +160,11 @@ func (r *Replayer) Apply(e model.Event) error {
 		s.leased.Remove(n)
 	case model.EvCommentAdded:
 		var body struct {
-			Body string `json:"body"`
+			Body    string `json:"body"`
+			Outcome string `json:"outcome"`
 		}
 		_ = json.Unmarshal(e.Payload, &body)
-		r.Comments = append(r.Comments, model.Comment{ID: p.Comment, N: n, Author: e.Actor, Body: body.Body, Seq: e.Seq, CreatedAt: e.TS})
+		r.Comments = append(r.Comments, model.Comment{ID: p.Comment, N: n, Author: e.Actor, Body: body.Body, Outcome: body.Outcome, Seq: e.Seq, CreatedAt: e.TS})
 		s.nextComment = p.Comment + 1
 		s.setCommentOwner(p.Comment, n, e.Actor)
 	case model.EvCommentDeleted:

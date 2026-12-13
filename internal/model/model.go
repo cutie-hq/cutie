@@ -145,13 +145,23 @@ type Lease struct {
 
 // Comment is an append-only note on a ticket.
 type Comment struct {
-	ID        uint64    `json:"id"`
-	N         uint32    `json:"-"`
-	Author    string    `json:"author"`
-	Body      string    `json:"body"`
+	ID     uint64 `json:"id"`
+	N      uint32 `json:"-"`
+	Author string `json:"author"`
+	Body   string `json:"body"`
+	// Outcome, when set, is the author declaring this comment their stage's
+	// result: a report to whoever drives the ticket (T-224). Empty is an
+	// ordinary comment.
+	Outcome   string    `json:"outcome,omitempty" enum:"passed,failed"`
 	Seq       uint64    `json:"-"`
 	CreatedAt time.Time `json:"created_at"`
 }
+
+// A comment's outcome: the stage it reports on passed or failed.
+const (
+	OutcomePassed = "passed"
+	OutcomeFailed = "failed"
+)
 
 // Attachment is a file on a ticket. The bytes live in the blob store as
 // Object, which belongs to this attachment alone; only this metadata is in

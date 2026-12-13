@@ -142,10 +142,12 @@ v0.10.0`. The `release` workflow runs GoReleaser on a macOS runner. It
 publishes archives for Linux and macOS (amd64 and arm64) with
 `checksums.txt`, `.deb` and `.rpm` packages, and the `cutie` cask in
 `cutie-hq/homebrew-tap`. Then it pushes the image as `:X.Y.Z`, `:X.Y` and
-`:latest`. `install.sh` (served at https://cutie.sh/install.sh) installs from
+`:latest`. A prerelease (a tag with a hyphen, `v0.11.0-rc.1`) gets its files
+and `:X.Y.Z` only: no cask, and it never becomes "latest". `install.sh` (served at https://cutie.sh/install.sh) installs from
 the latest release. The one secret is `HOMEBREW_TAP_TOKEN`, a fine-grained
 token with contents: write on the tap repo, kept in the `release`
-Environment. Every merge to `main` pushes the `:edge` image instead.
+Environment. Pushes to `main` that pass the tests update the `:edge` image
+instead (a burst of merges can skip a middle one).
 `docs/design.md` §12 ("Releases") has the details.
 
 ## Contributing

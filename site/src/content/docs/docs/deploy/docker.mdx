@@ -16,8 +16,9 @@ docker exec cutie qt admin workspace add acme
 docker exec cutie qt admin token add acme you --scope admin     # prints a token once
 ```
 
-`:latest` is the newest release. Pin a release (`:0.10.0`) to choose when you
-upgrade, or use `:edge` to follow every merge to `main`.
+`:latest` is the newest stable release. Pin a release (`:0.10.0`) to choose
+when you upgrade, or use `:edge` to follow `main` (built after each merge that
+passes the tests).
 
 Open http://localhost:8080 and paste the token to sign in. That is the whole
 server: the API, MCP and the web UI on one port, with its data in the

@@ -14,7 +14,7 @@ import "unicode"
 func CheckDisplayName(what, s string) error {
 	visible := false
 	for _, r := range s {
-		joiner := r == '‌' || r == '‍'
+		joiner := r == '\u200c' || r == '\u200d'
 		if !joiner && !unicode.IsPrint(r) {
 			return Invalid("%s has invalid character %q", what, r).WithHint(displayNameHint)
 		}

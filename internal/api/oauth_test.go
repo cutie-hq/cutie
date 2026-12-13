@@ -162,10 +162,10 @@ func TestOAuthRegister(t *testing.T) {
 	// The name is display text (model.CheckDisplayName), cut to 40 bytes on a
 	// character boundary; anything else registers as the default.
 	for in, want := range map[string]string{
-		`"Claude\u0007"`:                    "MCP client",
-		`"\u200d"`:                          "MCP client",
-		`"👩\u200d💻 agent"`:                  "👩\u200d💻 agent",
-		`"` + strings.Repeat("é", 25) + `"`: strings.Repeat("é", 20),
+		`"Claude\u0007"`:                     "MCP client",
+		`"\u200d"`:                           "MCP client",
+		`"👩\u200d💻 agent"`:                   "👩\u200d💻 agent",
+		`"a` + strings.Repeat("é", 25) + `"`: "a" + strings.Repeat("é", 19), // byte 40 is mid-é
 	} {
 		r := e.do("", "POST", "/v1/oauth/register", `{"client_name":`+in+`,"redirect_uris":["https://a.example/cb"]}`)
 		if r.code != 201 || r.body["client_name"] != want {

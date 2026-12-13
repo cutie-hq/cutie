@@ -257,6 +257,27 @@ func TestAttachmentDownloadStream(t *testing.T) {
 	}
 }
 
+// An uploaded script downloads as text/plain, so under nosniff no browser
+// runs it from this origin, where the web app's CSP allows 'self' (T-214).
+// Its metadata keeps the type it was uploaded with.
+func TestAttachmentScriptServedAsText(t *testing.T) {
+	e := newEnv(t)
+	e.do(e.agent, "POST", "/v1/tickets", map[string]any{"title": "x"})
+	e.do(e.agent, "PUT", "/v1/tickets/T-1/attachments?name=x.js", "parent.pwned=1")
+	e.do(e.agent, "PUT", "/v1/tickets/T-1/attachments?name=y", "parent.pwned=1", "Content-Type", "Application/X-JavaScript; charset=utf-8")
+	e.do(e.agent, "PUT", "/v1/tickets/T-1/attachments?name=z.json", "{}")
+	for att, want := range map[int]string{1: "text/plain", 2: "text/plain", 3: "application/json"} {
+		h := e.do(e.read, "GET", "/v1/tickets/T-1/attachments/"+strconv.Itoa(att), nil).header
+		if got := h.Get("Content-Type"); got != want || h.Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("attachment %d: Content-Type %q (nosniff %q), want %q", att, got, h.Get("X-Content-Type-Options"), want)
+		}
+	}
+	r := e.do(e.read, "GET", "/v1/tickets/T-1?fields=attachments", nil)
+	if ct := r.body["attachments"].([]any)[0].(map[string]any)["content_type"]; !strings.HasPrefix(ct.(string), "text/javascript") {
+		t.Fatalf("metadata content_type %v, want the uploaded type", ct)
+	}
+}
+
 func TestAttachmentTooLarge(t *testing.T) {
 	e := newEnv(t)
 	e.do(e.agent, "POST", "/v1/tickets", map[string]any{"title": "x"})

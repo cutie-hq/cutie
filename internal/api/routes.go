@@ -256,7 +256,7 @@ func (s *Server) routes() []route {
 		{
 			Method: "GET", Path: "/v1/tickets/{id}/attachments/{attachment}", Handler: s.downloadAttachment,
 			Tag: "attachments", ID: "downloadAttachment", Summary: "Download an attachment",
-			Desc:    "Always a download (`Content-Disposition: attachment`), with `X-Content-Type-Options: nosniff` and a sandboxing CSP. Range requests work on the filesystem blob store.",
+			Desc:    "Always a download (`Content-Disposition: attachment`), with `X-Content-Type-Options: nosniff` and a sandboxing CSP. A JavaScript content type is sent as `text/plain`, so no browser runs it as a script. Range requests work on the filesystem blob store.",
 			RawResp: true,
 		},
 		{

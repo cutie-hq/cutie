@@ -171,11 +171,12 @@ func (s *Service) OpenAttachment(ctx context.Context, a model.Actor, id string, 
 //
 // The headers keep an uploaded file from running on this origin: it is
 // always a download (Content-Disposition: attachment), never sniffed into
-// another type, and sandboxed if a browser renders it anyway.
+// another type, sandboxed if a browser renders it anyway, and never a
+// script (servedType).
 func serveBlob(w http.ResponseWriter, r *http.Request, rc io.ReadCloser, size int64, a model.Attachment) {
 	defer rc.Close()
 	hd := w.Header()
-	hd.Set("Content-Type", a.ContentType)
+	hd.Set("Content-Type", servedType(a.ContentType))
 	hd.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": a.Name}))
 	hd.Set("X-Content-Type-Options", "nosniff")
 	hd.Set("Content-Security-Policy", "sandbox; default-src 'none'")
@@ -194,6 +195,30 @@ func serveBlob(w http.ResponseWriter, r *http.Request, rc io.ReadCloser, size in
 	if r.Method != http.MethodHead {
 		_, _ = io.Copy(w, rc)
 	}
+}
+
+// scriptTypes are the JavaScript MIME type essences (WHATWG MIME Sniffing):
+// under nosniff, the only types a browser runs as a script or worker.
+var scriptTypes = map[string]bool{
+	"application/ecmascript": true, "application/javascript": true,
+	"application/x-ecmascript": true, "application/x-javascript": true,
+	"text/ecmascript": true, "text/javascript": true,
+	"text/javascript1.0": true, "text/javascript1.1": true, "text/javascript1.2": true,
+	"text/javascript1.3": true, "text/javascript1.4": true, "text/javascript1.5": true,
+	"text/jscript": true, "text/livescript": true,
+	"text/x-ecmascript": true, "text/x-javascript": true,
+}
+
+// servedType is the Content-Type a download goes out with: the stored one,
+// except that a JavaScript type goes as text/plain. The web app's CSP allows
+// script-src 'self', and attachments are same-origin, so an uploaded script
+// served as one would get past it (T-214).
+func servedType(ct string) string {
+	essence, _, _ := strings.Cut(ct, ";")
+	if scriptTypes[strings.ToLower(strings.TrimSpace(essence))] {
+		return "text/plain"
+	}
+	return ct
 }
 
 // --- signed URLs ------------------------------------------------------------

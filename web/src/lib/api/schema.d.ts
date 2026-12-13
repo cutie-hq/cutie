@@ -1008,7 +1008,7 @@ export interface paths {
         };
         /**
          * Download an attachment
-         * @description Always a download (`Content-Disposition: attachment`), with `X-Content-Type-Options: nosniff` and a sandboxing CSP. Range requests work on the filesystem blob store.
+         * @description Always a download (`Content-Disposition: attachment`), with `X-Content-Type-Options: nosniff` and a sandboxing CSP. A JavaScript content type is sent as `text/plain`, so no browser runs it as a script. Range requests work on the filesystem blob store.
          *
          *     Requires `read` scope.
          */

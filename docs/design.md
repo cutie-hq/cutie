@@ -1962,6 +1962,28 @@ tokens"); this is how it is built.
   parent → child pair and revokes the parent. Insecure mode has no UI smoke
   step: the suite stays one step per interaction.
 
+### Auth cache bounds (T-209)
+
+The 30 s auth cache (`control.cachedAuth`, shared by tokens and sessions)
+used to be one map of valid and refused hashes that was replaced whole
+past 100k entries. A spray of >100k distinct bogus bearers, which needs no
+credential, therefore evicted every valid entry: QA measured `/v1/me` at
+0.31 → 14 ms during one.
+
+- **Two maps.** Valid credentials and refusals are cached separately, so
+  unauthenticated traffic only ever fills the refusal map, and valid entries
+  are never evicted by it. Repeated bad tokens still skip SQLite for 30 s.
+- **Bounds.** Each map holds at most 100k entries (`authCacheMax`). A full
+  refusal map is dropped whole, which costs real users nothing. A full valid
+  map evicts one arbitrary entry per insert. Only holders of valid
+  credentials can grow it, e.g. by creating sessions.
+- **Revocation during a lookup wins.** `clearCache` (every revocation) bumps
+  a generation counter. A lookup that spanned a bump answers its request but
+  caches nothing, so a credential read just before its revocation committed
+  is not re-cached for 30 s. This costs no extra query, unlike re-reading
+  the row after writing the entry.
+- **Tests.** `TestAuthCacheBounds` covers all three.
+
 ### Workspace membership (T-129)
 
 Who belongs to a workspace lives in its **event log**, so the engine can

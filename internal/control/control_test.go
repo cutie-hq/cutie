@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/cutie-hq/cutie/internal/model"
 	"github.com/cutie-hq/cutie/internal/sqlmigrate"
@@ -62,6 +63,83 @@ func TestAuthenticateAndRevoke(t *testing.T) {
 	if err := c.RevokeToken(ServerAdmin, w.ID, info.ID); code(err) != model.CodeNotFound {
 		t.Fatalf("double revoke: %v", err)
 	}
+}
+
+// The auth cache is bounded without ever flushing valid entries wholesale,
+// and a revocation during a lookup wins over the lookup's answer (T-209).
+func TestAuthCacheBounds(t *testing.T) {
+	c := open(t)
+	w, _ := c.CreateWorkspace("acme")
+	raw, _, err := c.CreateToken(w.ID, "agent-1", model.ScopeWrite)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("spray of bogus tokens keeps valid entries", func(t *testing.T) {
+		if _, err := c.Authenticate(raw); err != nil {
+			t.Fatal(err)
+		}
+		c.mu.Lock()
+		for i := len(c.neg); i < authCacheMax; i++ {
+			c.neg[fmt.Sprint("bogus-", i)] = time.Now()
+		}
+		c.mu.Unlock()
+		if _, err := c.Authenticate(TokenPrefix + "bogus"); code(err) != model.CodeUnauthorized {
+			t.Fatalf("bogus token: %v", err)
+		}
+		if n := len(c.neg); n != 1 {
+			t.Fatalf("a full refused map is dropped whole: %d entries", n)
+		}
+		// Revoke behind the cache's back: only the cached entry still admits it.
+		if _, err := c.db.Exec(`UPDATE tokens SET revoked_at = 1`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Authenticate(raw); err != nil {
+			t.Fatalf("valid entry evicted by refusals: %v", err)
+		}
+		if _, err := c.db.Exec(`UPDATE tokens SET revoked_at = NULL`); err != nil {
+			t.Fatal(err)
+		}
+		c.clearCache()
+	})
+
+	t.Run("full valid map evicts one entry", func(t *testing.T) {
+		c.mu.Lock()
+		for i := 0; i < authCacheMax; i++ {
+			c.cache[fmt.Sprint("valid-", i)] = cached{at: time.Now()}
+		}
+		c.mu.Unlock()
+		if _, err := c.Authenticate(raw); err != nil {
+			t.Fatal(err)
+		}
+		if _, there := c.cache[hashToken(raw)]; !there || len(c.cache) != authCacheMax {
+			t.Fatalf("cached %v, %d entries; want it cached among %d", there, len(c.cache), authCacheMax)
+		}
+		c.clearCache()
+	})
+
+	t.Run("revocation during the lookup is not re-cached", func(t *testing.T) {
+		unauth := model.Errf(model.CodeUnauthorized, "no")
+		calls := 0
+		lookup := func(string) (model.Actor, time.Time, error) {
+			calls++
+			if calls == 1 {
+				c.clearCache() // a revocation commits while this lookup runs
+			}
+			return model.Actor{Name: "agent-1"}, time.Time{}, nil
+		}
+		if a, err := c.cachedAuth("h", unauth, lookup); err != nil || a.Name != "agent-1" {
+			t.Fatalf("in-flight answer: %+v %v", a, err)
+		}
+		if _, there := c.cache["h"]; there {
+			t.Fatal("a lookup that spanned a revocation was cached")
+		}
+		c.cachedAuth("h", unauth, lookup)
+		c.cachedAuth("h", unauth, lookup)
+		if calls != 2 {
+			t.Fatalf("lookups = %d, want 2 (the second answer is cached)", calls)
+		}
+	})
 }
 
 // A token under the old qt_ prefix is refused even when its hash is stored

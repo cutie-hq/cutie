@@ -104,7 +104,7 @@ other bypass. Merging stays with the human.
 
 ## Outcome
 
-Post one outcome comment on the ticket, last, after your final push:
+With a ticket, post one outcome comment on it, last, after your final push:
 `outcome: "passed"` when the merge request is ready, `"failed"` when it isn't,
 with why (the cap hit with findings open, a CI failure the change didn't cause,
 a conflict with the default branch, a comment that needs a human, a bot or CI
@@ -121,4 +121,4 @@ CI: green on 1a2b3c4. Open for the human: none. Merging stays with the human.
 
 List defects the change didn't cause (a flake, a broken test elsewhere) as 📋
 drafts with a plain-language abstract; don't file them. Then report the same
-to whoever started you.
+to whoever started you; without a ticket, that report is the outcome.

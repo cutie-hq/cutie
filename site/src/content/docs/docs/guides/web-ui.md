@@ -44,9 +44,10 @@ another project's tickets that one depends on, or that depend on it, as
 dashed stub cards. While the search box or a filter is active, a
 collapsed lane's rail shows how many of its tickets match (0 included)
 instead of the lane total, so a hit hiding in Done is visible; expanded
-lanes show "N of M". A leased card shows who holds it, the agent's avatar
-and name as on its desk in the Agents view, then the person it works for
-(`fizz · Anna Kowalski`), and the time left on the lease.
+lanes show "N of M". A leased card shows the holder's avatar, if it has
+one, then the agent's name and, when the agent runs on someone's token, the
+account it works for (`fizz · Anna Kowalski`); with no agent, the holder's
+name alone. Then the time left on the lease.
 Claiming doesn't move a ticket, so the ready lane's header counts its leased
 tickets too, as the active lanes' do. Epics
 (tickets with children) show their progress on the board, and the ticket

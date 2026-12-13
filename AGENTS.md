@@ -200,8 +200,10 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
   `sameOrigin()` (`Sec-Fetch-Site`, else Origin host == Host). Browsers send
   no `Sec-Fetch-Site` on WS handshakes, so **proxies must preserve `Host`**
   (the Vite proxy deliberately has no `changeOrigin`).
-- `/v1/ws` and `/v1/watch` re-authenticate before each batch/ping; revocation
-  closes the socket with 4401 and ends the SSE stream.
+- `/v1/ws` and `/v1/watch` re-authenticate before each batch and after each
+  keepalive (WS ping 20 s, SSE comment 15 s): a revoked credential gets no
+  further events, and an idle stream ends at its next keepalive (WS: close
+  4401).
 - **Local boards** (`qt init`, a `.cutie/db` next to the repo) are served by a
   `qt serve --db` daemon on a Unix socket only: no token, admin scope, actor
   from `X-Cutie-As`. Only `api.Server.LocalHandler` reads that header; never

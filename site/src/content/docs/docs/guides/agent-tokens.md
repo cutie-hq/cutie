@@ -121,8 +121,9 @@ Admins see everyone's (**All**) and can revoke or rotate any.
   changes. CLI, MCP app and CI tokens don't rotate: signing in again replaces
   them.
 - **Revoke** (`DELETE /v1/tokens/{id}`, or `qt admin token rm`) takes effect at
-  once, open WebSocket and `qt watch` (SSE) streams included, and removes only
-  that token. Revoking a CLI token signs that machine out; revoking an MCP
+  once and removes only that token. An open WebSocket or `qt watch` (SSE)
+  stream gets no further events and closes within about 20 seconds, at its
+  next keepalive. Revoking a CLI token signs that machine out; revoking an MCP
   app's token disconnects the app. `qt auth logout` only forgets the login and
   leaves the token working.
 

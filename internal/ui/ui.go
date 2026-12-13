@@ -5,9 +5,11 @@ package ui
 
 import (
 	"embed"
+	"html"
 	"io/fs"
 	"net/http"
 	"path"
+	"regexp"
 	"strings"
 )
 
@@ -28,8 +30,30 @@ const notBuilt = `<!doctype html><meta charset="utf-8"><title>cutie</title>
 // cached forever, index.html never.
 func Handler() http.Handler {
 	dist, _ := fs.Sub(embedded, "dist")
+	return handler(dist, Built())
+}
+
+// cspMeta finds the policy SvelteKit writes into index.html (kit.csp in
+// web/svelte.config.js), the hash of its inline bootstrap script included.
+var cspMeta = regexp.MustCompile(`(?i)<meta\s+http-equiv="content-security-policy"\s+content="([^"]*)"`)
+
+// policy is the Content-Security-Policy header for index.html (T-214): the
+// build's own policy plus frame-ancestors, which a <meta> policy can't carry.
+// A build without one still gets frame-ancestors, never a policy that would
+// block its scripts.
+func policy(index []byte) string {
+	const frame = "frame-ancestors 'none'"
+	m := cspMeta.FindSubmatch(index)
+	if m == nil {
+		return frame
+	}
+	return strings.TrimRight(strings.TrimSpace(html.UnescapeString(string(m[1]))), ";") + "; " + frame
+}
+
+func handler(dist fs.FS, built bool) http.Handler {
 	files := http.FileServer(http.FS(dist))
-	built := Built()
+	index, indexErr := fs.ReadFile(dist, "index.html")
+	csp := policy(index)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		if !built {
@@ -48,13 +72,13 @@ func Handler() http.Handler {
 				return
 			}
 		}
-		index, err := fs.ReadFile(dist, "index.html")
-		if err != nil {
+		if indexErr != nil {
 			http.Error(w, "index.html missing", http.StatusInternalServerError)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Content-Security-Policy", csp)
 		w.Header().Set("X-Frame-Options", "DENY")
 		_, _ = w.Write(index)
 	})

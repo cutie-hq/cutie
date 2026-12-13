@@ -24,7 +24,10 @@ async function drag(page: Page, id: string, to: string, held?: () => Promise<voi
 }
 
 test('sign in with a token and see the seeded board; switch it to the Classic theme', async ({ page }) => {
-	await page.goto('/signin');
+	// The page carries the build's CSP (the fixture fails the test on any violation).
+	const csp = (await page.goto('/signin'))?.headers()['content-security-policy'] ?? '';
+	expect(csp).toMatch(/script-src 'self' 'sha256-[^']+'/);
+	expect(csp).toContain("frame-ancestors 'none'");
 	await page.getByRole('button', { name: 'Use an API token instead' }).click();
 	await page.getByLabel('API token').fill(tokens.admin);
 	await page.getByRole('button', { name: 'Sign in' }).click();

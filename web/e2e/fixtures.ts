@@ -93,6 +93,18 @@ export async function swipe(page: Page, target: ReturnType<Page['locator']>, dx:
 	await cdp.detach();
 }
 
+/**
+ * Record the page's Content-Security-Policy violations (T-214): the browser reports each
+ * one as a console error. The page and phone fixtures fail a test that caused any.
+ */
+function cspViolations(page: Page): string[] {
+	const seen: string[] = [];
+	page.on('console', (m) => {
+		if (m.type() === 'error' && /Content Security Policy/i.test(m.text())) seen.push(m.text());
+	});
+	return seen;
+}
+
 export const test = base.extend<{
 	api: APIRequestContext;
 	signIn: (token: string) => Promise<void>;
@@ -100,6 +112,12 @@ export const test = base.extend<{
 	phone: (token?: string) => Promise<Page>;
 }>({
 	baseURL: async ({}, use) => use(env('CUTIE_E2E_URL')),
+
+	page: async ({ page }, use) => {
+		const csp = cspViolations(page);
+		await use(page);
+		expect(csp, 'CSP violations').toEqual([]);
+	},
 
 	/** The API as the admin token (bearer, no cookie). */
 	api: async ({ playwright }, use) => {
@@ -122,6 +140,7 @@ export const test = base.extend<{
 
 	phone: async ({ browser, baseURL }, use) => {
 		const contexts: Awaited<ReturnType<typeof browser.newContext>>[] = [];
+		const csp: string[][] = [];
 		await use(async (token) => {
 			const ctx = await browser.newContext({ ...PHONE, baseURL });
 			contexts.push(ctx);
@@ -129,9 +148,12 @@ export const test = base.extend<{
 				const res = await ctx.request.post('/v1/session', { data: { token }, headers: { Origin: baseURL! } });
 				expect(res.ok()).toBe(true);
 			}
-			return ctx.newPage();
+			const page = await ctx.newPage();
+			csp.push(cspViolations(page));
+			return page;
 		});
 		for (const c of contexts) await c.close();
+		expect(csp.flat(), 'CSP violations').toEqual([]);
 	}
 });
 

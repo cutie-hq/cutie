@@ -7,11 +7,11 @@
 
 	/*
 	 * The lease bar on a leased card and in the ticket detail (T-26): who
-	 * holds the lease, drawn as the Agent View draws a desk (the agent
-	 * identity's avatar, then the agent's name, else the holder's display
-	 * name), and the countdown. A lease from before avatars (T-191) shows
-	 * the name alone; one in its last fifth turns orange. Each state in
-	 * brutalist light, brutalist dark and Classic.
+	 * holds the lease (the agent identity's avatar, then the agent's name and
+	 * its human's display name, "fizz · Anna Kowalski"; with no agent, the
+	 * holder's name alone), and the countdown. A lease from before avatars
+	 * (T-191) shows no avatar; one in its last fifth turns orange. Each state
+	 * in brutalist light, brutalist dark and Classic.
 	 */
 	const { Story } = defineMeta({
 		title: 'Components/LeaseBar',

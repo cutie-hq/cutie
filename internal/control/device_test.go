@@ -1,6 +1,7 @@
 package control
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -210,3 +211,74 @@ func TestDevicePollStates(t *testing.T) {
 }
 
 func maskRaw(tok string) string { return tok[:7] + "…" }
+
+// seedRows inserts n rows in one transaction with stmt, whose arguments
+// args(i) gives.
+func seedRows(t *testing.T, c *Control, n int, stmt string, args func(i int) []any) {
+	t.Helper()
+	tx, err := c.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	st, err := tx.Prepare(stmt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range n {
+		if _, err := st.Exec(args(i)...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func tableRows(t *testing.T, c *Control, query string) int {
+	t.Helper()
+	var n int
+	if err := c.db.QueryRow(query).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// A flood of device sign-ins stops at MaxDeviceGrants rows, and sign-in
+// works again once the flood's grants expire (T-208).
+func TestDeviceGrantCap(t *testing.T) {
+	c := open(t)
+	w, _ := c.CreateWorkspace("acme")
+	ann, _, _ := c.CreateToken(w.ID, "ann", model.ScopeWrite)
+	exp := time.Now().Add(DeviceCodeTTL).UnixNano()
+	seedRows(t, c, MaxDeviceGrants-1, `INSERT INTO device_grants(hash, user_hash, device, client, ip, created_at, expires_at, interval_ns, state)
+		VALUES (?, ?, 'flood', 'qt-cli', '', 0, ?, 5000000000, 'pending')`,
+		func(i int) []any { return []any{fmt.Sprintf("flood%d", i), fmt.Sprintf("flooduser%d", i), exp} })
+	const count = `SELECT count(*) FROM device_grants`
+	if _, err := c.StartDevice("ann@laptop", "qt-cli", ""); err != nil {
+		t.Fatalf("the last grant under the cap: %v", err)
+	}
+	for range 3 {
+		if _, err := c.StartDevice("ann@laptop", "qt-cli", ""); code(err) != model.CodeUnavailable {
+			t.Fatalf("past the cap: %v", err)
+		}
+	}
+	if n := tableRows(t, c, count); n != MaxDeviceGrants {
+		t.Fatalf("%d grants, want %d", n, MaxDeviceGrants)
+	}
+	// Once they expire (not an hour after), the flood's grants are swept at
+	// the cap and a real sign-in goes through end to end.
+	if _, err := c.db.Exec(`UPDATE device_grants SET expires_at = ? WHERE device = 'flood'`, time.Now().Add(-time.Second).UnixNano()); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := approvedDevice(t, c, ann, "ann@laptop", model.ScopeWrite)
+	if _, err := c.Authenticate(raw); err != nil {
+		t.Fatalf("token from a sign-in after the flood: %v", err)
+	}
+	if n := tableRows(t, c, count); n != 1 {
+		t.Fatalf("%d grants after the sweep, want 1 (the first one, still pending)", n)
+	}
+}

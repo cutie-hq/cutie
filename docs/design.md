@@ -2255,6 +2255,10 @@ through `qt auth login`), and
   scope is capped at the session's current scope. Nothing raw is stored:
   device and user codes are kept as sha256 hashes (control table
   `device_grants`), and the token exists only in the poll's response.
+- **The grants table is capped** at 100,000 rows (T-208): starting a
+  sign-in is unauthenticated, so at the cap expired grants are swept and a
+  new one is refused with `unavailable` (503, try again shortly) rather
+  than evicting one someone may be approving.
 - **The credential is an ordinary owned token** (`tokens.kind = 'device'`):
   - owner and principal are the approver (under `--insecure-token-minting`,
     a token sign-in's token is owned by that token's owner, or its
@@ -2528,7 +2532,8 @@ with neither, MCP OAuth isn't offered (T-169). Code: `internal/api/oauth.go`,
   `token_endpoint_auth_method: none` and grant `authorization_code`,
   whatever was asked (RFC 7591 lets a server replace values).
   Registrations never approved within 90 days are dropped at the next
-  registration; approved ones are kept. Clients keep their client id and
+  registration, and past 10,000 unapproved ones the oldest go (T-208);
+  approved ones are kept. Clients keep their client id and
   send it on every later sign-in (Claude Code does, even after an
   abandoned first try), and one whose registration is gone can't sign in
   until the person clears its saved sign-in, so pruning by the last
@@ -2607,6 +2612,43 @@ with neither, MCP OAuth isn't offered (T-169). Code: `internal/api/oauth.go`,
   and is disconnected by revoking its token, its parent sign-in token, or
   (on an OIDC server) the person. (Since T-169 the parent sign-in token no
   longer disconnects it.)
+
+### Caps on unauthenticated rows, not a rate limiter (T-208)
+
+Two unauthenticated endpoints write a `system.db` row per call:
+`POST /v1/auth/device` (`device_grants`) and `POST /v1/oauth/register`
+(`oauth_clients`). A pentest flood (~1,700 rps on one box) could grow the
+system DB without limit. Both are now capped by row count, so growth is
+bounded and only an attack reaches a cap:
+
+- **Device grants: 100,000 rows, refuse at the cap.** Grants live 10
+  minutes, so the cap takes ~170 rps sustained to reach (10,000 would fall
+  to one shell loop) and costs ~20 MB. Every row counts (pending, approved
+  awaiting the poll, expired awaiting the prune), so the table itself can't
+  pass it. At the cap the expired grants are swept at once (not an hour
+  later as usual), so sign-in returns within 10 minutes of a flood ending;
+  if it is still full, the start is `unavailable` (503) with a hint to try
+  again shortly. Refusing beats evicting the oldest: eviction would push out
+  a real person's grant mid-approval, failing late and confusingly.
+- **Unapproved OAuth clients: 10,000, evict the oldest unapproved.** The
+  90-day purge of registrations never approved stays: Claude Code keeps its
+  client id after an abandoned first sign-in and sends it again on retry,
+  so a shorter TTL would strand it. Approved clients are never counted or
+  dropped. An unapproved client has no codes, so nothing dangles.
+- Both run in one transaction (control DB writers are serialised), so the
+  caps are exact. Counting is proportional to the rows present: trivial in
+  normal use, a few milliseconds per call once a flood fills a table. No
+  index or migration was added.
+
+**Not a rate limiter** (brendan, 2026-12-13): tokens and device codes are
+256-bit, so guessing is infeasible; real users kept working through the
+pentest's flood; per-IP limits don't stop a distributed attacker; and
+per-principal limits would throttle agents, who are bursty, legitimate
+heavy users. The T-209 auth-cache fix removed the one measured slowdown.
+Self-hosters are told to rate-limit `/v1/session`, `/v1/auth/*` and
+`/v1/oauth/register` at their proxy (operations docs, "Rate limiting");
+edge rate limiting for the hosted deployment is its own infra ticket
+(T-222).
 
 ### CI federation: job OIDC tokens for short-lived qt tokens (T-133)
 

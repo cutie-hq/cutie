@@ -29,6 +29,17 @@ const DeviceCodeTTL = 10 * time.Minute
 // A var so tests can shorten it.
 var DevicePollInterval = 5 * time.Second
 
+// MaxDeviceGrants caps the device_grants table (T-208). Starting a sign-in
+// is unauthenticated and writes a row, so without a cap a flood grows the
+// system DB without limit. Grants live DeviceCodeTTL (10 minutes), so real
+// sign-ins never come near it: reaching it takes ~170 requests a second
+// sustained, and a full table is ~20 MB. At the cap StartDevice sweeps the
+// expired grants, then refuses (unavailable) rather than evict a grant
+// someone may be approving. The cap counts every row, so StartDevice counts
+// the table each time: a walk of the user_hash index, trivial in normal use
+// and a few milliseconds only once a flood has filled it.
+const MaxDeviceGrants = 100_000
+
 // slowDownStep is how much a too-early poll adds to the interval (RFC 8628
 // §3.5).
 const slowDownStep = 5 * time.Second
@@ -116,25 +127,53 @@ func (c *Control) StartDevice(device, client, ip string) (*DeviceStart, error) {
 		return nil, err
 	}
 	now := time.Now()
-	// Long-expired grants can never be redeemed; drop them here.
-	if _, err := c.db.Exec(`DELETE FROM device_grants WHERE expires_at <= ?`, now.Add(-time.Hour).UnixNano()); err != nil {
-		return nil, err
-	}
 	st := &DeviceStart{DeviceCode: randID("cd_", 32), Interval: DevicePollInterval, ExpiresIn: DeviceCodeTTL}
-	for range 5 {
-		st.UserCode = newUserCode()
-		_, err = c.db.Exec(`INSERT INTO device_grants(hash, user_hash, device, client, ip, created_at, expires_at, interval_ns, state)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
-			hashToken(st.DeviceCode), userHash(st.UserCode), device, client, ip,
-			now.UnixNano(), now.Add(DeviceCodeTTL).UnixNano(), int64(DevicePollInterval))
-		if err == nil || !strings.Contains(err.Error(), "UNIQUE") {
-			break
+	// One transaction (writers are serialised), so the cap is exact.
+	err = c.inTx(func(tx *sql.Tx) error {
+		// Long-expired grants can never be redeemed; drop them here.
+		if _, err := tx.Exec(`DELETE FROM device_grants WHERE expires_at <= ?`, now.Add(-time.Hour).UnixNano()); err != nil {
+			return err
 		}
-	}
+		n, err := countRows(tx, `SELECT count(*) FROM device_grants`)
+		if err != nil {
+			return err
+		}
+		if n >= MaxDeviceGrants {
+			// At the cap, every expired grant goes now, not an hour on, so
+			// sign-in comes back within DeviceCodeTTL of a flood ending.
+			if _, err := tx.Exec(`DELETE FROM device_grants WHERE expires_at <= ?`, now.UnixNano()); err != nil {
+				return err
+			}
+			if n, err = countRows(tx, `SELECT count(*) FROM device_grants`); err != nil {
+				return err
+			}
+			if n >= MaxDeviceGrants {
+				return model.Errf(model.CodeUnavailable, "too many sign-ins are waiting for approval").WithHint("try again in a few minutes")
+			}
+		}
+		for range 5 {
+			st.UserCode = newUserCode()
+			_, err = tx.Exec(`INSERT INTO device_grants(hash, user_hash, device, client, ip, created_at, expires_at, interval_ns, state)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+				hashToken(st.DeviceCode), userHash(st.UserCode), device, client, ip,
+				now.UnixNano(), now.Add(DeviceCodeTTL).UnixNano(), int64(DevicePollInterval))
+			if err == nil || !strings.Contains(err.Error(), "UNIQUE") {
+				break
+			}
+		}
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
 	return st, nil
+}
+
+// countRows runs a count(*) query.
+func countRows(tx *sql.Tx, query string) (int, error) {
+	var n int
+	err := tx.QueryRow(query).Scan(&n)
+	return n, err
 }
 
 func noPendingDevice(code string) error {

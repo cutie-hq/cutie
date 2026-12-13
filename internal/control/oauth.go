@@ -43,26 +43,52 @@ type OAuthClient struct {
 	CreatedAt    time.Time
 }
 
+// MaxUnapprovedOAuthClients caps the registrations never approved (T-208).
+// Registration is open and writes a row, so without a cap a flood grows the
+// system DB without limit. The DeviceIdleTTL purge can't be shortened to
+// bound them (see RegisterOAuthClient), so they are capped by count: at
+// the cap the oldest unapproved ones go. Approved clients are never
+// counted or dropped.
+const MaxUnapprovedOAuthClients = 10_000
+
 // RegisterOAuthClient registers a client (the caller validated name and
 // redirect URIs). Registration is open, so registrations never approved
-// within DeviceIdleTTL are dropped here. Approved ones are kept: clients
-// such as Claude Code keep their client id and send it on every later
-// sign-in (after a revocation, or an abandoned first try), and one that is
-// gone can't sign in again until the person clears the client's saved
-// sign-in.
+// within DeviceIdleTTL are dropped here, and past MaxUnapprovedOAuthClients
+// the oldest unapproved ones are. Approved ones are kept: clients such as
+// Claude Code keep their client id and send it on every later sign-in
+// (after a revocation, or an abandoned first try), and one that is gone
+// can't sign in again until the person clears the client's saved sign-in.
 func (c *Control) RegisterOAuthClient(name string, redirectURIs []string) (*OAuthClient, error) {
 	now := time.Now()
-	if _, err := c.db.Exec(`DELETE FROM oauth_clients WHERE used_at IS NULL AND created_at < ?`,
-		now.Add(-DeviceIdleTTL).UnixNano()); err != nil {
-		return nil, err
-	}
 	uris, err := json.Marshal(redirectURIs)
 	if err != nil {
 		return nil, err
 	}
 	cl := &OAuthClient{ID: randID("cc_", 18), Name: name, RedirectURIs: redirectURIs, CreatedAt: now.UTC()}
-	if _, err := c.db.Exec(`INSERT INTO oauth_clients(id, name, redirect_uris, created_at) VALUES (?, ?, ?, ?)`,
-		cl.ID, name, string(uris), now.UnixNano()); err != nil {
+	// One transaction (writers are serialised), so the cap is exact.
+	err = c.inTx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`DELETE FROM oauth_clients WHERE used_at IS NULL AND created_at < ?`,
+			now.Add(-DeviceIdleTTL).UnixNano()); err != nil {
+			return err
+		}
+		n, err := countRows(tx, `SELECT count(*) FROM oauth_clients WHERE used_at IS NULL`)
+		if err != nil {
+			return err
+		}
+		// An unapproved client has no codes (a code is issued at approval),
+		// so nothing refers to the ones dropped here.
+		if n >= MaxUnapprovedOAuthClients {
+			if _, err := tx.Exec(`DELETE FROM oauth_clients WHERE id IN
+				(SELECT id FROM oauth_clients WHERE used_at IS NULL ORDER BY created_at, rowid LIMIT ?)`,
+				n-MaxUnapprovedOAuthClients+1); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(`INSERT INTO oauth_clients(id, name, redirect_uris, created_at) VALUES (?, ?, ?, ?)`,
+			cl.ID, name, string(uris), now.UnixNano())
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
 	return cl, nil

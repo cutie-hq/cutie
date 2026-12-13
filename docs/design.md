@@ -1258,12 +1258,11 @@ draft above. Where they conflict, this section wins.
     the parent. A bare number (`12`) resolves only when there is one
     project; otherwise it is `invalid`. A prefix can change only while the
     project has issued no ids (ids are never reused or renamed); the name
-    can always change. A name is 1-64 characters of visible text on one
-    line: no control, line-break or invisible format characters (bar the
-    zero-width joiners emoji need), since the MCP instructions and tool
-    descriptions render it (T-212). Only a project that has issued no ids,
-    and not the last one, can be deleted (`in_use` otherwise); nothing
-    cascades.
+    can always change. A name is 1-64 characters of display text (the
+    shared rule under "Agent identity on leases", T-212), since the MCP
+    instructions and tool descriptions render it. Only a project that has
+    issued no ids, and not the last one, can be deleted (`in_use`
+    otherwise); nothing cascades.
   - **API.** `GET /v1/projects`; admin `POST /v1/projects`, `PATCH` and
     `DELETE /v1/projects/{prefix}`; events `project.created` / `.updated` /
     `.deleted` (by id, with prefix and name). The `project` filter (a
@@ -2528,7 +2527,8 @@ with neither, MCP OAuth isn't offered (T-169). Code: `internal/api/oauth.go`,
   https or http to a loopback host, no fragment, the host in ASCII (an IDN
   in its `xn--` form: the approve page shows the host, and a Unicode
   look-alike such as `claude.аi` would pass for another); the name is
-  trimmed to 40 printable bytes. The reply always says
+  trimmed and cut to 40 bytes, and one that isn't display text (T-212)
+  registers as `MCP client`. The reply always says
   `token_endpoint_auth_method: none` and grant `authorization_code`,
   whatever was asked (RFC 7591 lets a server replace values).
   Registrations never approved within 90 days are dropped at the next
@@ -3517,8 +3517,18 @@ identity is (holder, agent):
 - The same holder and the same token name are the same identity. Names are
   not made unique: the identity is only visual.
 - Rotation keeps the name, so the identity carries over. Token names never
-  change otherwise. Every name is printable text (minted, device and MCP
-  client names alike), since leases show it to every reader.
+  change otherwise.
+- **Every name is display text** (T-212): minted token, device, MCP client
+  and project names alike, since leases show them to every reader and the
+  MCP instructions render project names. One check,
+  `model.CheckDisplayName`, says what that is: every character printable
+  (`unicode.IsPrint`: no control, format, line-break, private-use,
+  unassigned or non-ASCII space characters; Unicode tags, for one, carry
+  text an agent reads but the UI doesn't show), bar the zero-width joiners
+  U+200C/U+200D that emoji sequences (👩‍💻) and some scripts need, and at
+  least one visible character (not a space or a joiner). Length limits stay
+  with each name. A blank token name is no name; an MCP client name that
+  fails registers as `MCP client`.
 
 **`agent` is a label, never an authority.** Holder checks (heartbeat,
 release, a hold-advance, deleting a leased ticket) stay on the principal, so

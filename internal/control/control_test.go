@@ -346,6 +346,10 @@ func TestOwnedTokens(t *testing.T) {
 	if _, _, err := c.MintToken(ServerAdmin, w.ID, "ann", model.ScopeRead, "ann", "fizz\x1b[2J"); code(err) != model.CodeInvalid {
 		t.Fatalf("control character in name: %v", err)
 	}
+	// Display text (model.CheckDisplayName): an emoji's zero-width joiner is fine.
+	if _, ti, err := c.MintToken(ServerAdmin, w.ID, "ann", model.ScopeRead, "ann", "👩\u200d💻"); err != nil || ti.Name != "👩\u200d💻" {
+		t.Fatalf("emoji name: %+v %v", ti, err)
+	}
 }
 
 func TestIdentityBindAndRemove(t *testing.T) {

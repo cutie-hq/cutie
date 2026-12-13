@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -194,23 +193,22 @@ func redirectMatches(registered []string, got string) bool {
 	return false
 }
 
-// clientName is a registered name made safe to show: printable, trimmed,
-// at most maxClientName bytes. It is the client's own claim, unverified.
+// clientName is a registered name made safe to show: trimmed, at most
+// maxClientName bytes, and display text (model.CheckDisplayName), else
+// defaultClientName. It is the client's own claim, unverified.
 func clientName(s string) string {
-	var b strings.Builder
-	for _, r := range strings.TrimSpace(s) {
-		if !unicode.IsPrint(r) {
-			continue
+	n := strings.TrimSpace(s)
+	if len(n) > maxClientName {
+		i := maxClientName
+		for i > 0 && !utf8.RuneStart(n[i]) {
+			i--
 		}
-		if b.Len()+utf8.RuneLen(r) > maxClientName {
-			break
-		}
-		b.WriteRune(r)
+		n = strings.TrimSpace(n[:i])
 	}
-	if n := strings.TrimSpace(b.String()); n != "" {
-		return n
+	if model.CheckDisplayName("client name", n) != nil {
+		return defaultClientName
 	}
-	return defaultClientName
+	return n
 }
 
 // oauthRegister is open dynamic client registration (RFC 7591): it grants

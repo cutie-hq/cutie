@@ -149,7 +149,7 @@ func TestOAuthMetadata(t *testing.T) {
 func TestOAuthRegister(t *testing.T) {
 	e := newEnv(t).withMCP(true, false)
 	// Unknown metadata is ignored; the reply says what qt grants.
-	r := e.do("", "POST", "/v1/oauth/register", `{"client_name":" Claude\u0007 ","redirect_uris":["https://claude.ai/api/mcp/auth_callback","http://localhost/callback"],
+	r := e.do("", "POST", "/v1/oauth/register", `{"client_name":" Claude ","redirect_uris":["https://claude.ai/api/mcp/auth_callback","http://localhost/callback"],
 		"token_endpoint_auth_method":"client_secret_post","grant_types":["authorization_code","refresh_token"],"logo_uri":"https://x","made_up":1}`)
 	if r.code != 201 || !strings.HasPrefix(r.body["client_id"].(string), "cc_") || r.body["client_name"] != "Claude" ||
 		r.body["token_endpoint_auth_method"] != "none" || !strings.Contains(r.raw, `"grant_types":["authorization_code"]`) ||
@@ -158,6 +158,19 @@ func TestOAuthRegister(t *testing.T) {
 	}
 	if r := e.do("", "POST", "/v1/oauth/register", `{"redirect_uris":["https://a.example/cb"]}`); r.body["client_name"] != "MCP client" {
 		t.Fatalf("default name: %s", r.raw)
+	}
+	// The name is display text (model.CheckDisplayName), cut to 40 bytes on a
+	// character boundary; anything else registers as the default.
+	for in, want := range map[string]string{
+		`"Claude\u0007"`:                    "MCP client",
+		`"\u200d"`:                          "MCP client",
+		`"👩\u200d💻 agent"`:                  "👩\u200d💻 agent",
+		`"` + strings.Repeat("é", 25) + `"`: strings.Repeat("é", 20),
+	} {
+		r := e.do("", "POST", "/v1/oauth/register", `{"client_name":`+in+`,"redirect_uris":["https://a.example/cb"]}`)
+		if r.code != 201 || r.body["client_name"] != want {
+			t.Errorf("client_name %s: %d %s", in, r.code, r.raw)
+		}
 	}
 	for body, code := range map[string]string{
 		`{}`: "invalid_redirect_uri",

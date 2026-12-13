@@ -256,7 +256,7 @@ func boardArgs(t *testing.T, env []string) string {
 	return recorded(t, env, ".args", 1)[0]
 }
 
-// By default watch.sh keeps the hourly clock only while a --worker works.
+// By default watch.sh keeps a 45-minute clock only while a --worker works.
 // With nothing working (no worker, or only --parked: a wait on the human) it
 // has none, so it wakes the commander only on an event, never with a quiet
 // TIMEOUT, and every event still wakes it.
@@ -282,17 +282,17 @@ func TestWatchNoClock(t *testing.T) {
 		s.running(t, 2*time.Second)
 		return board, workers
 	}
-	// A worker working keeps the hourly clock (checked by its arguments, not
-	// by waiting an hour); the watchers outlive it so the clock decides.
-	t.Run("a working worker gets the hourly clock", func(t *testing.T) {
+	// A worker working keeps the 45-minute clock (checked by its arguments,
+	// not by waiting); the watchers outlive it so the clock decides.
+	t.Run("a working worker gets the 45-minute clock", func(t *testing.T) {
 		t.Parallel()
 		board, workers := fakeWatch(t, 2, "--worker", "impl-t1", t.TempDir(), "HEAD", "--parked", "hitl-t2")
-		if !strings.Contains(board, "--hold --once --timeout 3660s --since 7") {
-			t.Fatalf("board watch args %q, want --timeout 3660s", board)
+		if !strings.Contains(board, "--hold --once --timeout 2760s --since 7") {
+			t.Fatalf("board watch args %q, want --timeout 2760s", board)
 		}
 		for _, got := range workers {
-			if !strings.HasSuffix(got, "--max 3720") {
-				t.Fatalf("backend watcher args %q, want --max 3720", got)
+			if !strings.HasSuffix(got, "--max 2820") {
+				t.Fatalf("backend watcher args %q, want --max 2820", got)
 			}
 		}
 	})

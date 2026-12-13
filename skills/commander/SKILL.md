@@ -338,7 +338,7 @@ and exits on the first of these with one line, then details, then
 | `WORKER <agent> <outcome>` | the backend's outcome table (FINISHED, BLOCKED → **gate**, GONE, ...) |
 | `COMMENT <event>` | *Outside comments* |
 | `LEASE-LOST <id>: <why>` | someone else has it or it moved: stop that ticket's worker, report it, don't fight over it |
-| `TIMEOUT` | nothing happened in `--max` (by default an hour while a `--worker` works, and no clock when none does), or your harness ended the job at its cap. Re-arm from the same `--since`: its first renewal reports any lease that lapsed meanwhile. A second in a row with no worker working means you're waiting on the human (below) |
+| `TIMEOUT` | nothing happened in `--max` (by default 45 minutes while a `--worker` works, inside Claude Code's one-hour prompt cache, and no clock when none does), or your harness ended the job at its cap. Re-arm from the same `--since`: its first renewal reports any lease that lapsed meanwhile. A second in a row with no worker working means you're waiting on the human (below) |
 | `ERROR <what>` | fix (qt down, bad args), then re-arm |
 
 - **Re-arm after every wake** with every ticket you still hold and every live

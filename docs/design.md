@@ -812,9 +812,10 @@ draft above. Where they conflict, this section wins.
   `qt watch --hold` renewed the leases, that wake carried nothing, yet a
   commander waiting on the human overnight woke every hour to re-arm it,
   each time a full model turn landing just past Claude Code's one-hour
-  prompt cache. `--max` now defaults to 3600 while at least one `--worker`
-  is armed, so a normal run behaves as before, and to 0 (none) when there
-  is no worker or only `--parked` ones: then every wake is an event
+  prompt cache. `--max` now defaults to 2700 (45 minutes) while at least
+  one `--worker` is armed, chosen so that wake lands inside Claude Code's
+  one-hour prompt cache, and to 0 (none) when there is no worker or only
+  `--parked` ones: then every wake is an event
   (comment, worker outcome, lost lease, error). An explicit `--max` always
   wins. The backend watchers get `--max` + 120 under a clock and `--max 0`
   without one. Waiting on the human with no worker working, the commander

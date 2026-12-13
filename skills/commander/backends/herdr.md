@@ -87,7 +87,8 @@ bash "$CUTIE_SCRIPTS/backends/herdr-phase-done.sh" <agent> --worktree <path> --b
 ```
 
 commander's `watch.sh` runs one per `--worker` (with `--max` past its own
-clock, an hour while a worker works; `--max 0`, no clock, when it has none)
+clock, 45 minutes by default while a worker works; `--max 0`, no clock, only
+with an explicit `--max 0` or when `watch.sh` has none: no `--worker` armed)
 and prefixes its line with `WORKER <agent>`; run it directly only in the
 no-`qt`-CLI fallback, with `--max 840` so you wake to heartbeat. It samples every 5 s and counts a
 worker at rest when it is `done`/`idle` with no gate on screen, no running shell

@@ -14,8 +14,9 @@
 #            plus any outcomes that backend documents), then details. A
 #            --parked worker's watcher runs with --parked: it waits for the
 #            worker to start working again (RESUMED), not to finish.
-#   clock    --max seconds with nothing to report. By default an hour while
-#            a --worker works, and none when nothing does (no --worker, or
+#   clock    --max seconds with nothing to report. By default 45 minutes
+#            while a --worker works, inside Claude Code's one-hour prompt
+#            cache, and none when nothing does (no --worker, or
 #            only --parked): you are waiting on the human, renewing doesn't
 #            need you, and a quiet wake has nothing to tell you.
 #
@@ -36,7 +37,7 @@
 # --since    your handled-through comment cursor H
 # --worker   a live worker: its agent name, worktree path and START sha
 # --parked   a parked worker (waiting on the human): its agent name
-# --max      a quiet wake-up after S seconds; 0 means none. Default: 3600
+# --max      a quiet wake-up after S seconds; 0 means none. Default: 2700
 #            with a --worker, else 0. Given, it always wins
 #
 # Runs on bash 3.2 (macOS): no associative arrays, and every array that can be
@@ -59,7 +60,7 @@ done
 [ -n "$ids" ] || { echo "ERROR --ids is required (the tickets whose leases you hold)"; exit 2; }
 [ -n "$since" ] || { echo "ERROR --since is required (your comment cursor H)"; exit 2; }
 if [ -z "$max" ]; then
-  if [ "$working" = 1 ]; then max=3600; else max=0; fi
+  if [ "$working" = 1 ]; then max=2700; else max=0; fi
 fi
 if [ ${#workers[@]} -gt 0 ]; then
   [ -n "$backend" ] || { echo "ERROR --backend is required with --worker or --parked (the backend you chose for this session)"; exit 2; }

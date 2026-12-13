@@ -1,0 +1,86 @@
+# Releases of qt (T-171): pushing a vX.Y.Z tag runs .github/workflows/release.yml,
+# which runs this on one macOS runner. Xcode's clang builds darwin, and zig cc
+# builds linux against glibc 2.28 (RHEL 8+, Debian 10+, Ubuntu 20.04+), so
+# one GoReleaser run covers all four targets. CGO is required
+# (mattn/go-sqlite3), which is why plain cross-compiling doesn't work, and zig
+# alone can't link darwin (Apple's frameworks come only with Xcode's SDK).
+# docs/design.md §12 "Releases" has the rest.
+version: 2
+project_name: cutie
+
+before:
+  hooks:
+    # The admin UI, embedded by qt; the UI shows the same version.
+    - make web VERSION={{ .Version }}
+
+builds:
+  - id: qt
+    main: ./cmd/qt
+    binary: qt
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    tags: [sqlite_fts5]
+    flags: [-trimpath]
+    # zig's linker keeps debug info despite -s, so strip it there too.
+    ldflags:
+      - -s -w -X main.version={{ .Version }}{{ if eq .Os "linux" }} -extldflags=-Wl,--strip-all{{ end }}
+    env:
+      - CGO_ENABLED=1
+      - MACOSX_DEPLOYMENT_TARGET=12.0
+      - >-
+        CC={{ if eq .Os "linux" }}zig cc -target {{ if eq .Arch "amd64" }}x86_64{{ else }}aarch64{{ end }}-linux-gnu.2.28{{ else }}clang{{ end }}
+
+archives:
+  # No version in the name, so .../releases/latest/download/<name> is stable
+  # for install.sh.
+  - name_template: "cutie_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    files: [LICENSE, README.md]
+
+checksum:
+  name_template: checksums.txt
+
+nfpms:
+  - package_name: cutie
+    # Like the archives: stable .../latest/download/cutie_linux_amd64.deb URLs
+    # (the quick start links them).
+    file_name_template: "cutie_{{ .Os }}_{{ .Arch }}"
+    formats: [deb, rpm]
+    bindir: /usr/bin
+    vendor: cutie
+    homepage: https://cutie.sh
+    maintainer: cutie <https://github.com/cutie-hq/cutie>
+    description: A fast, simple ticket board for teams of agents. Installs the qt command.
+    license: MIT
+
+homebrew_casks:
+  - name: cutie
+    binaries: [qt]
+    homepage: https://cutie.sh
+    description: Fast, simple ticket board for teams of agents
+    license: MIT
+    repository:
+      owner: cutie-hq
+      name: homebrew-tap
+      token: '{{ envOrDefault "HOMEBREW_TAP_TOKEN" "" }}'
+    # `brew uninstall --zap cutie` also removes qt's config (logins), at
+    # os.UserConfigDir()/cutie. Setting zap also replaces GoReleaser's default
+    # `zap :not_required`, which Homebrew 6 rejects.
+    zap:
+      trash:
+        - ~/Library/Application Support/cutie
+        - ~/.config/cutie
+    # Unsigned until the Apple Developer account exists (notarization is a
+    # follow-up): clear the quarantine flag Homebrew sets, or Gatekeeper
+    # refuses to run qt.
+    hooks:
+      post:
+        # Homebrew's install-steps DSL; {{staged_path}} is its token, escaped
+        # from GoReleaser's templating.
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ "{{staged_path}}" }}/qt"]
+          end
+
+changelog:
+  use: github-native

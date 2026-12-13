@@ -10,7 +10,8 @@ import { Tabs, TabItem } from '@astrojs/starlight/components';
 cutie runs as a single replica with its data on a persistent volume. This page
 has the whole manifest: storage, a Service, and a Deployment in two variants,
 then optional S3 attachments, the first workspace and an Ingress. The image is
-`ghcr.io/cutie-hq/cutie`: use a release tag instead of `latest` in production.
+`ghcr.io/cutie-hq/cutie`: `:latest` is the newest release, so pin a release
+(`:0.10.0`) in production. `:edge` follows every merge to `main`.
 
 ## Storage and Service
 

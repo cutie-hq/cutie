@@ -1513,7 +1513,7 @@ draft above. Where they conflict, this section wins.
   from a newer semver `qt` is left alone by an older one, so teammates on
   mixed versions don't revert each other's committed skills. Only semver
   release builds can be ordered (`-X main.version`, or the module version
-  from `go install …@vX.Y.Z`, or a CalVer release `YYYY.MM.DD.N`); `dev` and
+  from `go install …@vX.Y.Z`, or a release `X.Y.Z`); `dev` and
   bare-SHA builds never count as newer. `qt skill diff`
   shows installed → built-in, i.e. exactly what `--force` would change
   (`internal/skills`; small LCS diff, no new dependency).
@@ -3860,40 +3860,61 @@ once per deploy. MCP sessions are in memory and do not survive the
 hand-off; clients re-initialize on the 404, as they already do after the
 30-minute session timeout.
 
-### Release versions (CalVer)
+### Releases (semver, on demand) and edge images
 
-Every merge to the default branch is tagged `YYYY.MM.DD.N` by CI (the
-`release` job in `.gitlab-ci.yml`): the UTC date, and N the nth release that
-day, starting at 1. Nobody tags by hand. The job counts the day's existing
-tags and creates the next through the Releases API (which makes the tag at the
-merge commit); a duplicate is refused with 409, so concurrent pipelines
-recount and retry rather than collide. Each merge's pipeline releases its own
-commit, so two merges close together could otherwise finish out of order (the
-older commit tagged with the higher N, or pushing `:latest` last). The
-`release` and `build-image` jobs therefore share the `release` resource group,
-set once to `process_mode=oldest_first` through the API: they run one at a
-time in pipeline order, so tags follow merge order and `:latest` is always the
-newest merge. The stamped build version is
-`<tag>+<short sha>`; the hash is deliberately not part of the tag, because a
-hex segment cannot be ordered and the tag already names one commit. The tag's own
-pipeline runs no jobs, so tagging cannot loop. `make build` outside CI stamps
-`git describe --always --dirty` (e.g. `2026.11.18.2-3-gabc1234-dirty`).
+Releases are semver tags `vX.Y.Z`, starting at `v0.10.0` (T-171), and a
+maintainer cuts them by hand: `git tag v0.10.0 && git push origin v0.10.0`.
+The tag runs `.github/workflows/release.yml`. GoReleaser (`.goreleaser.yaml`)
+builds `qt` with the UI embedded and stamps `0.10.0` (no `v`, no hash). It
+publishes on the GitHub release:
+- `cutie_{linux,darwin}_{amd64,arm64}.tar.gz`, with `checksums.txt`;
+- `cutie_linux_{amd64,arm64}.{deb,rpm}`, which install `/usr/bin/qt`;
+- the `cutie` cask in `cutie-hq/homebrew-tap`.
 
-The GitHub port (`release` in `.github/workflows/ci.yml`, T-178) tags the same
-way. It creates the ref with `POST git/refs`, where a 422 "Reference already
-exists" means the tag is taken and the job recounts (any other refusal fails
-the job), and then creates the release on that tag. A re-run
-reuses the tag that already names its commit. Tagging and the image push are
-one job in the `release` concurrency group, so no other run's steps can fall
-between them. GitHub has no oldest-first mode, though. A group holds one
-running job and at most **one pending**, and a newer pending run cancels the
-older one. With three merges close together, the middle one is cancelled and
-never tagged or imaged (the next tag's image still contains it). The group
-also starts runs in the order they reach the release job, not in merge
-order: if an older merge's tests finish after a newer one's, the older commit
-gets the higher N and pushes `:latest` last, until the next merge. This is a
-port, so it keeps GitLab's behaviour and adds no guard. Retrying the newest
-run on main repairs `:latest`.
+File names carry no version, so `.../releases/latest/download/<name>` is a
+stable link, which `install.sh` and the quick start use. Then the image job
+pushes `:X.Y.Z`, plus `:X.Y` and `:latest` unless the tag has a hyphen (a
+prerelease). `go install …@vX.Y.Z` also works, with CGO and `-tags
+sqlite_fts5`, but it gets no web UI, because `internal/ui/dist` is build output.
+
+**Why one macOS runner.** `mattn/go-sqlite3` needs CGO, so GoReleaser can't
+cross-compile on its own, and free GoReleaser can't merge builds from several
+runners. A spike showed that zig cc links Linux fine but can't link darwin:
+Go's runtime, `crypto/x509` and `net` need `CoreFoundation`, `Security` and
+`libresolv` from Apple's SDK. Using the SDK off Apple hardware
+(`goreleaser-cross`) conflicts with Xcode's license. So the release job runs
+on `macos-latest`. Xcode's clang builds darwin amd64 and arm64
+(`MACOSX_DEPLOYMENT_TARGET=12.0`), and zig cc builds linux against glibc
+2.28, which runs on RHEL 8+, Debian 10+ and Ubuntu 20.04+.
+
+Linux uses glibc, not musl: SQLite's C code allocates through libc, and
+musl's malloc is slower under churn. zig's linker keeps debug info despite
+`-s`, so linux builds also pass `-Wl,--strip-all` (42 → 32 MB). darwin
+binaries are unsigned until there's an Apple Developer account. The cask
+clears the quarantine flag in `postflight_steps`, and a `curl` download is
+never quarantined. A pull request that touches the release config runs
+`goreleaser release --snapshot` on the same runner and checks that the
+darwin binaries start and that arm64 is signed (ad hoc).
+
+The cask sets `zap trash:` (qt's config directory). Without it, GoReleaser
+2.20 writes `zap :not_required`, which Homebrew 6 rejects as invalid. The
+only secret is `HOMEBREW_TAP_TOKEN`, in the `release` Environment.
+
+**Edge images.** Every merge to `main` that passes the tests pushes
+`:edge` and `:<short sha>` (the `image` job in `ci.yml`). Prod deploys
+`:edge`, so a broken merge shows up right away. Its stamp is
+`git describe --tags --match 'v[0-9]*' --always`, e.g.
+`v0.10.0-3-gabc1234`: the last release and how far past it. The job is in
+the `image` concurrency group. GitHub keeps one running and at most one
+pending run per group, so in a burst of three merges the middle one is
+skipped, though the next image contains it. An older merge whose tests
+finish last pushes `:edge` last, until the next merge. Re-running the newest
+run on main repairs it.
+
+**Before T-171**, every merge was tagged CalVer `YYYY.MM.DD.N` and pushed
+`:latest`. Those tags and their empty releases stay. No new ones are made,
+and `ignore_tags` can't skip them (it matches exact tags), so a snapshot run
+on a pull request reports one as "not semver" and goes on.
 
 ### Measured (laptop: Ryzen 7 7840HS, consumer NVMe, loopback)
 

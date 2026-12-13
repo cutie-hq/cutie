@@ -1,0 +1,127 @@
+# Releases (T-171), on demand: pushing a vX.Y.Z tag publishes qt with
+# GoReleaser (.goreleaser.yaml), then the versioned image. Merges to main
+# don't release; ci.yml pushes the :edge image for those.
+#
+#   git tag v0.10.0 && git push origin v0.10.0
+#
+# GoReleaser runs on one macOS runner: Xcode's clang builds darwin and zig
+# builds linux, so one run covers all four targets without GoReleaser Pro.
+# The tag's run uses the `release` Environment (limited to v* tags), which
+# holds HOMEBREW_TAP_TOKEN: a fine-grained token with contents: write on
+# cutie-hq/homebrew-tap only. A pull request that touches the release config
+# builds a snapshot instead, publishes nothing and needs no secret.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+    paths: [".goreleaser.yaml", ".github/workflows/release.yml", "install.sh"]
+
+permissions: {}
+
+jobs:
+  snapshot:
+    if: github.event_name == 'pull_request'
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26"
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.17.1
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.6
+          args: release --snapshot --clean
+      # The darwin binaries must start here, and arm64 must be signed (ad hoc
+      # until notarization), or macOS kills it on launch.
+      - run: |
+          dist/qt_darwin_arm64*/qt --version
+          dist/qt_darwin_amd64*/qt --version
+          codesign -dv dist/qt_darwin_arm64*/qt
+          ls -l dist/*.tar.gz dist/*.deb dist/*.rpm
+
+  goreleaser:
+    if: github.event_name == 'push'
+    runs-on: macos-latest
+    environment: release
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26"
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.17.1
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.6
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+
+  # The image for a release: :X.Y.Z, plus :X.Y and :latest unless it's a
+  # prerelease (a tag with a hyphen, e.g. v0.11.0-rc.1).
+  image:
+    needs: goreleaser
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-image
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - id: tags
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          tags="$IMAGE:$v"
+          case $v in
+            *-*) ;;
+            *) tags="$tags,$IMAGE:${v%.*},$IMAGE:latest" ;;
+          esac
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          build-args: VERSION=${{ steps.tags.outputs.version }}
+          tags: ${{ steps.tags.outputs.tags }}

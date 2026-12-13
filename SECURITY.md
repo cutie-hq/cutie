@@ -17,8 +17,8 @@ Please give us reasonable time to ship a fix before you disclose publicly.
 
 ## Supported versions
 
-Only the latest release, and `main`, get security fixes. Releases are tagged
-by date (`YYYY.MM.DD.N`).
+Only the latest release, and `main`, get security fixes. Releases are semver
+tags (`vX.Y.Z`); the `:edge` image is `main`.
 
 ## What is in scope
 

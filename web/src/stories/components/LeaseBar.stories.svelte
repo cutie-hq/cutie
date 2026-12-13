@@ -13,7 +13,20 @@
 	 * the name alone; one in its last fifth turns orange. Each state in
 	 * brutalist light, brutalist dark and Classic.
 	 */
-	const { Story } = defineMeta({ title: 'Components/LeaseBar', component: LeaseBar, parameters: { layout: 'padded' } });
+	const { Story } = defineMeta({
+		title: 'Components/LeaseBar',
+		component: LeaseBar,
+		parameters: { layout: 'padded' },
+		// Seed before each story: another story booting the simulator replaces the board's avatars and people.
+		loaders: [
+			async () => {
+				seedAgent('anna', undefined, 3, 'Anna Kowalski');
+				seedAgent('anna', 'fizz', 17);
+				seedAgent('anna', 'honey', 29);
+				return {};
+			}
+		]
+	});
 
 	const MIN = 60_000;
 	/** A 30-minute lease renewed `ago` minutes back. */
@@ -23,9 +36,6 @@
 		return { holder, ...(agent ? { agent } : {}), status_id: 3, acquired_at: iso(at - 40 * MIN), renewed_at: iso(at), expires_at: iso(at + 30 * MIN) };
 	}
 
-	seedAgent('anna', undefined, 3, 'Anna Kowalski');
-	seedAgent('anna', 'fizz', 17);
-	seedAgent('anna', 'honey', 29);
 	const LEASES: Record<string, Lease> = {
 		avatar: lease('anna', undefined, 8),
 		agent: lease('anna', 'fizz', 12),

@@ -16,7 +16,7 @@ and gate. **Workers do the work; you never do.** You judge plans against the
 code, decide or surface each gate, and run the terminal gate, so run this
 session on a strong model at high effort.
 
-The skills named here (`skill`, review-loop, qa, pair, setup)
+The skills named here (`skill`, review-loop, qa, mr-review, pair, setup)
 come from the cutie MCP server, as this one does. A host may prefix them
 with the server's name, the same prefix as this skill's own name (Claude Code:
 `cutie:review-loop`).
@@ -54,6 +54,7 @@ in every lower source and here (a model row overrides its *model matrix* row).
 | Outside comments: exclude | `me`: your own comments and your workers' (they share your token) are never relayed |
 | Worktree setup | `none`: workers bootstrap as the repo's instruction file / README says |
 | Merge request | as the repo's instruction file / README says |
+| Merge request review | `none`: close-out ends once the merge request is open. Otherwise the review bot and how to start, wait for, read, reply to and resolve its review, and read CI: close-out runs an mr-review worker |
 
 The model rows — Implement, QA, Review, Conflict resolution — are the *model
 matrix*, one value per stage and agent. Each worker takes its own agent's
@@ -371,15 +372,11 @@ comments say which stage the ticket reached.
 
 ## Outside comments
 
-Other people comment on the tickets you run. Say alice's agent notices its
-ticket overlaps bob's and comments on bob's ticket instead of messaging bob.
-bob's commander has to get that to the worker building it. Each person runs on
-their own token and their workers share it, so `--exclude-actor me` drops your
-own comments and your workers' (not outcomes), and keeps everyone else's. The
-team rule *Outside comments: exclude* says what to exclude (`none` drops nothing).
+Other people's comments on your tickets wake you as `COMMENT` (`--exclude-actor
+me` drops your own side's, never an outcome; the team rule *Outside comments:
+exclude* says what to drop). On the first, read `outside-comments.md` beside
+this file: how to judge one and relay it to the worker.
 
-- **`watch.sh` delivers them**: `COMMENT 16:45:39 T-12 alice commented: <body>`,
-  for any ticket in its `--ids`, minus what the team rule excludes.
 - **Keep a handled-through cursor `H`:** the `--since` you arm `watch.sh` with.
   The first time, take the `cursor` that `wait_for_changes()` returns at once
   with no arguments. After every wake, `H` = the `next: --since N` it printed.
@@ -390,24 +387,6 @@ team rule *Outside comments: exclude* says what to exclude (`none` drops nothing
   `heartbeat` each lease and call
   `wait_for_changes(since, types: ["comment.added", "comment.outcome"], ids, exclude_actors: ["me"], wait_seconds: 1)`
   (drop `exclude_actors` if the rule is none), keeping its cursor.
-- **Judge each comment:** does it change what the worker should build? A "+1",
-  a question to someone else or your own worker's note doesn't: ignore it. If
-  it does, read it whole (`get_ticket`, `+comments`) and **send** it to that
-  ticket's live worker:
-
-  > Outside comment on T-12 from alice (comment 214), relayed by the commander:
-  > <the comment, verbatim>
-  > It takes precedence over the ticket body where they conflict. If it
-  > contradicts work you have already done, stop and report the conflict to
-  > me; don't rework silently.
-
-  - A worker at a gate gets it through the gate's answer (approve with
-    feedback), never as a message typed into the gate.
-  - A worker that has already reported doesn't get it: weigh it at the
-    hand-off (send the ticket back, or put it in the next stage's brief).
-  - A worker that reports a conflict with work already done is at a **gate**
-    (*Gates*).
-  - Comment on the ticket only when the relay changes the approved plan.
 - **`cursor_reset`:** re-read the live tickets' comments, then start the job
   again without `--since`.
 
@@ -429,14 +408,21 @@ Per ticket, after the last stage reports:
    calls), from your comments on the ticket. Record
    it on the ticket in the same step: `update_ticket(T-n, add_links: [{type: "mr",
    url: "<its URL>"}])` (a no-op when the link is already there).
-4. `add_comment` once, then `complete(T-n)`; with *Complete on merge* on,
+4. **Merge request review** (skip with `none`): **start** `mrr-<id>` (`mrr-t12`) at
+   the Review setting in the worktree, then **stop** the last stage's worker. Brief:
+   "Use the mr-review skill from the cutie MCP server: answer the review on
+   <its URL> for T-n", with *Briefs*' items, but "push only to `<branch>`; never
+   force-push, merge or open a merge request" for "do not push". Arm it as
+   `--worker`. On its outcome, passed (ready) or failed (not ready), check its
+   commits are on `origin/<branch>`, and go on.
+5. `add_comment` once, then `complete(T-n)`; with *Complete on merge* on,
    `release(T-n)` instead, leaving it in the status of its last stage for the post-merge
    job. The comment holds only what no worker
    knows: what your terminal gate ran (with counts), and
    anything left open. The workers' own comments already carry their commits,
    findings, 🔧 and 📋; don't restate them.
-5. **stop** any remaining workers, then **teardown**. **The branch survives.**
-6. **Report**: per ticket, the merge request (awaiting merge, when released), the counts, what wasn't run, the
+6. **stop** any remaining workers, then **teardown**. **The branch survives.**
+7. **Report**: per ticket, the merge request (awaiting merge, when released; ready or not, and why, after step 4), the counts, what wasn't run, the
    calls you made on the human's behalf. For a change people will see, offer to start
    a pairing session on it before merge (*Pairing*).
 

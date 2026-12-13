@@ -6,7 +6,7 @@ description: Set up cutie's skills for this repo and this machine - draft or upd
 # setup
 
 cutie's skills (`skill`, commander, review-loop, review,
-qa, pair and this one) come from the cutie MCP server, the same for
+qa, mr-review, pair and this one) come from the cutie MCP server, the same for
 every team. Two things make them work here, and you can do either one alone:
 
 1. **Team settings**: the repo's `CUTIE.md`, which the skills read over
@@ -81,6 +81,15 @@ default:
   (idempotent, quiet on success, safe to rerun in an existing worktree). Else
   `none`.
 - **Merge request**: the repo's convention, from its instruction file.
+- **Merge request review**: whether a review bot answers this repo's merge
+  requests. Look for its config in the repo (`.cubic.yaml`,
+  `.coderabbit.yaml`, ...) and for a bot's reviews and checks on recent merged
+  merge requests (the host's CLI). Found one: propose the row for the mr-review
+  worker commander runs at close-out. Its value names the bot; how its review
+  starts (by itself, or on a trigger comment); the commands to wait for it, read
+  its findings, reply in a thread and resolve it; what a clean pass looks like
+  (some bots post no review, only a check on the commit); and how to read a
+  failed CI job. None found: leave the row out (the default is `none`).
 - **Models and efforts** for each worker (Implement, QA, Review, Conflict
   resolution). Propose the defaults for the agent you are running in: Claude
   Code (CLI or desktop app) defaults to Anthropic models (commander's

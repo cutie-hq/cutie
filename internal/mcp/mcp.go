@@ -135,7 +135,7 @@ Planning: use batch to create an epic, its children and their depends_on edges a
 Dependencies drive scheduling: a ticket is only claimable once everything it depends_on is done.
 "Blocked" is derived, never a status. Tickets with open children are containers and are not claimable.
 Responses are terse; absent fields are empty or false. Ask for more with fields (e.g. "+body" or "all").
-Agent skills for working this board are served by this server (skill, commander, review-loop, review, qa, pair); start with skill://skill/SKILL.md. The setup skill tailors them to a repo (CUTIE.md) and installs the scripts commander runs.`
+Agent skills for working this board are served by this server (skill, commander, review-loop, review, qa, mr-review, pair); start with skill://skill/SKILL.md. The setup skill tailors them to a repo (CUTIE.md) and installs the scripts commander runs.`
 
 type srv struct {
 	svc   *api.Service

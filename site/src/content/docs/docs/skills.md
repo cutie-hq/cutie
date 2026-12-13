@@ -28,6 +28,7 @@ added as `cutie` (as `qt mcp setup` does) they are `cutie:skill`,
 | `cutie:commander` | Works a whole board: one worktree per ticket, a fresh worker agent per stage, plan gates, hand-offs and a merge request at the end.<br>`/cutie:commander T-4 T-7` takes hand-picked tickets and sends you the plan gates.<br>`/cutie:commander auto` decides the gates itself.<br>Both are [below](#commander-hand-picked-tickets). |
 | `cutie:review` | One read-only review pass over a diff, findings ranked 🔴🟠🟡🔵. |
 | `cutie:review-loop` | Review → fix → re-review until clean, then files pre-existing defects as linked tickets and hands the ticket on. |
+| `cutie:mr-review` | After the merge request opens: answers its review bot (Cubic, CodeRabbit, ...) and CI, round by round, until it is ready to merge. [Below](#answering-a-merge-requests-reviewer). |
 | `cutie:qa` | Adversarial QA: probes the running app, fixes what the change broke, hands the ticket on. |
 | `cutie:pair` | Pairs with a human on a ticket in the live app: they steer, the agent makes the changes, then hands the ticket on built (to review) or decided (back to the queue). |
 | `cutie:setup` | Sets the skills up for a repo and a machine: drafts `CUTIE.md`, installs `cutie:commander`'s scripts. |
@@ -73,7 +74,11 @@ For each ticket:
 7. **Close-out.** commander checks the worktree is clean and runs the repo's
    fast checks itself, rebases onto the fresh base, pushes, and opens the merge
    request the way your repo says to. The description lists the *Calls made*:
-   everything commander decided on your behalf. Then it completes the ticket.
+   everything commander decided on your behalf.
+8. **The merge request's reviewer, when your team has one.** With a *Merge
+   request review* team rule, a fresh worker runs `cutie:mr-review` on the open
+   merge request until it is ready or needs you. Then commander completes the
+   ticket (or releases it for your post-merge job) and tells you which.
 
 It never waits on you in a blocking prompt: when it needs you, it sends a
 plain message and keeps the other tickets moving. Each worker is a fresh agent
@@ -101,6 +106,26 @@ off every other comment.
 Models are always explicit. commander starts every worker with both a model and
 an effort, from a built-in table for each agent that your team rules can
 override per stage (implement, QA, review, conflict resolution).
+
+## Answering a merge request's reviewer
+
+`cutie:review-loop` reviews a branch before its merge request exists.
+`cutie:mr-review` takes over once it is open, when a review bot such as Cubic
+or CodeRabbit reviews it. Each round it waits for the bot's review and CI on
+the newest commit, and judges each comment against the code. It fixes the
+ones that hold up, in one commit pushed to the merge request's own branch,
+and declines the rest with a reason. It then answers and resolves every
+thread. It stops when the bot is clean, every thread is answered and CI is
+green, or after five rounds, and reports with an outcome comment. It never
+merges.
+
+The skill works with any host and any bot. How yours behaves goes in the
+*Merge request review* team rule: the bot, how its review starts, and the
+commands to wait for it, read it, reply, resolve and read a failed CI job.
+`cutie:setup` proposes the row when it finds a bot. Run it yourself after you
+open a merge request (`/cutie:mr-review T-12`), or let commander run it at
+close-out. Without the rule (the default is `none`), commander's close-out ends
+once the merge request is open.
 
 ## commander auto: it decides the gates
 
@@ -218,8 +243,8 @@ Run the `cutie:setup` skill once per repo and once per machine. It does two thin
   `AGENTS.md`.
   - Its *Team rules* table overrides `cutie:commander`'s rows of the same name: which
     status runs which skill, when QA runs, the Active column, complete on
-    merge, the worktree setup command, the merge request convention, and the
-    models per worker.
+    merge, the worktree setup command, the merge request convention, the
+    merge request's review bot, and the models per worker.
   - Its *Labels* section adds to the label conventions in `cutie:skill`, for
     example which project this repo uses.
   - `cutie:setup` drafts the file from your board and the repo's `CLAUDE.md` and
@@ -259,5 +284,8 @@ for any of it yet.
   says to. For a change you can only see in a browser, the agent needs a
   browser tool, such as a Playwright MCP server or the Playwright CLI. The
   skill doesn't install one, and a backend-only repo has no use for it.
+- **`cutie:mr-review`** talks to your code host through its CLI (such as `gh`
+  or `glab`), which has to be installed and signed in with the right to push
+  the branch and reply to reviews.
 - **`cutie:review-loop`** checks its fixes with your repo's own commands, the ones
   `CLAUDE.md`, `AGENTS.md` or the README name for tests, vet and lint.

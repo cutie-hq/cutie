@@ -150,7 +150,7 @@ func (c *Control) StartDevice(device, client, ip string) (*DeviceStart, error) {
 				return err
 			}
 			if n >= MaxDeviceGrants {
-				return model.Errf(model.CodeUnavailable, "too many sign-ins are waiting for approval").WithHint("try again in a few minutes")
+				return model.Errf(model.CodeUnavailable, "too many device sign-ins are in progress").WithHint("try again in a few minutes")
 			}
 		}
 		for range 5 {

@@ -57,7 +57,7 @@ export interface paths {
         put?: never;
         /**
          * Start a device sign-in (the CLI's browser login)
-         * @description Show `user_code` and send the person to `verification_uri` (or open `verification_uri_complete`), where they approve it signed in; then poll POST /v1/auth/device/token every `interval` seconds. The codes last `expires_in` seconds. `not_found` when the server has no OIDC sign-in: log in with a token instead. `unavailable` (503) when too many sign-ins are already waiting for approval: try again in a few minutes.
+         * @description Show `user_code` and send the person to `verification_uri` (or open `verification_uri_complete`), where they approve it signed in; then poll POST /v1/auth/device/token every `interval` seconds. The codes last `expires_in` seconds. `not_found` when the server has no OIDC sign-in: log in with a token instead. `unavailable` (503) when too many device sign-ins are in progress: try again in a few minutes.
          */
         post: operations["startDeviceSignIn"];
         delete?: never;

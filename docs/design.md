@@ -2657,7 +2657,7 @@ bounded and only an attack reaches a cap:
 
 - **Device grants: 100,000 rows, refuse at the cap.** Grants live 10
   minutes, so the cap takes ~170 rps sustained to reach (10,000 would fall
-  to one shell loop) and costs ~20 MB. Every row counts (pending, approved
+  to one shell loop) and costs ~45 MB. Every row counts (pending, approved
   awaiting the poll, expired awaiting the prune), so the table itself can't
   pass it. At the cap the expired grants are swept at once (not an hour
   later as usual), so sign-in returns within 10 minutes of a flood ending;
@@ -2670,9 +2670,14 @@ bounded and only an attack reaches a cap:
   so a shorter TTL would strand it. Approved clients are never counted or
   dropped. An unapproved client has no codes, so nothing dangles.
 - Both run in one transaction (control DB writers are serialised), so the
-  caps are exact. Counting is proportional to the rows present: trivial in
-  normal use, a few milliseconds per call once a flood fills a table. No
-  index or migration was added.
+  caps are exact. That transaction holds `system.db`'s write lock, so its
+  cost at the cap is what a flood takes from every other control write.
+  Device grants are indexed on `expires_at` (control migration 0006): the
+  prunes and the count use it, and a refused start on a full table takes
+  ~45 µs. Without it each refused start scanned the table twice (~17 ms),
+  and a flood at the cap timed out 18 of 40 concurrent token writes.
+  Unapproved OAuth clients are counted by a scan, ~1 ms per registration at
+  the cap; they have no index.
 
 **Not a rate limiter** (brendan, 2026-12-13): tokens and device codes are
 256-bit, so guessing is infeasible; real users kept working through the

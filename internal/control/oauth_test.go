@@ -1,6 +1,7 @@
 package control
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -181,5 +182,54 @@ func TestOAuthTokenIdleAndClientPruning(t *testing.T) {
 	}
 	if got, err := c.OAuthClientByID(cl.ID); err != nil || got.Name != "App" || got.RedirectURIs[0] != testRedirect {
 		t.Fatalf("client approved long ago: %+v %v", got, err)
+	}
+}
+
+// A flood of registrations keeps the newest MaxUnapprovedOAuthClients
+// unapproved ones; approved clients are untouched and a fresh client still
+// signs in (T-208).
+func TestOAuthUnapprovedClientCap(t *testing.T) {
+	c := open(t)
+	w, _ := c.CreateWorkspace("acme")
+	ann, _, _ := c.CreateToken(w.ID, "ann", model.ScopeWrite)
+	sess, _, _ := c.SessionFromToken(ann)
+	approved, _, _ := oauthCode(t, c, sess, model.ScopeWrite)
+	// Approved long ago, before every flood row.
+	if _, err := c.db.Exec(`UPDATE oauth_clients SET created_at = 1 WHERE id = ?`, approved.ID); err != nil {
+		t.Fatal(err)
+	}
+	base := time.Now().Add(-time.Hour).UnixNano()
+	seedRows(t, c, MaxUnapprovedOAuthClients-1, `INSERT INTO oauth_clients(id, name, redirect_uris, created_at) VALUES (?, 'Flood', '[]', ?)`,
+		func(i int) []any { return []any{fmt.Sprintf("flood%05d", i), base + int64(i)} })
+	const unapproved = `SELECT count(*) FROM oauth_clients WHERE used_at IS NULL`
+	for range 3 {
+		if _, err := c.RegisterOAuthClient("Flood", []string{testRedirect}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := tableRows(t, c, unapproved); n != MaxUnapprovedOAuthClients {
+		t.Fatalf("%d unapproved clients, want %d", n, MaxUnapprovedOAuthClients)
+	}
+	// Three registrations past the cap's last free row dropped the two
+	// oldest unapproved ones.
+	for i, want := range map[int]bool{0: false, 1: false, 2: true, MaxUnapprovedOAuthClients - 2: true} {
+		_, err := c.OAuthClientByID(fmt.Sprintf("flood%05d", i))
+		if got := err == nil; got != want {
+			t.Fatalf("flood%05d kept = %v, want %v (%v)", i, got, want, err)
+		}
+	}
+	if got, err := c.OAuthClientByID(approved.ID); err != nil || got.Name != "App" {
+		t.Fatalf("approved client: %+v %v", got, err)
+	}
+	cl, code, v := oauthCode(t, c, sess, model.ScopeWrite)
+	raw, _, err := c.ExchangeOAuthCode(code, cl.ID, testRedirect, v)
+	if err != nil {
+		t.Fatalf("a fresh client after the flood: %v", err)
+	}
+	if _, err := c.Authenticate(raw); err != nil {
+		t.Fatal(err)
+	}
+	if n := tableRows(t, c, unapproved); n != MaxUnapprovedOAuthClients-1 {
+		t.Fatalf("%d unapproved clients after a fresh one was approved, want %d", n, MaxUnapprovedOAuthClients-1)
 	}
 }

@@ -1372,12 +1372,20 @@ func validProjectName(n string) (string, error) {
 	// descriptions, so it must stay one line of visible text: no control
 	// characters, line breaks or invisible format characters (Unicode tags
 	// carry text an agent reads but the UI doesn't show). The zero-width
-	// joiners stay: emoji sequences and some scripts need them (T-212).
+	// joiners stay: emoji sequences and some scripts need them. They show
+	// nothing alone, so a name needs a visible character too (T-212).
+	visible := false
 	for _, r := range n {
-		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) && r != '\u200c' && r != '\u200d' {
+		joiner := r == '\u200c' || r == '\u200d'
+		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) && !joiner {
 			return "", model.Invalid("project name %q has invalid character %q", n, r).
 				WithHint("a project name is one line of printable text")
 		}
+		visible = visible || !joiner && !unicode.IsSpace(r)
+	}
+	if !visible {
+		return "", model.Invalid("project name %q has no visible character", n).
+			WithHint("a project name is one line of printable text")
 	}
 	return n, nil
 }

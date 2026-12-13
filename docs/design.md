@@ -1969,11 +1969,15 @@ credential, therefore evicted every valid entry: QA measured `/v1/me` at
 
 - **Two maps.** Valid credentials and refusals are cached separately, so
   unauthenticated traffic only ever fills the refusal map, and valid entries
-  are never evicted by it. Repeated bad tokens still skip SQLite for 30 s.
+  are never evicted by it. Repeated bad tokens still skip SQLite for up to
+  30 s.
 - **Bounds.** Each map holds at most 100k entries (`authCacheMax`). A full
-  refusal map is dropped whole, which costs real users nothing. A full valid
-  map evicts one arbitrary entry per insert. Only holders of valid
-  credentials can grow it, e.g. by creating sessions.
+  refusal map is dropped whole. That evicts no valid entry. What it costs is
+  one more SQLite lookup for each refused token presented again, until it is
+  cached again, and that load is shared with valid requests. (A spray of
+  distinct tokens misses the refusal map anyway.) A full valid map evicts
+  one arbitrary entry per insert. Only holders of valid credentials can grow
+  it, e.g. by creating sessions.
 - **Revocation during a lookup wins.** `clearCache` (every revocation) bumps
   a generation counter. A lookup that spanned a bump answers its request but
   caches nothing, so a credential read just before its revocation committed

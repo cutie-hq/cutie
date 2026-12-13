@@ -117,6 +117,18 @@ then ends their membership.
 Keep the browser's `Host` header (Caddy does by default; nginx:
 `proxy_set_header Host $host`) and allow WebSocket upgrades on `/v1/ws`.
 
+Set `CUTIE_TRUSTED_PROXY=1` (`qt serve --trusted-proxy`) when the proxy sets
+`X-Forwarded-For` (Caddy, nginx with `$proxy_add_x_forwarded_for`, Traefik and
+most ingresses do). Then the page that approves a `qt auth login` shows the
+address the sign-in came from. Leave it off when clients reach `qt serve`
+directly. Otherwise anyone starting a sign-in could write the address that
+page shows. Without it, behind a proxy, the page shows the proxy's address.
+
+Anyone signed in can deny a pending sign-in, but only with its code, which
+only the requester's terminal shows. Whoever holds the code could approve it
+instead, which is the greater power. That approval makes a token for the
+approver, not the requester.
+
 ## Troubleshooting
 
 | You see | Usually |

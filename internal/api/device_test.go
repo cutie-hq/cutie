@@ -30,6 +30,40 @@ func (e *env) startDevice(t *testing.T, device string) (string, string) {
 	return r.body["device_code"].(string), r.body["user_code"].(string)
 }
 
+// TestDeviceSignInAddress: the approve page's address is the connection's,
+// whatever X-Forwarded-For says, unless the server is told a proxy sets
+// that header (--trusted-proxy); then it is the nearest proxy's view
+// (T-213).
+func TestDeviceSignInAddress(t *testing.T) {
+	e := newEnv(t).withOIDC()
+	sess := e.sso("agent-1", model.ScopeWrite)
+	ip := func(xff string) any {
+		t.Helper()
+		r := e.do("", "POST", "/v1/auth/device", map[string]any{"device": "ann@laptop"}, "X-Forwarded-For", xff)
+		if r.code != 200 {
+			t.Fatalf("start: %d %s", r.code, r.raw)
+		}
+		d := e.cookieDo(sess, "GET", "/v1/auth/device/"+r.body["user_code"].(string), nil)
+		if d.code != 200 {
+			t.Fatalf("details: %d %s", d.code, d.raw)
+		}
+		return d.body["ip"]
+	}
+	if got := ip("9.9.9.9"); got != "127.0.0.1" {
+		t.Fatalf("spoofed X-Forwarded-For shown without --trusted-proxy: %v", got)
+	}
+
+	e.srv.Close()
+	e.srv = httptest.NewServer((&api.Server{Svc: e.svc, TrustedProxy: true,
+		OIDC: &api.OIDCConfig{Issuer: "http://127.0.0.1:1", ClientID: "qt", ClientSecret: "s"}}).Handler())
+	if got := ip("203.0.113.9, 198.51.100.7"); got != "198.51.100.7" {
+		t.Fatalf("behind a trusted proxy: %v, want the last hop", got)
+	}
+	if got := ip(""); got != "127.0.0.1" {
+		t.Fatalf("trusted proxy, no header: %v", got)
+	}
+}
+
 func (e *env) pollDevice(code string) resp {
 	return e.do("", "POST", "/v1/auth/device/token", map[string]any{"device_code": code})
 }
@@ -44,7 +78,7 @@ func TestDeviceSignInNeedsOIDC(t *testing.T) {
 
 func TestDeviceSignIn(t *testing.T) {
 	e := newEnv(t).withOIDC()
-	r := e.do("", "POST", "/v1/auth/device", map[string]any{"device": "ann@laptop"}, "X-Forwarded-For", "203.0.113.9, 198.51.100.7")
+	r := e.do("", "POST", "/v1/auth/device", map[string]any{"device": "ann@laptop"})
 	if r.code != 200 || r.body["interval"] != 5.0 || r.body["expires_in"] != 600.0 {
 		t.Fatalf("start: %d %s", r.code, r.raw)
 	}
@@ -62,10 +96,10 @@ func TestDeviceSignIn(t *testing.T) {
 		t.Fatalf("re-poll at once: %d %s", p.code, p.raw)
 	}
 
-	// The approve page's details: the nearest proxy's view of the address.
+	// The approve page's details (the address: TestDeviceSignInAddress).
 	sess := e.sso("agent-1", model.ScopeWrite)
 	d := e.cookieDo(sess, "GET", "/v1/auth/device/"+strings.ToLower(user), nil)
-	if d.code != 200 || d.body["device"] != "ann@laptop" || d.body["client"] != "qt-cli" || d.body["ip"] != "198.51.100.7" || d.body["user_code"] != user {
+	if d.code != 200 || d.body["device"] != "ann@laptop" || d.body["client"] != "qt-cli" || d.body["user_code"] != user {
 		t.Fatalf("details: %d %s", d.code, d.raw)
 	}
 

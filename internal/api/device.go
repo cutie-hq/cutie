@@ -42,12 +42,14 @@ type deviceApproveReq struct {
 	Scope string `json:"scope,omitempty" enum:"read,write,admin" jsonschema:"the token's scope, at most your own; default write (or yours, if lower)"`
 }
 
-// clientIP is the address a request came from, as the nearest proxy saw
-// it (the last X-Forwarded-For hop: earlier ones are the client's to
-// write), else the connection's. It is shown to the person approving, to
-// help spot a sign-in that isn't theirs.
-func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+// clientIP is the address a request came from: behind a trusted proxy
+// (qt serve --trusted-proxy), as the nearest proxy saw it (the last
+// X-Forwarded-For hop: earlier ones are the client's to write); otherwise
+// the connection's, since a client reaching us directly writes the whole
+// header (T-213). It is shown to the person approving, to help spot a
+// sign-in that isn't theirs.
+func (s *Server) clientIP(r *http.Request) string {
+	if xff := r.Header.Get("X-Forwarded-For"); s.TrustedProxy && xff != "" {
 		hops := strings.Split(xff, ",")
 		if ip := strings.TrimSpace(hops[len(hops)-1]); ip != "" {
 			return ip
@@ -81,7 +83,7 @@ func (s *Server) startDevice(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	st, err := ctl.StartDevice(in.Device, cmp.Or(in.Client, "qt-cli"), clientIP(r))
+	st, err := ctl.StartDevice(in.Device, cmp.Or(in.Client, "qt-cli"), s.clientIP(r))
 	if err != nil {
 		return err
 	}

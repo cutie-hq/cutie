@@ -66,6 +66,11 @@ type Server struct {
 	// (qt serve --insecure-token-minting). Off, only an OIDC session does
 	// (T-169). mintOwner is the only place it is read.
 	InsecureTokenMinting bool
+	// TrustedProxy trusts the last X-Forwarded-For hop as the client's
+	// address (qt serve --trusted-proxy), for a server behind a reverse
+	// proxy that sets it. Off, the connection's address is used, so a
+	// client can't choose the address a device approval shows (T-213).
+	TrustedProxy bool
 
 	oidc   *oidcAuth
 	ci     *ciIssuers

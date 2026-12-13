@@ -1421,6 +1421,7 @@ Flags:
       --pprof                    serve /debug/pprof on the internal listener (unauthenticated; env CUTIE_PPROF=1)
       --s3-path-style            address the blob bucket path-style (<endpoint>/<bucket>), as most S3-compatible servers need (env CUTIE_S3_PATH_STYLE=1)
       --sync string              durability: full (fsync per commit; survives power loss) or normal (survives process crash only) (default "full")
+      --trusted-proxy            trust the last X-Forwarded-For hop as the client's address (shown when approving a device sign-in); set it only behind a reverse proxy that sets that header (env CUTIE_TRUSTED_PROXY=1)
 ```
 
 ---

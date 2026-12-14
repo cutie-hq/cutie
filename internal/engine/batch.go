@@ -21,6 +21,7 @@ type BatchOp struct {
 	Create  *CreateInput
 	Update  *UpdateInput
 	Comment string
+	Outcome string // comment: "" or the stage's result (passed, failed)
 	To      string // advance: target status (empty = next)
 	Hold    bool   // advance: keep the caller's lease in the new status
 }
@@ -38,9 +39,10 @@ type (
 		UpdateInput
 	}
 	BatchCommentOp struct {
-		Op   string `json:"op" enum:"comment"`
-		ID   string `json:"id" jsonschema:"ticket id or a $ref from an earlier create"`
-		Body string `json:"body"`
+		Op      string `json:"op" enum:"comment"`
+		ID      string `json:"id" jsonschema:"ticket id or a $ref from an earlier create"`
+		Body    string `json:"body"`
+		Outcome string `json:"outcome,omitempty" enum:"passed,failed" jsonschema:"optional: marks this comment as the author's stage result (passed or failed), so a stage can report and hand off in one batch; omit for an ordinary comment"`
 	}
 	BatchIDOp struct {
 		Op string `json:"op" enum:"complete,release"`
@@ -89,7 +91,7 @@ func (o *BatchOp) UnmarshalJSON(b []byte) error {
 		if err := strict(&v); err != nil {
 			return err
 		}
-		o.ID, o.Comment = v.ID, v.Body
+		o.ID, o.Comment, o.Outcome = v.ID, v.Body, v.Outcome
 	case "complete", "release":
 		var v BatchIDOp
 		if err := strict(&v); err != nil {
@@ -159,7 +161,7 @@ func (tx *Tx) batchOp(r refs, op *BatchOp) (any, error) {
 	case "update":
 		return tx.update(r, n, op.Update)
 	case "comment":
-		return tx.Comment(n, op.Comment, "")
+		return tx.Comment(n, op.Comment, op.Outcome)
 	case "complete":
 		return tx.Complete(n, nil)
 	case "advance":

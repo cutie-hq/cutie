@@ -96,7 +96,7 @@ test('the graph renders nodes and a dependency edge', async ({ page, api }) => {
 	await expect(page.locator('path.edge').first()).toBeAttached();
 });
 
-test('the agent view gives a claiming agent a desk with the ticket\'s block, scores its passed outcome; the block opens the ticket', async ({ page, api }) => {
+test('the agent view gives a claiming agent a desk with the ticket\'s block, scores its passed outcome on the tickets in view; the block opens the ticket', async ({ page, api }) => {
 	const t = tag();
 	const id = await newTicket(api, { title: `Held by the bot ${t}`, labels: ['area:smoke', 'kind:bug'] });
 	const bot = { Authorization: `Bearer ${tokens.bot}` };
@@ -104,14 +104,20 @@ test('the agent view gives a claiming agent a desk with the ticket\'s block, sco
 	expect(claimed.ok(), await claimed.text()).toBe(true);
 
 	await page.goto('/agents');
+	// The big number is the desk's score (T-203): its passed outcomes on the
+	// tickets in view, so with the view searched down to this ticket it starts
+	// at 0, a passed outcome comment adds one, live, and another view drops it.
 	await search(page, t);
-	const desk = page.getByRole('article', { name: /^e2e-bot: \d+ stages? passed today, 1 held$/ });
+	const desk = page.getByRole('article', { name: /^e2e-bot: \d+ stages? passed, 1 held$/ });
 	await expect(desk).toBeVisible();
-	// The big number is the desk's score (T-203): a passed outcome comment adds one, live.
-	const score = Number((await desk.getAttribute('aria-label'))!.match(/: (\d+) stage/)![1]);
+	await expect(desk.locator('[data-score]')).toHaveText('0');
 	const posted = await api.post(`/v1/tickets/${id}/comments`, { headers: bot, data: { body: 'Stage done.', outcome: 'passed' } });
 	expect(posted.ok(), await posted.text()).toBe(true);
-	await expect(desk.locator('[data-score]')).toHaveText(String(score + 1));
+	await expect(desk.locator('[data-score]')).toHaveText('1');
+	await search(page, tag());
+	await expect(page.getByRole('article', { name: /^e2e-bot: 0 stages passed, 0 held$/ })).toBeVisible();
+	await search(page, t);
+	await expect(desk.locator('[data-score]')).toHaveText('1');
 	await desk.getByRole('button', { name: `${id} Held by the bot ${t}` }).click();
 	await expect(panel(page, id)).toBeVisible();
 });

@@ -71,7 +71,7 @@ export interface Change {
 	members?: string[];
 	/** agent.added: an agent identity got its avatar. */
 	agent?: AgentAvatar;
-	/** comment.added with outcome passed: this identity finished a stage, its desk scores one (T-203). */
+	/** comment.added with outcome passed: this identity finished a stage on `comment.n`; its desk scores one while that ticket is in view (T-203). */
 	passed?: { principal: string; agent?: string };
 	/** settings.updated: the workspace's ready status changed. */
 	readyStatusId?: number;
@@ -99,10 +99,8 @@ export interface Snapshot {
 	labels: Label[];
 	/** Current members' principals, sorted: who can be assigned. */
 	members: string[];
-	/** Every agent identity's avatar (agent.added keeps it live), with its score (`passed_today`) since `dayStart`. */
+	/** Every agent identity's avatar (agent.added keeps it live), with its passed outcomes (`passed`: [ticket n, comment id] pairs, T-203). */
 	agents: AgentAvatar[];
-	/** The local midnight (ms) the agents' `passed_today` count from (T-203). */
-	dayStart: number;
 	tickets: Ticket[];
 	/** The workspace's ready status (by id, which survives a rename): where claim_next takes work from. */
 	readyStatusId: number;

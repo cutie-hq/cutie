@@ -3,6 +3,9 @@
 // view in its desk's wells, and the ready queue for the belt. Derived from the
 // board store only: the columns (so the project in view and the filter bar
 // apply), members and the agent identities the server has given avatars.
+// A desk's score (T-203) counts its identity's passed outcomes on the
+// tickets in those columns: all-time with no filter, a sprint's when the
+// view is filtered to its label.
 //
 // The layout holds still (comment 1093): desks are one A-to-Z list that only
 // grows when a new identity first leases, and a desk with nothing greys out
@@ -20,7 +23,7 @@ export interface Desk {
 	agent?: string;
 	/** As people read it: the agent's name, else the holder's display name. */
 	name: string;
-	/** Its score (T-203): stages it reported passed today, one per outcome comment. */
+	/** Its score (T-203): the stages it reported passed (passed outcome comments) on the tickets in view. */
 	score: number;
 	/** Leases held in view. */
 	held: number;
@@ -47,7 +50,7 @@ const byName = (a: Desk, b: Desk) => a.name.localeCompare(b.name, undefined, { s
 
 /**
  * Build the floor. Call it inside a `$derived`: it tracks the columns
- * (rev, filters), statuses, members, people, avatars and scores, but not each
+ * (rev, filters), statuses, members, people, avatars and passed outcomes, but not each
  * ticket, the way `board.columns` reads them.
  */
 export function buildFloor(): Floor {
@@ -55,7 +58,7 @@ export function buildFloor(): Floor {
 	const ordered = board.ordered;
 	const members = board.members;
 	const known = board.knownAgents;
-	const scores = board.scores;
+	void board.passedRev;
 	const ready = board.readyStatusId;
 	void board.people; // display names
 	return untrack(() => {
@@ -64,7 +67,7 @@ export function buildFloor(): Floor {
 			const key = deskKey(holder, agent);
 			let d = desks.get(key);
 			if (!d) {
-				d = { key, holder, agent, name: agent ?? board.nameOf(holder), score: scores.get(key) ?? 0, held: 0, holds: 0, wells: new Map() };
+				d = { key, holder, agent, name: agent ?? board.nameOf(holder), score: 0, held: 0, holds: 0, wells: new Map() };
 				desks.set(key, d);
 			}
 			return d;
@@ -80,8 +83,12 @@ export function buildFloor(): Floor {
 				holders.add(t.lease.holder);
 			}
 		const leased = new Set<number>();
+		/** agentKey → passed outcomes on the tickets in view. */
+		const scores = new Map<string, number>();
 		for (const s of ordered) {
 			for (const n of columns.get(s.id) ?? []) {
+				const p = board.passed.get(n);
+				if (p) for (const k of p.values()) scores.set(k, (scores.get(k) ?? 0) + 1);
 				const l = board.tickets.get(n)?.lease;
 				if (!l) continue;
 				const d = deskOf(l.holder, l.agent);
@@ -91,6 +98,11 @@ export function buildFloor(): Floor {
 				else d.wells.set(s.id, [n]);
 				leased.add(s.id);
 			}
+		}
+		// Only an identity with a desk (an avatar or a lease) shows its score.
+		for (const [k, v] of scores) {
+			const d = desks.get(k);
+			if (d) d.score = v;
 		}
 		for (const d of desks.values()) holders.add(d.holder);
 		const chips: Desk[] = [];

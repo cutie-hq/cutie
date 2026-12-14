@@ -5,7 +5,6 @@ import IdText from '$lib/components/IdText.svelte';
 import type { Backend } from '$lib/backend/transport';
 import { MockBackend } from '$lib/backend/mock';
 import { kindPattern, labelColorIndexes, type BlockPattern } from '$lib/labelColors';
-import { nextDay, startOfDay } from '$lib/utils';
 import {
 	ApiError,
 	CATEGORY_ORDER,
@@ -238,11 +237,14 @@ class BoardStore {
 	people = $state.raw<Person[]>([]);
 	/** Each agent identity's avatar index, by agentKey (agent.added keeps it live). */
 	private avatars = $state.raw(new Map<string, number>());
-	/** Each agent identity's score, by agentKey (T-203): its passed outcomes since dayStart. */
-	scores = $state.raw(new Map<string, number>());
-	/** The local midnights (ms) the scores' day starts and ends at: an outcome before the start is an earlier day's, and from the end they start again from zero. */
-	private dayStart = 0;
-	private dayEnd = 0;
+	/**
+	 * Every live passed outcome comment (T-203), by ticket: comment id → the
+	 * agentKey of the identity that posted it. A desk's score counts those on
+	 * the tickets in view (floor/model.ts). Plain maps, mutated in place;
+	 * `passedRev` says they changed.
+	 */
+	readonly passed = new Map<number, Map<number, string>>();
+	passedRev = $state(0);
 	private names = $derived(new Map(this.people.filter((p) => p.name).map((p) => [p.principal, p.name!])));
 	/** The project the board, list and graph show (null = every project). */
 	currentProject = $state<number | null>(storedProject());
@@ -472,11 +474,6 @@ class BoardStore {
 		return this.avatars.get(agentKey(holder, agent));
 	}
 
-	/** The identity's desk score (T-203): the stages it reported passed today (outcome comments), 0 when none. */
-	scoreOf(holder: string, agent?: string): number {
-		return this.scores.get(agentKey(holder, agent)) ?? 0;
-	}
-
 	/** Every agent identity the server has given an avatar (it has leased at least once). */
 	get knownAgents(): { holder: string; agent?: string }[] {
 		return [...this.avatars.keys()].map((k) => {
@@ -534,18 +531,14 @@ class BoardStore {
 				toast('The board was reloaded', { description: 'The server’s history changed (restored from a backup?).' });
 			}
 		});
-		setInterval(() => {
-			this.now = Date.now();
-			this.rollDay(this.now);
-		}, 1000);
+		setInterval(() => (this.now = Date.now()), 1000);
 	}
 
-	/** A new local day: every desk's score starts again from zero (T-203). */
-	private rollDay(now: number) {
-		if (now < this.dayEnd) return;
-		this.dayStart = startOfDay(now);
-		this.dayEnd = nextDay(now);
-		if (this.scores.size) this.scores = new Map();
+	/** Record a passed outcome comment (T-203): comment `id` on ticket `n`, by the identity `key`. */
+	private addPassed(n: number, id: number, key: string) {
+		const m = this.passed.get(n);
+		if (m) m.set(id, key);
+		else this.passed.set(n, new Map([[id, key]]));
 	}
 
 	/** Replace all board state with a snapshot (first load, or a history reset). */
@@ -560,9 +553,12 @@ class BoardStore {
 		this.setProjects(snap.projects);
 		this.members = snap.members;
 		this.avatars = new Map(snap.agents.map((a) => [agentKey(a.principal, a.agent), a.avatar]));
-		this.scores = new Map(snap.agents.flatMap((a) => (a.passed_today ? [[agentKey(a.principal, a.agent), a.passed_today] as const] : [])));
-		this.dayStart = snap.dayStart;
-		this.dayEnd = nextDay(snap.dayStart);
+		this.passed.clear();
+		for (const a of snap.agents) {
+			const key = agentKey(a.principal, a.agent);
+			for (const [n, id] of a.passed ?? []) this.addPassed(n, id, key);
+		}
+		this.passedRev++;
 		this.statuses = snap.statuses;
 		this.labels = snap.labels;
 		this.readyStatusId = snap.readyStatusId;
@@ -669,15 +665,12 @@ class BoardStore {
 			this.loadPeople();
 		}
 		if (c.agent) this.avatars = new Map(this.avatars).set(agentKey(c.agent.principal, c.agent.agent), c.agent.avatar);
-		if (c.passed) {
-			const at = Date.parse(c.ts);
-			this.rollDay(at);
-			// An earlier day's (a backfill after the tab slept past midnight) scores nothing today.
-			if (at >= this.dayStart) {
-				const k = agentKey(c.passed.principal, c.passed.agent);
-				this.scores = new Map(this.scores).set(k, (this.scores.get(k) ?? 0) + 1);
-			}
+		if (c.passed && c.comment) {
+			this.addPassed(c.comment.n, c.comment.id, agentKey(c.passed.principal, c.passed.agent));
+			this.passedRev++;
 		}
+		// A deleted outcome stops scoring at once; one on a deleted ticket drops with it (forget).
+		if (c.deletedComment && this.passed.get(c.deletedComment.n)?.delete(c.deletedComment.id)) this.passedRev++;
 		if (c.readyStatusId !== undefined) this.readyStatusId = c.readyStatusId;
 		if (c.labels) {
 			const have = new Set(this.labels.map((l) => l.id));
@@ -763,6 +756,7 @@ class BoardStore {
 	/** Drop a deleted ticket; an open panel or full view on it closes. */
 	private forget(n: number, remote: boolean) {
 		if (!this.tickets.delete(n)) return;
+		if (this.passed.delete(n)) this.passedRev++;
 		this.inflight.delete(n);
 		this.pending.delete(n);
 		this.touched.delete(n);

@@ -34,7 +34,6 @@ import {
 } from '$lib/types';
 import { AVATARS } from '$lib/avatars';
 import type { Backend, Subscriber } from './transport';
-import { startOfDay } from '$lib/utils';
 
 /*
  * An in-browser stand-in for `qt serve`. It follows the engine's rules
@@ -174,8 +173,6 @@ export class MockBackend implements Backend {
 	private former = new Set<string>();
 	/** Each lease holder's avatar, given on its first lease (T-191); the simulated agents have no token names. */
 	private avatars = new Map<string, number>();
-	/** Each holder's passed outcomes since the simulator started (T-203): its desk's score. */
-	private scores = new Map<string, number>();
 	/** Display names the identity provider would supply (T-130). */
 	private names: Record<string, string> = { brendan: 'Brendan S.', maya: 'Maya Okafor', jon: 'Jon Park' };
 
@@ -187,6 +184,7 @@ export class MockBackend implements Backend {
 
 	async load(): Promise<Snapshot> {
 		await sleep(60);
+		const passed = this.passedBy();
 		return {
 			seq: this.seq,
 			me: this.me,
@@ -199,11 +197,24 @@ export class MockBackend implements Backend {
 			statuses: this.statuses.map((s) => ({ ...s })),
 			labels: [...this.labels],
 			members: [...this.members],
-			agents: [...this.avatars].map(([principal, avatar]) => ({ principal, avatar, ...(this.scores.get(principal) ? { passed_today: this.scores.get(principal) } : {}) })),
-			dayStart: startOfDay(Date.now()),
+			agents: [...this.avatars].map(([principal, avatar]) => ({ principal, avatar, ...(passed.has(principal) ? { passed: passed.get(principal) } : {}) })),
 			tickets: [...this.tickets.values()],
 			readyStatusId: this.statuses.find((s) => s.name === 'todo')?.id ?? 0
 		};
+	}
+
+	/** Each author's passed outcomes (T-203), as the engine sends them: [ticket n, comment id] for every live passed outcome comment, so a deleted comment or ticket drops out. */
+	private passedBy() {
+		const out = new Map<string, number[][]>();
+		for (const [n, cs] of this.comments_)
+			for (const c of cs) {
+				if (c.outcome !== 'passed') continue;
+				const ps = out.get(c.author);
+				if (ps) ps.push([n, c.id]);
+				else out.set(c.author, [[n, c.id]]);
+			}
+		for (const ps of out.values()) ps.sort((a, b) => a[1] - b[1]);
+		return out;
 	}
 
 	subscribe(_since: number, sub: Subscriber) {
@@ -1001,7 +1012,6 @@ export class MockBackend implements Backend {
 		const list = this.comments_.get(n) ?? [];
 		list.push(c);
 		this.comments_.set(n, list);
-		if (outcome === 'passed') this.scores.set(actor, (this.scores.get(actor) ?? 0) + 1);
 		this.emit({
 			actor,
 			type: 'comment.added',

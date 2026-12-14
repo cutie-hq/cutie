@@ -3,18 +3,21 @@ package engine
 import (
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/cutie-hq/cutie/internal/model"
 )
 
-// A desk's score is the passed outcome comments its identity posted since
-// the day's start (T-203): credited to (author, the token's agent), which
-// comment.added carries. Status changes score nothing: an advance, a
-// hold-advance, a complete or a human's move. A failed outcome, one before
-// the window, a deleted comment, a deleted ticket's and a rolled-back one
-// don't count. Replay and a reload reproduce it.
+// A desk's score is the passed outcome comments its identity posted, all
+// time (T-203): credited to (author, the token's agent), which comment.added
+// carries. The board sends each identity's as [ticket n, comment id] pairs,
+// and the client counts those on the tickets in view. Status changes score
+// nothing: an advance, a hold-advance, a complete or a human's move. A failed
+// outcome, a deleted comment, a deleted ticket's and a rolled-back one don't
+// count. Replay and a reload reproduce it.
 func TestDeskScore(t *testing.T) {
 	tn, p, c := newTenant(t)
 	impl := alice
@@ -25,41 +28,43 @@ func TestDeskScore(t *testing.T) {
 		t.Helper()
 		return must(do(t, tn, a, func(tx *Tx) (*CommentResult, error) { return tx.Comment(n(id), "stage report", outcome) })).Comment
 	}
-	scores := func(s *State, since time.Time) map[AgentKey]int {
-		out := map[AgentKey]int{}
-		for _, a := range s.Board(since).Agents {
-			if a.PassedToday != 0 {
-				out[AgentKey{a.Principal, a.Agent}] = a.PassedToday
+	type pairs = map[AgentKey][][2]uint64
+	passed := func(s *State) pairs {
+		out := pairs{}
+		for _, a := range s.Board().Agents {
+			if a.Passed != nil {
+				out[AgentKey{a.Principal, a.Agent}] = a.Passed
 			}
 		}
 		return out
 	}
-	read := func(since time.Time) (got map[AgentKey]int) {
-		must0(t, tn.Read(func(s *State) error { got = scores(s, since); return nil }))
+	read := func() (got pairs) {
+		must0(t, tn.Read(func(s *State) error { got = passed(s); return nil }))
 		return got
 	}
-	want := func(got map[AgentKey]int, w map[AgentKey]int) {
+	want := func(got, w pairs) {
 		t.Helper()
-		if mustJSON(got) != mustJSON(w) {
-			t.Fatalf("scores = %v, want %v", got, w)
+		// Not mustJSON: encoding/json can't marshal a struct-keyed map.
+		if !maps.EqualFunc(got, w, slices.Equal) {
+			t.Fatalf("passed = %v, want %v", got, w)
 		}
 	}
+	pair := func(id string, c uint64) [2]uint64 { return [2]uint64{uint64(n(id)), c} }
 
-	// Yesterday's outcome, before the window.
-	old := create(t, tn, CreateInput{Title: "yesterday"})
+	// Last week's outcome counts: the score has no window.
+	old := create(t, tn, CreateInput{Title: "last week"})
 	claimIDs(t, tn, impl, old)
-	comment(impl, old, model.OutcomePassed)
-	c.add(24 * time.Hour)
-	day := c.now().Truncate(24 * time.Hour)
+	o1 := comment(impl, old, model.OutcomePassed)
+	c.add(7 * 24 * time.Hour)
 
 	// The implementer moves its ticket on (hold, then plain advance): no score.
 	a := create(t, tn, CreateInput{Title: "a"})
 	claimIDs(t, tn, impl, a)
 	must(advanceHold(t, tn, impl, a, "in_progress"))
 	must(do(t, tn, impl, func(tx *Tx) (*WriteResult, error) { return tx.Advance(n(a), "in_review", nil, false) }))
-	want(read(day), map[AgentKey]int{})
+	want(read(), pairs{{"alice", "impl"}: {pair(old, o1)}})
 	// Its passed outcome scores, and comment.added carries the agent.
-	comment(impl, a, model.OutcomePassed)
+	o2 := comment(impl, a, model.OutcomePassed)
 	evs := p.batches[len(p.batches)-1].Events
 	var pl map[string]any
 	_ = json.Unmarshal(evs[len(evs)-1].Payload, &pl)
@@ -72,15 +77,15 @@ func TestDeskScore(t *testing.T) {
 	claimIDs(t, tn, rev, a)
 	comment(rev, a, "")
 	comment(rev, a, model.OutcomeFailed)
-	comment(rev, a, model.OutcomePassed)
+	o3 := comment(rev, a, model.OutcomePassed)
 	must(do(t, tn, rev, func(tx *Tx) (*WriteResult, error) { return tx.Complete(n(a), nil) }))
 
 	// The principal as its own agent is another identity; a human's move
 	// (no lease) scores nothing, and neither does an admin's comment.
 	b := create(t, tn, CreateInput{Title: "b"})
 	claimIDs(t, tn, alice, b)
-	comment(alice, b, model.OutcomePassed)
-	comment(alice, b, model.OutcomePassed)
+	o4 := comment(alice, b, model.OutcomePassed)
+	o5 := comment(alice, b, model.OutcomePassed)
 	st := "done"
 	must(do(t, tn, admin, func(tx *Tx) (*WriteResult, error) { return tx.Update(n(b), &UpdateInput{Status: &st}) }))
 	comment(admin, b, "")
@@ -106,12 +111,12 @@ func TestDeskScore(t *testing.T) {
 		t.Fatalf("comment = %v, want the forced rollback", err)
 	}
 
-	w := map[AgentKey]int{{"alice", "impl"}: 1, {"bob", "rev"}: 1, {"alice", ""}: 2}
-	want(read(day), w)
-	// From the beginning, yesterday's counts too.
-	want(read(time.Time{}), map[AgentKey]int{{"alice", "impl"}: 2, {"bob", "rev"}: 1, {"alice", ""}: 2})
-	// After the last outcome: nothing.
-	want(read(c.now().Add(time.Second)), map[AgentKey]int{})
+	w := pairs{
+		{"alice", "impl"}: {pair(old, o1), pair(a, o2)},
+		{"bob", "rev"}:    {pair(a, o3)},
+		{"alice", ""}:     {pair(b, o4), pair(b, o5)},
+	}
+	want(read(), w)
 
 	// Replay reproduces the projection, agent included, and so does a
 	// reload from it.
@@ -120,8 +125,8 @@ func TestDeskScore(t *testing.T) {
 	if bj, _ := json.Marshal(rs.Snapshot()); string(bj) != live {
 		t.Fatalf("replay mismatch:\n%s\n%s", live, bj)
 	}
-	want(scores(rs, day), w)
-	want(scores(NewState(rs.Snapshot()), day), w)
+	want(passed(rs), w)
+	want(passed(NewState(rs.Snapshot())), w)
 	// The failed one is kept (the sprint report reads it), the deleted ones are not.
 	var failed int
 	for _, o := range rs.Snapshot().Outcomes {

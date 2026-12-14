@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"math"
 	"math/rand/v2"
 	"sort"
 	"time"
@@ -26,9 +25,10 @@ type AgentAvatar struct {
 	Principal string `json:"principal"`
 	Agent     string `json:"agent,omitempty" jsonschema:"the name of the token the agent claimed with; absent when the principal is the agent"`
 	Avatar    uint8  `json:"avatar" jsonschema:"index into the UI's sprite set, from 0"`
-	// PassedToday is the identity's desk score (T-203), set only in the
-	// snapshot.
-	PassedToday int `json:"passed_today,omitempty" jsonschema:"passed stage outcomes (outcome comments with outcome passed) this identity posted since day_start; absent when none"`
+	// Passed is the identity's desk score (T-203), set only in the
+	// snapshot: its live passed outcome comments, all-time, as [ticket n,
+	// comment id] pairs. The client counts those on the tickets in view.
+	Passed [][2]uint64 `json:"passed,omitempty" jsonschema:"the passed stage outcomes (outcome comments with outcome passed) this identity posted, each [ticket n, comment id], by comment id; absent when none"`
 }
 
 // Agents lists every identity's avatar, sorted by principal, then agent.
@@ -131,23 +131,18 @@ func (s *State) liveOutcomes() []Outcome {
 	return out
 }
 
-// passedSince counts each identity's live passed outcomes at or after since:
-// its desk score (T-203). A deleted comment or ticket no longer counts.
-func (s *State) passedSince(since time.Time) map[AgentKey]int {
-	out := map[AgentKey]int{}
-	// UnixNano covers only 1678–2262: clamp, so any day_start works.
-	from := int64(math.MinInt64)
-	if since.After(time.Unix(0, math.MaxInt64)) {
-		return out
-	} else if since.After(time.Unix(0, math.MinInt64)) {
-		from = since.UnixNano()
-	}
+// passedBy lists each identity's live passed outcomes, each [ticket n,
+// comment id] in comment id order: its desk score (T-203), which the client
+// counts over the tickets in view. A deleted comment or ticket drops out.
+func (s *State) passedBy() map[AgentKey][][2]uint64 {
+	out := map[AgentKey][][2]uint64{}
 	for _, o := range s.outcomes {
-		if !o.passed || o.at < from {
+		if !o.passed {
 			continue
 		}
 		if r := s.commentOwr[o.id]; s.commentOn(r.n, o.id) {
-			out[AgentKey{s.principals[r.author], o.agent}]++
+			k := AgentKey{s.principals[r.author], o.agent}
+			out[k] = append(out[k], [2]uint64{uint64(r.n), o.id})
 		}
 	}
 	return out

@@ -21,16 +21,7 @@ import (
 // them per ticket.
 func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) error {
 	a := actor(r)
-	// Each agent's score counts from the viewer's local midnight (T-203).
-	day := time.Now().UTC().Truncate(24 * time.Hour)
-	if ds := r.URL.Query().Get("day_start"); ds != "" {
-		t, err := time.Parse(time.RFC3339Nano, ds)
-		if err != nil {
-			return model.Invalid("day_start must be an RFC 3339 time, not %q", ds).WithHint("the viewer's local midnight, e.g. 2026-12-13T00:00:00-05:00")
-		}
-		day = t
-	}
-	v, err := s.Svc.Read(r.Context(), a, func(st *engine.State) (any, error) { return st.Board(day), nil })
+	v, err := s.Svc.Read(r.Context(), a, func(st *engine.State) (any, error) { return st.Board(), nil })
 	if err != nil {
 		return err
 	}

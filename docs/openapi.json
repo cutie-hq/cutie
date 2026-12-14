@@ -2018,16 +2018,6 @@
         "tags": [
           "sync"
         ],
-        "parameters": [
-          {
-            "name": "day_start",
-            "in": "query",
-            "description": "RFC 3339 time each agent's passed_today counts from: the viewer's local midnight; default the start of the server's UTC day",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -3569,9 +3559,16 @@
             "description": "index into the UI's sprite set, from 0",
             "minimum": 0
           },
-          "passed_today": {
-            "type": "integer",
-            "description": "passed stage outcomes (outcome comments with outcome passed) this identity posted since day_start; absent when none"
+          "passed": {
+            "type": "array",
+            "description": "the passed stage outcomes (outcome comments with outcome passed) this identity posted, each [ticket n, comment id], by comment id; absent when none",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
           }
         },
         "required": [
@@ -5810,7 +5807,7 @@
           },
           "agents": {
             "type": "array",
-            "description": "every agent identity's avatar, given once on its first lease, with its desk score (passed_today)",
+            "description": "every agent identity's avatar, given once on its first lease, with the passed outcomes that make its desk score",
             "items": {
               "$ref": "#/components/schemas/AgentAvatar"
             }

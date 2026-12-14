@@ -269,7 +269,7 @@ func TestLabelCreationOrder(t *testing.T) {
 	want := []string{"area:z", "area:a", "area:m", "area:b"}
 	check := func(when string, s *engine.State) {
 		t.Helper()
-		if got := s.Board(time.Time{}).Labels; !slices.Equal(got, want) {
+		if got := s.Board().Labels; !slices.Equal(got, want) {
 			t.Errorf("%s: labels %v, want %v", when, got, want)
 		}
 	}

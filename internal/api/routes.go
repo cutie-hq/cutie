@@ -318,6 +318,13 @@ func (s *Server) routes() []route {
 			Resp: snapshotResp{},
 		},
 		{
+			Method: "GET", Path: "/v1/agents/passed", Handler: s.agentsPassed,
+			Tag: "sync", ID: "getAgentsPassed", Summary: "Every agent identity's passed outcomes (the Agent View's scores)",
+			Desc: "Each identity's live passed outcome comments as [ticket n, comment id] pairs, all-time, and `seq`, the event they are current at. " +
+				"The Agent View fetches it when it opens and counts each desk's pairs on the tickets in view; apply comment.added, comment.deleted and ticket.deleted after `seq` to keep it current. Gzipped when accepted.",
+			Resp: engine.AgentsPassed{},
+		},
+		{
 			Method: "GET", Path: "/v1/changes", Handler: s.changes,
 			Tag: "sync", ID: "getChanges", Summary: "Events after a cursor (long-poll)",
 			Desc:  "Committed events after `since`. With `wait`, blocks until there is one. A cursor that does not match history (restore, rebuild) is cursor_reset (410): reload the snapshot.",

@@ -25,10 +25,6 @@ type AgentAvatar struct {
 	Principal string `json:"principal"`
 	Agent     string `json:"agent,omitempty" jsonschema:"the name of the token the agent claimed with; absent when the principal is the agent"`
 	Avatar    uint8  `json:"avatar" jsonschema:"index into the UI's sprite set, from 0"`
-	// Passed is the identity's desk score (T-203), set only in the
-	// snapshot: its live passed outcome comments, all-time, as [ticket n,
-	// comment id] pairs. The client counts those on the tickets in view.
-	Passed [][2]uint64 `json:"passed,omitempty" jsonschema:"the passed stage outcomes (outcome comments with outcome passed) this identity posted, each [ticket n, comment id], by comment id; absent when none"`
 }
 
 // Agents lists every identity's avatar, sorted by principal, then agent.
@@ -128,6 +124,37 @@ func (s *State) liveOutcomes() []Outcome {
 			out = append(out, Outcome{ID: o.id, Agent: o.agent, At: time.Unix(0, o.at).UTC(), Passed: o.passed})
 		}
 	}
+	return out
+}
+
+// AgentsPassed is GET /v1/agents/passed (T-203): every identity's live
+// passed outcomes, which the Agent View counts over the tickets in view for
+// each desk's score, and the seq they are current at. Its own read, fetched
+// when the Agent View opens, so the snapshot every board loads doesn't
+// carry the history.
+type AgentsPassed struct {
+	Seq    uint64        `json:"seq" jsonschema:"the event the pairs are current at: apply comment.added, comment.deleted and ticket.deleted after it"`
+	Agents []AgentPassed `json:"agents,omitempty" jsonschema:"each identity with a passed outcome, sorted by principal, then agent"`
+}
+
+// AgentPassed is one identity's passed outcomes (T-203).
+type AgentPassed struct {
+	Principal string      `json:"principal"`
+	Agent     string      `json:"agent,omitempty" jsonschema:"the name of the token the outcomes were posted with; absent when the principal is the agent"`
+	Passed    [][2]uint64 `json:"passed" jsonschema:"its passed stage outcomes (outcome comments with outcome passed), each [ticket n, comment id], by comment id"`
+}
+
+// Passed exports every identity's live passed outcomes at the current seq
+// (T-203). Caller holds RLock.
+func (s *State) Passed() *AgentsPassed {
+	out := &AgentsPassed{Seq: s.seq}
+	for k, ps := range s.passedBy() {
+		out.Agents = append(out.Agents, AgentPassed{Principal: k.Principal, Agent: k.Agent, Passed: ps})
+	}
+	sort.Slice(out.Agents, func(i, j int) bool {
+		a, b := out.Agents[i], out.Agents[j]
+		return a.Principal < b.Principal || a.Principal == b.Principal && a.Agent < b.Agent
+	})
 	return out
 }
 

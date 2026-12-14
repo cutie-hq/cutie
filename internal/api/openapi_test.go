@@ -132,6 +132,7 @@ func TestOpenAPIConformance(t *testing.T) {
 	// A fresh workspace: no tickets, no labels. Empty lists must be [],
 	// never null (the web UI maps over them).
 	call("GET /v1/snapshot", e.agent, "/v1/snapshot", "", 200)
+	call("GET /v1/agents/passed", e.agent, "/v1/agents/passed", "", 200)
 	call("GET /v1/vocabulary", e.agent, "/v1/vocabulary", "", 200)
 	call("GET /v1/labels", e.agent, "/v1/labels", "", 200)
 	call("GET /v1/tickets", e.agent, "/v1/tickets", "", 200)
@@ -273,6 +274,9 @@ func TestOpenAPIConformance(t *testing.T) {
 	call("GET /v1/plan/{id}", e.agent, "/v1/plan/T-3", "", 200)
 	call("GET /v1/stats", e.agent, "/v1/stats", "", 200)
 	call("GET /v1/snapshot", e.agent, "/v1/snapshot", "", 200)
+	// A passed outcome, so the Agent View's read has a pair (T-203).
+	call("POST /v1/tickets/{id}/comments", e.agent, "/v1/tickets/T-2/comments", `{"body":"done","outcome":"passed"}`, 201)
+	call("GET /v1/agents/passed", e.read, "/v1/agents/passed", "", 200)
 	call("GET /v1/changes", e.agent, "/v1/changes?since=0&limit=50", "", 200)
 
 	call("POST /v1/tickets", e.agent, "/v1/tickets", `{"title":"Oops"}`, 201)

@@ -13,8 +13,8 @@ import (
 
 // A desk's score is the passed outcome comments its identity posted, all
 // time (T-203): credited to (author, the token's agent), which comment.added
-// carries. The board sends each identity's as [ticket n, comment id] pairs,
-// and the client counts those on the tickets in view. Status changes score
+// carries. GET /v1/agents/passed sends each identity's as [ticket n, comment
+// id] pairs, and the client counts those on the tickets in view. Status changes score
 // nothing: an advance, a hold-advance, a complete or a human's move. A failed
 // outcome, a deleted comment, a deleted ticket's and a rolled-back one don't
 // count. Replay and a reload reproduce it.
@@ -31,10 +31,12 @@ func TestDeskScore(t *testing.T) {
 	type pairs = map[AgentKey][][2]uint64
 	passed := func(s *State) pairs {
 		out := pairs{}
-		for _, a := range s.Board().Agents {
-			if a.Passed != nil {
-				out[AgentKey{a.Principal, a.Agent}] = a.Passed
-			}
+		r := s.Passed()
+		if r.Seq != s.seq {
+			t.Fatalf("passed at seq %d, state at %d", r.Seq, s.seq)
+		}
+		for _, a := range r.Agents {
+			out[AgentKey{a.Principal, a.Agent}] = a.Passed
 		}
 		return out
 	}

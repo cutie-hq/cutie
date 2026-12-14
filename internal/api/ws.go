@@ -36,6 +36,18 @@ func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// agentsPassed returns every identity's passed outcomes and the seq they
+// are current at (T-203): the Agent View's scores, loaded when it opens
+// rather than with every snapshot.
+func (s *Server) agentsPassed(w http.ResponseWriter, r *http.Request) error {
+	v, err := s.Svc.Read(r.Context(), actor(r), func(st *engine.State) (any, error) { return st.Passed(), nil })
+	if err != nil {
+		return err
+	}
+	writeJSONCompressed(w, r, v)
+	return nil
+}
+
 // writeJSONCompressed is writeJSON with gzip when the client accepts it:
 // a 20k-ticket board is a few MB of JSON but compresses ~6×.
 func writeJSONCompressed(w http.ResponseWriter, r *http.Request, v any) {

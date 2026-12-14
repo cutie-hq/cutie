@@ -61,9 +61,10 @@ func TestLeaseAgentIsTokenName(t *testing.T) {
 	}
 }
 
-// A desk's score (T-203): the snapshot's agents carry passed, the passed
-// outcome comments each identity posted, all time, as [ticket n, comment
-// id] pairs; absent for one with none. comment.added carries the token's
+// A desk's score (T-203): GET /v1/agents/passed lists each identity's
+// passed outcome comments, all time, as [ticket n, comment id] pairs, and
+// the seq they are current at; an identity with none is left out, and the
+// snapshot carries none. comment.added carries the token's
 // name as agent; it is never a request field, and comment reads leave it out.
 func TestDeskScoreSnapshot(t *testing.T) {
 	e := newEnv(t)
@@ -103,17 +104,21 @@ func TestDeskScoreSnapshot(t *testing.T) {
 	if r := e.do(fizz, "POST", "/v1/tickets/T-1/comments", `{"body":"x","agent":"someone"}`); r.code != 400 {
 		t.Fatalf("a request-supplied agent: %d %s", r.code, r.raw)
 	}
-	r := e.do(e.read, "GET", "/v1/snapshot", nil)
+	r := e.do(e.read, "GET", "/v1/agents/passed", nil)
 	if r.code != 200 {
-		t.Fatalf("snapshot: %d %s", r.code, r.raw)
+		t.Fatalf("agents/passed: %d %s", r.code, r.raw)
 	}
 	got := map[string]any{}
 	for _, a := range r.body["agents"].([]any) {
 		a := a.(map[string]any)
 		got[a["agent"].(string)] = a["passed"]
 	}
-	if len(got) != 2 || fmt.Sprint(got["fizz"]) != fmt.Sprint([]any{[]any{1.0, passed}}) || got["buzz"] != nil {
+	if len(got) != 1 || fmt.Sprint(got["fizz"]) != fmt.Sprint([]any{[]any{1.0, passed}}) {
 		t.Fatalf("agents' passed = %v, want fizz [[1 %v]] and none for buzz", got, passed)
+	}
+	// Current at the last event: the comments' seq.
+	if s := e.do(e.read, "GET", "/v1/snapshot", nil); r.body["seq"] != s.body["seq"] || strings.Contains(s.raw, `"passed"`) {
+		t.Fatalf("agents/passed seq %v, snapshot seq %v; the snapshot carries no pairs: %s", r.body["seq"], s.body["seq"], s.raw)
 	}
 	if r := e.do(e.read, "GET", "/v1/changes?since=0&types=comment.added", nil); strings.Count(r.raw, `"agent":"fizz"`) != 3 {
 		t.Fatalf("comment.added agents: %s", r.raw)

@@ -3987,8 +3987,16 @@ There is no daily reset (spec change, T-203 comment 1259; see Rejected).
   priority, epic, hide epics), so the client counts a desk's pairs whose
   ticket is in the columns. The server can't evaluate that predicate the
   same way (the search is a union with a local title match), and a
-  server-side count would need a request per filter change. `n` is the key
-  `BoardRow` uses. The comment id is what lets a deletion decrement live.
+  server-side count would need a request per filter change. `n` is the
+  server's internal number, as on `BoardRow`, so the read also sends `ids`
+  (`{"<n>": "<external id>"}` for each ticket the pairs name):
+  `HttpBackend.passed()` resolves each pair to the UI's own number for the
+  id (`$lib/ids`), the key the store and the stream use. A map kept from the
+  snapshot's rows wouldn't do, since events never carry `n` and a ticket
+  created after the snapshot couldn't be mapped. (Review pass 1 found the
+  pairs used raw. The numbers only agree while no ticket has been deleted,
+  which qtsim never does.) The comment id is what lets a deletion decrement
+  live.
 - **Lazy: the pairs are not in the snapshot** (decision, T-203 comment
   1268). They are all-time, and every board load (Board, List and Graph
   too) reads the snapshot, so carrying them there costs every view for the
@@ -4005,9 +4013,11 @@ There is no daily reset (spec change, T-203 comment 1259; see Rejected).
     B raw and 701,395 B gzipped against base's 6,178,475 and 701,593 (base
     still sends its `passed_today` ints), so it is back to base size.
   - `/v1/agents/passed` at that data (4,918 pairs, 24 identities): 63,298 B
-    raw, 26,218 B gzipped. At 80k pairs, about 1.0 MB raw and **about
-    425 KB gzipped, once, when the Agent View opens**, and nothing on the
-    other views.
+    raw, 26,218 B gzipped, before `ids` was added. At 80k pairs, about
+    1.0 MB raw and about 425 KB gzipped. `ids` adds about 355 KB raw and
+    108 KB gzipped at 20k tickets (synthetic, 4 projects), so **about
+    1.45 MB raw and 0.55 MB gzipped, once, when the Agent View opens**, and
+    nothing on the other views.
 - **Live: the seq handshake.** The store keeps the pairs as `board.passed`
   (ticket n → comment id → identity) and bumps `passedRev` when they
   change. The floor's mount calls `board.wantPassed()`, which fetches them

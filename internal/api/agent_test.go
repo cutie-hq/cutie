@@ -78,8 +78,12 @@ func TestDeskScoreSnapshot(t *testing.T) {
 		return r.body["token"].(string)
 	}
 	fizz, buzz := mint("fizz"), mint("buzz")
+	// OPS-1 takes the server's n 1, so T-1 is n 2: the pairs' n is not the
+	// id's number, and ids maps one to the other.
+	addProject(t, e.svc, e.ws, "OPS")
+	e.newTicket(e.admin, map[string]any{"title": "ops", "project": "OPS"})
 	for range 2 {
-		if r := e.do(e.admin, "POST", "/v1/tickets", `{"title":"t"}`); r.code != 201 {
+		if r := e.do(e.admin, "POST", "/v1/tickets", `{"title":"t","project":"T"}`); r.code != 201 {
 			t.Fatalf("create: %d %s", r.code, r.raw)
 		}
 	}
@@ -113,8 +117,12 @@ func TestDeskScoreSnapshot(t *testing.T) {
 		a := a.(map[string]any)
 		got[a["agent"].(string)] = a["passed"]
 	}
-	if len(got) != 1 || fmt.Sprint(got["fizz"]) != fmt.Sprint([]any{[]any{1.0, passed}}) {
-		t.Fatalf("agents' passed = %v, want fizz [[1 %v]] and none for buzz", got, passed)
+	if len(got) != 1 || fmt.Sprint(got["fizz"]) != fmt.Sprint([]any{[]any{2.0, passed}}) {
+		t.Fatalf("agents' passed = %v, want fizz [[2 %v]] and none for buzz", got, passed)
+	}
+	// n is the server's number; ids names it, since events carry only ids.
+	if ids, _ := r.body["ids"].(map[string]any); len(ids) != 1 || ids["2"] != "T-1" {
+		t.Fatalf("ids = %v, want {2: T-1}", r.body["ids"])
 	}
 	// Current at the last event: the comments' seq.
 	if s := e.do(e.read, "GET", "/v1/snapshot", nil); r.body["seq"] != s.body["seq"] || strings.Contains(s.raw, `"passed"`) {

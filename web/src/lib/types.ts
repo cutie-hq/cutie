@@ -1,7 +1,7 @@
 // UI-owned shapes. Wire types come from $lib/api/types (the generated
 // OpenAPI schema); the ones the UI uses as-is are re-exported here.
 
-import type { AgentAvatar, BoardRow, Category, Comment, EventType, Priority, Project, Scope, Status } from '$lib/api/types';
+import type { AgentAvatar, AgentsPassed, BoardRow, Category, Comment, EventType, Priority, Project, Scope, Status } from '$lib/api/types';
 
 export type { AgentAvatar, Attachment, BoardLease as Lease, Link, Category, Comment, EventType, Priority, Project, Scope, Status } from '$lib/api/types';
 export type {
@@ -82,6 +82,14 @@ export interface Change {
 	text?: boolean;
 }
 
+/**
+ * The Agent View's passed outcomes (T-203) as the backend hands them to the
+ * store: each identity's [ticket n, comment id] pairs, with n the UI's
+ * number for the ticket (the backend resolves the wire's server numbers
+ * through its `ids`), and the seq they are current at.
+ */
+export type PassedOutcomes = Omit<AgentsPassed, 'ids'>;
+
 export interface Snapshot {
 	seq: number;
 	me: string;
@@ -99,7 +107,7 @@ export interface Snapshot {
 	labels: Label[];
 	/** Current members' principals, sorted: who can be assigned. */
 	members: string[];
-	/** Every agent identity's avatar (agent.added keeps it live), with its passed outcomes (`passed`: [ticket n, comment id] pairs, T-203). */
+	/** Every agent identity's avatar (agent.added keeps it live). */
 	agents: AgentAvatar[];
 	tickets: Ticket[];
 	/** The workspace's ready status (by id, which survives a rename): where claim_next takes work from. */

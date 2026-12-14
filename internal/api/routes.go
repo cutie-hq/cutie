@@ -320,7 +320,7 @@ func (s *Server) routes() []route {
 		{
 			Method: "GET", Path: "/v1/agents/passed", Handler: s.agentsPassed,
 			Tag: "sync", ID: "getAgentsPassed", Summary: "Every agent identity's passed outcomes (the Agent View's scores)",
-			Desc: "Each identity's live passed outcome comments as [ticket n, comment id] pairs, all-time, and `seq`, the event they are current at. " +
+			Desc: "Each identity's live passed outcome comments as [ticket n, comment id] pairs, all-time, `ids` naming each ticket n, and `seq`, the event they are current at. " +
 				"The Agent View fetches it when it opens and counts each desk's pairs on the tickets in view; apply comment.added, comment.deleted and ticket.deleted after `seq` to keep it current. Gzipped when accepted.",
 			Resp: engine.AgentsPassed{},
 		},

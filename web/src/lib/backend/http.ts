@@ -14,7 +14,8 @@ import {
 	type Snapshot,
 	type Status,
 	type Ticket,
-	type TicketPatch
+	type TicketPatch,
+	type PassedOutcomes
 } from '$lib/types';
 import type {
 	AuthMethods,
@@ -714,8 +715,19 @@ export class HttpBackend implements Backend {
 		await this.req<void, RemoveRequest>('DELETE', `/v1/identities/${encodeURIComponent(id)}`, transferTo ? { transfer_to: transferTo } : undefined);
 	}
 
-	async passed(): Promise<AgentsPassed> {
-		return this.req<AgentsPassed>('GET', '/v1/agents/passed');
+	async passed(): Promise<PassedOutcomes> {
+		const r = await this.req<AgentsPassed>('GET', '/v1/agents/passed');
+		// The pairs name tickets by the server's internal number, as the
+		// snapshot's rows do; the UI keys tickets by its own number for the id
+		// (see $lib/ids), so resolve each through `ids`.
+		const agents = (r.agents ?? []).map((a) => ({
+			...a,
+			passed: a.passed.flatMap(([n, id]) => {
+				const ticket = r.ids?.[n];
+				return ticket ? [[internId(ticket), id]] : [];
+			})
+		}));
+		return { seq: r.seq, ...(agents.length ? { agents } : {}) };
 	}
 
 	async people(all: boolean): Promise<Person[]> {

@@ -13,7 +13,7 @@ export interface paths {
         };
         /**
          * Every agent identity's passed outcomes (the Agent View's scores)
-         * @description Each identity's live passed outcome comments as [ticket n, comment id] pairs, all-time, and `seq`, the event they are current at. The Agent View fetches it when it opens and counts each desk's pairs on the tickets in view; apply comment.added, comment.deleted and ticket.deleted after `seq` to keep it current. Gzipped when accepted.
+         * @description Each identity's live passed outcome comments as [ticket n, comment id] pairs, all-time, `ids` naming each ticket n, and `seq`, the event they are current at. The Agent View fetches it when it opens and counts each desk's pairs on the tickets in view; apply comment.added, comment.deleted and ticket.deleted after `seq` to keep it current. Gzipped when accepted.
          *
          *     Requires `read` scope.
          */
@@ -1350,6 +1350,10 @@ export interface components {
             seq: number;
             /** @description each identity with a passed outcome, sorted by principal, then agent */
             agents?: components["schemas"]["AgentPassed"][];
+            /** @description the external id (e.g. AUTH-12) of each ticket n the pairs name, keyed by n in decimal */
+            ids?: {
+                [key: string]: string;
+            };
         };
         AttachResult: {
             id: string;

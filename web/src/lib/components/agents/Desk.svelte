@@ -1,8 +1,10 @@
 <script lang="ts">
-	// One agent identity's desk (T-187): its avatar, name and how many leases
-	// it holds, then a well per floor status whose blocks stack from the
-	// bottom, so a busy desk visibly fills. A desk holding nothing greys out in
-	// place; one whose leases the filters all hide says so, never idle.
+	// One agent identity's desk (T-187): its avatar, name, how many leases it
+	// holds and its score (T-203), then a well per floor status whose blocks
+	// stack from the bottom, so a busy desk visibly fills. The big number is
+	// the score: the stages it reported passed today (outcome comments), so it
+	// only goes up during the day. A desk holding nothing greys out in place,
+	// score and all; one whose leases the filters all hide says so, never idle.
 	// Classic draws it as a card, with wells as rounded troughs footed like a
 	// board column's header.
 	import { board } from '$lib/store.svelte';
@@ -28,17 +30,14 @@
 			}
 		return k;
 	});
-	/** A busy desk's note (an idle one says so in the theme's words). */
+	/** A busy desk's note: what it holds in view, then any expiring or out of view (an idle one says so in the theme's words). */
 	const note = $derived(
-		late
-			? `${late} lease${late === 1 ? '' : 's'} expiring`
-			: desk.held === 0
-				? `${hidden} lease${hidden === 1 ? '' : 's'} out of view`
-				: 'all leases healthy'
+		[`${desk.held} held`, late ? `${late} expiring` : '', hidden ? `${hidden} out of view` : ''].filter(Boolean).join(' · ')
 	);
+	const scoreText = $derived(`${desk.score} stage${desk.score === 1 ? '' : 's'} passed today`);
 </script>
 
-<article class="desk" class:idle use:motion.desk={desk.key} aria-label="{desk.name}: {idle ? 'idle' : `${desk.held} lease${desk.held === 1 ? '' : 's'}`}">
+<article class="desk" class:idle use:motion.desk={desk.key} aria-label="{desk.name}: {scoreText}, {idle ? 'idle' : `${desk.held} held`}">
 	<header>
 		<span class="tile" data-avatar>
 			{#if avatar !== undefined}<AgentAvatar index={avatar} {idle} size={32} />{:else}<IdleGlyph />{/if}
@@ -50,7 +49,7 @@
 				>{#if idle}<span class="b-only">idle · zzz</span><span class="c-only">Idle</span>{:else}{note}{/if}</span
 			>
 		</span>
-		<span class="held pixel">{desk.held}</span>
+		<span class="score pixel" data-score title="Score: {scoreText} (one per passed outcome comment)">{desk.score}</span>
 	</header>
 	{#if statuses.length}
 		<div class="wells" style:grid-template-columns="repeat({statuses.length}, minmax(0, 1fr))">
@@ -119,13 +118,14 @@
 		color: var(--expiring);
 		font-weight: 600;
 	}
-	.held {
+	.score {
+		display: inline-block;
 		font-size: 22px;
 		font-weight: 700;
 		line-height: 1;
 	}
 	.idle .name,
-	.idle .held {
+	.idle .score {
 		color: var(--muted-ink);
 	}
 	/* Idle (nothing held anywhere) fades far and sits flat, in every theme, so
@@ -198,7 +198,7 @@
 	:global(:root[data-theme='classic']) .note {
 		font-size: 12px;
 	}
-	:global(:root[data-theme='classic']) .held {
+	:global(:root[data-theme='classic']) .score {
 		font-size: 20px;
 		font-weight: 600;
 		font-variant-numeric: tabular-nums;

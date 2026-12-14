@@ -2,10 +2,11 @@
 // against the last: where every block was (the belt, a desk's well, or not
 // shown) and where it is now. Each difference is one move with its own
 // stepped animation: a claim drops off the belt and squashes as it lands, a
-// hold hops to the next well in an arc, a completion flashes lime and rises
-// with a "+1", a hand-off to another open status (no hold) lifts off
-// plainly, a release falls back to the belt (a lapse flashes orange first),
-// and a new ready ticket drops onto the belt. Desks never move: they hold
+// hold hops to the next well in an arc, a completion flashes lime and rises,
+// a hand-off to another open status (no hold) lifts off plainly, a release
+// falls back to the belt (a lapse flashes orange first), and a new ready
+// ticket drops onto the belt. A desk whose score rises (a stage reported
+// passed, T-203) pops a "+1" above it and its number ticks. Desks never move: they hold
 // their place (model.ts), so a new agent's desk just appears. A change of
 // view (a filter, the project, the belt's width) is not a move: that batch
 // snaps.
@@ -47,7 +48,8 @@ export const T = {
 	warn: 160,
 	ready: 200,
 	shift: 180,
-	avatar: 240
+	avatar: 240,
+	score: 240
 };
 
 const reducedMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -94,7 +96,7 @@ interface Move {
 	from?: DOMRect;
 	/** A stand-in for a block leaving its desk (complete, release, lapse): it flies on the overlay. */
 	clone?: HTMLElement;
-	/** The desk it left or landed on, for the avatar hop and the +1. */
+	/** The desk it left or landed on, for the avatar hop. */
 	desk?: string;
 	to?: Place;
 }
@@ -118,6 +120,8 @@ export class Motion {
 	private prevView = '';
 	/** The whole ready queue last time, drawn or not: a ticket that moves up into the belt's last slots is not new. */
 	private prevQueue = new Set<number>();
+	/** Each desk's score last time (T-203): a rise pops a "+1". */
+	private prevScore = new Map<string, number>();
 
 	/** Svelte action: keep a block's element by ticket. */
 	block = (node: HTMLElement, n: number) => this.register(this.blocks, node, n);
@@ -148,6 +152,7 @@ export class Motion {
 		this.prevExpiry = new Map();
 		this.prevView = '';
 		this.prevQueue = new Set();
+		this.prevScore = new Map();
 	}
 
 	/**
@@ -170,9 +175,11 @@ export class Motion {
 		const prev = this.prev;
 		const prevExpiry = this.prevExpiry;
 		const prevQueue = this.prevQueue;
+		const prevScore = this.prevScore;
 		this.prev = next;
 		this.prevExpiry = expiry;
 		this.prevQueue = new Set(floor.belt);
+		this.prevScore = new Map(floor.desks.map((d) => [d.key, d.score]));
 		const viewChanged = view !== this.prevView;
 		this.prevView = view;
 		if (!this.primed || viewChanged) {
@@ -214,8 +221,14 @@ export class Motion {
 				else moves.push({ kind: 'ready', n, to: q });
 			}
 		}
-		if (!moves.length && !shifted.length && !entered.length) return;
-		if (moves.length > MAX_BATCH) return;
+		/** Desks whose score rose, by how much (a new day's reset only falls). */
+		const scored: { desk: string; by: number }[] = [];
+		for (const d of floor.desks) {
+			const by = d.score - (prevScore.get(d.key) ?? 0);
+			if (by > 0) scored.push({ desk: d.key, by });
+		}
+		if (!moves.length && !shifted.length && !entered.length && !scored.length) return;
+		if (moves.length + scored.length > MAX_BATCH) return;
 
 		// ── read: where the movers are now ──
 		for (const m of moves) {
@@ -235,10 +248,10 @@ export class Motion {
 			m.clone = this.cloneAt(this.blocks.get(m.n)!, m.from);
 		}
 
-		return () => this.after(moves, shiftFrom, entered);
+		return () => this.after(moves, shiftFrom, entered, scored);
 	}
 
-	private after(moves: Move[], shiftFrom: Map<number, DOMRect>, entered: number[]) {
+	private after(moves: Move[], shiftFrom: Map<number, DOMRect>, entered: number[], scored: { desk: string; by: number }[]) {
 		const g = (this.glide = classic());
 		// Blocks still shifting from the last batch: stop them so they measure where they rest.
 		for (const n of shiftFrom.keys()) for (const a of this.blocks.get(n)?.getAnimations() ?? []) a.cancel();
@@ -256,11 +269,10 @@ export class Motion {
 			if (el) shiftTo.set(n, { el, r: el.getBoundingClientRect() });
 		}
 		const deskRect = new Map<string, DOMRect>();
-		for (const m of moves)
-			if (m.kind === 'complete' && m.desk && !deskRect.has(m.desk)) {
-				const el = this.desks.get(m.desk);
-				if (el) deskRect.set(m.desk, el.getBoundingClientRect());
-			}
+		for (const s of scored) {
+			const el = this.desks.get(s.desk);
+			if (el) deskRect.set(s.desk, el.getBoundingClientRect());
+		}
 
 		// ── write: play each move ──
 		const hopped = new Set<string>();
@@ -294,11 +306,7 @@ export class Motion {
 					break;
 				case 'complete':
 					if (m.clone) this.complete(m.clone);
-					if (m.desk) {
-						const r = deskRect.get(m.desk);
-						if (r) this.plusOne(r);
-						avatarHop(m.desk);
-					}
+					avatarHop(m.desk);
 					break;
 				case 'release':
 				case 'lapse': {
@@ -328,6 +336,15 @@ export class Motion {
 					if (dest) this.run(dest.el, [{ transform: 'translateY(-16px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: T.ready, easing: ease(g, 4) });
 					break;
 			}
+		}
+		// A desk scored (T-203): a "+1" pops above it and its number ticks.
+		for (const s of scored) {
+			const r = deskRect.get(s.desk);
+			if (!r || !this.room()) continue;
+			this.plusOne(r, s.by);
+			const num = this.desks.get(s.desk)?.querySelector<HTMLElement>('[data-score]');
+			if (num && this.room()) this.run(num, poses([{ transform: 'none' }, { transform: 'scale(1.35)' }, { transform: 'none' }], g), { duration: T.score, easing: g ? GLIDE : 'linear' });
+			avatarHop(s.desk);
 		}
 		// The belt closes (or opens) its gap: the blocks behind step over together,
 		// and those moving up from past its end step in by the widest gap closed.
@@ -451,10 +468,10 @@ export class Motion {
 		else clone.remove();
 	}
 
-	/** A pixel "+1" popping above a desk's header; in Classic a green pill. */
-	private plusOne(desk: DOMRect) {
+	/** A pixel "+1" (or "+n") popping above a desk's header; in Classic a green pill. */
+	private plusOne(desk: DOMRect, by = 1) {
 		const p = document.createElement('span');
-		p.textContent = '+1';
+		p.textContent = `+${by}`;
 		p.setAttribute('aria-hidden', 'true');
 		Object.assign(p.style, {
 			position: 'fixed',

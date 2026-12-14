@@ -34,6 +34,7 @@ import {
 } from '$lib/types';
 import { AVATARS } from '$lib/avatars';
 import type { Backend, Subscriber } from './transport';
+import { startOfDay } from '$lib/utils';
 
 /*
  * An in-browser stand-in for `qt serve`. It follows the engine's rules
@@ -173,6 +174,8 @@ export class MockBackend implements Backend {
 	private former = new Set<string>();
 	/** Each lease holder's avatar, given on its first lease (T-191); the simulated agents have no token names. */
 	private avatars = new Map<string, number>();
+	/** Each holder's passed outcomes since the simulator started (T-203): its desk's score. */
+	private scores = new Map<string, number>();
 	/** Display names the identity provider would supply (T-130). */
 	private names: Record<string, string> = { brendan: 'Brendan S.', maya: 'Maya Okafor', jon: 'Jon Park' };
 
@@ -196,7 +199,8 @@ export class MockBackend implements Backend {
 			statuses: this.statuses.map((s) => ({ ...s })),
 			labels: [...this.labels],
 			members: [...this.members],
-			agents: [...this.avatars].map(([principal, avatar]) => ({ principal, avatar })),
+			agents: [...this.avatars].map(([principal, avatar]) => ({ principal, avatar, ...(this.scores.get(principal) ? { passed_today: this.scores.get(principal) } : {}) })),
+			dayStart: startOfDay(Date.now()),
 			tickets: [...this.tickets.values()],
 			readyStatusId: this.statuses.find((s) => s.name === 'todo')?.id ?? 0
 		};
@@ -988,15 +992,23 @@ export class MockBackend implements Backend {
 		return this.put(next, 'ticket.updated', actor, bits.join(', '));
 	}
 
-	private comment(actor: string, n: number, body: string): Comment {
+	/** Add a comment; an outcome makes it the author's stage result (T-224), and a passed one scores (T-203). */
+	private comment(actor: string, n: number, body: string, outcome?: 'passed' | 'failed'): Comment {
 		this.must(n);
 		const text = body.trim();
 		if (!text) throw new ApiError('invalid', 'A comment needs some text.');
-		const c: Comment = { id: this.nextComment++, author: actor, body: text, created_at: iso() };
+		const c: Comment = { id: this.nextComment++, author: actor, body: text, ...(outcome ? { outcome } : {}), created_at: iso() };
 		const list = this.comments_.get(n) ?? [];
 		list.push(c);
 		this.comments_.set(n, list);
-		this.emit({ actor, type: 'comment.added', comment: { ...c, n }, summary: 'commented' });
+		if (outcome === 'passed') this.scores.set(actor, (this.scores.get(actor) ?? 0) + 1);
+		this.emit({
+			actor,
+			type: 'comment.added',
+			comment: { ...c, n },
+			...(outcome === 'passed' ? { passed: { principal: actor } } : {}),
+			summary: outcome ? `outcome: ${outcome}` : 'commented'
+		});
 		return c;
 	}
 
@@ -1057,7 +1069,7 @@ export class MockBackend implements Backend {
 	 * lease ends), complete one from review, release one, let one lapse, or
 	 * file a new ready ticket.
 	 */
-	demo(move: 'claim' | 'hop' | 'handoff' | 'complete' | 'release' | 'lapse' | 'ready') {
+	demo(move: 'claim' | 'hop' | 'handoff' | 'complete' | 'release' | 'lapse' | 'ready' | 'score') {
 		const name = this.commander.name;
 		const held = this.commanderHeld();
 		// Prefer a ticket still in todo for release and lapse: it falls back onto the belt.
@@ -1098,8 +1110,19 @@ export class MockBackend implements Backend {
 			case 'ready':
 				this.createTicket('triage-bot', { ...this.makeTicket(), priority: 0, status_id: 2, project: 1 });
 				break;
+			case 'score': {
+				// A worker, never the commander, reports a stage passed (T-203):
+				// the first three take turns, so their desks score unevenly.
+				const a = this.agents[this.demoScores++ % 3];
+				const t = held[0] ?? this.tickets.values().next().value;
+				if (!t) break;
+				this.seeAgent(a.name);
+				this.comment(a.name, t.n, 'Stage done: tests pass.', 'passed');
+				break;
+			}
 		}
 	}
+	private demoScores = 0;
 
 	/** The commander's turn: heartbeat, then claim toward its target or move one ticket on. */
 	private stepCommander(now: number, sp: number) {
@@ -1184,14 +1207,16 @@ export class MockBackend implements Backend {
 				continue;
 			}
 
-			// Finished the stage.
+			// Finished the stage: its outcome comment first, as the stage skills
+			// end (T-224); the passed ones score (T-203). The commander posts none.
 			if (a.role === 'impl') {
-				if (this.rnd() < 0.5) this.comment(a.name, t!.n, `Opened PR #${1200 + t!.n % 900}. Tests pass locally with -race.`);
+				this.comment(a.name, t!.n, `Opened PR #${1200 + t!.n % 900}. Tests pass locally with -race.`, 'passed');
 				this.applyUpdate(a.name, t!.n, { status_id: 4, assignee: t!.assignee ?? a.name });
 			} else if (this.rnd() < 0.82) {
+				this.comment(a.name, t!.n, 'Reviewed: clean.', 'passed');
 				this.applyUpdate(a.name, t!.n, { status_id: 5 });
 			} else {
-				this.comment(a.name, t!.n, 'Changes requested: the new path needs a regression test before this can merge.');
+				this.comment(a.name, t!.n, 'Changes requested: the new path needs a regression test before this can merge.', 'failed');
 				this.applyUpdate(a.name, t!.n, { status_id: 2 });
 			}
 			a.n = undefined;

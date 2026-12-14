@@ -5,6 +5,7 @@ import IdText from '$lib/components/IdText.svelte';
 import type { Backend } from '$lib/backend/transport';
 import { MockBackend } from '$lib/backend/mock';
 import { kindPattern, labelColorIndexes, type BlockPattern } from '$lib/labelColors';
+import { nextDay } from '$lib/utils';
 import {
 	ApiError,
 	CATEGORY_ORDER,
@@ -237,6 +238,10 @@ class BoardStore {
 	people = $state.raw<Person[]>([]);
 	/** Each agent identity's avatar index, by agentKey (agent.added keeps it live). */
 	private avatars = $state.raw(new Map<string, number>());
+	/** Each agent identity's score, by agentKey (T-203): its passed outcomes since the local midnight before dayEnd. */
+	scores = $state.raw(new Map<string, number>());
+	/** The local midnight (ms) the scores' day ends at: from then they start again from zero. */
+	private dayEnd = 0;
 	private names = $derived(new Map(this.people.filter((p) => p.name).map((p) => [p.principal, p.name!])));
 	/** The project the board, list and graph show (null = every project). */
 	currentProject = $state<number | null>(storedProject());
@@ -466,6 +471,11 @@ class BoardStore {
 		return this.avatars.get(agentKey(holder, agent));
 	}
 
+	/** The identity's desk score (T-203): the stages it reported passed today (outcome comments), 0 when none. */
+	scoreOf(holder: string, agent?: string): number {
+		return this.scores.get(agentKey(holder, agent)) ?? 0;
+	}
+
 	/** Every agent identity the server has given an avatar (it has leased at least once). */
 	get knownAgents(): { holder: string; agent?: string }[] {
 		return [...this.avatars.keys()].map((k) => {
@@ -523,7 +533,17 @@ class BoardStore {
 				toast('The board was reloaded', { description: 'The server’s history changed (restored from a backup?).' });
 			}
 		});
-		setInterval(() => (this.now = Date.now()), 1000);
+		setInterval(() => {
+			this.now = Date.now();
+			this.rollDay(this.now);
+		}, 1000);
+	}
+
+	/** A new local day: every desk's score starts again from zero (T-203). */
+	private rollDay(now: number) {
+		if (now < this.dayEnd) return;
+		this.dayEnd = nextDay(now);
+		if (this.scores.size) this.scores = new Map();
 	}
 
 	/** Replace all board state with a snapshot (first load, or a history reset). */
@@ -538,6 +558,8 @@ class BoardStore {
 		this.setProjects(snap.projects);
 		this.members = snap.members;
 		this.avatars = new Map(snap.agents.map((a) => [agentKey(a.principal, a.agent), a.avatar]));
+		this.scores = new Map(snap.agents.flatMap((a) => (a.passed_today ? [[agentKey(a.principal, a.agent), a.passed_today] as const] : [])));
+		this.dayEnd = nextDay(snap.dayStart);
 		this.statuses = snap.statuses;
 		this.labels = snap.labels;
 		this.readyStatusId = snap.readyStatusId;
@@ -644,6 +666,11 @@ class BoardStore {
 			this.loadPeople();
 		}
 		if (c.agent) this.avatars = new Map(this.avatars).set(agentKey(c.agent.principal, c.agent.agent), c.agent.avatar);
+		if (c.passed) {
+			this.rollDay(Date.parse(c.ts));
+			const k = agentKey(c.passed.principal, c.passed.agent);
+			this.scores = new Map(this.scores).set(k, (this.scores.get(k) ?? 0) + 1);
+		}
 		if (c.readyStatusId !== undefined) this.readyStatusId = c.readyStatusId;
 		if (c.labels) {
 			const have = new Set(this.labels.map((l) => l.id));

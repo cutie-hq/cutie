@@ -80,6 +80,9 @@
 			<div class="intro">
 				<h2 class="pixel title">The floor</h2>
 				<p class="text-muted-ink">Who holds what, right now, at which stage. Blocks are tickets: colour is the area, the pattern is the kind.</p>
+				<p class="text-muted-ink">
+					A desk's big number is its score: the stages it reported passed today (one per passed outcome comment). It counts stages, not tickets: an agent that takes a ticket end to end scores 1 for it, while a pipeline scores once per stage, spread across the agents that did each.
+				</p>
 			</div>
 			<div class="legend" aria-label="Legend">
 				{#each areas as a (a.name)}<span class="key"><LabelBlock fill={a.fill} size={12} />{a.name}</span>{/each}

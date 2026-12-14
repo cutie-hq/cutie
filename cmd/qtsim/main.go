@@ -597,16 +597,17 @@ func (a *agent) command(ctx context.Context) {
 }
 
 func (a *agent) finish(ctx context.Context, t *client.Ticket) {
-	comment := func(body string) {
-		_ = a.c.Do(ctx, "POST", "/v1/tickets/"+t.ID+"/comments", map[string]string{"body": body}, nil)
+	// Each stage ends with its outcome comment, as the stage skills do
+	// (T-224): the desk's score counts the passed ones (T-203). The
+	// commander posts none; its workers do.
+	outcome := func(result, body string) {
+		_ = a.c.Do(ctx, "POST", "/v1/tickets/"+t.ID+"/comments", map[string]string{"body": body, "outcome": result}, nil)
 	}
 	set := func(fields map[string]any) {
 		_ = a.c.Do(ctx, "PATCH", "/v1/tickets/"+t.ID, fields, nil)
 	}
 	if a.role == "impl" {
-		if a.r.Float64() < 0.5 {
-			comment(fmt.Sprintf("Opened PR #%d. Tests pass locally with -race.", 1200+a.r.IntN(900)))
-		}
+		outcome("passed", fmt.Sprintf("Opened PR #%d. Tests pass locally with -race.", 1200+a.r.IntN(900)))
 		fields := map[string]any{"status": "in_review"}
 		if t.Assignee == "" {
 			// The agent's owner: an agent name is not a member, and only
@@ -617,10 +618,11 @@ func (a *agent) finish(ctx context.Context, t *client.Ticket) {
 		return
 	}
 	if a.r.Float64() < 0.82 {
+		outcome("passed", "Reviewed: clean.")
 		_, _ = a.c.Complete(ctx, t.ID, "")
 		return
 	}
-	comment("Changes requested: the new path needs a regression test before this can merge.")
+	outcome("failed", "Changes requested: the new path needs a regression test before this can merge.")
 	set(map[string]any{"status": "todo"})
 }
 

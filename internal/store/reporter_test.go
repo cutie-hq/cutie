@@ -17,8 +17,8 @@ func TestReporterBackfill(t *testing.T) {
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Create(&engine.CreateInput{Title: "b"}) })
 	tn.Close()
 	// Back to schema 10: no reporter column (nor 0013's leases.agent, 0014's
-	// agents or 0015's comments.outcome).
-	if _, err := db.w.Exec(`ALTER TABLE comments DROP COLUMN outcome; ALTER TABLE tickets DROP COLUMN reporter; ALTER TABLE leases DROP COLUMN agent; DROP TABLE agents; PRAGMA user_version = 10`); err != nil {
+	// agents, 0015's comments.outcome or 0016's comments.agent).
+	if _, err := db.w.Exec(`ALTER TABLE comments DROP COLUMN agent; ALTER TABLE comments DROP COLUMN outcome; ALTER TABLE tickets DROP COLUMN reporter; ALTER TABLE leases DROP COLUMN agent; DROP TABLE agents; PRAGMA user_version = 10`); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()

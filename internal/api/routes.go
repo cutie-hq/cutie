@@ -314,8 +314,8 @@ func (s *Server) routes() []route {
 		{
 			Method: "GET", Path: "/v1/snapshot", Handler: s.snapshot,
 			Tag: "sync", ID: "getSnapshot", Summary: "Full board (the web UI boots from it)",
-			Desc: "Every ticket in a compact row form plus the vocabulary and `seq`, the cursor to follow with /v1/ws or /v1/changes. Gzipped when accepted.",
-			Resp: snapshotResp{},
+			Desc:  "Every ticket in a compact row form plus the vocabulary and `seq`, the cursor to follow with /v1/ws or /v1/changes. Gzipped when accepted.",
+			Query: snapshotQuery{}, Resp: snapshotResp{},
 		},
 		{
 			Method: "GET", Path: "/v1/changes", Handler: s.changes,
@@ -746,6 +746,10 @@ type deleteQuery struct {
 type historyQuery struct {
 	Since uint64 `query:"since" jsonschema:"events after this cursor"`
 	Limit int    `query:"limit"`
+}
+
+type snapshotQuery struct {
+	DayStart string `query:"day_start" jsonschema:"RFC 3339 time each agent's passed_today counts from: the viewer's local midnight; default the start of the server's UTC day"`
 }
 
 type changesQuery struct {

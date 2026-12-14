@@ -864,6 +864,11 @@ func verify(path string) error {
 	if len(comments) != len(rp.Comments) || (len(comments) > 0 && string(cj) != string(rj)) {
 		return fmt.Errorf("MISMATCH: comments differ from event replay")
 	}
+	for i, c := range comments { // the wire form leaves the agent out (T-203)
+		if c.Agent != rp.Comments[i].Agent {
+			return fmt.Errorf("MISMATCH: comment %d's agent differs from event replay", c.ID)
+		}
+	}
 	if err := verifyHookSecrets(snap); err != nil {
 		return err
 	}

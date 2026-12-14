@@ -1,8 +1,10 @@
 package engine
 
 import (
+	"math"
 	"math/rand/v2"
 	"sort"
+	"time"
 
 	"github.com/cutie-hq/cutie/internal/model"
 )
@@ -24,6 +26,9 @@ type AgentAvatar struct {
 	Principal string `json:"principal"`
 	Agent     string `json:"agent,omitempty" jsonschema:"the name of the token the agent claimed with; absent when the principal is the agent"`
 	Avatar    uint8  `json:"avatar" jsonschema:"index into the UI's sprite set, from 0"`
+	// PassedToday is the identity's desk score (T-203), set only in the
+	// snapshot.
+	PassedToday int `json:"passed_today,omitempty" jsonschema:"passed stage outcomes (outcome comments with outcome passed) this identity posted since day_start; absent when none"`
 }
 
 // Agents lists every identity's avatar, sorted by principal, then agent.
@@ -89,4 +94,61 @@ func (tx *Tx) seeAgent(principal, agent string) {
 		p["agent"] = agent
 	}
 	tx.emit(model.EvAgentAdded, 0, p)
+}
+
+// Outcome is one live outcome comment (T-203): its id, the agent that
+// posted it ("" when the principal is the agent; the principal is the
+// comment's author), when, and whether its stage passed.
+type Outcome struct {
+	ID     uint64
+	Agent  string `json:",omitempty"`
+	At     time.Time
+	Passed bool `json:",omitempty"`
+}
+
+// outcomeRef is an outcome comment in State.outcomes; at is Unix nanoseconds.
+type outcomeRef struct {
+	id     uint64
+	agent  string
+	at     int64
+	passed bool
+}
+
+// addOutcome records outcome comment id; replay and the Comment op call it
+// in id order.
+func (s *State) addOutcome(id uint64, agent, outcome string, at time.Time) {
+	s.outcomes = append(s.outcomes, outcomeRef{id: id, agent: agent, at: at.UnixNano(), passed: outcome == model.OutcomePassed})
+}
+
+// liveOutcomes are the outcome comments whose comment and ticket still exist.
+func (s *State) liveOutcomes() []Outcome {
+	var out []Outcome
+	for _, o := range s.outcomes {
+		if r := s.commentOwr[o.id]; s.commentOn(r.n, o.id) {
+			out = append(out, Outcome{ID: o.id, Agent: o.agent, At: time.Unix(0, o.at).UTC(), Passed: o.passed})
+		}
+	}
+	return out
+}
+
+// passedSince counts each identity's live passed outcomes at or after since:
+// its desk score (T-203). A deleted comment or ticket no longer counts.
+func (s *State) passedSince(since time.Time) map[AgentKey]int {
+	out := map[AgentKey]int{}
+	// UnixNano covers only 1678–2262: clamp, so any day_start works.
+	from := int64(math.MinInt64)
+	if since.After(time.Unix(0, math.MaxInt64)) {
+		return out
+	} else if since.After(time.Unix(0, math.MinInt64)) {
+		from = since.UnixNano()
+	}
+	for _, o := range s.outcomes {
+		if !o.passed || o.at < from {
+			continue
+		}
+		if r := s.commentOwr[o.id]; s.commentOn(r.n, o.id) {
+			out[AgentKey{s.principals[r.author], o.agent}]++
+		}
+	}
+	return out
 }

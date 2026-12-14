@@ -148,7 +148,11 @@ type Comment struct {
 	ID     uint64 `json:"id"`
 	N      uint32 `json:"-"`
 	Author string `json:"author"`
-	Body   string `json:"body"`
+	// Agent is the name of the token the author posted with ("" when the
+	// author is the agent), from comment.added (T-203). Comment reads leave
+	// it out, as they do N and Seq, to stay terse.
+	Agent string `json:"-"`
+	Body  string `json:"body"`
 	// Outcome, when set, is the author declaring this comment their stage's
 	// result: a report to whoever drives the ticket (T-224). Empty is an
 	// ordinary comment.

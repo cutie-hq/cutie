@@ -1001,10 +1001,18 @@ func (tx *Tx) Comment(n uint32, body, outcome string) (*CommentResult, error) {
 	p := map[string]any{"comment": id, "body": body}
 	if outcome != "" {
 		p["outcome"] = outcome
+		k := len(s.outcomes)
+		s.addOutcome(id, tx.actor.Agent, outcome, tx.now)
+		tx.undo = append(tx.undo, func() { s.outcomes = s.outcomes[:k] })
+	}
+	// The agent is the name of the token the request authenticated with,
+	// as on lease.*; never a request field (T-203).
+	if tx.actor.Agent != "" {
+		p["agent"] = tx.actor.Agent
 	}
 	tx.emit(model.EvCommentAdded, n, p)
 	tx.comments = append(tx.comments, model.Comment{
-		ID: id, N: n, Author: tx.actor.Name, Body: body, Outcome: outcome, Seq: tx.seq(), CreatedAt: tx.now,
+		ID: id, N: n, Author: tx.actor.Name, Agent: tx.actor.Agent, Body: body, Outcome: outcome, Seq: tx.seq(), CreatedAt: tx.now,
 	})
 	return &CommentResult{ID: tx.s.id(n), Comment: id}, nil
 }

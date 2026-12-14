@@ -46,6 +46,9 @@ type Snapshot struct {
 	Members []Member `json:",omitempty"`
 	// Agents are every agent identity's avatar, sorted (T-191).
 	Agents []AgentAvatar `json:",omitempty"`
+	// Outcomes are the live outcome comments, by id (T-203): who posted
+	// each, as which agent, when, and whether it passed.
+	Outcomes []Outcome `json:",omitempty"`
 	// Hooks are the outbound webhooks' event-sourced configuration, by id.
 	// Their secrets and delivery status are side tables, not projections
 	// of events, so verify never compares them.
@@ -138,6 +141,10 @@ type State struct {
 	// identities have each one (T-191).
 	agents    map[AgentKey]uint8
 	avatarUse [Avatars]uint32
+
+	// outcomes are the outcome comments ever added, in id order (T-203);
+	// commentOwr says which are still live and who wrote them.
+	outcomes []outcomeRef
 
 	// hooks are the outbound webhooks (entries replaced, never mutated);
 	// hookSecret and hookStatus are their non-event side state.
@@ -255,6 +262,9 @@ func NewState(snap *Snapshot) *State {
 		if o.N != 0 {
 			s.setCommentOwner(uint64(id), o.N, o.Author)
 		}
+	}
+	for _, o := range snap.Outcomes {
+		s.outcomes = append(s.outcomes, outcomeRef{id: o.ID, agent: o.Agent, at: o.At.UnixNano(), passed: o.Passed})
 	}
 	for n, as := range snap.Attachments {
 		if len(as) > 0 {

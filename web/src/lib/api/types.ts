@@ -12,6 +12,8 @@ export type BoardRow = S['BoardRow'];
 export type BoardLease = S['BoardLease'];
 /** An agent identity (holder principal, token name) and the avatar it was given once, on its first lease. */
 export type AgentAvatar = S['AgentAvatar'];
+/** GET /v1/agents/passed: every identity's passed outcomes as [ticket n, comment id] pairs, and the seq they are current at (T-203). */
+export type AgentsPassed = S['AgentsPassed'];
 export type Status = S['Status'];
 export type Me = S['Me'];
 

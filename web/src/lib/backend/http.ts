@@ -68,7 +68,8 @@ import type {
 	UpdateInput,
 	Vocabulary,
 	WriteResult,
-	WsFrame
+	WsFrame,
+	AgentsPassed
 } from '$lib/api/types';
 import type { Backend, Subscriber } from './transport';
 
@@ -711,6 +712,10 @@ export class HttpBackend implements Backend {
 
 	async removeIdentity(id: string, transferTo?: string) {
 		await this.req<void, RemoveRequest>('DELETE', `/v1/identities/${encodeURIComponent(id)}`, transferTo ? { transfer_to: transferTo } : undefined);
+	}
+
+	async passed(): Promise<AgentsPassed> {
+		return this.req<AgentsPassed>('GET', '/v1/agents/passed');
 	}
 
 	async people(all: boolean): Promise<Person[]> {

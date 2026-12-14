@@ -241,10 +241,22 @@ class BoardStore {
 	 * Every live passed outcome comment (T-203), by ticket: comment id → the
 	 * agentKey of the identity that posted it. A desk's score counts those on
 	 * the tickets in view (floor/model.ts). Plain maps, mutated in place;
-	 * `passedRev` says they changed.
+	 * `passedRev` says they changed. Not in the snapshot: loaded from
+	 * /v1/agents/passed when the Agent View opens (`wantPassed`), then kept
+	 * live by the stream.
 	 */
 	readonly passed = new Map<number, Map<number, string>>();
 	passedRev = $state(0);
+	/** `passed` is loaded and live: until then the desks show no score. */
+	passedLoaded = $state(false);
+	/** The event `passed` is current at: the stream's changes up to it are already in it. */
+	private passedSeq = 0;
+	/** While the fetch is in flight, the changes that touch `passed`, to apply past its seq. */
+	private passedHeld: Change[] | null = null;
+	/** Bumped on each fetch and reset, so a stale answer is dropped. */
+	private passedGen = 0;
+	/** How many Agent Views want `passed` (mounted): a reset fetches again only for them. */
+	private passedWanted = 0;
 	private names = $derived(new Map(this.people.filter((p) => p.name).map((p) => [p.principal, p.name!])));
 	/** The project the board, list and graph show (null = every project). */
 	currentProject = $state<number | null>(storedProject());
@@ -534,6 +546,61 @@ class BoardStore {
 		setInterval(() => (this.now = Date.now()), 1000);
 	}
 
+	/**
+	 * The Agent View opened: load the passed outcomes, unless they are loaded
+	 * or on their way (T-203). Returns its release, for when it closes; what
+	 * is loaded stays live.
+	 */
+	wantPassed(): () => void {
+		this.passedWanted++;
+		if (!this.passedLoaded && !this.passedHeld) void this.loadPassed();
+		return () => this.passedWanted--;
+	}
+
+	/**
+	 * Fetch the passed outcomes and the seq they are current at. The stream's
+	 * changes that touch them while the fetch is in flight are held, then
+	 * those past that seq applied; from then on apply() keeps them live.
+	 */
+	private async loadPassed() {
+		const gen = ++this.passedGen;
+		this.passedHeld = [];
+		try {
+			const r = await this.backend.passed();
+			if (gen !== this.passedGen) return;
+			this.passed.clear();
+			for (const a of r.agents ?? []) {
+				const key = agentKey(a.principal, a.agent);
+				for (const [n, id] of a.passed) this.addPassed(n, id, key);
+			}
+			this.passedSeq = r.seq;
+			const held = this.passedHeld;
+			this.passedHeld = null;
+			for (const c of held) if (c.seq > r.seq) this.applyPassed(c);
+			this.passedLoaded = true;
+			this.passedRev++;
+		} catch (e) {
+			if (gen !== this.passedGen) return;
+			this.passedHeld = null;
+			console.warn('loading the agents’ passed outcomes failed; retrying', e);
+			setTimeout(() => {
+				if (gen === this.passedGen && this.passedWanted && !this.passedLoaded && !this.passedHeld) void this.loadPassed();
+			}, 5000);
+		}
+	}
+
+	/** One change's effect on `passed` (T-203): a passed outcome adds its pair, a deleted comment or ticket drops its own. */
+	private applyPassed(c: Change) {
+		let changed = false;
+		if (c.passed && c.comment) {
+			this.addPassed(c.comment.n, c.comment.id, agentKey(c.passed.principal, c.passed.agent));
+			changed = true;
+		}
+		if (c.deletedComment && this.passed.get(c.deletedComment.n)?.delete(c.deletedComment.id)) changed = true;
+		if (c.deleted !== undefined && this.passed.delete(c.deleted)) changed = true;
+		if (changed) this.passedRev++;
+	}
+
 	/** Record a passed outcome comment (T-203): comment `id` on ticket `n`, by the identity `key`. */
 	private addPassed(n: number, id: number, key: string) {
 		const m = this.passed.get(n);
@@ -553,12 +620,14 @@ class BoardStore {
 		this.setProjects(snap.projects);
 		this.members = snap.members;
 		this.avatars = new Map(snap.agents.map((a) => [agentKey(a.principal, a.agent), a.avatar]));
+		// A new history (first load, or a cursor reset): the passed outcomes
+		// load again, now if an Agent View is open, else when one opens.
+		this.passedGen++;
+		this.passedHeld = null;
+		this.passedLoaded = false;
 		this.passed.clear();
-		for (const a of snap.agents) {
-			const key = agentKey(a.principal, a.agent);
-			for (const [n, id] of a.passed ?? []) this.addPassed(n, id, key);
-		}
 		this.passedRev++;
+		if (this.passedWanted) void this.loadPassed();
 		this.statuses = snap.statuses;
 		this.labels = snap.labels;
 		this.readyStatusId = snap.readyStatusId;
@@ -665,12 +734,12 @@ class BoardStore {
 			this.loadPeople();
 		}
 		if (c.agent) this.avatars = new Map(this.avatars).set(agentKey(c.agent.principal, c.agent.agent), c.agent.avatar);
-		if (c.passed && c.comment) {
-			this.addPassed(c.comment.n, c.comment.id, agentKey(c.passed.principal, c.passed.agent));
-			this.passedRev++;
-		}
-		// A deleted outcome stops scoring at once; one on a deleted ticket drops with it (forget).
-		if (c.deletedComment && this.passed.get(c.deletedComment.n)?.delete(c.deletedComment.id)) this.passedRev++;
+		// The passed outcomes (T-203): held while their fetch is in flight, then
+		// kept live past the seq it answered at. A deleted outcome or ticket
+		// stops scoring at once.
+		if (this.passedHeld) {
+			if (c.passed || c.deletedComment || c.deleted !== undefined) this.passedHeld.push(c);
+		} else if (this.passedLoaded && c.seq > this.passedSeq) this.applyPassed(c);
 		if (c.readyStatusId !== undefined) this.readyStatusId = c.readyStatusId;
 		if (c.labels) {
 			const have = new Set(this.labels.map((l) => l.id));
@@ -756,7 +825,6 @@ class BoardStore {
 	/** Drop a deleted ticket; an open panel or full view on it closes. */
 	private forget(n: number, remote: boolean) {
 		if (!this.tickets.delete(n)) return;
-		if (this.passed.delete(n)) this.passedRev++;
 		this.inflight.delete(n);
 		this.pending.delete(n);
 		this.touched.delete(n);

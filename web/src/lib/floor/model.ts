@@ -23,8 +23,8 @@ export interface Desk {
 	agent?: string;
 	/** As people read it: the agent's name, else the holder's display name. */
 	name: string;
-	/** Its score (T-203): the stages it reported passed (passed outcome comments) on the tickets in view. */
-	score: number;
+	/** Its score (T-203): the stages it reported passed (passed outcome comments) on the tickets in view; undefined until the passed outcomes load. */
+	score?: number;
 	/** Leases held in view. */
 	held: number;
 	/** Leases held anywhere, in view or not: 0 is an idle desk. */
@@ -59,6 +59,7 @@ export function buildFloor(): Floor {
 	const members = board.members;
 	const known = board.knownAgents;
 	void board.passedRev;
+	const loaded = board.passedLoaded;
 	const ready = board.readyStatusId;
 	void board.people; // display names
 	return untrack(() => {
@@ -67,7 +68,7 @@ export function buildFloor(): Floor {
 			const key = deskKey(holder, agent);
 			let d = desks.get(key);
 			if (!d) {
-				d = { key, holder, agent, name: agent ?? board.nameOf(holder), score: 0, held: 0, holds: 0, wells: new Map() };
+				d = { key, holder, agent, name: agent ?? board.nameOf(holder), score: loaded ? 0 : undefined, held: 0, holds: 0, wells: new Map() };
 				desks.set(key, d);
 			}
 			return d;
@@ -87,7 +88,7 @@ export function buildFloor(): Floor {
 		const scores = new Map<string, number>();
 		for (const s of ordered) {
 			for (const n of columns.get(s.id) ?? []) {
-				const p = board.passed.get(n);
+				const p = loaded ? board.passed.get(n) : undefined;
 				if (p) for (const k of p.values()) scores.set(k, (scores.get(k) ?? 0) + 1);
 				const l = board.tickets.get(n)?.lease;
 				if (!l) continue;
@@ -107,7 +108,7 @@ export function buildFloor(): Floor {
 		for (const d of desks.values()) holders.add(d.holder);
 		const chips: Desk[] = [];
 		for (const m of members)
-			if (!holders.has(m)) chips.push({ key: deskKey(m), holder: m, name: board.nameOf(m), score: 0, held: 0, holds: 0, wells: new Map() });
+			if (!holders.has(m)) chips.push({ key: deskKey(m), holder: m, name: board.nameOf(m), held: 0, holds: 0, wells: new Map() });
 		const belt = (columns.get(ready) ?? []).filter((n) => {
 			const t = board.tickets.get(n);
 			return !!t && board.isReady(t);

@@ -34,10 +34,11 @@
 	const note = $derived(
 		[`${desk.held} held`, late ? `${late} expiring` : '', hidden ? `${hidden} out of view` : ''].filter(Boolean).join(' · ')
 	);
-	const scoreText = $derived(`${desk.score} stage${desk.score === 1 ? '' : 's'} passed`);
+	/** Undefined until the passed outcomes load (T-203): the desk shows no number rather than a 0. */
+	const scoreText = $derived(desk.score === undefined ? undefined : `${desk.score} stage${desk.score === 1 ? '' : 's'} passed`);
 </script>
 
-<article class="desk" class:idle use:motion.desk={desk.key} aria-label="{desk.name}: {scoreText}, {idle ? 'idle' : `${desk.held} held`}">
+<article class="desk" class:idle use:motion.desk={desk.key} aria-label="{desk.name}: {scoreText ? `${scoreText}, ` : ''}{idle ? 'idle' : `${desk.held} held`}">
 	<header>
 		<span class="tile" data-avatar>
 			{#if avatar !== undefined}<AgentAvatar index={avatar} {idle} size={32} />{:else}<IdleGlyph />{/if}
@@ -49,7 +50,7 @@
 				>{#if idle}<span class="b-only">idle · zzz</span><span class="c-only">Idle</span>{:else}{note}{/if}</span
 			>
 		</span>
-		<span class="score pixel" data-score title="Score: {scoreText} on the tickets in view (one per passed outcome comment)">{desk.score}</span>
+		{#if scoreText}<span class="score pixel" data-score title="Score: {scoreText} on the tickets in view (one per passed outcome comment)">{desk.score}</span>{/if}
 	</header>
 	{#if statuses.length}
 		<div class="wells" style:grid-template-columns="repeat({statuses.length}, minmax(0, 1fr))">

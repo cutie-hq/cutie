@@ -10,7 +10,7 @@
 	 * below, and in each part) draws it as cards on the ground instead, with
 	 * smooth avatars, soft blocks and gliding motion.
 	 */
-	import { onDestroy, tick, untrack } from 'svelte';
+	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import { board } from '$lib/store.svelte';
 	import { statusLabel } from '$lib/types';
 	import type { BlockPattern } from '$lib/labelColors';
@@ -59,6 +59,8 @@
 			board.hideEpics,
 			board.currentProject,
 			board.readyStatusId,
+			// The scores loading in is not a rise: that batch snaps (T-203).
+			board.passedLoaded,
 			slots
 		])
 	);
@@ -71,6 +73,8 @@
 			if (after) tick().then(after);
 		});
 	});
+	// The desks' scores load when the view opens, not with the snapshot (T-203).
+	onMount(() => board.wantPassed());
 	onDestroy(() => motion.reset());
 </script>
 

@@ -181,7 +181,7 @@ export class Motion {
 		this.prev = next;
 		this.prevExpiry = expiry;
 		this.prevQueue = new Set(floor.belt);
-		this.prevScore = new Map(floor.desks.map((d) => [d.key, d.score]));
+		this.prevScore = new Map(floor.desks.map((d) => [d.key, d.score ?? 0]));
 		const viewChanged = view !== this.prevView;
 		this.prevView = view;
 		if (!this.primed || viewChanged) {
@@ -226,7 +226,7 @@ export class Motion {
 		/** Desks whose score rose, by how much (a fall just updates; a change of view snapped above). */
 		const scored: { desk: string; by: number }[] = [];
 		for (const d of floor.desks) {
-			const by = d.score - (prevScore.get(d.key) ?? 0);
+			const by = (d.score ?? 0) - (prevScore.get(d.key) ?? 0);
 			if (by > 0) scored.push({ desk: d.key, by });
 		}
 		if (!moves.length && !shifted.length && !entered.length && !scored.length) return;

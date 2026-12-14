@@ -3605,8 +3605,9 @@ any agent.
   author declaring this comment to be their stage's result, a report to
   whoever drives the ticket. Commander's own comments (plans, gate answers,
   close-out) never carry one. It is set through `POST
-  /v1/tickets/{id}/comments` `{body, outcome}`, MCP `add_comment`, or
-  `qt comment --outcome passed`. The batch `comment` op doesn't take it.
+  /v1/tickets/{id}/comments` `{body, outcome}`, MCP `add_comment`,
+  `qt comment --outcome passed`, or (since T-228) the batch `comment` op, so
+  a stage's outcome and its hand-off (`advance`) can be one atomic batch.
   `comment.added` carries `outcome` only when it is set (and, since T-203,
   `agent`: the authenticating token's name, never a request field), and reads show it
   only when set, so existing comments, events and clients are unchanged. It

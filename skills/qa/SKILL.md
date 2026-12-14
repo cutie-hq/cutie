@@ -21,7 +21,7 @@ the team's or commander's call.
 - **Heartbeat** while probing; QA runs long.
 - **Comment** a breakage the next stage must know about as you find it, and
   **one outcome comment** at the end. Then hand off: plain `advance` (the next
-  status in board order). QA in the review status (no QA status)? Leave the
+  status in board order), in one `batch` with the outcome comment. QA in the review status (no QA status)? Leave the
   ticket there for whoever opens the merge request, and `release` it.
 - **Broken and you can't fix it:** comment what breaks, then
   `advance(id, to: <the ready status>)`.

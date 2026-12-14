@@ -39,7 +39,7 @@ reads take a `fields` argument to ask for more (`+body`, `+comments`, `all`).
 | Tool | What it does |
 |---|---|
 | `create_ticket` | Creates one ticket. |
-| `batch` | Applies many operations atomically, with temporary ids, so one call can create an epic, its children and their `depends_on` edges. |
+| `batch` | Applies many operations atomically, with temporary ids, so one call can create an epic, its children and their `depends_on` edges. Its `comment` op takes the same optional `outcome` as `add_comment`, so one batch can post a stage's result and `advance` the ticket. |
 | `update_ticket` | Patches a ticket. Pass `if_version` to guard against concurrent edits. |
 | `delete_ticket` | Permanently deletes a ticket (admin). Prefer setting it to cancelled. |
 | `add_comment` | Appends a comment. An optional `outcome`, `passed` or `failed`, marks it as your stage's result, a report to whoever drives the ticket. |

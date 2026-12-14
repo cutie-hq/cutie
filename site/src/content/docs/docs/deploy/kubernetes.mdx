@@ -199,9 +199,10 @@ WebSocket upgrades) and allow WebSocket upgrades on `/v1/ws`. Behind an
 ingress, set `CUTIE_TRUSTED_PROXY=1` so the device sign-in page shows the
 client's address, not the ingress's. ingress-nginx redirects HTTP to HTTPS
 once `tls` is set, and sets `X-Forwarded-Proto`. By default it also sends
-its own HSTS header, with the `includeSubDomains` that cutie leaves out; set
-`hsts-include-subdomains: "false"` in its ConfigMap to keep it out. For
-anything else, see
+its own HSTS header, with the `includeSubDomains` that cutie leaves out.
+`hsts-include-subdomains: "false"` in its ConfigMap turns that off, but for
+every Ingress the controller serves, not just cutie's, so check the other
+hosts first. For anything else, see
 [what a reverse proxy must do](/docs/guides/oidc/#behind-a-reverse-proxy).
 Metrics and
 `/healthz` stay on port 9090, which the Service doesn't expose.

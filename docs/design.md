@@ -4039,6 +4039,39 @@ exact versions.
   the header. Attachments keep their own `sandbox; default-src 'none'`,
   and API JSON responses carry no CSP.
 
+### HSTS from the app (T-210)
+
+QA found a deployment serving the app and OIDC sign-in over plain HTTP,
+with no redirect and no HSTS. The app now sends HSTS itself, so every
+deployment gets it without configuring its proxy. Redirecting HTTP stays
+the proxy's job.
+
+- **`Strict-Transport-Security: max-age=31536000`** goes on every response
+  to a secure request: a middleware around `api.Server.Handler()` (`hsts`,
+  `internal/api/http.go`) covers the SPA, assets, the API and its errors,
+  `/mcp`, the OIDC redirects and `/healthz`. "Secure" is `secure()`, the
+  same TLS-or-`X-Forwarded-Proto: https` test as the cookie's `Secure`
+  flag, so it needs no `--trusted-proxy`. A client spoofing the header
+  only pins HSTS in its own browser.
+- **Never for `localhost`, `*.localhost` or an IP address.** HSTS covers a
+  host on every port, so it would force HTTPS on every app a developer
+  runs there.
+- **No `includeSubDomains`, no `preload`:** the app can't know what else
+  lives under its domain. A team that wants either sets the header at its
+  proxy, which replaces ours.
+- **Plain HTTP gets nothing** (browsers ignore it there), so `qt ui`,
+  local boards and `make run`/`make dev` are unaffected. The hand-off
+  gate's 503 before the handler opens, and the internal `:9090` listener,
+  don't carry it.
+- **Not refusing or redirecting plain HTTP in the app**, even with OIDC
+  configured: redirects belong at the proxy, and the app can't tell a
+  deliberate plain-HTTP setup (`qt ui`, local development, a LAN-only
+  install) from a mistake.
+- **What a proxy must do** (user docs, OIDC guide "Behind a reverse
+  proxy"): redirect http to https, set `X-Forwarded-Proto`, preserve
+  `Host` (the same-origin check), and pass `Content-Security-Policy`
+  (T-214) and `Strict-Transport-Security` through.
+
 ### Renamed to cutie (T-97)
 
 The product was quick-ticket; it is **cutie** (always lowercase, cutie.sh,

@@ -122,7 +122,37 @@ func (s *Server) Handler() http.Handler {
 		}
 		notFound(w, r)
 	})))
-	return mux
+	return hsts(mux)
+}
+
+// hstsValue is the Strict-Transport-Security header qt serve sends (T-210):
+// a year, with no includeSubDomains or preload, because the app can't know
+// what else lives under its domain.
+const hstsValue = "max-age=31536000"
+
+// hsts sends Strict-Transport-Security on every response to a secure
+// request, so a deployment gets it without configuring its proxy. Plain
+// HTTP gets nothing (browsers ignore it there), and neither does localhost
+// or an IP address: HSTS covers a host on every port, so it would force
+// HTTPS on every other app a developer serves there.
+func hsts(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if secure(r) && hstsHost(r.Host) {
+			w.Header().Set("Strict-Transport-Security", hstsValue)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// hstsHost: a request Host that HSTS may pin, a domain name other than
+// localhost and its subdomains (which browsers resolve to loopback).
+func hstsHost(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.ToLower(strings.TrimSuffix(strings.Trim(host, "[]"), "."))
+	return host != "" && net.ParseIP(host) == nil &&
+		host != "localhost" && !strings.HasSuffix(host, ".localhost")
 }
 
 // --- middleware -----------------------------------------------------------

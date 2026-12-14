@@ -33,7 +33,8 @@ qt mcp setup                                   # connect Claude Code, OpenCode a
 ```
 
 `-p 127.0.0.1:8080:8080` publishes only on your own machine. For anything
-beyond that, put a TLS proxy in front of it and see
+beyond that, put a TLS proxy in front of it (see
+[what it must do](/docs/guides/oidc/#behind-a-reverse-proxy)) and see
 [Sign in with an identity provider](/docs/guides/oidc/) so people don't paste
 tokens.
 

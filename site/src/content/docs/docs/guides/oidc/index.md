@@ -114,8 +114,28 @@ then ends their membership.
 
 ## Behind a reverse proxy
 
-Keep the browser's `Host` header (Caddy does by default; nginx:
-`proxy_set_header Host $host`) and allow WebSocket upgrades on `/v1/ws`.
+Terminate TLS at the proxy, and have it:
+
+- **Redirect `http` to `https`.** cutie serves whatever reaches it and never
+  redirects, since it can't tell a deliberate plain-HTTP setup (a LAN-only
+  install, local development) from a mistake. Over plain HTTP, the sign-in
+  and session cookies travel in cleartext.
+- **Set `X-Forwarded-Proto: https`.** It is how cutie knows the browser used
+  HTTPS: it marks cookies `Secure`, builds the sign-in redirect URI with
+  `https`, and sends HSTS (below). Caddy, Traefik and ingress-nginx set it;
+  nginx needs `proxy_set_header X-Forwarded-Proto $scheme`.
+- **Keep the browser's `Host` header** (Caddy does by default; nginx:
+  `proxy_set_header Host $host`) and allow WebSocket upgrades on `/v1/ws`.
+- **Pass cutie's security headers through:** don't strip
+  `Content-Security-Policy` or `Strict-Transport-Security`.
+
+On HTTPS requests cutie sends `Strict-Transport-Security: max-age=31536000`,
+except to `localhost` or an IP address. It has no `includeSubDomains` and no
+`preload`, because cutie can't know what else lives under your domain. HSTS
+is sticky: for a year after a visit, the browser uses only HTTPS for that
+host, and won't let anyone click through a certificate error there. To set
+it at the proxy instead, with your own values, have the proxy replace the
+header.
 
 Set `CUTIE_TRUSTED_PROXY=1` (`qt serve --trusted-proxy`) when the proxy sets
 `X-Forwarded-For` (Caddy, nginx with `$proxy_add_x_forwarded_for`, Traefik and

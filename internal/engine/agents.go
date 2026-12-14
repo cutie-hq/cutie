@@ -3,6 +3,7 @@ package engine
 import (
 	"math/rand/v2"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/cutie-hq/cutie/internal/model"
@@ -135,6 +136,10 @@ func (s *State) liveOutcomes() []Outcome {
 type AgentsPassed struct {
 	Seq    uint64        `json:"seq" jsonschema:"the event the pairs are current at: apply comment.added, comment.deleted and ticket.deleted after it"`
 	Agents []AgentPassed `json:"agents,omitempty" jsonschema:"each identity with a passed outcome, sorted by principal, then agent"`
+	// IDs names each ticket the pairs refer to. Their n is the server's
+	// internal number, which events never carry, so a client that keys
+	// tickets by id (the web UI) can't map one created after its snapshot.
+	IDs map[string]string `json:"ids,omitempty" jsonschema:"the external id (e.g. AUTH-12) of each ticket n the pairs name, keyed by n in decimal"`
 }
 
 // AgentPassed is one identity's passed outcomes (T-203).
@@ -150,6 +155,12 @@ func (s *State) Passed() *AgentsPassed {
 	out := &AgentsPassed{Seq: s.seq}
 	for k, ps := range s.passedBy() {
 		out.Agents = append(out.Agents, AgentPassed{Principal: k.Principal, Agent: k.Agent, Passed: ps})
+		for _, p := range ps {
+			if out.IDs == nil {
+				out.IDs = map[string]string{}
+			}
+			out.IDs[strconv.FormatUint(p[0], 10)] = s.id(uint32(p[0]))
+		}
 	}
 	sort.Slice(out.Agents, func(i, j int) bool {
 		a, b := out.Agents[i], out.Agents[j]

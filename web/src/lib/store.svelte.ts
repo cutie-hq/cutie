@@ -238,7 +238,7 @@ class BoardStore {
 	/** Each agent identity's avatar index, by agentKey (agent.added keeps it live). */
 	private avatars = $state.raw(new Map<string, number>());
 	/**
-	 * Every live passed outcome comment (T-203), by ticket: comment id → the
+	 * Every live passed outcome comment (T-203), by ticket (the UI's number): comment id → the
 	 * agentKey of the identity that posted it. A desk's score counts those on
 	 * the tickets in view (floor/model.ts). Plain maps, mutated in place;
 	 * `passedRev` says they changed. Not in the snapshot: loaded from

@@ -30,11 +30,11 @@ import {
 	type AuditResponse,
 	type TokenCreated,
 	type TokenInfo,
-	type TokenRequest
+	type TokenRequest,
+	type PassedOutcomes
 } from '$lib/types';
 import { AVATARS } from '$lib/avatars';
 import type { Backend, Subscriber } from './transport';
-import type { AgentsPassed } from '$lib/api/types';
 
 /*
  * An in-browser stand-in for `qt serve`. It follows the engine's rules
@@ -203,7 +203,8 @@ export class MockBackend implements Backend {
 		};
 	}
 
-	async passed(): Promise<AgentsPassed> {
+	/** Its tickets' numbers are already the UI's. */
+	async passed(): Promise<PassedOutcomes> {
 		await sleep(40);
 		const agents = [...this.passedBy()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([principal, passed]) => ({ principal, passed }));
 		return { seq: this.seq, ...(agents.length ? { agents } : {}) };

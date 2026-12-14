@@ -85,7 +85,7 @@
 				<h2 class="pixel title">The floor</h2>
 				<p class="text-muted-ink">Who holds what, right now, at which stage. Blocks are tickets: colour is the area, the pattern is the kind.</p>
 				<p class="text-muted-ink">
-					A desk's big number is its score: the stages it reported passed (one per passed outcome comment) on the tickets in view. With no filter it is the all-time total; filter by a label such as <code>sprint:12</code> to see a sprint's. It counts stages, not tickets: an agent that takes a ticket end to end scores 1 for it, while a pipeline scores once per stage, spread across the agents that did each.
+					A desk's big number is its score: the stages it reported passed (one per passed outcome comment) on the tickets in view. With no filter it is the all-time total; filter by a label such as <code>sprint:12</code> to see a sprint's. It counts stages, not tickets: an agent that takes a ticket end to end as one stage scores 1 for it, while a pipeline scores once per stage, spread across the agents that did each.
 				</p>
 			</div>
 			<div class="legend" aria-label="Legend">

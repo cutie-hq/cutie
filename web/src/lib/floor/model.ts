@@ -20,6 +20,8 @@ export interface Desk {
 	agent?: string;
 	/** As people read it: the agent's name, else the holder's display name. */
 	name: string;
+	/** Its score (T-203): stages it reported passed today, one per outcome comment. */
+	score: number;
 	/** Leases held in view. */
 	held: number;
 	/** Leases held anywhere, in view or not: 0 is an idle desk. */
@@ -45,7 +47,7 @@ const byName = (a: Desk, b: Desk) => a.name.localeCompare(b.name, undefined, { s
 
 /**
  * Build the floor. Call it inside a `$derived`: it tracks the columns
- * (rev, filters), statuses, members, people and avatars, but not each
+ * (rev, filters), statuses, members, people, avatars and scores, but not each
  * ticket, the way `board.columns` reads them.
  */
 export function buildFloor(): Floor {
@@ -53,6 +55,7 @@ export function buildFloor(): Floor {
 	const ordered = board.ordered;
 	const members = board.members;
 	const known = board.knownAgents;
+	const scores = board.scores;
 	const ready = board.readyStatusId;
 	void board.people; // display names
 	return untrack(() => {
@@ -61,7 +64,7 @@ export function buildFloor(): Floor {
 			const key = deskKey(holder, agent);
 			let d = desks.get(key);
 			if (!d) {
-				d = { key, holder, agent, name: agent ?? board.nameOf(holder), held: 0, holds: 0, wells: new Map() };
+				d = { key, holder, agent, name: agent ?? board.nameOf(holder), score: scores.get(key) ?? 0, held: 0, holds: 0, wells: new Map() };
 				desks.set(key, d);
 			}
 			return d;
@@ -92,7 +95,7 @@ export function buildFloor(): Floor {
 		for (const d of desks.values()) holders.add(d.holder);
 		const chips: Desk[] = [];
 		for (const m of members)
-			if (!holders.has(m)) chips.push({ key: deskKey(m), holder: m, name: board.nameOf(m), held: 0, holds: 0, wells: new Map() });
+			if (!holders.has(m)) chips.push({ key: deskKey(m), holder: m, name: board.nameOf(m), score: 0, held: 0, holds: 0, wells: new Map() });
 		const belt = (columns.get(ready) ?? []).filter((n) => {
 			const t = board.tickets.get(n);
 			return !!t && board.isReady(t);

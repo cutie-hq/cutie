@@ -2,8 +2,8 @@
 	// One agent identity's desk (T-187): its avatar, name, how many leases it
 	// holds and its score (T-203), then a well per floor status whose blocks
 	// stack from the bottom, so a busy desk visibly fills. The big number is
-	// the score: the stages it reported passed today (outcome comments), so it
-	// only goes up during the day. A desk holding nothing greys out in place,
+	// the score: the stages it reported passed (outcome comments) on the
+	// tickets in view, all-time with no filter. A desk holding nothing greys out in place,
 	// score and all; one whose leases the filters all hide says so, never idle.
 	// Classic draws it as a card, with wells as rounded troughs footed like a
 	// board column's header.
@@ -34,7 +34,7 @@
 	const note = $derived(
 		[`${desk.held} held`, late ? `${late} expiring` : '', hidden ? `${hidden} out of view` : ''].filter(Boolean).join(' · ')
 	);
-	const scoreText = $derived(`${desk.score} stage${desk.score === 1 ? '' : 's'} passed today`);
+	const scoreText = $derived(`${desk.score} stage${desk.score === 1 ? '' : 's'} passed`);
 </script>
 
 <article class="desk" class:idle use:motion.desk={desk.key} aria-label="{desk.name}: {scoreText}, {idle ? 'idle' : `${desk.held} held`}">
@@ -49,7 +49,7 @@
 				>{#if idle}<span class="b-only">idle · zzz</span><span class="c-only">Idle</span>{:else}{note}{/if}</span
 			>
 		</span>
-		<span class="score pixel" data-score title="Score: {scoreText} (one per passed outcome comment)">{desk.score}</span>
+		<span class="score pixel" data-score title="Score: {scoreText} on the tickets in view (one per passed outcome comment)">{desk.score}</span>
 	</header>
 	{#if statuses.length}
 		<div class="wells" style:grid-template-columns="repeat({statuses.length}, minmax(0, 1fr))">

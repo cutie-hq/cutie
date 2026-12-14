@@ -71,7 +71,6 @@ import type {
 	WsFrame
 } from '$lib/api/types';
 import type { Backend, Subscriber } from './transport';
-import { startOfDay } from '$lib/utils';
 
 /*
  * The real backend: REST for reads and writes, a WebSocket for the live
@@ -141,9 +140,7 @@ export class HttpBackend implements Backend {
 	// ── snapshot ───────────────────────────────────────────────────────────
 
 	async load(): Promise<Snapshot> {
-		// Each agent's score counts from the viewer's local midnight (T-203).
-		const dayStart = startOfDay(Date.now());
-		const s = await this.req<SnapshotResponse>('GET', `/v1/snapshot?day_start=${encodeURIComponent(new Date(dayStart).toISOString())}`);
+		const s = await this.req<SnapshotResponse>('GET', '/v1/snapshot');
 		// The ready status, read after the snapshot so any later change replays
 		// through the stream (settings.updated). The vocabulary reads statuses
 		// and settings together, so the name resolves to the id it meant even
@@ -200,7 +197,6 @@ export class HttpBackend implements Backend {
 			labels,
 			members: this.members,
 			agents: s.agents ?? [],
-			dayStart,
 			tickets: [...this.tickets.values()],
 			readyStatusId
 		};

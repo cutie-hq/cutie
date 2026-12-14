@@ -6,7 +6,9 @@
 // a hand-off to another open status (no hold) lifts off plainly, a release
 // falls back to the belt (a lapse flashes orange first), and a new ready
 // ticket drops onto the belt. A desk whose score rises (a stage reported
-// passed, T-203) pops a "+1" above it and its number ticks. Desks never move: they hold
+// passed on a ticket in view, T-203) pops a "+1" above it and its number
+// ticks; one that falls (an outcome deleted, a ticket leaving the view)
+// just updates. Desks never move: they hold
 // their place (model.ts), so a new agent's desk just appears. A change of
 // view (a filter, the project, the belt's width) is not a move: that batch
 // snaps.
@@ -221,7 +223,7 @@ export class Motion {
 				else moves.push({ kind: 'ready', n, to: q });
 			}
 		}
-		/** Desks whose score rose, by how much (a new day's reset only falls). */
+		/** Desks whose score rose, by how much (a fall just updates; a change of view snapped above). */
 		const scored: { desk: string; by: number }[] = [];
 		for (const d of floor.desks) {
 			const by = d.score - (prevScore.get(d.key) ?? 0);

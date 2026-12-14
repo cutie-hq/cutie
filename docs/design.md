@@ -3955,7 +3955,8 @@ There is no daily reset (spec change, T-203 comment 1259; see Rejected).
   `failed` outcomes don't add to the number, but the projection keeps them
   (T-226, the sprint report, reads both).
 - **Per stage, not per ticket, by design.** A solo agent that takes a ticket
-  end to end scores 1 for it. A pipeline scores once per stage (implement,
+  end to end as one stage scores 1 for it (each further stage it reports
+  passed adds 1). A pipeline scores once per stage (implement,
   review, QA, MR review), spread across whoever did each. A team that splits
   agents by stage sees different numbers from one that runs agents across all
   stages. The Agent View's intro and the web UI guide say so.

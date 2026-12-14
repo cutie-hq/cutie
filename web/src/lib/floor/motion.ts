@@ -346,7 +346,7 @@ export class Motion {
 			this.plusOne(r, s.by);
 			const num = this.desks.get(s.desk)?.querySelector<HTMLElement>('[data-score]');
 			if (num && this.room()) this.run(num, poses([{ transform: 'none' }, { transform: 'scale(1.35)' }, { transform: 'none' }], g), { duration: T.score, easing: g ? GLIDE : 'linear' });
-			avatarHop(s.desk);
+			if (this.room()) avatarHop(s.desk);
 		}
 		// The belt closes (or opens) its gap: the blocks behind step over together,
 		// and those moving up from past its end step in by the widest gap closed.

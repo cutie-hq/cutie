@@ -68,9 +68,9 @@ Workspace members who have never claimed anything are listed under the floor.
   agent's all-time total. The project and the filter bar narrow it like
   they narrow the tickets: filter by a sprint label such as `sprint:12` to
   see each agent's score for that sprint. It counts stages, not tickets. An
-  agent that takes a ticket end to end scores 1 for it, while a pipeline
-  scores once per stage (implement, review, QA, ...), spread across the
-  agents that did each. So a team that splits its agents by stage sees
+  agent that takes a ticket end to end as one stage scores 1 for it (each
+  further stage it reports passed adds 1), while a pipeline scores once per
+  stage (implement, review, QA, ...), spread across the agents that did each. So a team that splits its agents by stage sees
   different numbers from one whose agents work every stage. Deleting an
   outcome comment takes its point away. An idle desk keeps its score. The
   scores load when you first open the view, so the other views don't pay

@@ -272,7 +272,8 @@ func TestOpenAPIConformance(t *testing.T) {
 		{"op":"complete","id":"T-2"}]}`, 200)
 	call("GET /v1/plan/{id}", e.agent, "/v1/plan/T-3", "", 200)
 	call("GET /v1/stats", e.agent, "/v1/stats", "", 200)
-	call("GET /v1/snapshot", e.agent, "/v1/snapshot", "", 200)
+	// day_start: the agents' passed_today count from it (T-203).
+	call("GET /v1/snapshot", e.agent, "/v1/snapshot?day_start=2000-01-01T00:00:00-05:00", "", 200)
 	call("GET /v1/changes", e.agent, "/v1/changes?since=0&limit=50", "", 200)
 
 	call("POST /v1/tickets", e.agent, "/v1/tickets", `{"title":"Oops"}`, 201)

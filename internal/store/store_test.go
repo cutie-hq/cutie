@@ -269,7 +269,7 @@ func TestLabelCreationOrder(t *testing.T) {
 	want := []string{"area:z", "area:a", "area:m", "area:b"}
 	check := func(when string, s *engine.State) {
 		t.Helper()
-		if got := s.Board().Labels; !slices.Equal(got, want) {
+		if got := s.Board(time.Time{}).Labels; !slices.Equal(got, want) {
 			t.Errorf("%s: labels %v, want %v", when, got, want)
 		}
 	}
@@ -309,8 +309,19 @@ func TestDeleteRoundTrip(t *testing.T) {
 		return tx.Update(y, &engine.UpdateInput{Links: &[]engine.LinkView{{Type: "relates", Target: model.FormatID("T", x)}}})
 	})
 	comment(x, "goes with x")
-	keep := do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Comment(y, "stays", model.OutcomePassed) }).Value.(*engine.CommentResult).Comment
-	drop := comment(y, "dropped")
+	// Outcomes posted as an agent (T-203): the projection keeps the agent
+	// and the live outcomes, which reload and replay reproduce.
+	asAgent := func(body string) uint64 {
+		a := alice
+		a.Agent = "impl"
+		r, err := tn.Do(context.Background(), a, "", func(tx *engine.Tx) (any, error) { return tx.Comment(y, body, model.OutcomePassed) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Value.(*engine.CommentResult).Comment
+	}
+	keep := asAgent("stays")
+	drop := asAgent("dropped")
 	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.DeleteComment(y, drop) })
 	// Added and deleted in one command (so one group commit): no row left.
 	do(t, tn, "", func(tx *engine.Tx) (any, error) {
@@ -349,8 +360,12 @@ func TestDeleteRoundTrip(t *testing.T) {
 	}
 	cj, _ := json.Marshal(comments)
 	rj, _ := json.Marshal(rp.Comments)
-	if string(cj) != string(rj) || len(comments) != 1 || comments[0].ID != keep || comments[0].Outcome != model.OutcomePassed {
+	if string(cj) != string(rj) || len(comments) != 1 || comments[0].ID != keep || comments[0].Outcome != model.OutcomePassed ||
+		comments[0].Agent != "impl" || rp.Comments[0].Agent != "impl" {
 		t.Fatalf("comments: stored %s, replayed %s", cj, rj)
+	}
+	if os := rp.State().Snapshot().Outcomes; len(os) != 1 || os[0].ID != keep || os[0].Agent != "impl" || !os[0].Passed {
+		t.Fatalf("outcomes = %+v", os)
 	}
 	// Deleted comments, and a deleted ticket's, leave the index.
 	for _, q := range []string{"zebra", "goes", "dropped", "fleeting"} {
@@ -433,10 +448,12 @@ func ftsIntact(t *testing.T, db *DB) {
 // dropSearchWords takes a database back to before migration 0007 (schema
 // 6): no search_words, its vocabulary view or its triggers, no 0008
 // tickets_fts_v, no 0009 attachments, no 0010 members, no 0011 reporter
-// no 0013 leases.agent, no 0014 agents and no 0015 comments.outcome.
+// no 0013 leases.agent, no 0014 agents, no 0015 comments.outcome and no
+// 0016 comments.agent.
 func dropSearchWords(t *testing.T, db *DB) {
 	t.Helper()
 	if _, err := db.w.Exec(`
+		ALTER TABLE comments DROP COLUMN agent;
 		ALTER TABLE comments DROP COLUMN outcome;
 		ALTER TABLE tickets DROP COLUMN reporter;
 		ALTER TABLE leases DROP COLUMN agent;

@@ -114,6 +114,7 @@ func (s *State) Snapshot() *Snapshot {
 	if len(s.agents) > 0 {
 		snap.Agents = s.Agents()
 	}
+	snap.Outcomes = s.liveOutcomes()
 	if len(s.hooks) > 0 {
 		snap.Hooks = s.Hooks()
 	}
@@ -216,12 +217,14 @@ type Board struct {
 	Members []string `json:"members,omitempty"`
 	// Agents are every agent identity's avatar (T-191): an identity gets
 	// one on its first lease, and agent.added on the stream adds more.
-	Agents  []AgentAvatar `json:"agents,omitempty" jsonschema:"every agent identity's avatar, given once on its first lease"`
+	Agents  []AgentAvatar `json:"agents,omitempty" jsonschema:"every agent identity's avatar, given once on its first lease, with its desk score (passed_today)"`
 	Tickets []BoardRow    `json:"tickets"`
 }
 
-// Board exports the workspace for a board client. Caller holds RLock.
-func (s *State) Board() *Board {
+// Board exports the workspace for a board client, each agent identity with
+// its score: the passed outcomes it posted at or after dayStart (T-203).
+// Caller holds RLock.
+func (s *State) Board(dayStart time.Time) *Board {
 	b := &Board{
 		Seq:      s.seq,
 		Projects: s.Projects(),
@@ -231,6 +234,11 @@ func (s *State) Board() *Board {
 		Members:  s.MemberNames(),
 		Agents:   s.Agents(),
 		Tickets:  make([]BoardRow, 0, s.all.GetCardinality()),
+	}
+	if scores := s.passedSince(dayStart); len(scores) > 0 {
+		for i := range b.Agents {
+			b.Agents[i].PassedToday = scores[AgentKey{b.Agents[i].Principal, b.Agents[i].Agent}]
+		}
 	}
 	for _, t := range s.tickets {
 		if t == nil {

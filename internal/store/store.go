@@ -241,7 +241,7 @@ func (db *DB) prepare() error {
 	db.insProject = p(`INSERT INTO projects(id, name, prefix, next_num) VALUES (?, ?, ?, ?)`)
 	db.delProject = p(`DELETE FROM projects WHERE id = ?`)
 	db.insLabel = p(`INSERT INTO labels(id, name) VALUES (?, ?)`)
-	db.insComment = p(`INSERT INTO comments(id, n, author, body, outcome, seq, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+	db.insComment = p(`INSERT INTO comments(id, n, author, agent, body, outcome, seq, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
 	db.delComment = p(`DELETE FROM comments WHERE id = ?`)
 	db.delTicketComments = p(`DELETE FROM comments WHERE n = ?`)
 	db.insAttachment = p(`INSERT INTO attachments(id, n, name, size, content_type, sha256, object, author, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -373,7 +373,7 @@ func (db *DB) Commit(ctx context.Context, b *engine.Batch) error {
 	if len(b.Comments) > 0 {
 		s := st(db.insComment)
 		for _, c := range b.Comments {
-			if _, err := s.Exec(c.ID, c.N, c.Author, c.Body, c.Outcome, c.Seq, c.CreatedAt.UnixNano()); err != nil {
+			if _, err := s.Exec(c.ID, c.N, c.Author, c.Agent, c.Body, c.Outcome, c.Seq, c.CreatedAt.UnixNano()); err != nil {
 				return fmt.Errorf("comment %d: %w", c.ID, err)
 			}
 		}
@@ -513,13 +513,15 @@ func (db *DB) Load() (*engine.Snapshot, []engine.IdemRecord, error) {
 	}
 	snap.NextTicket = uint32(maxTicket.Int64) + 1
 
-	if rows, err = db.w.Query(`SELECT id, n, author FROM comments`); err != nil {
+	if rows, err = db.w.Query(`SELECT id, n, author, agent, outcome, created_at FROM comments ORDER BY id`); err != nil {
 		return nil, nil, err
 	}
 	for rows.Next() {
 		var id uint64
 		var o engine.CommentOwner
-		if err := rows.Scan(&id, &o.N, &o.Author); err != nil {
+		var agent, outcome string
+		var at int64
+		if err := rows.Scan(&id, &o.N, &o.Author, &agent, &outcome, &at); err != nil {
 			rows.Close()
 			return nil, nil, err
 		}
@@ -527,6 +529,9 @@ func (db *DB) Load() (*engine.Snapshot, []engine.IdemRecord, error) {
 			snap.CommentOwners = append(snap.CommentOwners, engine.CommentOwner{})
 		}
 		snap.CommentOwners[id] = o
+		if outcome != "" { // the desk score's projection (T-203)
+			snap.Outcomes = append(snap.Outcomes, engine.Outcome{ID: id, Agent: agent, At: time.Unix(0, at).UTC(), Passed: outcome == model.OutcomePassed})
+		}
 	}
 	rows.Close()
 
@@ -1069,7 +1074,7 @@ func (db *DB) EachComment(ctx context.Context, maxSeq uint64, fn func(model.Comm
 
 // AllComments returns every comment (used by rebuild verification).
 func (db *DB) AllComments(ctx context.Context) ([]model.Comment, error) {
-	rows, err := db.w.QueryContext(ctx, `SELECT id, n, author, body, outcome, seq, created_at FROM comments ORDER BY id`)
+	rows, err := db.w.QueryContext(ctx, `SELECT id, n, author, agent, body, outcome, seq, created_at FROM comments ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -1078,7 +1083,7 @@ func (db *DB) AllComments(ctx context.Context) ([]model.Comment, error) {
 	for rows.Next() {
 		var c model.Comment
 		var at int64
-		if err := rows.Scan(&c.ID, &c.N, &c.Author, &c.Body, &c.Outcome, &c.Seq, &at); err != nil {
+		if err := rows.Scan(&c.ID, &c.N, &c.Author, &c.Agent, &c.Body, &c.Outcome, &c.Seq, &at); err != nil {
 			return nil, err
 		}
 		c.CreatedAt = time.Unix(0, at).UTC()

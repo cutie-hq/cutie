@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cutie-hq/cutie/internal/model"
 )
@@ -60,7 +61,7 @@ func TestLeaseAgent(t *testing.T) {
 		if v, _ := s.Get(n(b), DefaultFields|FLease); v.Lease == nil || v.Lease.Agent != "" {
 			t.Fatalf("agentless get = %+v", v)
 		}
-		for _, r := range s.Board().Tickets {
+		for _, r := range s.Board(time.Time{}).Tickets {
 			if want := map[uint32]string{n(a): "fizz", n(b): ""}[r.N]; r.Lease == nil || r.Lease.Agent != want {
 				t.Fatalf("board lease %d = %+v, want agent %q", r.N, r.Lease, want)
 			}

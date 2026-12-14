@@ -3987,7 +3987,8 @@ stages that identity reported passed today. It only goes up during the day.
   tiny next to the tickets `Board` already walks.
 - **Live.** A `comment.added` with `outcome: passed` adds one to its
   identity's score in the store (`board.scoreOf`). At the next local midnight
-  the store zeroes every score. A deleted outcome comment doesn't decrement
+  the store zeroes every score, and one from before the local day (a backfill
+  after the tab slept past midnight) adds nothing. A deleted outcome comment doesn't decrement
   live (`comment.deleted` carries neither author nor outcome); a reload
   corrects it. Only identities with an avatar (ever leased) have a desk, so
   only theirs is sent.

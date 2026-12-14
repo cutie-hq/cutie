@@ -4,6 +4,28 @@
  */
 
 export interface paths {
+    "/v1/agents/passed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every agent identity's passed outcomes (the Agent View's scores)
+         * @description Each identity's live passed outcome comments as [ticket n, comment id] pairs, all-time, and `seq`, the event they are current at. The Agent View fetches it when it opens and counts each desk's pairs on the tickets in view; apply comment.added, comment.deleted and ticket.deleted after `seq` to keep it current. Gzipped when accepted.
+         *
+         *     Requires `read` scope.
+         */
+        get: operations["getAgentsPassed"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/audit": {
         parameters: {
             query?: never;
@@ -1315,8 +1337,19 @@ export interface components {
             agent?: string;
             /** @description index into the UI's sprite set, from 0 */
             avatar: number;
-            /** @description the passed stage outcomes (outcome comments with outcome passed) this identity posted, each [ticket n, comment id], by comment id; absent when none */
-            passed?: number[][];
+        };
+        AgentPassed: {
+            principal: string;
+            /** @description the name of the token the outcomes were posted with; absent when the principal is the agent */
+            agent?: string;
+            /** @description its passed stage outcomes (outcome comments with outcome passed), each [ticket n, comment id], by comment id */
+            passed: number[][];
+        };
+        AgentsPassed: {
+            /** @description the event the pairs are current at: apply comment.added, comment.deleted and ticket.deleted after it */
+            seq: number;
+            /** @description each identity with a passed outcome, sorted by principal, then agent */
+            agents?: components["schemas"]["AgentPassed"][];
         };
         AttachResult: {
             id: string;
@@ -1962,7 +1995,7 @@ export interface components {
             labels: string[];
             settings: components["schemas"]["SettingsView"];
             members?: string[];
-            /** @description every agent identity's avatar, given once on its first lease, with the passed outcomes that make its desk score */
+            /** @description every agent identity's avatar, given once on its first lease */
             agents?: components["schemas"]["AgentAvatar"][];
             tickets: components["schemas"]["BoardRow"][];
             me: components["schemas"]["Me"];
@@ -2154,6 +2187,27 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getAgentsPassed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentsPassed"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listAudit: {
         parameters: {
             query?: {

@@ -49,6 +49,32 @@
     }
   ],
   "paths": {
+    "/v1/agents/passed": {
+      "get": {
+        "operationId": "getAgentsPassed",
+        "summary": "Every agent identity's passed outcomes (the Agent View's scores)",
+        "description": "Each identity's live passed outcome comments as [ticket n, comment id] pairs, all-time, and `seq`, the event they are current at. The Agent View fetches it when it opens and counts each desk's pairs on the tickets in view; apply comment.added, comment.deleted and ticket.deleted after `seq` to keep it current. Gzipped when accepted.\n\nRequires `read` scope.",
+        "tags": [
+          "sync"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentsPassed"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-required-scope": "read"
+      }
+    },
     "/v1/audit": {
       "get": {
         "operationId": "listAudit",
@@ -3558,10 +3584,27 @@
             "type": "integer",
             "description": "index into the UI's sprite set, from 0",
             "minimum": 0
+          }
+        },
+        "required": [
+          "principal",
+          "avatar"
+        ],
+        "additionalProperties": false
+      },
+      "AgentPassed": {
+        "type": "object",
+        "properties": {
+          "principal": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string",
+            "description": "the name of the token the outcomes were posted with; absent when the principal is the agent"
           },
           "passed": {
             "type": "array",
-            "description": "the passed stage outcomes (outcome comments with outcome passed) this identity posted, each [ticket n, comment id], by comment id; absent when none",
+            "description": "its passed stage outcomes (outcome comments with outcome passed), each [ticket n, comment id], by comment id",
             "items": {
               "type": "array",
               "items": {
@@ -3573,7 +3616,28 @@
         },
         "required": [
           "principal",
-          "avatar"
+          "passed"
+        ],
+        "additionalProperties": false
+      },
+      "AgentsPassed": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "description": "the event the pairs are current at: apply comment.added, comment.deleted and ticket.deleted after it",
+            "minimum": 0
+          },
+          "agents": {
+            "type": "array",
+            "description": "each identity with a passed outcome, sorted by principal, then agent",
+            "items": {
+              "$ref": "#/components/schemas/AgentPassed"
+            }
+          }
+        },
+        "required": [
+          "seq"
         ],
         "additionalProperties": false
       },
@@ -5807,7 +5871,7 @@
           },
           "agents": {
             "type": "array",
-            "description": "every agent identity's avatar, given once on its first lease, with the passed outcomes that make its desk score",
+            "description": "every agent identity's avatar, given once on its first lease",
             "items": {
               "$ref": "#/components/schemas/AgentAvatar"
             }

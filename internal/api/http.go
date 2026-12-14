@@ -122,7 +122,20 @@ func (s *Server) Handler() http.Handler {
 		}
 		notFound(w, r)
 	})))
-	return hsts(mux)
+	// Server-wide middleware, outermost first: each wraps every response
+	// the mux sends, whatever the route. Per-route wrappers (instrument,
+	// auth, strictQuery, capBody) are applied above, route by route.
+	return chain(mux,
+		hsts, // Strict-Transport-Security on secure requests (T-210)
+	)
+}
+
+// chain wraps h in mw, outermost first: chain(h, a, b) is a(b(h)).
+func chain(h http.Handler, mw ...func(http.Handler) http.Handler) http.Handler {
+	for i := len(mw) - 1; i >= 0; i-- {
+		h = mw[i](h)
+	}
+	return h
 }
 
 // hstsValue is the Strict-Transport-Security header qt serve sends (T-210):

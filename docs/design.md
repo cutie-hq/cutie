@@ -4049,9 +4049,12 @@ ingress-nginx do by default (nginx needs `proxy_set_header`). Redirecting
 HTTP stays the proxy's job.
 
 - **`Strict-Transport-Security: max-age=31536000`** goes on every response
-  to a secure request: a middleware around `api.Server.Handler()` (`hsts`,
-  `internal/api/http.go`) covers the SPA, assets, the API and its errors,
-  `/mcp`, the OIDC redirects and `/healthz`. "Secure" is `secure()`, the
+  to a secure request. `hsts` (`internal/api/http.go`) is the first
+  server-wide middleware: `Handler()` ends by applying that list with
+  `chain`, so it wraps every response the mux sends, unlike the per-route
+  wrappers (`instrument`, `auth`, `strictQuery`, `capBody`). That covers
+  the SPA, assets, the API and its errors, `/mcp`, the OIDC redirects and
+  `/healthz`. "Secure" is `secure()`, the
   same TLS-or-`X-Forwarded-Proto: https` test as the cookie's `Secure`
   flag, so it needs no `--trusted-proxy`. A client spoofing the header
   only pins HSTS in its own browser.

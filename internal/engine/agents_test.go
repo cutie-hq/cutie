@@ -7,7 +7,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/cutie-hq/cutie/internal/model"
 )
@@ -82,7 +81,7 @@ func TestAgentAvatars(t *testing.T) {
 
 	var board []AgentAvatar
 	must0(t, tn.Read(func(s *State) error {
-		board = s.Board(time.Time{}).Agents
+		board = s.Board().Agents
 		return nil
 	}))
 	if len(board) != k+1 {
@@ -152,7 +151,7 @@ func TestAgentAvatars(t *testing.T) {
 	if bj, _ := json.Marshal(rs.Snapshot()); string(bj) != live {
 		t.Fatalf("replay mismatch:\n%s\n%s", live, bj)
 	}
-	if bj, _ := json.Marshal(rs.Board(time.Time{}).Agents); string(bj) != mustJSON(board) {
+	if bj, _ := json.Marshal(rs.Board().Agents); string(bj) != mustJSON(board) {
 		t.Fatalf("replayed board agents differ")
 	}
 	// A loaded snapshot rebuilds the usage counts the picker reads.

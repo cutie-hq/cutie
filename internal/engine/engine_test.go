@@ -392,7 +392,7 @@ func TestLeaseRenewedAt(t *testing.T) {
 		if !l.AcquiredAt.Equal(t0) || !l.RenewedAt.Equal(t1) || !l.ExpiresAt.Equal(t1.Add(time.Hour)) {
 			t.Fatalf("lease = %+v, want acquired %v renewed %v", l, t0, t1)
 		}
-		for _, r := range s.Board(time.Time{}).Tickets {
+		for _, r := range s.Board().Tickets {
 			if r.N == n(a) {
 				bl = r.Lease
 			}

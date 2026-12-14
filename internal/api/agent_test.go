@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -60,55 +61,59 @@ func TestLeaseAgentIsTokenName(t *testing.T) {
 	}
 }
 
-// A desk's score (T-203): the snapshot's agents carry passed_today, the
-// passed outcome comments each identity posted since day_start (default
-// the UTC day). comment.added carries the token's name as agent; it is
-// never a request field, and comment reads leave it out.
+// A desk's score (T-203): the snapshot's agents carry passed, the passed
+// outcome comments each identity posted, all time, as [ticket n, comment
+// id] pairs; absent for one with none. comment.added carries the token's
+// name as agent; it is never a request field, and comment reads leave it out.
 func TestDeskScoreSnapshot(t *testing.T) {
 	e := newEnv(t)
 	sess := e.sso("agent-1", model.ScopeWrite)
-	r := e.cookieDo(sess, "POST", "/v1/tokens", `{"scope":"write","name":"fizz"}`, sameSite...)
-	if r.code != 201 {
-		t.Fatalf("mint: %d %s", r.code, r.raw)
+	mint := func(name string) string {
+		t.Helper()
+		r := e.cookieDo(sess, "POST", "/v1/tokens", `{"scope":"write","name":"`+name+`"}`, sameSite...)
+		if r.code != 201 {
+			t.Fatalf("mint: %d %s", r.code, r.raw)
+		}
+		return r.body["token"].(string)
 	}
-	fizz := r.body["token"].(string)
-	if r := e.do(e.admin, "POST", "/v1/tickets", `{"title":"t"}`); r.code != 201 {
-		t.Fatalf("create: %d %s", r.code, r.raw)
+	fizz, buzz := mint("fizz"), mint("buzz")
+	for range 2 {
+		if r := e.do(e.admin, "POST", "/v1/tickets", `{"title":"t"}`); r.code != 201 {
+			t.Fatalf("create: %d %s", r.code, r.raw)
+		}
 	}
-	if r := e.do(fizz, "POST", "/v1/tickets/claim", `{"ids":["T-1"]}`); r.code != 200 {
-		t.Fatalf("claim: %d %s", r.code, r.raw)
+	for tok, id := range map[string]string{fizz: "T-1", buzz: "T-2"} {
+		if r := e.do(tok, "POST", "/v1/tickets/claim", `{"ids":["`+id+`"]}`); r.code != 200 {
+			t.Fatalf("claim: %d %s", r.code, r.raw)
+		}
 	}
+	var passed any
 	for _, body := range []string{`{"body":"done","outcome":"passed"}`, `{"body":"oops","outcome":"failed"}`, `{"body":"note"}`} {
-		if r := e.do(fizz, "POST", "/v1/tickets/T-1/comments", body); r.code != 201 {
+		r := e.do(fizz, "POST", "/v1/tickets/T-1/comments", body)
+		if r.code != 201 {
 			t.Fatalf("comment: %d %s", r.code, r.raw)
 		}
+		if passed == nil {
+			passed = r.body["comment"]
+		}
+	}
+	if r := e.do(buzz, "POST", "/v1/tickets/T-2/comments", `{"body":"oops","outcome":"failed"}`); r.code != 201 {
+		t.Fatalf("comment: %d %s", r.code, r.raw)
 	}
 	if r := e.do(fizz, "POST", "/v1/tickets/T-1/comments", `{"body":"x","agent":"someone"}`); r.code != 400 {
 		t.Fatalf("a request-supplied agent: %d %s", r.code, r.raw)
 	}
-	score := func(q string) any {
-		t.Helper()
-		r := e.do(e.read, "GET", "/v1/snapshot"+q, nil)
-		if r.code != 200 {
-			t.Fatalf("snapshot%s: %d %s", q, r.code, r.raw)
-		}
-		ag := r.body["agents"].([]any)
-		if len(ag) != 1 || ag[0].(map[string]any)["agent"] != "fizz" {
-			t.Fatalf("agents = %v", ag)
-		}
-		return ag[0].(map[string]any)["passed_today"]
+	r := e.do(e.read, "GET", "/v1/snapshot", nil)
+	if r.code != 200 {
+		t.Fatalf("snapshot: %d %s", r.code, r.raw)
 	}
-	if got := score(""); got != 1.0 {
-		t.Fatalf("passed_today = %v, want 1", got)
+	got := map[string]any{}
+	for _, a := range r.body["agents"].([]any) {
+		a := a.(map[string]any)
+		got[a["agent"].(string)] = a["passed"]
 	}
-	if got := score("?day_start=2000-01-01T00:00:00-05:00"); got != 1.0 {
-		t.Fatalf("passed_today since 2000 = %v, want 1", got)
-	}
-	if got := score("?day_start=2999-01-01T00:00:00Z"); got != nil {
-		t.Fatalf("passed_today from the future = %v, want absent", got)
-	}
-	if r := e.do(e.read, "GET", "/v1/snapshot?day_start=today", nil); r.code != 400 || !strings.Contains(r.raw, `"invalid"`) {
-		t.Fatalf("bad day_start: %d %s", r.code, r.raw)
+	if len(got) != 2 || fmt.Sprint(got["fizz"]) != fmt.Sprint([]any{[]any{1.0, passed}}) || got["buzz"] != nil {
+		t.Fatalf("agents' passed = %v, want fizz [[1 %v]] and none for buzz", got, passed)
 	}
 	if r := e.do(e.read, "GET", "/v1/changes?since=0&types=comment.added", nil); strings.Count(r.raw, `"agent":"fizz"`) != 3 {
 		t.Fatalf("comment.added agents: %s", r.raw)

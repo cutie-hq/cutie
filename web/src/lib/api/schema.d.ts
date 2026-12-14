@@ -1315,8 +1315,8 @@ export interface components {
             agent?: string;
             /** @description index into the UI's sprite set, from 0 */
             avatar: number;
-            /** @description passed stage outcomes (outcome comments with outcome passed) this identity posted since day_start; absent when none */
-            passed_today?: number;
+            /** @description the passed stage outcomes (outcome comments with outcome passed) this identity posted, each [ticket n, comment id], by comment id; absent when none */
+            passed?: number[][];
         };
         AttachResult: {
             id: string;
@@ -1962,7 +1962,7 @@ export interface components {
             labels: string[];
             settings: components["schemas"]["SettingsView"];
             members?: string[];
-            /** @description every agent identity's avatar, given once on its first lease, with its desk score (passed_today) */
+            /** @description every agent identity's avatar, given once on its first lease, with the passed outcomes that make its desk score */
             agents?: components["schemas"]["AgentAvatar"][];
             tickets: components["schemas"]["BoardRow"][];
             me: components["schemas"]["Me"];
@@ -3361,10 +3361,7 @@ export interface operations {
     };
     getSnapshot: {
         parameters: {
-            query?: {
-                /** @description RFC 3339 time each agent's passed_today counts from: the viewer's local midnight; default the start of the server's UTC day */
-                day_start?: string;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;

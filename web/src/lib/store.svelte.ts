@@ -5,7 +5,7 @@ import IdText from '$lib/components/IdText.svelte';
 import type { Backend } from '$lib/backend/transport';
 import { MockBackend } from '$lib/backend/mock';
 import { kindPattern, labelColorIndexes, type BlockPattern } from '$lib/labelColors';
-import { nextDay } from '$lib/utils';
+import { nextDay, startOfDay } from '$lib/utils';
 import {
 	ApiError,
 	CATEGORY_ORDER,
@@ -238,9 +238,10 @@ class BoardStore {
 	people = $state.raw<Person[]>([]);
 	/** Each agent identity's avatar index, by agentKey (agent.added keeps it live). */
 	private avatars = $state.raw(new Map<string, number>());
-	/** Each agent identity's score, by agentKey (T-203): its passed outcomes since the local midnight before dayEnd. */
+	/** Each agent identity's score, by agentKey (T-203): its passed outcomes since dayStart. */
 	scores = $state.raw(new Map<string, number>());
-	/** The local midnight (ms) the scores' day ends at: from then they start again from zero. */
+	/** The local midnights (ms) the scores' day starts and ends at: an outcome before the start is an earlier day's, and from the end they start again from zero. */
+	private dayStart = 0;
 	private dayEnd = 0;
 	private names = $derived(new Map(this.people.filter((p) => p.name).map((p) => [p.principal, p.name!])));
 	/** The project the board, list and graph show (null = every project). */
@@ -542,6 +543,7 @@ class BoardStore {
 	/** A new local day: every desk's score starts again from zero (T-203). */
 	private rollDay(now: number) {
 		if (now < this.dayEnd) return;
+		this.dayStart = startOfDay(now);
 		this.dayEnd = nextDay(now);
 		if (this.scores.size) this.scores = new Map();
 	}
@@ -559,6 +561,7 @@ class BoardStore {
 		this.members = snap.members;
 		this.avatars = new Map(snap.agents.map((a) => [agentKey(a.principal, a.agent), a.avatar]));
 		this.scores = new Map(snap.agents.flatMap((a) => (a.passed_today ? [[agentKey(a.principal, a.agent), a.passed_today] as const] : [])));
+		this.dayStart = snap.dayStart;
 		this.dayEnd = nextDay(snap.dayStart);
 		this.statuses = snap.statuses;
 		this.labels = snap.labels;
@@ -667,9 +670,13 @@ class BoardStore {
 		}
 		if (c.agent) this.avatars = new Map(this.avatars).set(agentKey(c.agent.principal, c.agent.agent), c.agent.avatar);
 		if (c.passed) {
-			this.rollDay(Date.parse(c.ts));
-			const k = agentKey(c.passed.principal, c.passed.agent);
-			this.scores = new Map(this.scores).set(k, (this.scores.get(k) ?? 0) + 1);
+			const at = Date.parse(c.ts);
+			this.rollDay(at);
+			// An earlier day's (a backfill after the tab slept past midnight) scores nothing today.
+			if (at >= this.dayStart) {
+				const k = agentKey(c.passed.principal, c.passed.agent);
+				this.scores = new Map(this.scores).set(k, (this.scores.get(k) ?? 0) + 1);
+			}
 		}
 		if (c.readyStatusId !== undefined) this.readyStatusId = c.readyStatusId;
 		if (c.labels) {

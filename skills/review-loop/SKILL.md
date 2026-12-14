@@ -20,11 +20,12 @@ runs the same loop with no board steps.
 - **Heartbeat** between passes, so it never lapses mid-review.
 - **One outcome comment** at the end (below), plus a comment as it happens for
   anything that changes the spec (e.g. a finding you won't fix, and why). Then
-  hand off: plain `advance`
-  (the next status in board order), in one `batch` with the outcome comment. Claiming never moves the ticket; you move it.
+  hand off: plain `advance` (the next status in board order), in one `batch`
+  with the outcome comment. Claiming never moves the ticket; you move it.
 - **Can't finish clean** (cap hit with 🔴 still open, or a contested 🔴):
-  `advance(id, to: <the ready status>)` after the comment, so it goes back to
-  implementation. Defects in this change are never filed as tickets.
+  `advance(id, to: <the ready status>)`, in one `batch` with the failed outcome
+  comment, so it goes back to implementation. Defects in this change are never
+  filed as tickets.
 
 ## Setup
 

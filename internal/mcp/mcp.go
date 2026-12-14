@@ -212,10 +212,11 @@ func newServer(s *srv, vocab string) *sdk.Server {
 const batchDesc = `Apply several operations atomically (all or nothing). ops is an array of objects:
   {"op":"create","ref":"$a","title":"...", ...create fields...}
   {"op":"update","id":"AUTH-12" or "$a", ...update fields...}
-  {"op":"comment","id":"...","body":"..."}
+  {"op":"comment","id":"...","body":"...","outcome":"passed"}   (outcome is optional: passed or failed marks your stage's result)
   {"op":"complete"|"release","id":"..."}
   {"op":"advance","id":"...","to":"in_review"}   (to is optional; default: the next status; "hold":true keeps your lease)
-Refs ($name) defined by a create can be used as id, parent or depends_on in later ops.`
+Refs ($name) defined by a create can be used as id, parent or depends_on in later ops.
+To end a stage in one call: an outcome comment, then advance.`
 
 // defaultProject sets the session's default project from the client's
 // header and returns the line that tells the agent about it. A prefix the

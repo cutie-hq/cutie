@@ -268,7 +268,7 @@ func TestOpenAPIConformance(t *testing.T) {
 		{"op":"create","ref":"$e","title":"Epic"},
 		{"op":"create","ref":"$a","parent":"$e","title":"A"},
 		{"op":"update","id":"$a","add_labels":["area:auth"],"priority":0},
-		{"op":"comment","id":"$a","body":"hi"},
+		{"op":"comment","id":"$a","body":"hi","outcome":"passed"},
 		{"op":"advance","id":"$a","to":"in_review"},
 		{"op":"complete","id":"T-2"}]}`, 200)
 	call("GET /v1/plan/{id}", e.agent, "/v1/plan/T-3", "", 200)

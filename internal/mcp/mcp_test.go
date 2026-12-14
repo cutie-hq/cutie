@@ -649,6 +649,11 @@ func TestMCPSmoke(t *testing.T) {
 	want("delete_comment", call("delete_comment", map[string]any{"id": "T-1", "comment": 1}), `"deleted":true`)
 	want("add_comment outcome", call("add_comment", map[string]any{"id": "T-1", "body": "stage done", "outcome": "passed"}), `"comment":2`)
 	want("get_ticket outcome", call("get_ticket", map[string]any{"id": "T-1", "fields": "+comments"}), `"outcome":"passed"`)
+	// A stage's outcome rides in a batch with its hand-off (T-228).
+	want("batch outcome", call("batch", map[string]any{"ops": []map[string]any{
+		{"op": "comment", "id": "T-2", "body": "stage failed", "outcome": "failed"},
+	}}), `"comment":3`)
+	want("get_ticket batch outcome", call("get_ticket", map[string]any{"id": "T-2", "fields": "+comments"}), `"outcome":"failed"`)
 	// Attachments: the tools hand out URLs; the bytes go over plain HTTP.
 	var link api.SignedURL
 	_ = json.Unmarshal([]byte(call("attach_file", map[string]any{"id": "T-1", "name": "log.txt"})), &link)

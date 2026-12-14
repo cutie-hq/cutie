@@ -177,6 +177,53 @@ func TestCommentOutcome(t *testing.T) {
 	}
 }
 
+// The batch comment op carries an outcome, so a stage reports its result
+// and hands off in one atomic call (T-228).
+func TestBatchCommentOutcome(t *testing.T) {
+	tn, p, _ := newTenant(t)
+	a := create(t, tn, CreateInput{Title: "a"})
+	claimIDs(t, tn, alice, a)
+	batch := func(raw string) (*BatchResult, error) {
+		var ops []BatchOp
+		must0(t, json.Unmarshal([]byte(raw), &ops))
+		return do(t, tn, alice, func(tx *Tx) (*BatchResult, error) { return tx.Batch(ops) })
+	}
+	must(batch(`[
+		{"op":"comment","id":"` + a + `","body":"stage done","outcome":"passed"},
+		{"op":"advance","id":"` + a + `","to":"in_review"}
+	]`))
+	last := p.batches[len(p.batches)-1]
+	if len(last.Comments) != 1 || last.Comments[0].Outcome != model.OutcomePassed {
+		t.Fatalf("comments %+v", last.Comments)
+	}
+	if st := statusOf(t, tn, a); st != "in_review" {
+		t.Fatalf("status %s", st)
+	}
+
+	// The outcome is validated like add_comment's, and a failed batch
+	// leaves neither the comment nor its outcome.
+	before, batches := snapshotJSON(t, tn), len(p.batches)
+	_, err := batch(`[{"op":"comment","id":"` + a + `","body":"x","outcome":"done"}]`)
+	if code(err) != model.CodeInvalid || err.(*model.Error).Extra["op_index"] != 0 {
+		t.Fatalf("outcome done: %v", err)
+	}
+	_, err = batch(`[
+		{"op":"comment","id":"` + a + `","body":"x","outcome":"failed"},
+		{"op":"advance","id":"` + a + `","to":"nope"}
+	]`)
+	if err == nil {
+		t.Fatal("advance to an unknown status must fail")
+	}
+	if after := snapshotJSON(t, tn); after != before || len(p.batches) != batches {
+		t.Fatalf("failed batch left changes:\n%s\n%s", before, after)
+	}
+	var outcomes int
+	must0(t, tn.Read(func(s *State) error { outcomes = len(s.outcomes); return nil }))
+	if outcomes != 1 {
+		t.Fatalf("outcomes %d, want 1", outcomes)
+	}
+}
+
 func TestDeleteComment(t *testing.T) {
 	tn, p, _ := newTenant(t)
 	a := create(t, tn, CreateInput{Title: "a"})

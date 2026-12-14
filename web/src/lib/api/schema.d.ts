@@ -1415,6 +1415,11 @@ export interface components {
             /** @description ticket id or a $ref from an earlier create */
             id: string;
             body: string;
+            /**
+             * @description optional: marks this comment as the author's stage result (passed or failed), so a stage can report and hand off in one batch; omit for an ordinary comment
+             * @enum {string}
+             */
+            outcome?: "passed" | "failed";
         };
         BatchCreateOp: {
             /**

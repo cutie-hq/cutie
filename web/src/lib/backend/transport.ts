@@ -26,6 +26,7 @@ import type {
 	TokenInfo,
 	TokenRequest
 } from '$lib/types';
+import type { AgentsPassed } from '$lib/api/types';
 
 /** Receives the live stream. */
 export interface Subscriber {
@@ -41,6 +42,8 @@ export interface Subscriber {
  */
 export interface Backend {
 	load(): Promise<Snapshot>;
+	/** Every agent identity's passed outcomes and the seq they are current at (T-203): the Agent View's scores, loaded when it opens, not with the snapshot. */
+	passed(): Promise<AgentsPassed>;
 	/** Stream committed changes after `since`. Returns an unsubscribe. */
 	subscribe(since: number, sub: Subscriber): () => void;
 

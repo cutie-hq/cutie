@@ -34,6 +34,7 @@ import {
 } from '$lib/types';
 import { AVATARS } from '$lib/avatars';
 import type { Backend, Subscriber } from './transport';
+import type { AgentsPassed } from '$lib/api/types';
 
 /*
  * An in-browser stand-in for `qt serve`. It follows the engine's rules
@@ -184,7 +185,6 @@ export class MockBackend implements Backend {
 
 	async load(): Promise<Snapshot> {
 		await sleep(60);
-		const passed = this.passedBy();
 		return {
 			seq: this.seq,
 			me: this.me,
@@ -197,10 +197,16 @@ export class MockBackend implements Backend {
 			statuses: this.statuses.map((s) => ({ ...s })),
 			labels: [...this.labels],
 			members: [...this.members],
-			agents: [...this.avatars].map(([principal, avatar]) => ({ principal, avatar, ...(passed.has(principal) ? { passed: passed.get(principal) } : {}) })),
+			agents: [...this.avatars].map(([principal, avatar]) => ({ principal, avatar })),
 			tickets: [...this.tickets.values()],
 			readyStatusId: this.statuses.find((s) => s.name === 'todo')?.id ?? 0
 		};
+	}
+
+	async passed(): Promise<AgentsPassed> {
+		await sleep(40);
+		const agents = [...this.passedBy()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([principal, passed]) => ({ principal, passed }));
+		return { seq: this.seq, ...(agents.length ? { agents } : {}) };
 	}
 
 	/** Each author's passed outcomes (T-203), as the engine sends them: [ticket n, comment id] for every live passed outcome comment, so a deleted comment or ticket drops out. */

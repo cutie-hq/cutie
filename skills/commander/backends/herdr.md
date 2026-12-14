@@ -92,7 +92,8 @@ with an explicit `--max 0` or when `watch.sh` has none: no `--worker` armed)
 and prefixes its line with `WORKER <agent>`; run it directly only in the
 no-`qt`-CLI fallback, with `--max 840` so you wake to heartbeat. It samples every 5 s and counts a
 worker at rest when it is `done`/`idle` with no gate on screen, no running shell
-and an unchanged pane for 20 s (`--quiet`). Herdr reports some agents' gates as
+(the footer's `N shells`, `N monitors`, `N background tasks` or `N background
+terminals`) and an unchanged pane for 20 s (`--quiet`). Herdr reports some agents' gates as
 `idle` or `done`, not `blocked` (the adapter says which), so the script also looks for
 gate prompts at the bottom of the screen. Being at rest is never a completion:
 a stage reports by its outcome comment on the board, which `watch.sh` wakes on.

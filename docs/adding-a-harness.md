@@ -103,8 +103,8 @@ cover it (`herdr-phase-done.sh`):
 
 - `gate_re`: gate text that Herdr reports as `done` or `idle`;
 - the busy marker (`esc to interrupt`);
-- the running-shell marker in the footer (`N shells`, `N background
-  terminals`).
+- the running-shell marker in the footer (`N shells`, `N monitors`,
+  `N background tasks`, `N background terminals`).
 
 Then regenerate `scripts.sha256` (`sha256sum watch.sh
 backends/herdr-phase-done.sh` in `skills/commander`), and add a case to the

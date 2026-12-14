@@ -162,6 +162,26 @@ func TestHerdrCodexPlanMenu(t *testing.T) {
 	}
 }
 
+// Current Claude Code lists a worker's own background jobs as "N background
+// tasks": a worker waiting on them is busy, not at rest, so the watcher
+// reports IDLE-WITH-SHELL once --shell-quiet passes, never IDLE.
+func TestHerdrBackgroundTasks(t *testing.T) {
+	dir, env, _ := commanderScripts(t, "idle")
+	for _, e := range env {
+		if f, ok := strings.CutPrefix(e, "FAKE_HERDR_STATUS="); ok {
+			screen := "● I'll pick up when it reports.\n\n> \n  ⏵⏵ auto mode on · 3 background tasks · ↓ to manage\n"
+			if err := os.WriteFile(f+".screen", []byte(screen), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	s := startScript(t, env, filepath.Join(dir, "backends/herdr-phase-done.sh"), "impl-t1", "--interval", "1", "--quiet", "2", "--shell-quiet", "6", "--max", "30")
+	s.running(t, 5*time.Second)
+	if line := s.firstLine(t, 10*time.Second); !strings.HasPrefix(line, "IDLE-WITH-SHELL: ") {
+		t.Fatalf("first line %q, want IDLE-WITH-SHELL", line)
+	}
+}
+
 // A parked worker waits on the human: at rest it must not read as IDLE,
 // and the watcher reports RESUMED only once a message makes it work again.
 func TestHerdrParkedWatch(t *testing.T) {

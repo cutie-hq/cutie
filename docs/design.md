@@ -3814,9 +3814,8 @@ with them.
   new sprites have never been used, so they join the least used, and nobody's
   avatar moves. A Go test pins the file's sprite count to the constant.
 - **Wire.** The snapshot carries `agents` (`AgentAvatar`: `principal`,
-  `agent` when set, `avatar` from 0, so 0 is sent, and since T-203
-  `passed`, the identity's passed outcomes that make its desk score, when
-  it has any). `agent.added` carries no
+  `agent` when set, `avatar` from 0, so 0 is sent). The desk score's
+  passed outcomes are a separate read, `GET /v1/agents/passed` (T-203). `agent.added` carries no
   ticket. The web store answers `avatarOf(holder, agent)`, and
   `<AgentAvatar index>` draws a sprite.
 - **Light and dark.** The body is drawn in `--ink` and the eyes and mouth in
@@ -3979,50 +3978,62 @@ There is no daily reset (spec change, T-203 comment 1259; see Rejected).
   ticket's, drops out with no extra bookkeeping. `Snapshot.Outcomes`
   (the live ones) puts it into what `qt admin verify` compares between load
   and replay. Verify also compares each comment row's agent with replay's.
-- **Wire: the client filters.** Each snapshot `agents` record carries
-  `passed`: that identity's live passed outcomes as `[ticket n, comment id]`
-  pairs, in comment id order, omitted when none. The filter is the board's
-  own (`board.columns`: project, labels with `key:value` and `key:*`, search
-  including the server's hits, assignee, reporter, priority, epic, hide
-  epics), so the client counts a desk's pairs whose ticket is in the columns.
-  The server can't evaluate that predicate the same way (the search is a
-  union with a local title match), and a server-side count would need a
-  request per filter change. `n` is the key `BoardRow` uses. The comment id
-  is what lets a deletion decrement live.
-- **Snapshot size: over budget at scale; a fix is proposed, not built.**
-  The pairs are all-time and ride on every board load, not just the Agent
-  View: Board, List and Graph boot from the same snapshot. Measured on one
-  qtsim workspace (21,827 tickets, 4,079 passed outcomes, 24 identities),
-  served by base 51ddb2c (one `passed_today` int per identity) and by this
-  change, as the browser receives it (`qt serve` gzips at `BestSpeed`):
-  - base: 6,094,639 B raw, 684,344 B gzipped;
-  - with pairs: 6,145,718 B raw, 706,773 B gzipped. That is +51 KB raw
-    (+0.8%) and +22 KB gzipped (+3.3%), about 12.5 B raw and 5.5 B gzipped
-    per pair;
-  - at 20k tickets × ~4 stages (80k pairs): about +1.0 MB raw and **+440 KB
-    gzipped on every board load**, roughly +65% on that board's ~680 KB.
-
-  That is over the ~300 KB bar. A denser encoding doesn't clear it: flat
-  arrays come to about 420 KiB and flat with comment-id deltas about 350
-  KiB, measured offline on the same data. **Proposed:** load the pairs
-  only when the Agent View opens. The snapshot would drop `passed`. A read
-  (`GET /v1/agents/passed`, say) would return the pairs with the `seq`
-  they are current at. The store would fetch them when the floor mounts,
-  hold the `comment.*` and `ticket.deleted` changes that arrive while the
-  fetch is in flight, apply those past its `seq`, then stay live as now,
-  and fetch again after a history reset. Board, List and Graph would pay
-  nothing. Pending a decision (T-203).
-- **Live.** The store keeps the pairs as `board.passed` (ticket n → comment
-  id → identity) and bumps `passedRev` when they change. A `comment.added`
-  with `outcome: passed` adds one. A `comment.deleted` (`{id, n}`) removes
-  its pair, so a deleted outcome stops counting at once. A deleted ticket's
-  pairs go with it. `buildFloor` tallies the pairs while it walks the
-  columns, which it already does for the wells: one map lookup per ticket in
-  view. A ticket that gains or loses the filtered label re-derives on the
-  next batch like any other column change. Scores travel only on the
-  snapshot's `agents` records, the identities with an avatar. A desk kept up
-  by a lease from before T-191 has no avatar, so it starts from 0 and counts
-  only outcomes that arrive live.
+- **Wire: the client filters.** `GET /v1/agents/passed` (read scope,
+  `engine.AgentsPassed`) lists each identity with a passed outcome and its
+  live passed outcomes as `[ticket n, comment id]` pairs, in comment id
+  order, plus `seq`, the event they are current at. The filter is the
+  board's own (`board.columns`: project, labels with `key:value` and
+  `key:*`, search including the server's hits, assignee, reporter,
+  priority, epic, hide epics), so the client counts a desk's pairs whose
+  ticket is in the columns. The server can't evaluate that predicate the
+  same way (the search is a union with a local title match), and a
+  server-side count would need a request per filter change. `n` is the key
+  `BoardRow` uses. The comment id is what lets a deletion decrement live.
+- **Lazy: the pairs are not in the snapshot** (decision, T-203 comment
+  1268). They are all-time, and every board load (Board, List and Graph
+  too) reads the snapshot, so carrying them there costs every view for the
+  Agent View's sake. Measured on one qtsim workspace, as the browser
+  receives it (`qt serve` gzips at `BestSpeed`):
+  - with the pairs in the snapshot (21,827 tickets, 4,079 pairs): +51 KB
+    raw and +22 KB gzipped over base 51ddb2c (6,094,639 / 684,344 B), about
+    12.5 B raw and 5.5 B gzipped per pair. At 20k tickets × ~4 stages
+    (80k pairs) that is about +1.0 MB raw and **+440 KB gzipped on every
+    board load**, roughly +65%, over the ~300 KB bar. A denser encoding
+    doesn't clear it: flat arrays come to about 420 KiB and flat with
+    comment-id deltas about 350 KiB.
+  - now, on the same DB as base (22,162 tickets): the snapshot is 6,178,023
+    B raw and 701,395 B gzipped against base's 6,178,475 and 701,593 (base
+    still sends its `passed_today` ints), so it is back to base size.
+  - `/v1/agents/passed` at that data (4,918 pairs, 24 identities): 63,298 B
+    raw, 26,218 B gzipped. At 80k pairs, about 1.0 MB raw and **about
+    425 KB gzipped, once, when the Agent View opens**, and nothing on the
+    other views.
+- **Live: the seq handshake.** The store keeps the pairs as `board.passed`
+  (ticket n → comment id → identity) and bumps `passedRev` when they
+  change. The floor's mount calls `board.wantPassed()`, which fetches them
+  unless they are loaded or on their way. While the fetch is in flight the
+  store holds the stream's `comment.added`, `comment.deleted` and
+  `ticket.deleted` changes; when it lands it applies the held ones past the
+  answer's `seq` and marks the pairs loaded. From then on `apply()` keeps
+  them live, skipping any change at or before that `seq` (already counted).
+  A `comment.added` with `outcome: passed` adds a pair, a `comment.deleted`
+  (`{id, n}`) removes its own, so a deleted outcome stops counting at once,
+  and a deleted ticket's pairs go with it. They stay live when the view
+  closes, so reopening it fetches nothing. A history reset
+  (`cursor_reset`) clears them and fetches again if an Agent View is open,
+  else when one opens. A failed fetch retries after 5 s while the view is
+  open. `buildFloor` tallies the pairs while it walks the columns, which it
+  already does for the wells: one map lookup per ticket in view. A ticket
+  that gains or loses the filtered label re-derives on the next batch like
+  any other column change. Only an identity with a desk (an avatar, or a
+  current lease) shows its score, and a desk kept up by a lease from before
+  T-191 (no avatar) gets its whole score too, since the read lists every
+  identity with a passed outcome. `MockBackend` serves the same read from
+  its live comments.
+- **Loading.** Until the pairs load a desk shows no number (its aria-label
+  leaves the score out), rather than a 0 that would then rise. The batch in
+  which they load counts as a change of view (`board.passedLoaded` is part
+  of the floor's view key), so it snaps and pops no "+N".
 - **UI.** The big number (`data-score`) is the score, and it stays on an
   idle, faded desk. The small line reads "3 held", plus "· 1 expiring" or
   "· 2 out of view". The aria-label is "name: N stages passed, M held" (or
@@ -4039,7 +4050,7 @@ There is no daily reset (spec change, T-203 comment 1259; see Rejected).
 - **Test data.** qtsim's implement agents post a passed outcome on hand-off.
   Its reviewers post passed when they approve and failed when they request
   changes. **Its commander posts none**, as commander never does: its stage
-  workers do. `MockBackend` does the same, sending its pairs from its live
+  workers do. `MockBackend` does the same, serving its pairs from its live
   comments, and `demo('score')` has a worker report a stage for Storybook.
 - **Known limit.** Under commander every worker shares commander's token and
   agent label, so a commander-run team shows as one desk. Per-worker identity
@@ -4059,7 +4070,9 @@ request, the search's local title match can't be reproduced on the server,
 and the counts would go stale as tickets gain or lose a label. *One count
 per ticket per identity* instead of pairs. It is smaller, but a
 `comment.deleted` carries no author, so a deletion could only correct on
-reload.
+reload. *The pairs on the snapshot's `agents` records* (the second build):
+about +440 KB gzipped on every board load at 80k pairs, paid by views that
+never show a score (see "Lazy" above).
 
 ### Web UI for a local board: `qt ui` (T-199)
 

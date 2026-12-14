@@ -197,7 +197,10 @@ spec:
 Whatever you use must keep the browser's `Host` header (cutie checks it on
 WebSocket upgrades) and allow WebSocket upgrades on `/v1/ws`. Behind an
 ingress, set `CUTIE_TRUSTED_PROXY=1` so the device sign-in page shows the
-client's address, not the ingress's. Metrics and
+client's address, not the ingress's. ingress-nginx redirects HTTP to HTTPS
+once `tls` is set, and sets `X-Forwarded-Proto`; for anything else, see
+[what a reverse proxy must do](/docs/guides/oidc/#behind-a-reverse-proxy).
+Metrics and
 `/healthz` stay on port 9090, which the Service doesn't expose.
 
 ## Attachments in S3 (optional)

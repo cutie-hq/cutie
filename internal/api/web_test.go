@@ -465,3 +465,55 @@ func TestUIRoutes(t *testing.T) {
 		t.Fatalf("no UI: %d", r.code)
 	}
 }
+
+// TestHSTS: qt serve sends Strict-Transport-Security on every response to a
+// secure request (TLS, or X-Forwarded-Proto: https from a TLS proxy), and
+// never over plain HTTP or for localhost or an IP address (T-210).
+func TestHSTS(t *testing.T) {
+	e := newEnv(t)
+	h := (&api.Server{Svc: e.svc, UI: ui.Handler()}).Handler()
+	get := func(url, path, tok string, hdr ...string) (int, string) {
+		t.Helper()
+		r := httptest.NewRequest("GET", url+path, nil) // an https:// url sets r.TLS
+		if tok != "" {
+			r.Header.Set("Authorization", "Bearer "+tok)
+		}
+		for i := 0; i+1 < len(hdr); i += 2 {
+			r.Header.Set(hdr[i], hdr[i+1])
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code, w.Header().Get("Strict-Transport-Security")
+	}
+	// Every surface: the API (and its errors), health, the SPA.
+	for _, c := range []struct {
+		path, tok string
+		code      int
+	}{{"/v1/me", e.agent, 200}, {"/v1/me", "", 401}, {"/v1/nope", "", 404}, {"/healthz", "", 200}, {"/board", "", 200}} {
+		for _, via := range []struct {
+			url string
+			hdr []string
+		}{{"https://cutie.example.com", nil}, {"http://cutie.example.com", []string{"X-Forwarded-Proto", "https"}}} {
+			code, v := get(via.url, c.path, c.tok, via.hdr...)
+			if code != c.code || v != "max-age=31536000" {
+				t.Fatalf("%s%s %v: %d %q", via.url, c.path, via.hdr, code, v)
+			}
+		}
+	}
+	// Plain HTTP gets none, whatever the host.
+	for _, xfp := range []string{"", "http"} {
+		if _, v := get("http://cutie.example.com", "/v1/me", e.agent, "X-Forwarded-Proto", xfp); v != "" {
+			t.Fatalf("plain http (X-Forwarded-Proto %q): %q", xfp, v)
+		}
+	}
+	// Nor does a secure request to localhost or an IP address: HSTS would
+	// pin every port of that host.
+	for _, host := range []string{"localhost", "localhost:8080", "LocalHost.", "app.localhost:5180", "127.0.0.1:8080", "10.0.0.5", "[::1]:8080"} {
+		if _, v := get("https://"+host, "/healthz", ""); v != "" {
+			t.Fatalf("https://%s: %q", host, v)
+		}
+		if _, v := get("http://"+host, "/healthz", "", "X-Forwarded-Proto", "https"); v != "" {
+			t.Fatalf("http://%s behind TLS: %q", host, v)
+		}
+	}
+}

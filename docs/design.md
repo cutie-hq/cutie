@@ -3815,7 +3815,8 @@ with them.
   avatar moves. A Go test pins the file's sprite count to the constant.
 - **Wire.** The snapshot carries `agents` (`AgentAvatar`: `principal`,
   `agent` when set, `avatar` from 0, so 0 is sent, and since T-203
-  `passed_today`, the desk score, when not 0). `agent.added` carries no
+  `passed`, the identity's passed outcomes that make its desk score, when
+  it has any). `agent.added` carries no
   ticket. The web store answers `avatarOf(holder, agent)`, and
   `<AgentAvatar index>` draws a sprite.
 - **Light and dark.** The body is drawn in `--ink` and the eyes and mouth in
@@ -3928,9 +3929,9 @@ the filter bar as Board and List do.
   - Main-thread time: 509 ms/s on `/agents`, 592 on the board and 376 on
     the list. Script time is about the same in all three, so the store
     is the cost.
-- **Score.** Since T-203 a desk's big number is its score, not its lease
-  count, and the "+1" pops when the score rises, not on a completion: see
-  "Desk score" below.
+- **Score.** Since T-203 a desk's big number is its score (passed stage
+  outcomes on the tickets in view), not its lease count, and the "+1" pops
+  when the score rises, not on a completion: see "Desk score" below.
 - **Test data.** qtsim and `MockBackend` each run a `commander` agent that
   holds about 5 leases, sometimes 15–20, and moves them on with hold.
   qtsim's other agents run on named tokens of its humans (T-202), so their
@@ -3938,11 +3939,14 @@ the filter bar as Board and List do.
   `MockBackend.demo(move)` plays one move on demand for Storybook
   (*Views/Agent View*, Motion).
 
-### Desk score: passed stage outcomes today (T-203)
+### Desk score: passed stage outcomes on the tickets in view (T-203)
 
 The Agent View desk's big number used to be the leases it held in view, which
 repeats what the wells already show. It is now the desk's **score**: the
-stages that identity reported passed today. It only goes up during the day.
+stages that identity reported passed, **all-time, counted on the tickets the
+view shows**. Filter the view by a sprint label (`sprint:12`) and each desk
+shows that sprint's score. With no filter it is the identity's all-time total.
+There is no daily reset (spec change, T-203 comment 1259; see Rejected).
 
 - **What scores: a passed outcome comment** (T-224), one point each, credited
   to the identity that posted it, `(principal, agent)` as T-190 defines it.
@@ -3972,41 +3976,71 @@ stages that identity reported passed today. It only goes up during the day.
   `Comment` op (with undo), by replay, and at load from the `comments` rows
   that carry an outcome. Who wrote one, and whether it is still live, come
   from the existing comment index, so a deleted comment, or a deleted
-  ticket's, stops counting with no extra bookkeeping. `Snapshot.Outcomes`
+  ticket's, drops out with no extra bookkeeping. `Snapshot.Outcomes`
   (the live ones) puts it into what `qt admin verify` compares between load
   and replay. Verify also compares each comment row's agent with replay's.
-- **Window: the viewer's local day.** `GET /v1/snapshot?day_start=<RFC 3339>`
-  counts the passed outcomes at or after `day_start`, which the web UI sets
-  to its local midnight. Without it, the count starts at the beginning of the
-  server's UTC day. Each snapshot `agents` record carries `passed_today`,
-  omitted when 0. That keeps the wire at one int per identity, puts the
-  midnight reset at the viewer's midnight (a UTC day would reset at 19:00 in
-  Toronto), and sends no per-finish timestamps. The count is workspace-wide:
-  it is the agent's score, not the view's, so the project and filters in
-  view don't change it. The count is one scan of the outcomes, which are
-  tiny next to the tickets `Board` already walks.
-- **Live.** A `comment.added` with `outcome: passed` adds one to its
-  identity's score in the store (`board.scoreOf`). At the next local midnight
-  the store zeroes every score, and one from before the local day (a backfill
-  after the tab slept past midnight) adds nothing. A deleted outcome comment doesn't decrement
-  live (`comment.deleted` carries neither author nor outcome); a reload
-  corrects it. Only identities with an avatar (ever leased) have a desk, so
-  only theirs is sent.
+- **Wire: the client filters.** Each snapshot `agents` record carries
+  `passed`: that identity's live passed outcomes as `[ticket n, comment id]`
+  pairs, in comment id order, omitted when none. The filter is the board's
+  own (`board.columns`: project, labels with `key:value` and `key:*`, search
+  including the server's hits, assignee, reporter, priority, epic, hide
+  epics), so the client counts a desk's pairs whose ticket is in the columns.
+  The server can't evaluate that predicate the same way (the search is a
+  union with a local title match), and a server-side count would need a
+  request per filter change. `n` is the key `BoardRow` uses. The comment id
+  is what lets a deletion decrement live.
+- **Snapshot size: over budget at scale; a fix is proposed, not built.**
+  The pairs are all-time and ride on every board load, not just the Agent
+  View: Board, List and Graph boot from the same snapshot. Measured on one
+  qtsim workspace (21,827 tickets, 4,079 passed outcomes, 24 identities),
+  served by base 51ddb2c (one `passed_today` int per identity) and by this
+  change, as the browser receives it (`qt serve` gzips at `BestSpeed`):
+  - base: 6,094,639 B raw, 684,344 B gzipped;
+  - with pairs: 6,145,718 B raw, 706,773 B gzipped. That is +51 KB raw
+    (+0.8%) and +22 KB gzipped (+3.3%), about 12.5 B raw and 5.5 B gzipped
+    per pair;
+  - at 20k tickets × ~4 stages (80k pairs): about +1.0 MB raw and **+440 KB
+    gzipped on every board load**, roughly +65% on that board's ~680 KB.
+
+  That is over the ~300 KB bar. A denser encoding doesn't clear it: flat
+  arrays come to about 420 KiB and flat with comment-id deltas about 350
+  KiB, measured offline on the same data. **Proposed:** load the pairs
+  only when the Agent View opens. The snapshot would drop `passed`. A read
+  (`GET /v1/agents/passed`, say) would return the pairs with the `seq`
+  they are current at. The store would fetch them when the floor mounts,
+  hold the `comment.*` and `ticket.deleted` changes that arrive while the
+  fetch is in flight, apply those past its `seq`, then stay live as now,
+  and fetch again after a history reset. Board, List and Graph would pay
+  nothing. Pending a decision (T-203).
+- **Live.** The store keeps the pairs as `board.passed` (ticket n → comment
+  id → identity) and bumps `passedRev` when they change. A `comment.added`
+  with `outcome: passed` adds one. A `comment.deleted` (`{id, n}`) removes
+  its pair, so a deleted outcome stops counting at once. A deleted ticket's
+  pairs go with it. `buildFloor` tallies the pairs while it walks the
+  columns, which it already does for the wells: one map lookup per ticket in
+  view. A ticket that gains or loses the filtered label re-derives on the
+  next batch like any other column change. Scores travel only on the
+  snapshot's `agents` records, the identities with an avatar. A desk kept up
+  by a lease from before T-191 has no avatar, so it starts from 0 and counts
+  only outcomes that arrive live.
 - **UI.** The big number (`data-score`) is the score, and it stays on an
   idle, faded desk. The small line reads "3 held", plus "· 1 expiring" or
-  "· 2 out of view". The aria-label is "name: N stages passed today, M held"
-  (or "idle"). **The "+1" pop moved from completion to the score:** a desk
-  whose score rises pops "+1" (or "+n") and its number ticks, stepped in the
-  cutie themes and glided in Classic. Reduced motion just updates the number.
-  A completion keeps its flash and rise. Otherwise a solo agent's complete
-  followed by its outcome would pop twice, and a "+1" with no change in the
-  number would mislead. A rise counts against the batch and live budgets like
-  a move.
+  "· 2 out of view". The aria-label is "name: N stages passed, M held" (or
+  "idle"). **The "+1" pop moved from completion to the score:** a desk whose
+  score rises pops "+1" (or "+n" when several land in one batch) and its
+  number ticks, stepped in the cutie themes and glided in Classic. Reduced
+  motion just updates the number. A fall (a deleted outcome, a ticket
+  leaving the view) just updates. A change of view (a filter, the project)
+  snaps like every other floor change, so switching to a sprint's label
+  pops nothing. A completion keeps its flash and rise. Otherwise a solo
+  agent's complete followed by its outcome would pop twice, and a "+1" with
+  no change in the number would mislead. A rise counts against the batch
+  and live budgets like a move.
 - **Test data.** qtsim's implement agents post a passed outcome on hand-off.
   Its reviewers post passed when they approve and failed when they request
   changes. **Its commander posts none**, as commander never does: its stage
-  workers do. `MockBackend` does the same, and `demo('score')` has a worker
-  report a stage for Storybook.
+  workers do. `MockBackend` does the same, sending its pairs from its live
+  comments, and `demo('score')` has a worker report a stage for Storybook.
 - **Known limit.** Under commander every worker shares commander's token and
   agent label, so a commander-run team shows as one desk. Per-worker identity
   is out of scope. Only work since T-224 counts: earlier stages posted no
@@ -4015,10 +4049,17 @@ stages that identity reported passed today. It only goes up during the day.
 **Rejected:** *counting status changes made by the lease holder* (the
 ticket's first spec). It credits the wrong identity under `hold`, needs rules
 for backward and no-lease moves, and a stage that is finished but waiting
-still wouldn't count. *The server's UTC day* puts the reset in the evening
-for most viewers. *A rolling 24 h* would make the number drop during the day.
-*Sending per-finish timestamps* for the client to count costs wire size for
-something the server can count from one query parameter.
+still wouldn't count. *A per-day window* (the first build: `passed_today`
+counted from the viewer's local midnight via `?day_start=`, zeroed at
+midnight). A day is rarely the unit a team reviews; a sprint label in the
+filter bar gives any window the team already marks, with no reset logic or
+midnight edge cases. *A server-side filter on the snapshot* (send each
+desk's count for the filters in view). Every filter change would need a
+request, the search's local title match can't be reproduced on the server,
+and the counts would go stale as tickets gain or lose a label. *One count
+per ticket per identity* instead of pairs. It is smaller, but a
+`comment.deleted` carries no author, so a deletion could only correct on
+reload.
 
 ### Web UI for a local board: `qt ui` (T-199)
 

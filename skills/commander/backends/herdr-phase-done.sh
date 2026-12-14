@@ -17,8 +17,9 @@
 #   - a watcher must never die silently: on --max it says TIMEOUT so you re-arm.
 #
 # At rest = for --quiet seconds: status done/idle, no gate on screen, no
-# "esc to interrupt" and no "N shell(s)" (Codex: "N background terminal(s)")
-# in the pane footer, and the pane text unchanged.
+# "esc to interrupt" and no running-shell marker in the pane footer ("N
+# shell(s)", "N monitor(s)"; current Claude Code: "N background task(s)";
+# Codex: "N background terminal(s)"), and the pane text unchanged.
 #
 # Outcomes (first line):
 #   IDLE             at rest; prints commits since --base and the report tail
@@ -177,7 +178,7 @@ while :; do
           cur=$(printf '%s' "$foot" | cksum)
           if printf '%s' "$tail4" | grep -q 'esc to interrupt' || [ "$cur" != "$prev" ]; then
             since=$now; shell_since=""
-          elif printf '%s' "$tail4" | grep -q -E '[0-9]+ (shells?|monitors?|background terminals?)([ ,·]|$)'; then
+          elif printf '%s' "$tail4" | grep -q -E '[0-9]+ (shells?|monitors?|background (terminals?|tasks?))([ ,·]|$)'; then
             since=$now; shell_since=${shell_since:-$now}
           else
             shell_since=""; since=${since:-$now}

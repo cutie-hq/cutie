@@ -4042,9 +4042,11 @@ exact versions.
 ### HSTS from the app (T-210)
 
 QA found a deployment serving the app and OIDC sign-in over plain HTTP,
-with no redirect and no HSTS. The app now sends HSTS itself, so every
-deployment gets it without configuring its proxy. Redirecting HTTP stays
-the proxy's job.
+with no redirect and no HSTS. The app now sends HSTS itself, so no proxy
+has to add the header. A TLS-terminating proxy still has to say the
+request was HTTPS, with `X-Forwarded-Proto: https`, as Caddy, Traefik and
+ingress-nginx do by default (nginx needs `proxy_set_header`). Redirecting
+HTTP stays the proxy's job.
 
 - **`Strict-Transport-Security: max-age=31536000`** goes on every response
   to a secure request: a middleware around `api.Server.Handler()` (`hsts`,

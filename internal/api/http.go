@@ -131,10 +131,11 @@ func (s *Server) Handler() http.Handler {
 const hstsValue = "max-age=31536000"
 
 // hsts sends Strict-Transport-Security on every response to a secure
-// request, so a deployment gets it without configuring its proxy. Plain
-// HTTP gets nothing (browsers ignore it there), and neither does localhost
-// or an IP address: HSTS covers a host on every port, so it would force
-// HTTPS on every other app a developer serves there.
+// request (TLS, or a proxy's X-Forwarded-Proto: https), so no proxy has to
+// add the header itself. Plain HTTP gets nothing (browsers ignore it
+// there), and neither does localhost or an IP address: HSTS covers a host
+// on every port, so it would force HTTPS on every other app a developer
+// serves there.
 func hsts(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if secure(r) && hstsHost(r.Host) {

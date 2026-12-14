@@ -60,6 +60,9 @@ hard-code a status name another team might not have.
      board order; name the stage to be explicit, e.g.
      `advance(id, to: "in_review")` (`qt advance --to in_review`), since the
      next status after `todo` may be `in_progress`, not review.
+   - Your outcome comment (below) and the move can be one `batch` (`qt batch -f -`):
+     `[{"op":"comment","id":"T-12","body":"...","outcome":"passed"},
+     {"op":"advance","id":"T-12","to":"in_review"}]`.
    - **Started by a commander?** It holds the lease and moves the ticket: don't
      claim, heartbeat, advance or release. Do your stage, post your outcome
      comment (below) last, after your final commit, and report. That comment

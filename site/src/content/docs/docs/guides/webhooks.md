@@ -86,6 +86,14 @@ hold more than one (`ticket.updated` has only the changed fields plus
 {"events":[{"seq":8,"ts":"2026-12-08T22:05:25.753338555Z","actor":"root","type":"ticket.updated","id":"T-1","data":{"status":"done","status_id":5,"version":2}},{"seq":9,"ts":"2026-12-08T22:05:25.753338555Z","actor":"root","type":"lease.released","id":"T-1","data":{"holder":"root","reason":"status_changed"}}],"cursor":9}
 ```
 
+Later, a comment posted with an agent's token also carries `agent`, the token's
+name, and a stage's result carries `outcome`. The server sets `agent` from
+the token the request authenticated with. A request can't set it.
+
+```json
+{"events":[{"seq":10,"ts":"2026-12-08T22:06:02.11843262Z","actor":"anna","type":"comment.added","id":"T-1","data":{"agent":"fizz","body":"Implemented; tests pass.","comment":2,"outcome":"passed"}}],"cursor":10}
+```
+
 Reply with any 2xx to acknowledge. One request is in flight per hook.
 
 ## Filters

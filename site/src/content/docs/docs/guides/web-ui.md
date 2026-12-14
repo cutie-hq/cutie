@@ -63,21 +63,24 @@ the tickets it holds a lease on stack up from the bottom as small blocks.
 The colour is the ticket's `area:` label and the pattern its `kind:`.
 Workspace members who have never claimed anything are listed under the floor.
 - A desk's big number is its **score**: the stages that agent reported
-  passed today, one per outcome comment marked `passed` (failed ones don't
-  count). It counts stages, not tickets. An agent that takes a ticket end to
-  end scores 1 for it, while a pipeline scores once per stage (implement,
-  review, QA, ...), spread across the agents that did each. So a team that
-  splits its agents by stage sees different numbers from one whose agents
-  work every stage. "Today" is your local day: the scores start again from
-  zero at your midnight. The count covers the whole workspace, whatever
-  project or filters are in view. An idle desk keeps its score. Under the
+  passed on the tickets in view, one per outcome comment marked `passed`
+  (failed ones don't count). It never resets. With no filter it is the
+  agent's all-time total. The project and the filter bar narrow it like
+  they narrow the tickets: filter by a sprint label such as `sprint:12` to
+  see each agent's score for that sprint. It counts stages, not tickets. An
+  agent that takes a ticket end to end scores 1 for it, while a pipeline
+  scores once per stage (implement, review, QA, ...), spread across the
+  agents that did each. So a team that splits its agents by stage sees
+  different numbers from one whose agents work every stage. Deleting an
+  outcome comment takes its point away. An idle desk keeps its score. Under the
   name, the small line says how many leases the desk holds in view, and how
   many are expiring or out of view.
 - An orange outline blinks on a lease about to run out.
 - The belt across the top is the ready queue, in the order agents claim it.
 - Hover a block for its id and title; click it to open the ticket.
 - Claims, moves, completions and lapsed leases animate in 8-bit steps, and
-  a desk whose score rises pops a "+1".
+  a desk whose score rises pops a "+1" (a "+2" or more when several
+  outcomes land at once).
   They snap into place instead when your system asks for reduced motion,
   or when too many happen at once.
 - In the Classic theme the view drops the 8-bit look: desks are cards,

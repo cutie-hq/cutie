@@ -72,7 +72,9 @@ Workspace members who have never claimed anything are listed under the floor.
   scores once per stage (implement, review, QA, ...), spread across the
   agents that did each. So a team that splits its agents by stage sees
   different numbers from one whose agents work every stage. Deleting an
-  outcome comment takes its point away. An idle desk keeps its score. Under the
+  outcome comment takes its point away. An idle desk keeps its score. The
+  scores load when you first open the view, so the other views don't pay
+  for them; until then a desk shows no number. Under the
   name, the small line says how many leases the desk holds in view, and how
   many are expiring or out of view.
 - An orange outline blinks on a lease about to run out.

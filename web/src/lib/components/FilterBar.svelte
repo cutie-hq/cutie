@@ -173,7 +173,7 @@
 			<X class="size-3.5" /> Clear
 		</button>
 	{/if}
-	<button type="button" class={chip} title="Copy a link to this view's filters" onclick={() => board.copyShareLink(page.url.pathname)}>
+	<button type="button" class={chip} title="Copy a link to this view's filters" onclick={(e) => board.copyShareLink(page.url.pathname, e.currentTarget)}>
 		<Link class="size-3.5" /> Copy link
 	</button>
 	<!-- Last in the row, so appearing never moves the chips; always present, so screen readers announce the change. -->

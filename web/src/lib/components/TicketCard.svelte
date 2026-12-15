@@ -7,7 +7,6 @@
 	import PriorityGlyph from './PriorityGlyph.svelte';
 	import LabelChip from './LabelChip.svelte';
 	import EpicProgress from './EpicProgress.svelte';
-	import ParentChip from './ParentChip.svelte';
 	import Link2 from '@lucide/svelte/icons/link-2';
 	import Layers from '@lucide/svelte/icons/layers';
 	import PencilLine from '@lucide/svelte/icons/pencil-line';
@@ -78,11 +77,9 @@
 			{/if}
 			{#if pr}
 				<span class="ml-auto inline-flex items-center gap-1 text-[11.5px]"><Layers class="size-3.5 text-ink" />Epic</span>
-			{:else if t.lease && t.parent}
-				<ParentChip n={t.parent} short class="ml-auto" />
 			{/if}
 			{#if blocked}
-				<span class="inline-flex {pr || (t.lease && t.parent) ? '' : 'ml-auto'} items-center gap-0.5 text-[11.5px]" title="Blocked by {blocked} open {blocked === 1 ? 'ticket' : 'tickets'}">
+				<span class="inline-flex {pr ? '' : 'ml-auto'} items-center gap-0.5 text-[11.5px]" title="Blocked by {blocked} open {blocked === 1 ? 'ticket' : 'tickets'}">
 					<Link2 class="size-3" />
 					<span class="tnum">{blocked}</span>
 				</span>
@@ -106,11 +103,10 @@
 				<EpicProgress {pr} />
 			{:else}
 				<div class="flex items-center gap-1 overflow-hidden text-[11.5px] text-muted-ink">
-					{#if t.parent}<ParentChip n={t.parent} class="min-w-0" />{/if}
-					{#each chips.slice(0, t.parent ? 1 : 2) as c (c.id)}
+					{#each chips.slice(0, 2) as c (c.id)}
 						<LabelChip id={c.id} name={c.name} class="truncate" />
 					{/each}
-					{#if chips.length > (t.parent ? 1 : 2)}<span class="tnum">+{chips.length - (t.parent ? 1 : 2)}</span>{/if}
+					{#if chips.length > 2}<span class="tnum">+{chips.length - 2}</span>{/if}
 					{#if t.assignee}
 						<span class="ml-auto shrink-0 truncate pl-1" title={t.assignee}>{board.nameOf(t.assignee)}</span>
 					{/if}

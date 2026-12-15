@@ -201,7 +201,7 @@ test('set and clear a parent; the epic shows its progress', async ({ page, api }
 	const epic = await newTicket(api, { title: `Epic ${t}` });
 	const child = await newTicket(api, { title: `Child ${t}` });
 
-	// The card by its own label: the child's parent chip and breadcrumb carry the epic's name too.
+	// The card by its own label: the child's breadcrumb carries the epic's name too.
 	const epicCard = page.getByLabel(`${epic} Epic ${t}`, { exact: true });
 
 	const p = await open(page, t, child);

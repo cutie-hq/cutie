@@ -1085,15 +1085,20 @@ draft above. Where they conflict, this section wins.
   unless every heartbeat repeated the claim's TTL, which silently cut long
   leases short; heartbeat's TTL parameter is gone from the engine op, HTTP
   (no body; a `ttl` is the usual unknown-field error), MCP and `qt heartbeat`.
-- **A ticket's full view is `/tickets/T-n`.** The web UI's side panel and
-  full view (a large overlay over the board) share one component and one
-  selection (`board.open` plus `board.view`). Opened in the app, the full
-  view is a SvelteKit shallow route (`pushState`): the board or list stays
-  mounted behind it and Back closes it. Loaded fresh, `/tickets/[id]` is a
+- **An open ticket is `/tickets/T-n`** (T-232: the side panel too, not only
+  the full view). The web UI's side panel and full view (a large overlay
+  over the board) share one component and one selection (`board.open` plus
+  `board.view`). Opened in the app, the ticket is a SvelteKit shallow route
+  (`pushState`) with the mode in page state (`{ticket, view}`): the view
+  stays mounted behind it. Opening pushes one history entry; switching
+  tickets or panel ↔ full replaces it, so Back always closes the ticket.
+  Switching view (board, list, graph, agents) with the panel open carries
+  the panel over the new view, pushed anew. The URL keeps the view's query
+  string. Loaded fresh (a shared link or a reload), `/tickets/[id]` is a
   real route that draws the last board/list view (`cutie.lastView` in
-  `localStorage`) behind it, and closing goes to that view. The side panel
-  has no URL; its width is a viewport fraction in `localStorage`
-  (`cutie.panelWidth`).
+  `localStorage`) behind the full view, since a link has no panel to
+  restore, and closing goes to that view. The panel's width is a viewport
+  fraction in `localStorage` (`cutie.panelWidth`).
 - **Title and description edits save only on Save** (T-59). Blur neither
   saves nor discards; Esc cancels, ⌘/Ctrl+Enter saves (Enter too for the
   title). The draft lives in memory per ticket and field for the browser

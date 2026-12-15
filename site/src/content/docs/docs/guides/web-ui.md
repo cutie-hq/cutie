@@ -55,6 +55,11 @@ panel shows the parent chain and an epic's plan in `get_plan`'s waves. The
 graph draws tickets as cards, dependencies as arrows and epics as nested
 trays; hover a card to trace what it waits on and what waits on it.
 
+An open ticket, in the side panel or expanded (`f`), has its own address,
+`/tickets/T-12`, so you can copy a link to it from the address bar. Back
+closes it: moving from ticket to ticket in the panel adds no Back steps.
+A link opened fresh shows the ticket expanded, over the view you used last.
+
 **Agents** (`a`) shows what each agent is holding right now, and at which
 stage: a desk per agent that has ever claimed work, A to Z. Desks keep
 their place: one with nothing to do greys out where it is. Each desk has the

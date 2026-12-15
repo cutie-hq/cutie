@@ -87,16 +87,16 @@ export function onKey(e: KeyboardEvent) {
 			board.clearFilters();
 			break;
 		case 'b':
-			goto('/board');
+			goto(board.viewHref('/board'));
 			break;
 		case 'l':
-			goto('/list');
+			goto(board.viewHref('/list'));
 			break;
 		case 'g':
-			goto('/graph');
+			goto(board.viewHref('/graph'));
 			break;
 		case 'a':
-			goto('/agents');
+			goto(board.viewHref('/agents'));
 			break;
 		case 'Escape':
 			if (board.open !== null) board.closeTicket();

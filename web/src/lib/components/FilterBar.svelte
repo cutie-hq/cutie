@@ -9,6 +9,8 @@
 	import X from '@lucide/svelte/icons/x';
 	import Layers from '@lucide/svelte/icons/layers';
 	import Pin from '@lucide/svelte/icons/pin';
+	import Link from '@lucide/svelte/icons/link';
+	import { page } from '$app/state';
 	import { pins } from '$lib/pins.svelte';
 	import { fmtId } from '$lib/types';
 	import TicketId from '$lib/components/TicketId.svelte';
@@ -112,7 +114,7 @@
 			aria-pressed={board.reporterFilter !== null}
 			onclick={() => (board.reporterFilter = board.reporterFilter === null ? board.me : null)}
 		>
-			Reported by me
+			{board.reporterLabel}
 		</button>
 	{/if}
 
@@ -171,6 +173,9 @@
 			<X class="size-3.5" /> Clear
 		</button>
 	{/if}
+	<button type="button" class={chip} title="Copy a link to this view's filters" onclick={() => board.copyShareLink(page.url.pathname)}>
+		<Link class="size-3.5" /> Copy link
+	</button>
 	<!-- Last in the row, so appearing never moves the chips; always present, so screen readers announce the change. -->
 	<span role="status" class="text-[12px] text-muted-ink">{board.searchTooBroad !== null ? 'Too many matches — keep typing' : ''}</span>
 </div>

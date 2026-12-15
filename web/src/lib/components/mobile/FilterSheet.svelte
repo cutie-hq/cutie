@@ -14,6 +14,7 @@
 	import Search from '@lucide/svelte/icons/search';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Check from '@lucide/svelte/icons/check';
+	import Link from '@lucide/svelte/icons/link';
 
 	const open = $derived(phoneUi.filters !== false);
 	const onList = $derived(page.url.pathname === '/list');
@@ -61,6 +62,12 @@
 				class="h-[50px] rounded-xl border border-hairline bg-surface px-[18px] text-[16px] font-medium disabled:text-muted-ink"
 				disabled={!board.filtering}
 				onclick={() => board.clearFilters()}>Clear</button
+			>
+			<button
+				class="grid h-[50px] w-[50px] shrink-0 place-items-center rounded-xl border border-hairline bg-surface"
+				aria-label="Copy link"
+				title="Copy a link to this view's filters"
+				onclick={() => board.copyShareLink(page.url.pathname)}><Link class="size-5" /></button
 			>
 			<button class="h-[50px] flex-1 rounded-xl bg-primary text-[16px] font-semibold text-primary-foreground" onclick={() => (phoneUi.filters = false)}>
 				Show {count.toLocaleString()}
@@ -174,7 +181,7 @@
 					aria-checked={board.reporterFilter !== null}
 					onclick={() => (board.reporterFilter = board.reporterFilter === null ? board.me : null)}
 				>
-					<span class="flex-1 text-left">Reported by me</span>
+					<span class="flex-1 text-left">{board.reporterLabel}</span>
 					<span class="relative h-[26px] w-11 rounded-full transition-colors {board.reporterFilter !== null ? 'bg-signal' : 'bg-hairline'}">
 						<span class="absolute top-[3px] size-5 rounded-full bg-white shadow transition-[left] {board.reporterFilter !== null ? 'left-[21px]' : 'left-[3px]'}"></span>
 					</span>

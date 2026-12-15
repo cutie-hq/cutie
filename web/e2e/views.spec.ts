@@ -1,4 +1,5 @@
-import { expect, fitsWidth, newTicket, panel, search, tag, test, tokens } from './fixtures';
+import { card, expect, fitsWidth, newTicket, panel, search, tag, test, tokens } from './fixtures';
+import { fromQuery, toQuery, type Shared } from '../src/lib/share';
 
 /*
  * Views and navigation: list, graph, the /tickets/<id> deep link and the
@@ -58,6 +59,85 @@ test('the list renders, and a label filter (menu or pinned chip) or Reported by 
 	await page.keyboard.press('x');
 	await expect(chip).toHaveAttribute('aria-pressed', 'false');
 	await expect(page.locator('#search')).toHaveValue('');
+});
+
+test('share links: the filter query string round-trips, readable, and an empty shared view stays marked', () => {
+	const full: Shared = {
+		project: 'T',
+		q: 'lease expiry',
+		labels: ['area:api', 'kind:bug', 'team:a/b'],
+		assignee: 'anna',
+		reporter: 'brendan',
+		priority: 1,
+		epic: 'T-12',
+		hideEpics: true,
+		sort: 'id'
+	};
+	const q = toQuery(full);
+	expect(q).toBe('?project=T&q=lease%20expiry&labels=area:api,kind:bug,team:a/b&assignee=anna&reporter=brendan&priority=1&epic=T-12&hide_epics=1&sort=id');
+	expect(fromQuery(q)).toEqual({ shared: full, bad: [] });
+	// Unassigned is `-`, as the API spells it; P0 is a value, not a default.
+	expect(toQuery({ assignee: '', priority: 0 })).toBe('?assignee=-&priority=0');
+	expect(fromQuery('?assignee=-&priority=0')).toEqual({ shared: { assignee: '', priority: 0 }, bad: [] });
+	// Nothing set: a bare URL, unless the shared mode keeps its marker (x in that mode).
+	expect(toQuery({})).toBe('');
+	expect(toQuery({}, true)).toBe('?shared=1');
+	expect(toQuery(full, true)).toBe(q);
+	expect(fromQuery('?shared=1')).toEqual({ shared: {}, bad: [] });
+	// No share key: not a shared view. A value that can't be a filter is named.
+	expect(fromQuery('')).toBeNull();
+	expect(fromQuery('?next=/board')).toBeNull();
+	expect(fromQuery('?priority=7&sort=size')).toEqual({ shared: {}, bad: ['priority 7', 'sort size'] });
+});
+
+test('a copied link opens its filters in shared mode, kept across views and through x; ✕ brings back your own', async ({ page, api }) => {
+	const t = tag();
+	const labelled = await newTicket(api, { title: `Shared label ${t}`, labels: ['smoke:share'] });
+	const other = await newTicket(api, { title: `Not in the link ${t}` });
+	await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+	const mine = page.getByRole('button', { name: 'Reported by me' });
+	const banner = page.getByRole('region', { name: 'Shared filters' });
+
+	await page.goto('/board');
+	await search(page, t);
+	await page.getByRole('button', { name: 'Labels' }).click();
+	await page.getByRole('option', { name: 'smoke:share' }).click();
+	await page.keyboard.press('Escape');
+	await expect(card(page, other)).toHaveCount(0);
+	await page.getByRole('button', { name: 'Copy link' }).click();
+	const link = await page.evaluate(() => navigator.clipboard.readText());
+	expect(link).toMatch(new RegExp(`/board\\?q=${t}&labels=smoke:share$`));
+
+	// Your own saved filters, now: only Reported by me.
+	await page.keyboard.press('x');
+	await expect(page.locator('#search')).toHaveValue('');
+	await mine.click();
+	await expect(mine).toHaveAttribute('aria-pressed', 'true');
+
+	await page.goto(link);
+	await expect(banner).toBeVisible();
+	await expect(page.locator('#search')).toHaveValue(t);
+	await expect(mine).toHaveAttribute('aria-pressed', 'false');
+	await expect(card(page, labelled)).toBeVisible();
+	await expect(card(page, other)).toHaveCount(0);
+
+	// Switching view keeps the shared filters and the banner.
+	await page.keyboard.press('l');
+	await expect(page).toHaveURL(/\/list\?q=.*&labels=smoke:share$/);
+	await expect(banner).toBeVisible();
+	await expect(page.getByRole('button').filter({ hasText: `Shared label ${t}` })).toBeVisible();
+	await expect(page.getByRole('button').filter({ hasText: `Not in the link ${t}` })).toHaveCount(0);
+
+	// Clearing them stays in the mode: the URL keeps its marker.
+	await page.keyboard.press('x');
+	await expect(page).toHaveURL(/\/list\?shared=1$/);
+	await expect(banner).toBeVisible();
+
+	// ✕: the bare path, and your own filters back, unchanged.
+	await banner.getByRole('button', { name: 'Close the shared view' }).click();
+	await expect(page).toHaveURL(/\/list$/);
+	await expect(banner).toHaveCount(0);
+	await expect(mine).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('phone: the list groups by status; a label filter chip narrows it and removes; a row opens its ticket', async ({ api, phone }) => {

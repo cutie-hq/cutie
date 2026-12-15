@@ -26,7 +26,7 @@
 	{#each tabs as t (t.href)}
 		{@const on = current === t.href}
 		<a
-			href={t.href}
+			href={t.href === '/settings' ? t.href : board.viewHref(t.href)}
 			aria-current={on ? 'page' : undefined}
 			class="flex h-[58px] flex-col items-center justify-center gap-0.5 text-[12.5px] {on ? 'font-semibold text-ink' : 'font-medium text-muted-ink'}"
 		>

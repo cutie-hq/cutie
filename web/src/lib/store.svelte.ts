@@ -5,10 +5,13 @@ import IdText from '$lib/components/IdText.svelte';
 import type { Backend } from '$lib/backend/transport';
 import { MockBackend } from '$lib/backend/mock';
 import { kindPattern, labelColorIndexes, type BlockPattern } from '$lib/labelColors';
+import { toQuery, type Shared } from '$lib/share';
 import {
 	ApiError,
 	CATEGORY_ORDER,
+	fmtId,
 	idMatcher,
+	parseId,
 	type Change,
 	type Label,
 	type LinkState,
@@ -196,6 +199,8 @@ type StoredFilters = {
 	priority?: number;
 	assignee?: string;
 	reportedByMe?: true;
+	/** Reported by someone else (kept from a shared link, T-233). */
+	reporter?: string;
 	labels?: string[];
 	epic?: number;
 	hideEpics?: true;
@@ -296,6 +301,12 @@ class BoardStore {
 	epicFilter = $state<number | null>(null);
 	/** Leave tickets that have children out of the columns. */
 	hideEpics = $state(false);
+	/**
+	 * Shared-filters mode (T-233): the filters came from a shared link's query
+	 * string. While it is on they live in the URL, never in this browser's saved
+	 * filters or project; only the banner's Keep these or ✕ ends it.
+	 */
+	shared = $state(false);
 
 	// UI
 	selected = $state<number | null>(null);
@@ -1224,6 +1235,7 @@ class BoardStore {
 		// An epic from another project would leave the views empty.
 		const epic = this.epicFilter !== null ? this.tickets.get(this.epicFilter) : undefined;
 		if (id !== null && epic && epic.project !== id) this.epicFilter = null;
+		if (this.shared) return; // a shared view's project lives in the URL
 		try {
 			if (id === null) localStorage.removeItem(CURRENT_PROJECT);
 			else localStorage.setItem(CURRENT_PROJECT, String(id));
@@ -1356,7 +1368,8 @@ class BoardStore {
 		const f: StoredFilters = {};
 		if (this.priorityFilter !== null) f.priority = this.priorityFilter;
 		if (this.assigneeFilter !== null) f.assignee = this.assigneeFilter;
-		if (this.reporterFilter !== null) f.reportedByMe = true;
+		if (this.reporterFilter !== null && this.reporterFilter === this.me) f.reportedByMe = true;
+		else if (this.reporterFilter !== null) f.reporter = this.reporterFilter;
 		const labels = this.labelFilter.map((id) => this.labelById.get(id)?.name).filter((n): n is string => !!n);
 		if (labels.length) f.labels = labels;
 		if (this.epicFilter !== null) f.epic = this.epicFilter;
@@ -1366,6 +1379,7 @@ class BoardStore {
 	}
 
 	private saveFilters() {
+		if (this.shared) return; // a shared view's filters live in the URL (T-233)
 		const f = JSON.stringify(this.storedFilters());
 		try {
 			if (f === '{}') localStorage.removeItem(FILTERS + this.workspace);
@@ -1387,6 +1401,7 @@ class BoardStore {
 		if (typeof f.priority === 'number' && f.priority >= 0 && f.priority <= 3) this.priorityFilter = f.priority;
 		if (typeof f.assignee === 'string' && (f.assignee === '' || f.assignee === this.me || this.members.includes(f.assignee))) this.assigneeFilter = f.assignee;
 		if (f.reportedByMe === true) this.reporterFilter = this.me;
+		else if (typeof f.reporter === 'string' && f.reporter) this.reporterFilter = f.reporter;
 		if (Array.isArray(f.labels)) {
 			this.labelFilter = f.labels.map((n) => this.labelByName.get(n)?.id).filter((id): id is number => id !== undefined);
 		}
@@ -1394,6 +1409,140 @@ class BoardStore {
 		if (epic && (this.currentProject === null || epic.project === this.currentProject)) this.epicFilter = epic.n;
 		if (f.hideEpics === true) this.hideEpics = true;
 		if (f.sort === 'updated' || f.sort === 'id') this.listSort = f.sort;
+	}
+
+	// ── shared views (T-233) ───────────────────────────────────────────────
+
+	/** The view's filters as a shared view: names, not the UI's numbers. The list's sort only `withSort`. */
+	shareState(withSort = true): Shared {
+		const s: Shared = {};
+		const project = this.currentProject !== null ? this.projectById.get(this.currentProject) : undefined;
+		if (project) s.project = project.prefix;
+		const q = this.q.trim();
+		if (q) s.q = q;
+		const labels = this.labelFilter.map((id) => this.labelById.get(id)?.name).filter((n): n is string => !!n);
+		if (labels.length) s.labels = labels;
+		if (this.assigneeFilter !== null) s.assignee = this.assigneeFilter;
+		if (this.reporterFilter !== null) s.reporter = this.reporterFilter;
+		if (this.priorityFilter !== null) s.priority = this.priorityFilter;
+		const epic = this.epicFilter !== null ? fmtId(this.epicFilter) : '';
+		if (epic) s.epic = epic;
+		if (this.hideEpics) s.hideEpics = true;
+		if (withSort && this.listSort !== 'priority') s.sort = this.listSort;
+		return s;
+	}
+
+	/** In shared-filters mode, the URL's query string: the filters, or `?shared=1` when none is set. */
+	shareQuery = $derived(toQuery(this.shareState(), true));
+
+	/** A view's URL: carries the shared filters while the mode is on, so switching views keeps them. */
+	viewHref(path: string): string {
+		return path + (this.shared ? this.shareQuery : '');
+	}
+
+	/** The reporter filter's label: a shared link can name someone else (T-233). */
+	reporterLabel = $derived(
+		this.reporterFilter === null || this.reporterFilter === this.me ? 'Reported by me' : `Reported by ${this.nameOf(this.reporterFilter)}`
+	);
+
+	/** The view a path shows: a fresh /tickets/AUTH-n draws the last view behind it. */
+	viewPathOf(pathname: string): string {
+		return pathname.startsWith('/tickets/') ? `/${this.lastView}` : pathname;
+	}
+
+	/** Copy Link: the view's URL with its filters (the list's sort only on /list). */
+	async copyShareLink(pathname: string) {
+		const path = this.viewPathOf(pathname);
+		const query = toQuery(this.shareState(path === '/list'));
+		const url = location.origin + path + query;
+		let ok = false;
+		try {
+			await navigator.clipboard.writeText(url);
+			ok = true;
+		} catch {
+			// No clipboard API outside a secure context: the old way.
+			const ta = document.createElement('textarea');
+			ta.value = url;
+			ta.setAttribute('readonly', '');
+			ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+			document.body.appendChild(ta);
+			ta.select();
+			try {
+				ok = document.execCommand('copy');
+			} catch {
+				ok = false;
+			}
+			ta.remove();
+		}
+		if (!ok) toast.error('Could not copy the link', { description: url });
+		else if (!query) toast.success('Link copied', { description: 'No filters are set: it opens each person’s own board.' });
+		else toast.success('Link copied', { description: 'It opens this view’s filters without changing anyone’s saved ones.' });
+	}
+
+	/** Someone a link may name: a member, anyone the directory knows, or anyone a ticket names. */
+	private knownPrincipal(p: string, ticketField: 'assignee' | 'reporter'): boolean {
+		if (p === this.me || this.members.includes(p) || this.people.some((x) => x.principal === p)) return true;
+		if (ticketField === 'assignee' && this.assignees.includes(p)) return true;
+		for (const t of this.tickets.values()) if (t[ticketField] === p) return true;
+		return false;
+	}
+
+	/**
+	 * Enter (or re-read) shared-filters mode with a link's filters. The state is
+	 * the whole view: what the link leaves out is at its default. What doesn't
+	 * exist in this workspace is dropped, and one toast names it.
+	 */
+	applyShared(s: Shared, bad: string[] = []) {
+		const ignored = [...bad];
+		this.shared = true;
+		const project = s.project ? this.projects.find((p) => p.prefix === s.project!.toUpperCase()) : undefined;
+		if (s.project && !project) ignored.push(`project ${s.project}`);
+		this.currentProject = project?.id ?? null;
+		if (this.q !== (s.q ?? '')) this.q = s.q ?? '';
+		const labels: number[] = [];
+		for (const name of s.labels ?? []) {
+			const id = this.labelByName.get(name)?.id;
+			if (id === undefined) ignored.push(`label ${name}`);
+			else labels.push(id);
+		}
+		this.labelFilter = labels;
+		this.assigneeFilter = null;
+		if (s.assignee !== undefined) {
+			if (s.assignee === '' || this.knownPrincipal(s.assignee, 'assignee')) this.assigneeFilter = s.assignee;
+			else ignored.push(`person ${s.assignee}`);
+		}
+		this.reporterFilter = null;
+		if (s.reporter !== undefined) {
+			if (this.knownPrincipal(s.reporter, 'reporter')) this.reporterFilter = s.reporter;
+			else ignored.push(`person ${s.reporter}`);
+		}
+		this.priorityFilter = s.priority ?? null;
+		this.epicFilter = null;
+		if (s.epic) {
+			const n = parseId(s.epic);
+			const epic = n !== undefined ? this.tickets.get(n) : undefined;
+			if (epic && (project === undefined || epic.project === project.id)) this.epicFilter = epic.n;
+			else ignored.push(`epic ${s.epic}`);
+		}
+		this.hideEpics = s.hideEpics === true;
+		this.listSort = s.sort ?? 'priority';
+		if (ignored.length) toast('Some of the link’s filters don’t exist here', { description: `Ignored: ${ignored.join(', ')}.` });
+	}
+
+	/** ✕ on the banner (or a bare URL): leave the shared view; this browser's own filters and project come back. */
+	leaveShared() {
+		this.shared = false;
+		this.clearFilters();
+		this.listSort = 'priority';
+		const p = storedProject();
+		this.currentProject = p !== null && this.projectById.has(p) ? p : null;
+		this.restoreFilters();
+	}
+
+	/** Keep these: the shared filters (as edited) become this browser's own, and the mode ends. */
+	keepShared() {
+		this.shared = false; // the saveFilters effect then saves them
+		this.showProject(this.currentProject);
 	}
 
 	clearFilters() {

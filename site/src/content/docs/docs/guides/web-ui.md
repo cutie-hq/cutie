@@ -60,6 +60,24 @@ An open ticket, in the side panel or expanded (`f`), has its own address,
 closes it: moving from ticket to ticket in the panel adds no Back steps.
 A link opened fresh shows the ticket expanded, over the view you used last.
 
+### Share a view
+
+Your filters (the project, search, labels, people, priority, epic, "hide
+epics", and the list's sort) are kept in your browser. **Copy link** in the
+filter bar (on a phone, in the Filters sheet) copies the view's address
+with those filters in it, e.g.
+`/board?project=T&labels=area:api,kind:bug&priority=1`. "Reported by me"
+becomes your name, since "me" would mean whoever opens it. A ticket link
+copied from the address bar carries them too.
+
+Opening such a link shows its filters under a banner, *Shared filters, not
+saved to your board*. Your own saved filters are left alone: switching
+between Board, List, Graph and Agents keeps the shared ones, and changing
+them updates the address, not your saved filters. **Keep these** makes them
+your own; **✕** closes the shared view and brings your own filters back.
+Anything the link names that this workspace doesn't have (a label, person
+or epic) is left out, and a message says so.
+
 **Agents** (`a`) shows what each agent is holding right now, and at which
 stage: a desk per agent that has ever claimed work, A to Z. Desks keep
 their place: one with nothing to do greys out where it is. Each desk has the

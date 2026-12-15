@@ -62,10 +62,10 @@ A link opened fresh shows the ticket expanded, over the view you used last.
 
 ### Share a view
 
-Your filters (the project, search, labels, people, priority, epic, "hide
-epics", and the list's sort) are kept in your browser. **Copy link** in the
-filter bar (on a phone, in the Filters sheet) copies the view's address
-with those filters in it, e.g.
+Your filters (the project, labels, people, priority, epic, "hide epics",
+and the list's sort) are kept in your browser. **Copy link** in the filter
+bar (on a phone, in the Filters sheet) copies the view's address with those
+filters and the search text in it, e.g.
 `/board?project=T&labels=area:api,kind:bug&priority=1`. "Reported by me"
 becomes your name, since "me" would mean whoever opens it. A ticket link
 copied from the address bar carries them too.

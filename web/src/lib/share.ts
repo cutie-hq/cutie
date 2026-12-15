@@ -34,7 +34,10 @@ export type Shared = {
 export const SHARE_KEYS = ['project', 'q', 'labels', 'assignee', 'reporter', 'priority', 'epic', 'hide_epics', 'sort', 'shared'] as const;
 
 // Readable links: `:` `,` `/` are safe in a query value, so they stay as they are.
-const enc = (v: string) => encodeURIComponent(v).replace(/%3A/gi, ':').replace(/%2C/gi, ',').replace(/%2F/gi, '/');
+// `'` is escaped: the browser's location.search keeps it as %27, and the layout
+// compares the two, so toQuery must give the browser's own form (else it rewrites forever).
+const enc = (v: string) =>
+	encodeURIComponent(v).replace(/%3A/gi, ':').replace(/%2C/gi, ',').replace(/%2F/gi, '/').replace(/'/g, '%27');
 
 /**
  * The query string for `s`: '' when nothing is set, unless `marked` (the

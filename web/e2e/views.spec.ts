@@ -88,6 +88,10 @@ test('share links: the filter query string round-trips, readable, and an empty s
 	expect(fromQuery('')).toBeNull();
 	expect(fromQuery('?next=/board')).toBeNull();
 	expect(fromQuery('?priority=7&sort=size')).toEqual({ shared: {}, bad: ['priority 7', 'sort size'] });
+	// The query is already in the form the browser keeps (the layout compares it with location.search).
+	const odd: Shared = { q: `don't (a+b) "x" #1 ~*!é`, labels: ['team:a/b'] };
+	expect(new URL('http://h/board' + toQuery(odd)).search).toBe(toQuery(odd));
+	expect(fromQuery(toQuery(odd))).toEqual({ shared: odd, bad: [] });
 });
 
 test('a copied link opens its filters in shared mode, kept across views and through x; ✕ brings back your own', async ({ page, api }) => {

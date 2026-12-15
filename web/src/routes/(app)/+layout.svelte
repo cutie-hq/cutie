@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
-	import { afterNavigate, beforeNavigate, goto, pushState, replaceState } from '$app/navigation';
+	import { afterNavigate, goto, onNavigate, pushState, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { fmtId, linkedId, parseId } from '$lib/types';
 	import { board } from '$lib/store.svelte';
@@ -107,11 +107,12 @@
 
 	// The panel ticket a view switch carries to the next route (not Back/Forward),
 	// pushed once the navigation is done: SvelteKit sets page.state as it ends.
+	// onNavigate, not beforeNavigate: it runs only for the navigation that lands,
+	// and a second switch made while the first still loads skips beforeNavigate.
 	let carry: number | null = null;
-	beforeNavigate((n) => {
+	onNavigate((n) => {
 		const panel = board.open !== null && board.view === 'panel';
-		carry = panel && n.type !== 'popstate' && n.type !== 'leave' && n.to?.route.id !== '/(app)/tickets/[id]' ? board.open : null;
-		if (carry !== null) n.complete.catch(() => (carry = null));
+		carry = panel && n.type !== 'popstate' && n.to?.route.id !== '/(app)/tickets/[id]' ? board.open : null;
 	});
 	afterNavigate(() => {
 		const n = carry;

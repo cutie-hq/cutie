@@ -5,8 +5,8 @@
 	import Layers from '@lucide/svelte/icons/layers';
 
 	/**
-	 * A child's epic on a card or list row. Clicking it opens the epic
-	 * without opening the card underneath. `short` shows the id only.
+	 * A child's epic on a list row. Clicking it opens the epic without
+	 * opening the row underneath. `short` shows the id only.
 	 */
 	let { n, short = false, class: cls = '' }: { n: number; short?: boolean; class?: string } = $props();
 

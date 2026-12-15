@@ -1140,10 +1140,11 @@ draft above. Where they conflict, this section wins.
   stored or sent. Epic cards show progress in place of labels and "not
   claimable" only while they are containers (a leased epic shows its
   lease); a child's card leaves the epic out so its labels fit (T-234):
-  the panel, the list's parent column and the epic filter show it. The
-  panel shows the parent chain, edits the parent (writers), and for an epic lists its **Plan** in
-  the same waves `get_plan` returns: all open descendants, layered by open
-  dependencies inside the set, ordered by id, done ones set aside. A Plan
+  the panel, the list row's epic chip and the epic filter show it. The
+  panel shows the parent chain, edits the parent (writers), and for an
+  epic lists its **Plan** in the same waves `get_plan` returns: all open
+  descendants, layered by open dependencies inside the set, ordered by id,
+  done ones set aside. A Plan
   row's "Ready" is the engine's: claimable (not done, not leased, no open
   dependency, no open child) and in the workspace's ready status, which the
   UI resolves to an id from `GET /v1/vocabulary` right after the snapshot

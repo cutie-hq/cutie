@@ -1099,6 +1099,33 @@ draft above. Where they conflict, this section wins.
   `localStorage`) behind the full view, since a link has no panel to
   restore, and closing goes to that view. The panel's width is a viewport
   fraction in `localStorage` (`cutie.panelWidth`).
+- **A view's filters travel as a query string; a shared link never touches
+  the viewer's saved filters** (T-233). Copy link (filter bar; the phone's
+  Filters sheet) copies the view's path with its filters
+  (`web/src/lib/share.ts`): `project` (prefix), `q`, `labels` (names, comma
+  joined), `assignee` (principal, `-` for unassigned), `reporter` (the
+  sharer's principal, since "me" would mean the recipient), `priority`,
+  `epic` (ticket id), `hide_epics=1`, and `sort` only from the list. Defaults
+  are left out; `:` `,` `/` stay readable. Opening a URL with any of those
+  keys enters **shared-filters mode** (`board.shared`): the link is the whole
+  state (what it leaves out is at its default), values this workspace lacks
+  are dropped with one toast naming them, and a banner says "Shared filters,
+  not saved to your board · Keep these · ✕". In the mode, `saveFilters()` and
+  the project's `localStorage` write are skipped; edits rewrite the query
+  string in place (a replacing `goto`, or `replaceState` over a shallow
+  ticket, so Back and closing a ticket keep the edits); board/list/graph/
+  agents links, `b`/`l`/`g`/`a` and the palette carry it (`board.viewHref`),
+  and so does Settings' URL, so only ✕ or Keep these end the mode. A mode
+  with every filter clear keeps `?shared=1`, so `x` doesn't turn the URL into
+  the viewer's own board. ✕ goes to the bare path and restores the saved
+  filters and project; Keep these saves the shared ones (a reporter other
+  than me is saved as `reporter`) and goes to the bare path. A bare URL is
+  always the viewer's own filters. The URL is read at load and in
+  `onNavigate` (before the page updates, never on a shallow route), so the
+  rewrite never races the read. Not chosen: dropping the query string on
+  navigation (an implicit exit, and a view switch would lose the shared
+  filters), and a full-screen dialog with a second copy of the board (a
+  second filter store and render for no gain over the banner).
 - **Title and description edits save only on Save** (T-59). Blur neither
   saves nor discards; Esc cancels, ⌘/Ctrl+Enter saves (Enter too for the
   title). The draft lives in memory per ticket and field for the browser

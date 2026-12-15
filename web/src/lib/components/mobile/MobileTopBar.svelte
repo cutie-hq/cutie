@@ -11,6 +11,7 @@
 	import { activeFilters } from './FilterChips.svelte';
 	import Plus from '@lucide/svelte/icons/plus';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import SharedBanner from '../SharedBanner.svelte';
 
 	const project = $derived(board.projects.length > 1 && board.currentProject !== null ? board.projectById.get(board.currentProject) : undefined);
 	const active = $derived(activeFilters().length);
@@ -54,3 +55,6 @@
 		</button>
 	{/if}
 </header>
+{#if board.shared}
+	<SharedBanner />
+{/if}

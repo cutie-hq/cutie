@@ -9,6 +9,7 @@
 	import { toast } from 'svelte-sonner';
 	import { HttpBackend } from '$lib/backend/http';
 	import { onKey } from '$lib/keys';
+	import { fromQuery, toQuery } from '$lib/share';
 	import Rail from '$lib/components/Rail.svelte';
 	import TopBar from '$lib/components/TopBar.svelte';
 	import TicketPanel from '$lib/components/TicketPanel.svelte';
@@ -163,6 +164,64 @@
 				pushState(ticketUrl(want), { ticket: want, view });
 			} else if (shallow !== want || (page.state.view ?? 'full') !== view) {
 				replaceState(ticketUrl(want), { ticket: want, view });
+			}
+		});
+	});
+
+	/*
+	 * Shared-filters mode (T-233). A URL whose query string carries filters
+	 * (share.ts) shows them, never this browser's saved ones; the mode lasts
+	 * until the banner's ✕ or Keep these, both of which go to the bare path.
+	 * A bare URL is always the viewer's own filters. The URL is read at load
+	 * and as each real navigation (a link, a view switch, Back across pages)
+	 * lands, before the page updates, so the rewrite below already agrees
+	 * with it; never on a shallow one: closing a ticket pops back to the URL
+	 * it was opened from, which predates the mode's edits since. Settings has
+	 * no filters: a trip there keeps the mode (its links are bare, so a bare
+	 * /settings never ends it), and its URL keeps the query for a reload.
+	 */
+	function readShared(url: URL) {
+		const got = fromQuery(url.search);
+		if (got === null) {
+			if (board.shared && url.pathname !== '/settings') board.leaveShared();
+		} else if (!board.shared || toQuery(got.shared, true) !== board.shareQuery) {
+			board.applyShared(got.shared, got.bad);
+		}
+	}
+	let sharedRead = false;
+	/** The URL the rewrite below last navigated to: its arrival is not news (typing may have moved on). */
+	let wrote: string | null = null;
+	$effect(() => {
+		if (!board.ready || sharedRead) return;
+		sharedRead = true;
+		untrack(() => readShared(page.url));
+	});
+	onNavigate((n) => {
+		const to = n.to?.url;
+		if (!sharedRead || !to) return;
+		const self = wrote !== null && to.pathname + to.search + to.hash === wrote;
+		wrote = null;
+		if (!self) readShared(to);
+	});
+
+	// While the mode is on, edits rewrite the query string in place, and a
+	// shallow pop (closing a ticket) gets it back. Over a shallow ticket
+	// (pushState) the rewrite is shallow too; otherwise it is a replacing
+	// navigation (the (app) routes have no load, so it only swaps the URL),
+	// because only that updates the URL SvelteKit restores on Back. Settings
+	// (hash-routed on a phone) only gets the query back, shallowly.
+	$effect(() => {
+		if (!board.ready || !board.shared) return;
+		const want = board.shareQuery;
+		void page.state;
+		void page.url;
+		untrack(() => {
+			if (location.search === want) return;
+			const url = location.pathname + want + location.hash;
+			if (page.state.ticket !== undefined || page.url.pathname === '/settings') replaceState(url, page.state);
+			else {
+				wrote = url;
+				goto(url, { ...nav, replaceState: true, state: page.state });
 			}
 		});
 	});

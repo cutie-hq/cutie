@@ -31,10 +31,10 @@
 					{ label: 'All projects', key: '', run: () => board.showProject(null) }
 				]
 			: []),
-		{ label: 'Go to board', key: 'B', run: () => goto('/board') },
-		{ label: 'Go to list', key: 'L', run: () => goto('/list') },
-		{ label: 'Go to graph', key: 'G', run: () => goto('/graph') },
-		{ label: 'Go to agents', key: 'A', run: () => goto('/agents') },
+		{ label: 'Go to board', key: 'B', run: () => goto(board.viewHref('/board')) },
+		{ label: 'Go to list', key: 'L', run: () => goto(board.viewHref('/list')) },
+		{ label: 'Go to graph', key: 'G', run: () => goto(board.viewHref('/graph')) },
+		{ label: 'Go to agents', key: 'A', run: () => goto(board.viewHref('/agents')) },
 		{ label: 'Workspace settings', key: '', run: () => goto('/settings') },
 		{ label: 'Toggle dark theme', key: '', run: toggleMode },
 		{ label: currentTheme() === 'classic' ? 'Switch to cutie theme' : 'Switch to Classic theme', key: '', run: toggleTheme },

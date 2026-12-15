@@ -23,7 +23,7 @@
 				clear: () => (board.assigneeFilter = null)
 			});
 		}
-		if (board.reporterFilter !== null) out.push({ key: 'r', text: 'Reported by me', clear: () => (board.reporterFilter = null) });
+		if (board.reporterFilter !== null) out.push({ key: 'r', text: board.reporterLabel, clear: () => (board.reporterFilter = null) });
 		for (const id of board.labelFilter) {
 			const name = board.labelById.get(id)?.name;
 			if (name) out.push({ key: `l${id}`, text: name, clear: () => board.toggleLabel(id) });

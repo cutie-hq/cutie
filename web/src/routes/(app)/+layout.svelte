@@ -125,7 +125,10 @@
 	$effect(() => {
 		if (!board.ready) return;
 		const routeId = onTicketRoute ? linkedId(page.params.id) : undefined;
-		const shallow = page.state.ticket;
+		// A shallow entry's ticket comes from its URL (location: page.url stays the
+		// view's): the number in its state is the page load's, and a reload numbers
+		// tickets afresh, so Back or Forward into an older entry would open another.
+		const shallow = page.state.ticket === undefined ? undefined : (linkedId(location.pathname.match(/^\/tickets\/([^/]+)$/)?.[1]) ?? page.state.ticket);
 		const view = page.state.view ?? 'full';
 		untrack(() => {
 			urlRead = true;

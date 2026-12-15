@@ -67,9 +67,11 @@ export function onKey(e: KeyboardEvent) {
 		return;
 	}
 
-	// page.url, not location: an open ticket puts /tickets/AUTH-n in the address bar (a shallow route) over the view.
-	const onBoard = page.url.pathname === '/board';
-	const onList = page.url.pathname === '/list';
+	// The view shown: page.url, not location (an open ticket puts /tickets/AUTH-n in the address bar, a shallow
+	// route over the view), and on the real /tickets/[id] route (a fresh load) the last view drawn behind it.
+	const view = page.url.pathname.startsWith('/tickets/') ? `/${board.lastView}` : page.url.pathname;
+	const onBoard = view === '/board';
+	const onList = view === '/list';
 	const sel = board.selected;
 	let handled = true;
 

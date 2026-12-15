@@ -1104,8 +1104,9 @@ draft above. Where they conflict, this section wins.
   Filters sheet) copies the view's path with its filters
   (`web/src/lib/share.ts`): `project` (prefix), `q`, `labels` (names, comma
   joined), `assignee` (principal, `-` for unassigned), `reporter` (the
-  sharer's principal, since "me" would mean the recipient), `priority`,
-  `epic` (ticket id), `hide_epics=1`, and `sort` only from the list. Defaults
+  selected principal; "reported by me" becomes the sharer's, since "me" would
+  mean the recipient), `priority`, `epic` (ticket id), `hide_epics=1`, and
+  `sort` only from the list. Defaults
   are left out; `:` `,` `/` stay readable. Opening a URL with any of those
   keys enters **shared-filters mode** (`board.shared`): the link is the whole
   state (what it leaves out is at its default), values this workspace lacks

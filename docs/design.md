@@ -1120,9 +1120,10 @@ draft above. Where they conflict, this section wins.
   the viewer's own board. ✕ goes to the bare path and restores the saved
   filters and project; Keep these saves the shared ones (a reporter other
   than me is saved as `reporter`) and goes to the bare path. A bare URL is
-  always the viewer's own filters. The URL is read at load and in
-  `onNavigate` (before the page updates, never on a shallow route), so the
-  rewrite never races the read. Not chosen: dropping the query string on
+  always the viewer's own filters, except Settings', which has none: a bare
+  `/settings` (its links are bare) keeps the mode. The URL is read at load
+  and in `onNavigate` (before the page updates, never on a shallow route), so
+  the rewrite never races the read. Not chosen: dropping the query string on
   navigation (an implicit exit, and a view switch would lose the shared
   filters), and a full-screen dialog with a second copy of the board (a
   second filter store and render for no gain over the banner).

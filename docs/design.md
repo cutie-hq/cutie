@@ -3674,6 +3674,13 @@ hand on PR #3 is now a served skill, `mr-review`.
   55 min) instead: `gh event listen` on `review.submitted` and
   `check_suite.status.changed` fired for none of Cubic's check, a push or
   thread replies on PR #35 (2026-12-13).
+- **Cubic approves clean PRs (T-236).** `cubic.yaml` at the repo root sets
+  `reviews.auto_approve_behavior: live` and `auto_approve: always`, so once
+  no Cubic issue is left open (fixed, or its thread resolved or disputed)
+  Cubic submits a real GitHub approval instead of only commenting. It reads
+  the file from `main` only. `main` has no branch protection, so the
+  approval is a signal on the PR, not a merge gate; the worker still waits
+  on the check, as above.
 - **Waiting.** With outcome comments (T-224), commander learns the worker is
   done from its outcome, not from it going quiet, so the wait doesn't have to
   keep the worker busy. The worker waits however its harness waits: Claude

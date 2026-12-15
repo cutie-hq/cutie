@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
-	import { goto, pushState, replaceState } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto, pushState, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { fmtId, linkedId, parseId } from '$lib/types';
 	import { board } from '$lib/store.svelte';
@@ -44,7 +44,7 @@
 
 	$effect(() => {
 		// Sign-in returns here (a shared /tickets/AUTH-n link, say). `location`,
-		// not `page.url`: the full view is a shallow route (pushState), which
+		// not `page.url`: an open ticket is a shallow route (pushState), which
 		// page.url does not follow.
 		if (board.link !== 'signed-out' || board.holdSignOut) return;
 		// A local board (qt ui, T-199) has no sign-in: its key went stale (qt ui
@@ -90,15 +90,34 @@
 	}
 
 	/*
-	 * The full view has its own URL, /tickets/AUTH-n. Opened from the board or
-	 * list it is a shallow route (pushState): the view behind stays mounted
-	 * and Back closes it. Loaded fresh, /tickets/[id] is a real route that
-	 * draws the last board/list view behind it, and closing goes to that
-	 * view. board.open/board.view stay the source of truth; the side panel
-	 * has no URL.
+	 * An open ticket has its own URL, /tickets/AUTH-n, in the side panel and
+	 * the full view alike (T-232); page.state.view says which. Opened in the
+	 * app it is a shallow route (pushState) over the view, which stays
+	 * mounted: opening pushes one entry, switching tickets or panel <-> full
+	 * replaces it, and Back closes the ticket. Every /tickets URL keeps the
+	 * view's query string. Loaded fresh, /tickets/[id] is a real route that
+	 * draws the last board/list view behind the full view (a shared link has
+	 * no panel to restore), and closing goes to that view. Switching view
+	 * (TopBar, keys, palette, rail) with the panel open carries the panel over
+	 * the new view, pushed anew. board.open/board.view stay the source of truth.
 	 */
 	const onTicketRoute = $derived(page.route.id === '/(app)/tickets/[id]');
 	const nav = { keepFocus: true, noScroll: true } as const;
+	const ticketUrl = (n: number) => `/tickets/${fmtId(n)}${location.search}`;
+
+	// The panel ticket a view switch carries to the next route (not Back/Forward),
+	// pushed once the navigation is done: SvelteKit sets page.state as it ends.
+	let carry: number | null = null;
+	beforeNavigate((n) => {
+		const panel = board.open !== null && board.view === 'panel';
+		carry = panel && n.type !== 'popstate' && n.type !== 'leave' && n.to?.route.id !== '/(app)/tickets/[id]' ? board.open : null;
+		if (carry !== null) n.complete.catch(() => (carry = null));
+	});
+	afterNavigate(() => {
+		const n = carry;
+		carry = null;
+		if (n !== null && board.open === n && board.view === 'panel' && page.state.ticket === undefined) pushState(ticketUrl(n), { ticket: n, view: 'panel' });
+	});
 
 	// URL → store: a fresh load of /tickets/AUTH-n, Back and Forward.
 	let urlRead = $state(false);
@@ -106,15 +125,16 @@
 		if (!board.ready) return;
 		const routeId = onTicketRoute ? linkedId(page.params.id) : undefined;
 		const shallow = page.state.ticket;
+		const view = page.state.view ?? 'full';
 		untrack(() => {
 			urlRead = true;
 			if (onTicketRoute) {
-				if (routeId === undefined) goto(`/${board.lastView}`, { ...nav, replaceState: true });
-				else if (board.open !== routeId || board.view !== 'full') board.openTicket(routeId, 'full');
+				if (routeId === undefined) goto(`/${board.lastView}${location.search}`, { ...nav, replaceState: true });
+				else if (board.open !== routeId || board.view !== view) board.openTicket(routeId, view);
 			} else if (shallow !== undefined) {
-				if (board.open !== shallow || board.view !== 'full') board.openTicket(shallow, 'full');
-			} else if (board.view === 'full' && board.open !== null) {
-				board.closeTicket(); // Back popped the full view
+				if (board.open !== shallow || board.view !== view) board.openTicket(shallow, view);
+			} else if (board.open !== null && !(carry === board.open && board.view === 'panel')) {
+				board.closeTicket(); // Back popped the ticket, or the full view navigated away
 			}
 		});
 	});
@@ -122,21 +142,23 @@
 	// Store → URL, once the URL has been read (a fresh load's ticket wins).
 	$effect(() => {
 		if (!board.ready || !urlRead) return;
-		const want = board.open !== null && board.view === 'full' ? board.open : null;
+		const want = board.open;
+		const view = board.view;
 		untrack(() => {
 			if (onTicketRoute) {
-				// Closing (or moving to the side panel) leaves for the view behind.
-				if (want === null) goto(`/${board.lastView}`, { ...nav, replaceState: true });
-				else if (want !== parseId(page.params.id)) goto(`/tickets/${fmtId(want)}`, { ...nav, replaceState: true });
+				// Closing leaves for the view behind; panel <-> full keeps the URL.
+				if (want === null) goto(`/${board.lastView}${location.search}`, { ...nav, replaceState: true });
+				else if (want !== parseId(page.params.id)) goto(ticketUrl(want), { ...nav, replaceState: true, state: { ticket: want, view } });
+				else if ((page.state.view ?? 'full') !== view) replaceState('', { ticket: want, view });
 				return;
 			}
 			const shallow = page.state.ticket;
 			if (want === null) {
 				if (shallow !== undefined) history.back();
 			} else if (shallow === undefined) {
-				pushState(`/tickets/${fmtId(want)}`, { ticket: want });
-			} else if (shallow !== want) {
-				replaceState(`/tickets/${fmtId(want)}`, { ticket: want });
+				pushState(ticketUrl(want), { ticket: want, view });
+			} else if (shallow !== want || (page.state.view ?? 'full') !== view) {
+				replaceState(ticketUrl(want), { ticket: want, view });
 			}
 		});
 	});

@@ -29,6 +29,8 @@ test('edit title, body, priority, status, assignee and labels in the panel', asy
 	const id = await newTicket(api, { title: `Edit me ${t}` });
 	const p = await open(page, t, id);
 	const got = () => ticketJson(api, id);
+	// The panel has the ticket's URL, as the full view does (T-232).
+	await expect(page).toHaveURL(new RegExp(`/tickets/${id}$`));
 
 	// The id's copy button (shown on hover) puts the bare id on the clipboard.
 	await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);

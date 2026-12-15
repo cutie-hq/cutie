@@ -1,4 +1,5 @@
 import { goto } from '$app/navigation';
+import { page } from '$app/state';
 import { board } from '$lib/store.svelte';
 import type { Priority } from '$lib/types';
 
@@ -66,8 +67,9 @@ export function onKey(e: KeyboardEvent) {
 		return;
 	}
 
-	const onBoard = location.pathname === '/board';
-	const onList = location.pathname === '/list';
+	// page.url, not location: an open ticket puts /tickets/AUTH-n in the address bar (a shallow route) over the view.
+	const onBoard = page.url.pathname === '/board';
+	const onList = page.url.pathname === '/list';
 	const sel = board.selected;
 	let handled = true;
 

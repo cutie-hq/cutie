@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://cubic.dev/schema/cubic-repository-config.schema.json
+# cubic, the AI reviewer on pull requests. Read from main only.
+# https://docs.cubic.dev/configure/cubic-yaml
+version: 1
+reviews:
+  # Submit a real GitHub approval once a review leaves no open cubic issues
+  # (the review-answering loop clears or disputes them), instead of only
+  # commenting. Any open cubic issue blocks it.
+  auto_approve_behavior: live
+  auto_approve: always

@@ -67,7 +67,7 @@
 				class="grid h-[50px] w-[50px] shrink-0 place-items-center rounded-xl border border-hairline bg-surface"
 				aria-label="Copy link"
 				title="Copy a link to this view's filters"
-				onclick={() => board.copyShareLink(page.url.pathname)}><Link class="size-5" /></button
+				onclick={(e) => board.copyShareLink(page.url.pathname, e.currentTarget)}><Link class="size-5" /></button
 			>
 			<button class="h-[50px] flex-1 rounded-xl bg-primary text-[16px] font-semibold text-primary-foreground" onclick={() => (phoneUi.filters = false)}>
 				Show {count.toLocaleString()}

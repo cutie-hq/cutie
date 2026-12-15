@@ -1451,7 +1451,8 @@ class BoardStore {
 	}
 
 	/** Copy Link: the view's URL with its filters (the list's sort only on /list). */
-	async copyShareLink(pathname: string) {
+	/** `from` is the clicked control: the fallback copies next to it, so a sheet's focus trap can't steal the selection. */
+	async copyShareLink(pathname: string, from?: HTMLElement) {
 		const path = this.viewPathOf(pathname);
 		const query = toQuery(this.shareState(path === '/list'));
 		const url = location.origin + path + query;
@@ -1465,14 +1466,15 @@ class BoardStore {
 			ta.value = url;
 			ta.setAttribute('readonly', '');
 			ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
-			document.body.appendChild(ta);
+			(from?.parentNode ?? document.body).appendChild(ta);
 			ta.select();
 			try {
-				ok = document.execCommand('copy');
+				ok = document.activeElement === ta && document.execCommand('copy');
 			} catch {
 				ok = false;
 			}
 			ta.remove();
+			from?.focus();
 		}
 		if (!ok) toast.error('Could not copy the link', { description: url });
 		else if (!query) toast.success('Link copied', { description: 'No filters are set: it opens each person’s own board.' });

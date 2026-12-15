@@ -41,3 +41,20 @@ func TestCSP(t *testing.T) {
 		t.Errorf("no meta: CSP %q", got)
 	}
 }
+
+// The board's icon is served as SVG; a guessed /favicon.ico is a 404, not
+// the SPA's index.html (T-235).
+func TestFavicon(t *testing.T) {
+	h := handler(fstest.MapFS{
+		"index.html":  {Data: []byte(`<html></html>`)},
+		"favicon.svg": {Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`)},
+	}, true)
+	if ct := get(t, h, "/favicon.svg").Header().Get("Content-Type"); ct != "image/svg+xml" {
+		t.Errorf("favicon.svg: Content-Type %q", ct)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/favicon.ico", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("favicon.ico: %d, want 404", rec.Code)
+	}
+}

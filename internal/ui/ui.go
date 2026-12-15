@@ -72,6 +72,12 @@ func handler(dist fs.FS, built bool) http.Handler {
 				return
 			}
 		}
+		// A guessed /favicon.ico is not a client route: the icon is
+		// /favicon.svg, linked from app.html (T-235).
+		if p == "favicon.ico" {
+			http.NotFound(w, r)
+			return
+		}
 		if indexErr != nil {
 			http.Error(w, "index.html missing", http.StatusInternalServerError)
 			return

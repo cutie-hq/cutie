@@ -1139,8 +1139,9 @@ draft above. Where they conflict, this section wins.
   category, and a dependents index, once per applied batch; nothing is
   stored or sent. Epic cards show progress in place of labels and "not
   claimable" only while they are containers (a leased epic shows its
-  lease); a child's card carries a parent chip. The panel shows the parent
-  chain, edits the parent (writers), and for an epic lists its **Plan** in
+  lease); a child's card leaves the epic out so its labels fit (T-234):
+  the panel, the list's parent column and the epic filter show it. The
+  panel shows the parent chain, edits the parent (writers), and for an epic lists its **Plan** in
   the same waves `get_plan` returns: all open descendants, layered by open
   dependencies inside the set, ordered by id, done ones set aside. A Plan
   row's "Ready" is the engine's: claimable (not done, not leased, no open

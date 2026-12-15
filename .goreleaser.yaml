@@ -66,7 +66,9 @@ homebrew_casks:
     repository:
       owner: cutie-hq
       name: homebrew-tap
-      token: '{{ envOrDefault "HOMEBREW_TAP_TOKEN" "" }}'
+      # .Env, not envOrDefault: GoReleaser doesn't define that here (v0.10.0
+      # failed on it, T-237). Snapshots skip publishing and never read it.
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
     # `brew uninstall --zap cutie` also removes qt's config (logins), at
     # os.UserConfigDir()/cutie. Setting zap also replaces GoReleaser's default
     # `zap :not_required`, which Homebrew 6 rejects.

@@ -3,6 +3,8 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
+	"slices"
 
 	"github.com/cutie-hq/cutie/internal/control"
 	"github.com/cutie-hq/cutie/internal/engine"
@@ -36,6 +38,12 @@ type route struct {
 	Query                  any // struct of `query:"name"` fields
 	Status                 int // success status; zero means 200
 
+	// LooseQuery: query parameters the route doesn't declare are ignored
+	// rather than rejected (strictQuery). Only for a query that is someone
+	// else's protocol: OAuth's authorization request must ignore unknown
+	// parameters (RFC 6749 §3.1).
+	LooseQuery bool
+
 	Idempotent bool   // goes through Service.Write: honours Idempotency-Key
 	IfMatch    bool   // accepts If-Match for compare-and-set
 	ETag       bool   // response carries the ticket version as ETag
@@ -52,6 +60,32 @@ type route struct {
 func (rt *route) pattern() string { return rt.Method + " " + rt.Path }
 
 func (rt *route) scope() model.Scope { return max(rt.Scope, model.ScopeRead) }
+
+// queryFields are the route's declared query parameters: the fields of
+// Query with a `query` tag. The OpenAPI document lists them and
+// strictQuery accepts only them, so the two cannot disagree (T-229).
+func (rt *route) queryFields() []reflect.StructField {
+	if rt.Query == nil {
+		return nil
+	}
+	var fs []reflect.StructField
+	for _, f := range reflect.VisibleFields(reflect.TypeOf(rt.Query)) {
+		if f.Tag.Get("query") != "" {
+			fs = append(fs, f)
+		}
+	}
+	return fs
+}
+
+// queryNames is queryFields' names, sorted.
+func (rt *route) queryNames() []string {
+	var ns []string
+	for _, f := range rt.queryFields() {
+		ns = append(ns, f.Tag.Get("query"))
+	}
+	slices.Sort(ns)
+	return ns
+}
 
 func (rt *route) status() int {
 	if rt.Status == 0 {
@@ -133,7 +167,7 @@ func (s *Server) routes() []route {
 				"`not_found` when the server has neither OIDC sign-in nor insecure token minting: it offers no MCP OAuth then. " +
 				"The OAuth protocol endpoints (protected resource and authorization server metadata, POST /v1/oauth/register, POST /v1/oauth/token) " +
 				"speak OAuth's own wire format and are outside this document.",
-			Query: authorizeQuery{}, Resp: OAuthRequest{},
+			Query: authorizeQuery{}, LooseQuery: true, Resp: OAuthRequest{},
 		},
 		{
 			Method: "POST", Path: "/v1/oauth/authorize", Handler: s.decideAuthorize,

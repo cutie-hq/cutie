@@ -645,6 +645,45 @@ func TestMalformedQuery(t *testing.T) {
 	}
 }
 
+// A query parameter the route doesn't declare is rejected, not ignored:
+// labels= (the MCP tool's name) for label= would otherwise return the whole
+// board (T-229).
+func TestUnknownQueryParam(t *testing.T) {
+	e := newEnv(t)
+	for _, ls := range []string{`["kind:bug"]`, `["kind:feature"]`} {
+		if r := e.do(e.agent, "POST", "/v1/tickets", `{"title":"t","labels":`+ls+`}`); r.code != 201 {
+			t.Fatalf("create: %d %s", r.code, r.raw)
+		}
+	}
+	for _, path := range []string{"/v1/tickets?label=kind:bug", "/v1/labels?in=kind:*", "/v1/tickets/T-1?fields=all"} {
+		if r := e.do(e.read, "GET", path, nil); r.code != 200 {
+			t.Errorf("%s: %d %s", path, r.code, r.raw)
+		}
+	}
+	r := e.do(e.read, "GET", "/v1/tickets?labels=kind:bug&label=kind:bug&zzz=1", nil)
+	if r.code != 400 || r.errCode() != model.CodeInvalid {
+		t.Fatalf("labels=: got %d %s, want 400 invalid", r.code, r.raw)
+	}
+	er := r.body["error"].(map[string]any)
+	if er["message"] != `unknown query parameter "labels"` || !strings.Contains(er["hint"].(string), "label, leased") {
+		t.Errorf("labels=: %s", r.raw)
+	}
+	for _, c := range []struct{ tok, path, hint string }{
+		{e.read, "/v1/agents/passed?project=T", "this route takes no query parameters"},
+		{e.read, "/v1/labels?not=kind:*", "known: in, not_in"},
+		{"", "/v1/cli?platform=x", "known: arch, os"},
+	} {
+		r := e.do(c.tok, "GET", c.path, nil)
+		if r.code != 400 || r.errCode() != model.CodeInvalid || r.body["error"].(map[string]any)["hint"] != c.hint {
+			t.Errorf("%s: got %d %s, want 400 invalid with hint %q", c.path, r.code, r.raw, c.hint)
+		}
+	}
+	// Authentication still comes first.
+	if r := e.do("", "GET", "/v1/tickets?labels=x", nil); r.code != 401 {
+		t.Errorf("no token: got %d %s, want 401", r.code, r.raw)
+	}
+}
+
 // A body is one JSON value: anything after it is rejected, not ignored.
 func TestTrailingJSONBody(t *testing.T) {
 	e := newEnv(t)

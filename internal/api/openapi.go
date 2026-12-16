@@ -219,7 +219,7 @@ const specDescription = "Headless ticketing for teams of agents.\n\n" +
 	"scope, and the `X-Cutie-As` header names the actor. Only that socket reads `X-Cutie-As`.\n\n" +
 	"Responses are terse: empty values are omitted, never sent as null, and ticket " +
 	"reads return a small default field set unless `fields=` asks for more. " +
-	"Request bodies are strict: unknown fields are rejected.\n\n" +
+	"Request bodies are strict: unknown fields are rejected, and so are unknown query parameters.\n\n" +
 	"Errors are `{\"error\":{\"code\",\"message\",\"hint\"}}`; codes include invalid, not_found, " +
 	"version_conflict, cycle, lease_held, in_use, unknown_label, too_broad, forbidden, " +
 	"unauthorized, unavailable and cursor_reset."
@@ -324,18 +324,12 @@ func (g *gen) operation(rt *route) *operation {
 		}
 		op.Parameters = append(op.Parameters, parameter{Name: m[1], In: "path", Required: true, Description: desc, Schema: &schema{Type: "string"}})
 	}
-	if rt.Query != nil {
-		for _, f := range reflect.VisibleFields(reflect.TypeOf(rt.Query)) {
-			name := f.Tag.Get("query")
-			if name == "" {
-				continue
-			}
-			s := g.of(f.Type)
-			if e := f.Tag.Get("enum"); e != "" {
-				s.Enum = enumValues(e, s)
-			}
-			op.Parameters = append(op.Parameters, parameter{Name: name, In: "query", Description: f.Tag.Get("jsonschema"), Schema: s})
+	for _, f := range rt.queryFields() {
+		s := g.of(f.Type)
+		if e := f.Tag.Get("enum"); e != "" {
+			s.Enum = enumValues(e, s)
 		}
+		op.Parameters = append(op.Parameters, parameter{Name: f.Tag.Get("query"), In: "query", Description: f.Tag.Get("jsonschema"), Schema: s})
 	}
 	if rt.Stream == streamSSE {
 		op.Parameters = append(op.Parameters, parameter{Name: "Last-Event-ID", In: "header", Description: "Resume after this cursor (browsers send it on reconnect); same as since", Schema: &schema{Type: "string"}})

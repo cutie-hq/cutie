@@ -219,7 +219,8 @@ const specDescription = "Headless ticketing for teams of agents.\n\n" +
 	"scope, and the `X-Cutie-As` header names the actor. Only that socket reads `X-Cutie-As`.\n\n" +
 	"Responses are terse: empty values are omitted, never sent as null, and ticket " +
 	"reads return a small default field set unless `fields=` asks for more. " +
-	"Request bodies are strict: unknown fields are rejected, and so are unknown query parameters.\n\n" +
+	"Request bodies are strict: unknown fields are rejected, and so are unknown query parameters, " +
+	"except on GET /v1/oauth/authorize, which ignores them as OAuth requires (RFC 6749 §3.1).\n\n" +
 	"Errors are `{\"error\":{\"code\",\"message\",\"hint\"}}`; codes include invalid, not_found, " +
 	"version_conflict, cycle, lease_held, in_use, unknown_label, too_broad, forbidden, " +
 	"unauthorized, unavailable and cursor_reset."

@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -92,9 +93,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET "+oidcLoginPath, s.instrument("GET "+oidcLoginPath, http.HandlerFunc(s.oidcLogin)))
 	mux.Handle("GET "+oidcCallbackPath, s.instrument("GET "+oidcCallbackPath, http.HandlerFunc(s.oidcCallback)))
 	for _, rt := range s.routes() {
-		h := s.auth(rt.scope(), rt.ScopeHint, strictQuery(rt.Handler))
+		h := s.auth(rt.scope(), rt.ScopeHint, strictQuery(&rt))
 		if rt.Public {
-			h = unauthenticated(strictQuery(rt.Handler))
+			h = unauthenticated(strictQuery(&rt))
 		}
 		mux.Handle(rt.pattern(), s.instrument(rt.pattern(), h))
 	}
@@ -342,11 +343,30 @@ func unauthenticated(h func(w http.ResponseWriter, r *http.Request) error) http.
 
 // strictQuery rejects a query string url.ParseQuery can't decode (a bad
 // escape, a ; separator). r.URL.Query() would drop those pairs, so a typo'd
-// filter would silently widen the result (T-51).
-func strictQuery(h func(w http.ResponseWriter, r *http.Request) error) func(w http.ResponseWriter, r *http.Request) error {
+// filter would silently widen the result (T-51). For the same reason it
+// rejects a parameter the route doesn't declare (labels= for label=),
+// unless the route is LooseQuery (T-229).
+func strictQuery(rt *route) func(w http.ResponseWriter, r *http.Request) error {
+	h, known, loose := rt.Handler, rt.queryNames(), rt.LooseQuery
+	hint := "this route takes no query parameters"
+	if len(known) > 0 {
+		hint = "known: " + strings.Join(known, ", ")
+	}
 	return func(w http.ResponseWriter, r *http.Request) error {
-		if _, err := url.ParseQuery(r.URL.RawQuery); err != nil {
+		q, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil {
 			return model.Invalid("malformed query: %v", err).WithHint("percent-encode values (%25 for %) and separate pairs with &")
+		}
+		if !loose {
+			var unknown []string
+			for k := range q {
+				if !slices.Contains(known, k) {
+					unknown = append(unknown, k)
+				}
+			}
+			if len(unknown) > 0 {
+				return model.Invalid("unknown query parameter %q", slices.Min(unknown)).WithHint(hint)
+			}
 		}
 		return h(w, r)
 	}
@@ -1192,11 +1212,6 @@ func (s *Server) getLabels(w http.ResponseWriter, r *http.Request) error {
 	q, err := url.ParseQuery(r.URL.RawQuery) // r.URL.Query() drops malformed pairs
 	if err != nil {
 		return model.Invalid("malformed query: %v", err)
-	}
-	for k := range q {
-		if k != "in" && k != "not_in" {
-			return model.Invalid("unknown parameter %q", k).WithHint("filter with in and not_in, e.g. ?in=sprint:*&not_in=sprint:old")
-		}
 	}
 	ls, err := s.Svc.Labels(r.Context(), actor(r), q["in"], q["not_in"])
 	if err != nil {

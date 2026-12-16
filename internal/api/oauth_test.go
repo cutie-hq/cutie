@@ -200,6 +200,11 @@ func TestOAuthAuthorizeRequest(t *testing.T) {
 	if r := get(q); r.code != 200 || r.body["client"] != "App" || r.body["redirect_host"] != "app.example" || r.body["access"] != "write" || r.body["local"] != nil {
 		t.Fatalf("describe: %d %s", r.code, r.raw)
 	}
+	// Unknown parameters are ignored, as RFC 6749 §3.1 requires (T-229:
+	// every other route rejects them).
+	if r := get(q + "&prompt=consent"); r.code != 200 || r.body["client"] != "App" {
+		t.Fatalf("unknown authorization parameter: %d %s", r.code, r.raw)
+	}
 	// Loopback redirects match on any port (RFC 8252 §7.3), not on another path.
 	if q, _ := authz(app, "http://127.0.0.1:5555/callback"); get(q).body["local"] != true {
 		t.Fatalf("loopback with a port: %s", get(q).raw)

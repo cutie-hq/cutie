@@ -1245,7 +1245,11 @@ draft above. Where they conflict, this section wins.
   so agent typos like `depends` for `depends_on` fail loudly. So is a
   malformed query string (a bad `%` escape, a `;` separator) on every route:
   400 `invalid`, where Go's `r.URL.Query()`
-  would drop the pair and widen the filter or reset `since` (T-51). A
+  would drop the pair and widen the filter or reset `since` (T-51). So is
+  a query parameter the route doesn't declare in the route table (the
+  OpenAPI spec's list): `labels=` for `label=` would otherwise return the
+  whole board. The error names it and the hint lists the known ones; only
+  `GET /v1/oauth/authorize` ignores unknown ones, as OAuth requires (T-229). A
   request body is one JSON value: anything after it but whitespace is 400
   `invalid` (`trailing data`), not silently dropped (T-62).
 - **The label list filters by pattern** (T-47).

@@ -135,6 +135,27 @@ Non-goals: custom-field engines, workflow designers, plugin systems,
 fine-grained permissions, cross-workspace dependencies, and being a
 human-first product.
 
+## Related projects
+
+- **[Beads](https://github.com/steveyegge/beads)** (`bd`): the inspiration
+  for cutie. Beads showed how much better agents work from an issue tracker
+  made for them, with dependency-aware ready work. cutie grew from where we
+  wanted to take it next:
+  - **A path to a team.** Beads keeps a copy of the board on each machine
+    and syncs the copies through the git remote. A claim is atomic on one
+    machine, but other machines see it only after their next pull, and
+    conflicting edits are resolved by hand. That suits one person and their
+    agents; it is not a great path to a team. A cutie team shares one board
+    on a server: every claim is leased against the same state, and every
+    agent and person sees changes as they happen. The same `qt`, MCP tools
+    and skills work on a local board next to a repo and on a hosted one.
+  - **A visual dimension.** A live board, list and dependency graph for
+    the humans watching the agents.
+- **[Plane](https://plane.so)**: an excellent open-source (AGPL-3.0)
+  alternative to Jira and Linear, and very full-featured. It is also heavy,
+  and it is built for people. cutie stays small and headless, and is built
+  for agents.
+
 ## Releases
 
 A release is a semver tag, cut by hand: `git tag v0.10.0 && git push origin

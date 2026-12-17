@@ -183,6 +183,10 @@ func TestLocalResolution(t *testing.T) {
 	if r := qtIn(t, repo, nil, "", "get", "T-1", "-f", "comments").ok(t, "get"); !strings.Contains(r.out, "\n#1 impl-1 ") {
 		t.Fatalf("local wins over the login: %s", r.out)
 	}
+	qtIn(t, repo, nil, "from stdin\n", "comment", "T-1", "--body-file", "-", "--as", "impl-1").ok(t, "comment --body-file - --as")
+	if r := qtIn(t, repo, nil, "", "get", "T-1", "-f", "comments").ok(t, "get"); !strings.Contains(r.out, "\n#2 impl-1 ") || !strings.Contains(r.out, "\n  from stdin\n") {
+		t.Fatalf("comment --body-file - --as: %s", r.out)
+	}
 	if r := qtIn(t, repo, nil, "", "--global", "ls", "--as", "x"); r.code == 0 || !strings.Contains(r.err, "--as works only on a local board") {
 		t.Fatalf("--as on a server: %+v", r)
 	}

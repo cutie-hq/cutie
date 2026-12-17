@@ -423,11 +423,15 @@ Flags:
 Comment on a ticket: qt comment [id] <text> is short for qt comment add
 [id] <text>. The ticket defaults to the one the branch is named after.
 
+--body-file <file> reads the text from a file instead (- for stdin), which
+spares long Markdown the shell's quoting. A text of exactly "-" is refused:
+it is not stdin.
+
 Only the first argument is matched against add and rm, so on the ticket's
 branch a comment that is exactly "add" or "rm" needs --: qt comment -- add
 
 Usage:
-  qt comment [id] <text> [flags]
+  qt comment [id] (<text> | --body-file <file>) [flags]
   qt comment [command]
 
 Available Commands:
@@ -435,8 +439,9 @@ Available Commands:
   rm          Permanently delete a comment (yours, or any as admin); cannot be undone (ids: qt get -f +comments)
 
 Flags:
-  -h, --help             help for comment
-      --outcome string   passed or failed: this comment is your stage's result, a report to whoever drives the ticket
+      --body-file string   read the comment from a file (- for stdin) instead of the text argument
+  -h, --help               help for comment
+      --outcome string     passed or failed: this comment is your stage's result, a report to whoever drives the ticket
 Use "qt comment [command] --help" for more information about a command.
 ```
 
@@ -446,16 +451,18 @@ Use "qt comment [command] --help" for more information about a command.
 Add a comment (default ticket: the one the branch is named after)
 
 Usage:
-  qt comment add [id] <text> [flags]
+  qt comment add [id] (<text> | --body-file <file>) [flags]
 
 Examples:
   qt comment T-12 "Root cause is the stale cookie; fixing it in the session store"
   qt comment "Plan approved"           # on the ticket this branch is named after
   qt comment T-12 --outcome passed "Implemented in 3 commits; make test 812 ok"   # a stage's result
+  qt comment T-12 --body-file - < plan.md   # long Markdown from a file (- for stdin)
 
 Flags:
-  -h, --help             help for add
-      --outcome string   passed or failed: this comment is your stage's result, a report to whoever drives the ticket
+      --body-file string   read the comment from a file (- for stdin) instead of the text argument
+  -h, --help               help for add
+      --outcome string     passed or failed: this comment is your stage's result, a report to whoever drives the ticket
 ```
 
 ### qt comment rm

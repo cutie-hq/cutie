@@ -2,11 +2,14 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/cutie-hq/cutie/internal/model"
 )
 
 // The e2e tests run qt as separate processes: the test binary re-executes
@@ -55,6 +58,16 @@ func qtIn(t *testing.T, dir string, env []string, stdin string, args ...string) 
 		t.Fatal(err)
 	}
 	return r
+}
+
+// comments reads the branch's ticket's comments as JSON.
+func comments(t *testing.T, dir string) []model.Comment {
+	t.Helper()
+	var v struct{ Comments []model.Comment }
+	if err := json.Unmarshal([]byte(qtIn(t, dir, nil, "", "get", "--json", "-f", "comments").ok(t, "get comments").out), &v); err != nil {
+		t.Fatal(err)
+	}
+	return v.Comments
 }
 
 // ok fails the test unless r exited 0.
@@ -150,6 +163,31 @@ func TestHostedRepoProject(t *testing.T) {
 	}
 	if r := qtIn(t, wt, nil, "", "comment", "--outcome", "done", "x"); r.code == 0 || !strings.Contains(r.err, "outcome is passed or failed") {
 		t.Fatalf("comment --outcome done: %+v", r)
+	}
+	// --body-file posts a file's text exactly, - for stdin; a bare "-" as the
+	// text is refused rather than posted, as is text beside --body-file (T-245).
+	md := "## Plan\n\n- run `make test` and \"quote\" it\n- $HOME stays $HOME\n"
+	f := filepath.Join(t.TempDir(), "plan.md")
+	if err := os.WriteFile(f, []byte(md), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	qtIn(t, wt, nil, "", "comment", "T-1", "--body-file", f).ok(t, "comment --body-file")
+	qtIn(t, wt, nil, md, "comment", "--body-file", "-", "--outcome", "passed").ok(t, "comment --body-file -")
+	cs := comments(t, wt)
+	if len(cs) != 5 || cs[3].Body != md || cs[4].Body != md || cs[4].Outcome != "passed" {
+		t.Fatalf("--body-file comments: %+v", cs)
+	}
+	if r := qtIn(t, wt, nil, md, "comment", "T-1", "-"); r.code == 0 || !strings.Contains(r.err, "use --body-file - to read the comment from stdin") {
+		t.Fatalf("comment T-1 -: %+v", r)
+	}
+	if r := qtIn(t, wt, nil, "", "comment", "T-1", "text", "--body-file", f); r.code == 0 || !strings.Contains(r.err, "comment text and --body-file together") {
+		t.Fatalf("text and --body-file: %+v", r)
+	}
+	if r := qtIn(t, wt, nil, "", "comment", "text", "--body-file", f); r.code == 0 || !strings.Contains(r.err, "comment text and --body-file together") {
+		t.Fatalf("branch text and --body-file: %+v", r)
+	}
+	if cs := comments(t, wt); len(cs) != 5 {
+		t.Fatalf("refused comments posted: %+v", cs)
 	}
 	if r := qtIn(t, wt, nil, "", "claim", "--next").ok(t, "claim --next"); r.out != "nothing to claim\n" {
 		t.Fatalf("claim --next (OPS has nothing left): %s", r.out)

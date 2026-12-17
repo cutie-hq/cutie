@@ -55,7 +55,8 @@ var examples = map[string]string{
   qt export --project AUTH -s todo,in_progress --format csv -o open.csv`,
 	"comment add": `  qt comment T-12 "Root cause is the stale cookie; fixing it in the session store"
   qt comment "Plan approved"           # on the ticket this branch is named after
-  qt comment T-12 --outcome passed "Implemented in 3 commits; make test 812 ok"   # a stage's result`,
+  qt comment T-12 --outcome passed "Implemented in 3 commits; make test 812 ok"   # a stage's result
+  qt comment T-12 --body-file - < plan.md   # long Markdown from a file (- for stdin)`,
 	"attachment add": `  qt attachment add T-12 screenshot.png
   qt attachment add T-12 - --name test.log < test.log`,
 	"project add": `  qt project add AUTH "Authentication"   # tickets become AUTH-1, AUTH-2, ...`,

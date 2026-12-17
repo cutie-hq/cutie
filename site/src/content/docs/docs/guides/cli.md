@@ -51,6 +51,7 @@ qt advance AUTH-2 --to in_progress --hold   # move it and keep your lease (you m
 qt done --merged         # post-merge CI: every ticket HEAD's merge brings in; --merged=A..B for a push (see Complete tickets on merge)
 qt comment AUTH-2 "found it"   # short for qt comment add; qt comment rm AUTH-2 N deletes one (yours, or any as admin)
 qt comment AUTH-2 --outcome passed "built: 3 commits, make test ok"   # your stage's result (passed or failed), a report to whoever drives the ticket
+qt comment AUTH-2 --body-file - < report.md   # the text from a file (- for stdin), for long Markdown; a bare - as the text is refused
 qt edit AUTH-2 --add-link mr=https://git.example.com/g/r/-/merge_requests/7   # a link is a ticket (relates=AUTH-1) or a URL; mr = its merge request
 qt rm AUTH-9             # admin: permanently delete a ticket (prompts; prefer cancelling)
 qt plan AUTH-1 ; qt ls --ready ; qt watch

@@ -1446,6 +1446,8 @@ export interface components {
             depends_on?: string[];
             links?: components["schemas"]["Link"][];
             meta?: unknown;
+            /** @description admin only, for imports: this ticket's number, at least the project's next; the next becomes num+1 */
+            num?: number;
         };
         BatchIDOp: {
             /**
@@ -1664,6 +1666,8 @@ export interface components {
             depends_on?: string[];
             links?: components["schemas"]["Link"][];
             meta?: unknown;
+            /** @description admin only, for imports: this ticket's number, at least the project's next; the next becomes num+1 */
+            num?: number;
         };
         DeleteResult: {
             id: string;

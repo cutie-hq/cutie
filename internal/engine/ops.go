@@ -29,9 +29,13 @@ const (
 	MaxLinks          = 256
 	MaxURL            = 2048
 	MaxBatchOps       = 500
-	DefaultLeaseTTL   = 5 * time.Minute
-	MinLeaseTTL       = 5 * time.Second
-	MaxLeaseTTL       = time.Hour
+	// MaxNum caps an explicit create num. The number index is dense (4
+	// bytes per number, gaps included), so the cap bounds it to ~40 MB a
+	// project; real sources (GitHub, Jira, Linear) number far lower.
+	MaxNum          = 10_000_000
+	DefaultLeaseTTL = 5 * time.Minute
+	MinLeaseTTL     = 5 * time.Second
+	MaxLeaseTTL     = time.Hour
 	// MaxPrincipal is the longest principal (control.ValidName); a longer
 	// assignee can't name a member.
 	MaxPrincipal = 64
@@ -52,6 +56,7 @@ type CreateInput struct {
 	DependsOn []string        `json:"depends_on,omitempty"`
 	Links     []LinkView      `json:"links,omitempty"`
 	Meta      json.RawMessage `json:"meta,omitempty"`
+	Num       *uint32         `json:"num,omitempty" jsonschema:"admin only, for imports: this ticket's number, at least the project's next; the next becomes num+1"`
 }
 
 type UpdateInput struct {
@@ -391,9 +396,13 @@ func (tx *Tx) create(r refs, in *CreateInput) (*model.Ticket, error) {
 	if err != nil {
 		return nil, err
 	}
+	num, err := tx.createNum(proj, in.Num)
+	if err != nil {
+		return nil, err
+	}
 	n := s.nextN()
 	t := &model.Ticket{
-		N: n, Project: proj.ID, Num: proj.NextNum, Title: in.Title, Body: in.Body,
+		N: n, Project: proj.ID, Num: num, Title: in.Title, Body: in.Body,
 		Reporter: tx.actor.Name, Version: 1,
 		CreatedAt: tx.now, UpdatedAt: tx.now,
 	}
@@ -453,6 +462,27 @@ func (tx *Tx) create(r refs, in *CreateInput) (*model.Ticket, error) {
 	tx.setProject(proj.ID, &np)
 	tx.emit(model.EvTicketCreated, n, s.fieldMap(t))
 	return t, nil
+}
+
+// createNum is a new ticket's number: the project's next, or an explicit
+// one (admin only, for imports that keep their source's numbers). An
+// explicit number is at least the next, and the next moves past it, so a
+// number is never issued twice or reused after a delete.
+func (tx *Tx) createNum(proj *model.Project, num *uint32) (uint32, error) {
+	if num == nil {
+		return proj.NextNum, nil
+	}
+	if !tx.actor.Can(model.ScopeAdmin) {
+		return 0, model.Forbidden("num needs admin scope").WithHint("leave num out to take the project's next number")
+	}
+	if *num < proj.NextNum {
+		return 0, model.Invalid("num %d is below %s's next number, %d: numbers are never reused", *num, proj.Prefix, proj.NextNum).
+			With("next_num", proj.NextNum)
+	}
+	if *num > MaxNum {
+		return 0, model.Invalid("num larger than %d", MaxNum)
+	}
+	return *num, nil
 }
 
 // createProject picks a new ticket's project: the one named, else the

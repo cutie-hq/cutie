@@ -3911,7 +3911,12 @@
               "$ref": "#/components/schemas/Link"
             }
           },
-          "meta": {}
+          "meta": {},
+          "num": {
+            "type": "integer",
+            "description": "admin only, for imports: this ticket's number, at least the project's next; the next becomes num+1",
+            "minimum": 0
+          }
         },
         "required": [
           "op",
@@ -4670,7 +4675,12 @@
               "$ref": "#/components/schemas/Link"
             }
           },
-          "meta": {}
+          "meta": {},
+          "num": {
+            "type": "integer",
+            "description": "admin only, for imports: this ticket's number, at least the project's next; the next becomes num+1",
+            "minimum": 0
+          }
         },
         "required": [
           "title"

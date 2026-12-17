@@ -36,7 +36,7 @@ fails and leaves no file behind instead of writing part of one.
 ## JSON lines
 
 JSON lines (`application/x-ndjson`) is the lossless format, meant for moving a
-board to another workspace or server. Each line is one ticket in creation
+board to another workspace or server with [`qt import`](/docs/guides/import/). Each line is one ticket in creation
 order, in the same shape as a ticket read (`qt get --json`). As everywhere in
 cutie, empty fields are left out.
 

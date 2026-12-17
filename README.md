@@ -53,6 +53,7 @@ and are published with the site (`make site-dev` serves them locally).
   [Concepts](site/src/content/docs/docs/concepts.md)
 - **Guides:** [Local boards](site/src/content/docs/docs/guides/local-boards.md),
   [the CLI](site/src/content/docs/docs/guides/cli.md),
+  [import](site/src/content/docs/docs/guides/import.md),
   [connect your agents](site/src/content/docs/docs/guides/connect-agents.md),
   [complete tickets on merge](site/src/content/docs/docs/guides/complete-on-merge.mdx),
   [webhooks](site/src/content/docs/docs/guides/webhooks.md),

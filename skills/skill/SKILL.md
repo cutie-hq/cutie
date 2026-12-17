@@ -97,7 +97,9 @@ hard-code a status name another team might not have.
   check.
 - **Comment what the next reader needs, as you learn it.** Whoever works the
   ticket comments directly: one outcome comment when the stage ends, marked
-  with `outcome: "passed"` or `"failed"` (`qt comment --outcome passed "..."`):
+  with `outcome: "passed"` or `"failed"` (`qt comment --outcome passed "..."`,
+  or `qt comment --outcome passed --body-file <file>` for long Markdown, `-`
+  for stdin):
   your stage's result, a report to whoever drives the ticket (never set it on
   any other comment). Plus, as they happen, any decision that narrows or
   changes the spec, a blocker you found, or why something can't be done as

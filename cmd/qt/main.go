@@ -649,34 +649,61 @@ func heartbeatCmd() *cobra.Command {
 }
 
 func commentCmd() *cobra.Command {
-	cmd := commentAddCmd("comment [id] <text>", "Comment on a ticket (qt comment [id] <text> is short for comment add)")
+	cmd := commentAddCmd("comment [id] (<text> | --body-file <file>)", "Comment on a ticket (qt comment [id] <text> is short for comment add)")
 	cmd.Long = `Comment on a ticket: qt comment [id] <text> is short for qt comment add
 [id] <text>. The ticket defaults to the one the branch is named after.
 
+--body-file <file> reads the text from a file instead (- for stdin), which
+spares long Markdown the shell's quoting. A text of exactly "-" is refused:
+it is not stdin.
+
 Only the first argument is matched against add and rm, so on the ticket's
 branch a comment that is exactly "add" or "rm" needs --: qt comment -- add`
-	cmd.AddCommand(commentAddCmd("add [id] <text>", "Add a comment (default ticket: the one the branch is named after)"), commentRmCmd())
+	cmd.AddCommand(commentAddCmd("add [id] (<text> | --body-file <file>)", "Add a comment (default ticket: the one the branch is named after)"), commentRmCmd())
 	return cmd
 }
 
 func commentAddCmd(use, short string) *cobra.Command {
-	var outcome string
-	cmd := &cobra.Command{Use: use, Short: short, Args: cobra.RangeArgs(1, 2), RunE: func(_ *cobra.Command, a []string) error {
-		// A lone ticket id is a comment missing its text, not one saying "T-12".
-		if _, _, err := model.SplitID(a[0]); len(a) == 1 && err == nil {
-			return fmt.Errorf("missing comment text: qt comment %s \"<text>\" (or qt comment \"<text>\" on the ticket's branch)", a[0])
+	var outcome, bodyFile string
+	cmd := &cobra.Command{Use: use, Short: short, Args: cobra.RangeArgs(0, 2), RunE: func(_ *cobra.Command, a []string) error {
+		var text string
+		if bodyFile != "" {
+			// The arguments are only the ticket: any text beside the file is a mistake.
+			if len(a) > 0 {
+				if _, _, err := model.SplitID(a[0]); len(a) == 2 || err != nil {
+					return errors.New("comment text and --body-file together: give one")
+				}
+			}
+			b, err := readBody("", bodyFile)
+			if err != nil {
+				return err
+			}
+			text = b
+		} else {
+			// A lone ticket id is a comment missing its text, not one saying "T-12".
+			if len(a) == 0 {
+				return errors.New("missing comment text: qt comment [id] \"<text>\" or --body-file <file>")
+			}
+			if _, _, err := model.SplitID(a[0]); len(a) == 1 && err == nil {
+				return fmt.Errorf("missing comment text: qt comment %s \"<text>\" or --body-file <file> (or qt comment \"<text>\" on the ticket's branch)", a[0])
+			}
+			text, a = a[len(a)-1], a[:len(a)-1]
+			if text == "-" {
+				return errors.New(`comment text "-" is not stdin: use --body-file - to read the comment from stdin`)
+			}
 		}
-		id, err := ticketArg(a[:len(a)-1])
+		id, err := ticketArg(a)
 		if err != nil {
 			return err
 		}
-		body := map[string]string{"body": a[len(a)-1]}
+		body := map[string]string{"body": text}
 		if outcome != "" {
 			body["outcome"] = outcome
 		}
 		return call(server(), "POST", "/v1/tickets/"+id+"/comments", body, as(commentedText))
 	}}
 	cmd.Flags().StringVar(&outcome, "outcome", "", "passed or failed: this comment is your stage's result, a report to whoever drives the ticket")
+	cmd.Flags().StringVar(&bodyFile, "body-file", "", "read the comment from a file (- for stdin) instead of the text argument")
 	return cmd
 }
 

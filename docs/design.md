@@ -1770,6 +1770,11 @@ at a URL instead of a ticket, so the MR is one `fields=links` away.
   argument against `add`/`rm`, so `qt comment T-5 add` is a comment saying
   "add". On a branch-defaulted ticket, a comment whose text is exactly `add`
   or `rm` needs `--`: `qt comment -- add`.
+- **`qt comment --body-file <file>`** (T-245) reads the text from a file, `-`
+  for stdin, as `qt new` and `qt edit` do: long Markdown (a plan, an outcome
+  report) no longer has to survive shell quoting. Text beside `--body-file`
+  is an error. A text of exactly `-` is refused with a hint rather than
+  posted: `qt comment T-5 - < plan.md` once posted a lone `-`.
 - **MCP tool names are the API's** and differ from the CLI (`attach_file`
   vs `attachment add`, `describe_workspace` vs `workspace show`, `complete`
   vs `done`). The one place MCP prints CLI text, a local board's attachment

@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -52,11 +53,22 @@ type cutieComment struct {
 // decoded strictly, so a typo or a file of another shape fails on its line
 // rather than importing half a ticket.
 func FromCutie(r io.Reader) ([]Record, error) {
-	dec := json.NewDecoder(r)
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return nil, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
 	var out []Record
-	for line := 1; ; line++ {
+	line, seen := 1, 0
+	for {
+		// line is the physical line the next value starts on, so blank
+		// lines count.
+		rest := data[dec.InputOffset():]
+		start := len(data) - len(bytes.TrimLeft(rest, " \t\r\n"))
+		line += bytes.Count(data[seen:start], []byte("\n"))
+		seen = start
 		var t cutieLine
-		dec.DisallowUnknownFields()
 		if err := dec.Decode(&t); errors.Is(err, io.EOF) {
 			return out, nil
 		} else if err != nil {

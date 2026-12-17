@@ -19,15 +19,22 @@ qt import board.jsonl --project T --dry-run       # on the destination: check, w
 qt import board.jsonl --project T --map-user anna=anna.k
 ```
 
+In a repo with a [local board](/docs/guides/local-boards/), `qt` talks to
+that board: `qt --global import` sends the import to your login's server
+instead.
+
 `--project` names the destination project, and the tickets take its prefix.
 Numbers are kept, so the destination project must have no tickets at or
-above the source's lowest number. An empty project always works. If you keep
+above the source's lowest number. A project that has never had tickets
+always works; one whose tickets were deleted still keeps their numbers
+used (see [below](#what-is-refused-before-anything-is-written)). If you keep
 the same prefix, ids that bodies and comments mention ("see T-12") still
 point at the right ticket. Under another prefix, that text is left as it is.
 
 The import needs an **admin** token, because creating a ticket with a
 chosen number is an admin operation. On a local board every caller is an
-admin.
+admin. Below, *the importer* is whoever runs `qt import`: the token's owner,
+or on a local board the `--as` name (by default `$USER`).
 
 | Flag | |
 |---|---|
@@ -62,17 +69,17 @@ stops the import and names its line, before anything is written.
 | `title` | required | |
 | `body` | empty | Markdown |
 | `status` | see `category` | a status name, mapped as [below](#mapping) |
-| `category` | | `todo`, `active`, `done` or `cancelled`. Without a `status`, the ticket gets the only status of that category, or the import stops and asks for a status if there are several. With neither, it gets the workspace's ready status (where a new ticket goes) |
+| `category` | | `todo`, `active`, `done` or `cancelled`. Without a `status`, the ticket gets the only status of that category; if there are several, the import stops until you give a `status` or map the category, e.g. `--map-status '(active)=in_review'`. With neither, it gets the workspace's ready status (where a new ticket goes) |
 | `priority` | 2 | 0–3, 0 most urgent |
 | `assignee` | unassigned | a person, mapped as [below](#mapping) |
-| `reporter` | the importing token | a person, kept as written or mapped as [below](#mapping) |
+| `reporter` | the importer | a person, kept as written or mapped as [below](#mapping) |
 | `labels` | none | `key:value` names |
 | `parent` | none | the `id` of another line |
 | `depends_on` | none | `id`s of other lines |
 | `links` | none | `{"type":"relates","id":"T-4"}` for another line, `{"type":"mr","url":"https://..."}` for a URL |
 | `meta` | none | a JSON object |
 | `created_at` | the time of the import | RFC 3339, not in the future or before 1970; the ticket keeps it, and a re-run uses it to tell sources apart, so give it when two files may share ids |
-| `comments` | none | oldest first, `{"author","body","created_at","outcome"}`; only `body` is required. Without an author or time, the comment is the importing token's, at the time of the import |
+| `comments` | none | oldest first, `{"author","body","created_at","outcome"}`; only `body` is required. Without an author or time, the comment is the importer's, at the time of the import |
 
 `id`s that `parent`, `depends_on` and `links` name can come later in the
 file. `updated_at`, attachment metadata (`attachments`) and a comment's
@@ -96,8 +103,8 @@ aren't imported.
   them too, and an unmapped name stays as written. Map names onto members
   where you can: an unmapped name matches no account, so "reported by me"
   and similar filters don't find those tickets for anyone. The ticket's
-  history still shows the import as done by the importing token, at the
-  time of the import.
+  history still shows the import as done by the importer, at the time of
+  the import.
 - **Outcomes:** a comment that was a stage's outcome says so in its text
   (`Outcome: passed`) instead of being marked as one, so it doesn't look
   like a new report.
@@ -112,7 +119,9 @@ aren't imported.
 - a status with no mapping, or a `--map-user` target who isn't a member;
 - a dependency or parent loop in the source (cutie refuses loops), with
   every loop named;
-- missing labels on a workspace with strict labels.
+- missing labels on a workspace with strict labels;
+- a title, body, comment or `meta` larger than cutie takes (a comment's
+  `Outcome:` line and `meta.import` count), or a number above 10,000,000.
 
 A parent, dependency or link to a ticket that isn't in the file (another
 project, or one a filtered export left out) is dropped and listed under
@@ -130,9 +139,9 @@ A large import goes in several batches of at most 500 operations each, in
 ascending number order, and each batch is all or nothing. Every imported
 ticket records where it came from in `meta.import` (`source`, `id`,
 `created_at`). If an import stops partway (a dropped connection, a
-refused batch), **run the same command again**: it skips the tickets that
-landed and carries on from there. A finished import run again imports
-nothing.
+refused batch), fix what the error names if it is in the file, then **run
+the same command again**: it skips the tickets that landed and carries on
+from there. A finished import run again imports nothing.
 
 Tickets that point at a later ticket (a dependency on, or a link to, a higher
 number) get that edge in the batch where the later ticket is created, so

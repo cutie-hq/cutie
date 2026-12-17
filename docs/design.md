@@ -3683,7 +3683,11 @@ T-242) produces `Record`s, and `importer.Run` does the rest.
   replaced). A record whose (source, id, created_at) is already in the
   destination is skipped; created_at keeps two boards' T-1s apart. A failure
   leaves a prefix of the numbers imported, so the same command run again
-  finishes.
+  finishes (after fixing the file, when the error was in it: the failed
+  batch landed nothing, so its tickets are still to create). What the server
+  would refuse for size (title, body, a comment with its `Outcome:` line,
+  meta with `meta.import`, a number over `MaxNum`) is refused before any
+  write instead, so a valid-looking file doesn't stop halfway.
 - **Statuses** map by `--map-status`, then the same name, then the record's
   category, but only when the destination has exactly one status in it.
   Anything else is refused, because a guess would be silent.

@@ -96,7 +96,8 @@ qt --global import board.jsonl --project T --map-user anna=anna.k
 
 `--global` sends the import to the login's server instead of the local
 board. Your local `--as` names aren't members of the server, so map each one
-with `--map-user`; unmapped people are reported and left unassigned. See
+with `--map-user`. Unmapped assignees are reported and left unassigned;
+unmapped reporters and comment authors keep their names. See
 [Import](/docs/guides/import/) for the mappings, `--dry-run` and resuming.
 Once the server has everything, remove `.cutie/` so that `qt` in the repo
 uses the server.

@@ -162,3 +162,14 @@ func TestImportLocalToHosted(t *testing.T) {
 		t.Fatalf("two projects: %+v", r)
 	}
 }
+
+// A --map-* source given two different destinations is refused, not
+// settled by whichever came last; the same pair twice is fine.
+func TestImportPairs(t *testing.T) {
+	if _, err := pairs("--map-user", []string{"anna=anna.k", "anna=bob"}); err == nil || err.Error() != "--map-user maps anna to both anna.k and bob" {
+		t.Fatalf("conflict: %v", err)
+	}
+	if m, err := pairs("--map-user", []string{"anna=anna.k", " anna = anna.k"}); err != nil || len(m) != 1 || m["anna"] != "anna.k" {
+		t.Fatalf("repeat: %v %v", m, err)
+	}
+}

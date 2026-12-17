@@ -67,6 +67,9 @@ func pairs(flag string, vals []string) (map[string]string, error) {
 		if from, to = strings.TrimSpace(from), strings.TrimSpace(to); !ok || from == "" || to == "" {
 			return nil, fmt.Errorf("%s %q: want source=destination", flag, v)
 		}
+		if prev, ok := out[from]; ok && prev != to {
+			return nil, fmt.Errorf("%s maps %s to both %s and %s", flag, from, prev, to)
+		}
 		out[from] = to
 	}
 	return out, nil

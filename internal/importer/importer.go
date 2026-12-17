@@ -20,8 +20,10 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/cutie-hq/cutie/internal/client"
+	"github.com/cutie-hq/cutie/internal/engine"
 	"github.com/cutie-hq/cutie/internal/model"
 )
 
@@ -289,15 +291,18 @@ func Run(ctx context.Context, d Dest, recs []Record, o Options) (*Report, error)
 }
 
 // checkSource refuses records a single import can't keep: several
-// projects, a missing or repeated number, or a repeated id.
+// projects, a missing, repeated or too large number, or a repeated id.
 func checkSource(recs []Record) error {
 	projects := map[string]bool{}
 	ids := map[string]bool{}
-	var dup []string
+	var dup, big []string
 	for i, rec := range recs {
 		projects[rec.Project] = true
 		if rec.Num == 0 {
 			return fmt.Errorf("%s has no ticket number", rec.ID)
+		}
+		if rec.Num > engine.MaxNum {
+			big = append(big, rec.ID)
 		}
 		if ids[rec.ID] || (i > 0 && recs[i-1].Num == rec.Num) {
 			dup = append(dup, rec.ID)
@@ -310,6 +315,9 @@ func checkSource(recs []Record) error {
 	}
 	if len(dup) > 0 {
 		return fmt.Errorf("ticket numbers repeat in the source: %s", list(dup))
+	}
+	if len(big) > 0 {
+		return fmt.Errorf("ticket numbers above %d can't be kept: %s", engine.MaxNum, list(big))
 	}
 	return nil
 }
@@ -340,9 +348,9 @@ func mapStatuses(recs []Record, voc *Vocabulary, flags map[string]string, r *Rep
 			continue
 		}
 		var to string
-		if f, ok := flags[rec.Status]; ok && rec.Status != "" {
+		if f, ok := flags[key]; ok {
 			if to = find(f); to == "" {
-				return nil, fmt.Errorf("--map-status %s=%s: no status %q in the destination (it has %s)", rec.Status, f, f, strings.Join(names, ", "))
+				return nil, fmt.Errorf("--map-status %s=%s: no status %q in the destination (it has %s)", key, f, f, strings.Join(names, ", "))
 			}
 		} else if rec.Status == "" && rec.Category == "" {
 			to = voc.Settings.ReadyStatus // none given: where a new ticket goes
@@ -359,7 +367,7 @@ func mapStatuses(recs []Record, voc *Vocabulary, flags map[string]string, r *Rep
 	if len(unknown) > 0 {
 		hint := "map each with --map-status <source>=<destination>"
 		if slices.ContainsFunc(unknown, func(k string) bool { return strings.HasPrefix(k, "(") }) {
-			hint += "; a ticket with a category but no status needs a status when the destination has several in that category"
+			hint += "; a ticket with a category but no status maps by the category in brackets, e.g. --map-status '(done)=<status>'"
 		}
 		return nil, fmt.Errorf("no destination status for %s (it has %s): %s", strings.Join(unknown, ", "), strings.Join(names, ", "), hint)
 	}
@@ -426,7 +434,7 @@ func checkLabels(recs []Record, voc *Vocabulary) error {
 	unknown := map[string]bool{}
 	for _, rec := range recs {
 		for _, l := range rec.Labels {
-			if !known[l] {
+			if l = engine.NormalizeLabel(l); !known[l] {
 				unknown[l] = true
 			}
 		}
@@ -633,18 +641,35 @@ func (p *planner) plan(recs []Record) (batches [][]json.RawMessage, owners [][]s
 			cur, curOwners, size = nil, nil, 0
 		}
 	}
+	// big lists what the server would refuse for its size, so that is
+	// refused here, before any batch, rather than partway.
+	var big []string
 	for i := range recs {
 		rec := &recs[i]
 		if !p.todo[rec.ID] {
 			continue
 		}
-		group := []any{creates[rec.ID]}
+		c := creates[rec.ID]
+		if utf8.RuneCountInString(c.Title) > engine.MaxTitle {
+			big = append(big, fmt.Sprintf("%s's title (over %d characters)", rec.ID, engine.MaxTitle))
+		}
+		if len(c.Body) > engine.MaxBody {
+			big = append(big, fmt.Sprintf("%s's body (over %d bytes)", rec.ID, engine.MaxBody))
+		}
+		if len(c.Meta) > engine.MaxMeta {
+			big = append(big, fmt.Sprintf("%s's meta with meta.import (over %d bytes)", rec.ID, engine.MaxMeta))
+		}
+		group := []any{c}
 		for _, u := range deferred[rec.ID] {
 			// One update per referrer and target: only this target's edges.
 			group = append(group, onlyTarget(u, p.dest(rec)))
 		}
-		for _, cm := range rec.Comments {
-			group = append(group, &commentOp{Op: "comment", ID: p.dest(rec), Body: commentBody(cm),
+		for j, cm := range rec.Comments {
+			body := commentBody(cm)
+			if len(body) > engine.MaxComment {
+				big = append(big, fmt.Sprintf("%s's comment %d (over %d bytes)", rec.ID, j+1, engine.MaxComment))
+			}
+			group = append(group, &commentOp{Op: "comment", ID: p.dest(rec), Body: body,
 				Author: p.person(cm.Author), CreatedAt: timePtr(cm.CreatedAt)})
 		}
 		var enc []json.RawMessage
@@ -671,6 +696,9 @@ func (p *planner) plan(recs []Record) (batches [][]json.RawMessage, owners [][]s
 		}
 		p.r.Created = append(p.r.Created, rec.Num)
 		p.r.Comments += len(rec.Comments)
+	}
+	if len(big) > 0 {
+		return nil, nil, fmt.Errorf("too large for cutie: %s; shorten them in the source", list(big))
 	}
 	flush()
 	return batches, owners, nil
@@ -778,7 +806,7 @@ func (p *planner) batchError(err error, i, n int, owners []string, imported int,
 			err = fmt.Errorf("%w; an import keeps ticket numbers, which needs an admin token", err)
 		}
 	}
-	return fmt.Errorf("batch %d of %d failed%s: %w\n%d tickets imported before it; run the same command again to resume", i+1, n, at, err, imported)
+	return fmt.Errorf("batch %d of %d failed%s: %w\n%d tickets imported before it; fix the cause if it is in the source, then run the same command again to resume", i+1, n, at, err, imported)
 }
 
 // ClientDest is a Dest over the HTTP API.

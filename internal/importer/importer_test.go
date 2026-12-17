@@ -105,7 +105,7 @@ func TestResume(t *testing.T) {
 	// dependency: 3 tickets a batch.
 	o := Options{Source: "cutie", Project: "T", MaxOps: 9}
 	_, err := Run(context.Background(), &failing{Dest: ClientDest{c}, n: 2}, recs, o)
-	if err == nil || !strings.Contains(err.Error(), "batch 2 of 3 failed: connection reset\n3 tickets imported before it; run the same command again to resume") {
+	if err == nil || !strings.Contains(err.Error(), "batch 2 of 3 failed: connection reset\n3 tickets imported before it; fix the cause if it is in the source, then run the same command again to resume") {
 		t.Fatalf("first run: %v", err)
 	}
 	if got := tickets(t, c); len(got) != 3 || got["T-3"] == nil {
@@ -161,6 +161,18 @@ func TestRefusals(t *testing.T) {
 	check("unknown project", records(1), Options{Source: "cutie", Project: "X"}, `no project "X" in the destination (it has T)`)
 	check("bad --map-user", records(1), Options{Source: "cutie", Project: "T", MapUser: map[string]string{"anna": "zed"}}, "--map-user anna=zed: zed is not a member")
 
+	// What the server would refuse for its size is refused up front, not
+	// partway: a number over the cap, and a comment or meta that the
+	// outcome line or meta.import pushes over the limit.
+	o = Options{Source: "cutie", Project: "T"}
+	recs = records(3)
+	recs[2].Num, recs[2].ID = engine.MaxNum+1, fmt.Sprint("T-", engine.MaxNum+1)
+	check("number over the cap", recs, o, fmt.Sprintf("ticket numbers above %d can't be kept: T-%d", engine.MaxNum, engine.MaxNum+1))
+	recs = records(3)
+	recs[1].Comments[0].Body, recs[1].Comments[0].Outcome = strings.Repeat("x", engine.MaxComment-5), "passed"
+	recs[2].Meta = json.RawMessage(`{"k":"` + strings.Repeat("x", engine.MaxMeta-10) + `"}`)
+	check("too large", recs, o, "too large for cutie: T-2's comment 1 (over 65536 bytes), T-3's meta with meta.import (over 65536 bytes)")
+
 	// A dropped reference is reported, and a category maps when it is the
 	// only status of its kind.
 	recs = records(1)
@@ -169,6 +181,31 @@ func TestRefusals(t *testing.T) {
 	if err != nil || len(r.Dropped) != 1 || r.Dropped[0] != "T-1 parent T-99 (not in the source)" || r.Statuses[0].To != "done" {
 		t.Fatalf("dry run: %+v %v", r, err)
 	}
+
+	// A category alone with several statuses (active) maps by the key
+	// the refusal names.
+	recs = records(1)
+	recs[0].Status, recs[0].Category = "", "active"
+	check("category with several statuses", recs, o, "no destination status for (active)")
+	o.MapStatus = map[string]string{"(active)": "in_review"}
+	if r, err := Run(ctx, ClientDest{c}, recs, Options{Source: "cutie", Project: "T", MapStatus: o.MapStatus, DryRun: true}); err != nil || r.Statuses[0].To != "in_review" {
+		t.Fatalf("category mapped: %+v %v", r, err)
+	}
+
+	// Strict labels compare as the server stores them (trimmed, lower case).
+	if err := c.Do(ctx, "PATCH", "/v1/settings", map[string]any{"strict_labels": true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Do(ctx, "POST", "/v1/labels", map[string]any{"labels": []string{"area:api"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	recs = records(1)
+	recs[0].Labels = []string{" AREA:API"}
+	if _, err := Run(ctx, ClientDest{c}, recs, Options{Source: "cutie", Project: "T", DryRun: true}); err != nil {
+		t.Fatalf("strict labels: %v", err)
+	}
+	recs[0].Labels = []string{"area:web"}
+	check("unknown label", recs, Options{Source: "cutie", Project: "T"}, "the destination has strict labels and lacks area:web")
 }
 
 // A number a deleted ticket used is invisible to the pre-flight check; the
@@ -229,6 +266,9 @@ func TestFromCutie(t *testing.T) {
 		`{"id":"T-1","title":"a","category":"doing"}`:           `line 1 (T-1): category "doing" (todo, active, done or cancelled)`,
 		`{"id":"T-1","title":"a","comments":[{"author":"x"}]}`:  "line 1 (T-1): comment 1 has no body",
 		`{"id":"T-1","title":"a","comments":[{"text":"x"}]}`:    `line 1: json: unknown field "text"`,
+		// Blank lines count: the line is the file's, not the n-th ticket.
+		"\n{\"id\":\"T-1\",\"title\":\"a\"}\n\n\r\n{\"id\":\"T-2\"}":           "line 5 (T-2): no title",
+		"{\"id\":\"T-1\",\"title\":\"a\"}\n\n{\"id\":\"T-2\",\"titel\":\"b\"}": `line 3: json: unknown field "titel"`,
 	} {
 		if _, err := FromCutie(strings.NewReader(in)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", in, err, want)

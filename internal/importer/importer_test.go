@@ -198,6 +198,22 @@ func TestDeletedNumbers(t *testing.T) {
 	}
 }
 
+// A meta.import the team wrote itself, in another shape, is not an import's
+// provenance, and doesn't stop the destination from being read.
+func TestForeignMetaImport(t *testing.T) {
+	c := server(t)
+	ctx := context.Background()
+	for _, meta := range []string{`{"import":"from-jira"}`, `{"import":{"source":"jira","id":10023}}`} {
+		if err := c.Do(ctx, "POST", "/v1/tickets", map[string]any{"title": "x", "meta": json.RawMessage(meta)}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ex, err := ClientDest{c}.Existing(ctx, "T")
+	if err != nil || len(ex) != 2 || ex[0].Import != nil || ex[1].Import != nil {
+		t.Fatalf("existing: %+v %v", ex, err)
+	}
+}
+
 // FromCutie reads qt export's lines strictly.
 func TestFromCutie(t *testing.T) {
 	recs, err := FromCutie(strings.NewReader(`{"id":"T-2","title":"a","status":"todo","category":"todo","priority":1,"links":[{"type":"mr","url":"https://x"}],"comments":[{"id":1,"author":"anna","body":"b","outcome":"passed","created_at":"2026-12-01T09:00:00Z"}],"attachments":[{"id":1,"name":"a.png","size":3,"content_type":"image/png","sha256":"x","author":"anna","created_at":"2026-12-01T09:00:00Z"}],"created_at":"2026-12-01T09:00:00Z","updated_at":"2026-12-01T09:00:00Z"}

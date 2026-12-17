@@ -73,6 +73,7 @@ func TestCreateAttribution(t *testing.T) {
 	tn, p, c := newTenant(t)
 	then := time.Date(2025, 3, 1, 9, 30, 0, 0, time.UTC)
 	future := c.now().Add(time.Hour)
+	ancient := time.Date(1500, 3, 1, 0, 0, 0, 0, time.UTC) // the store's Unix nanoseconds can't hold it
 	mk := func(a model.Actor, in CreateInput) (*WriteResult, error) {
 		return do(t, tn, a, func(tx *Tx) (*WriteResult, error) { return tx.Create(&in) })
 	}
@@ -84,7 +85,7 @@ func TestCreateAttribution(t *testing.T) {
 			t.Fatalf("write scope %+v: %v", in, err)
 		}
 	}
-	for _, in := range []CreateInput{{Title: "x", Reporter: "me"}, {Title: "x", Reporter: "a\nb"}, {Title: "x", CreatedAt: &future}} {
+	for _, in := range []CreateInput{{Title: "x", Reporter: "me"}, {Title: "x", Reporter: "a\nb"}, {Title: "x", CreatedAt: &future}, {Title: "x", CreatedAt: &ancient}} {
 		if _, err := mk(admin, in); code(err) != model.CodeInvalid {
 			t.Fatalf("bad attribution %+v: %v", in, err)
 		}

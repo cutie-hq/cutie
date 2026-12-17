@@ -3694,7 +3694,8 @@ T-242) produces `Record`s, and `importer.Run` does the rest.
   `created_at`, and batch's comment op takes `author` and `created_at`.
   These are admin-only, like `num`. A name is 1-64 characters with no
   control characters, and not `me` or `-`; it needn't be a member. A time
-  can't be in the future. The event's actor and time stay the importer and
+  can't be in the future, or before 1970 (the store keeps Unix nanoseconds,
+  which can't hold a date before 1678). The event's actor and time stay the importer and
   now, so the log and history stay true. `ticket.created` carries
   `reporter`/`created_at`, and `comment.added` carries `author`/
   `created_at`, only when they differ from the actor and the event time.

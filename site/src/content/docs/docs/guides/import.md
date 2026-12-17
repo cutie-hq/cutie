@@ -71,7 +71,7 @@ stops the import and names its line, before anything is written.
 | `depends_on` | none | `id`s of other lines |
 | `links` | none | `{"type":"relates","id":"T-4"}` for another line, `{"type":"mr","url":"https://..."}` for a URL |
 | `meta` | none | a JSON object |
-| `created_at` | the time of the import | RFC 3339, not in the future; the ticket keeps it, and a re-run uses it to tell sources apart, so give it when two files may share ids |
+| `created_at` | the time of the import | RFC 3339, not in the future or before 1970; the ticket keeps it, and a re-run uses it to tell sources apart, so give it when two files may share ids |
 | `comments` | none | oldest first, `{"author","body","created_at","outcome"}`; only `body` is required. Without an author or time, the comment is the importing token's, at the time of the import |
 
 `id`s that `parent`, `depends_on` and `links` name can come later in the

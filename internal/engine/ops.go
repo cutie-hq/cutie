@@ -497,6 +497,11 @@ func (tx *Tx) attribution(who string, at *time.Time) (string, time.Time, error) 
 		if at.After(tx.now) {
 			return "", time.Time{}, model.Invalid("created_at %s is in the future", at.Format(time.RFC3339))
 		}
+		// The store keeps times as Unix nanoseconds, which can't hold a
+		// date before 1678; nothing a tracker holds predates 1970.
+		if at.Before(time.Unix(0, 0)) {
+			return "", time.Time{}, model.Invalid("created_at %s is before 1970", at.Format(time.RFC3339))
+		}
 		when = at.UTC()
 	}
 	return name, when, nil

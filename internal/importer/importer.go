@@ -803,7 +803,7 @@ func (d ClientDest) Existing(ctx context.Context, project string) ([]Existing, e
 		var t struct {
 			ID   string `json:"id"`
 			Meta struct {
-				Import *Provenance `json:"import"`
+				Import json.RawMessage `json:"import"`
 			} `json:"meta"`
 		}
 		if err := dec.Decode(&t); err == io.EOF {
@@ -816,8 +816,10 @@ func (d ClientDest) Existing(ctx context.Context, project string) ([]Existing, e
 			return nil, err
 		}
 		e := Existing{Num: num}
-		if t.Meta.Import != nil && t.Meta.Import.Source != "" {
-			e.Import = t.Meta.Import
+		// A meta.import of another shape is the team's own, not an import's.
+		var p Provenance
+		if json.Unmarshal(t.Meta.Import, &p) == nil && p.Source != "" {
+			e.Import = &p
 		}
 		out = append(out, e)
 	}

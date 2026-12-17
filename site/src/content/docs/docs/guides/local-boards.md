@@ -91,10 +91,11 @@ then, in the repo:
 
 ```sh
 qt export --project T -o board.jsonl
+qt --global project add T "Main"    # if the server has no project T yet
 qt --global import board.jsonl --project T --map-user anna=anna.k
 ```
 
-`--global` sends the import to the login's server instead of the local
+`--global` sends both commands to the login's server instead of the local
 board. Your local `--as` names aren't members of the server, so map each one
 with `--map-user`. Unmapped assignees are reported and left unassigned;
 unmapped reporters and comment authors keep their names. See

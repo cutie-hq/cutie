@@ -25,7 +25,8 @@ instead.
 
 `--project` names the destination project, and the tickets take its prefix.
 The project must exist: on a new server, create it first with
-`qt project add T "Main"`.
+`qt project add T "Main"` (`qt --global project add T "Main"` in a repo
+with a local board).
 Numbers are kept, so the destination project must have no tickets at or
 above the source's lowest number. Numbers never collide in a project that
 has never had tickets; one whose tickets were deleted still keeps their

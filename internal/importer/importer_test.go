@@ -159,6 +159,7 @@ func TestRefusals(t *testing.T) {
 	recs[2].DependsOn = []string{"T-1"}
 	check("cycle", recs, Options{Source: "cutie", Project: "T"}, "the source has loops, which cutie refuses; break them in the source first: depends_on T-1 → T-2 → T-3 → T-1")
 	check("unknown project", records(1), Options{Source: "cutie", Project: "x"}, `no project "x" in the destination (it has T): create it first, e.g. qt project add X <name>`)
+	check("unknown project, --global", records(1), Options{Source: "cutie", Project: "x", Command: "qt --global"}, "create it first, e.g. qt --global project add X <name>")
 	check("bad --map-user", records(1), Options{Source: "cutie", Project: "T", MapUser: map[string]string{"anna": "zed"}}, "--map-user anna=zed: zed is not a member")
 
 	// What the server would refuse for its size is refused up front, not

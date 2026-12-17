@@ -161,6 +161,10 @@ func TestImportLocalToHosted(t *testing.T) {
 	if r := qtIn(t, repo, nil, two, "--global", "import", "--project", "T"); r.code == 0 || !strings.Contains(r.err, "the source holds tickets of 2 projects (OPS, T): import one project at a time") {
 		t.Fatalf("two projects: %+v", r)
 	}
+	// A missing project's hint reaches the same server as the import.
+	if r := hosted("import", file, "--project", "NEW"); r.code == 0 || !strings.Contains(r.err, "create it first, e.g. qt --global project add NEW <name>") {
+		t.Fatalf("missing project: %+v", r)
+	}
 }
 
 // A --map-* source given two different destinations is refused, not

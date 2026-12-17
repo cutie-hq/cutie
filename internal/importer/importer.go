@@ -69,6 +69,9 @@ type Options struct {
 	MapStatus map[string]string // source status → destination status
 	MapUser   map[string]string // source person → member, or "-" to unassign
 	DryRun    bool
+	// Command is how the hint for a missing project starts: "qt" when
+	// empty, "qt --global" when --global picked the destination.
+	Command string
 	// MaxOps and MaxBytes bound one batch (0: the server's 500 ops, and
 	// 3 MiB under its 4 MiB body cap).
 	MaxOps, MaxBytes int
@@ -224,7 +227,11 @@ func Run(ctx context.Context, d Dest, recs []Record, o Options) (*Report, error)
 		if has == "" {
 			has = "none"
 		}
-		return nil, fmt.Errorf("no project %q in the destination (it has %s): create it first, e.g. qt project add %s <name>", o.Project, has, model.NormalizePrefix(o.Project))
+		qt := o.Command
+		if qt == "" {
+			qt = "qt"
+		}
+		return nil, fmt.Errorf("no project %q in the destination (it has %s): create it first, e.g. %s project add %s <name>", o.Project, has, qt, model.NormalizePrefix(o.Project))
 	}
 	r := &Report{DryRun: o.DryRun, Project: prefix}
 	status, err := mapStatuses(recs, voc, o.MapStatus, r)

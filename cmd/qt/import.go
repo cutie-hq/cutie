@@ -41,8 +41,12 @@ func importCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			qt := "qt"
+			if globalFlag {
+				qt = "qt --global"
+			}
 			r, err := importer.Run(ctx(), importer.ClientDest{C: server()}, recs, importer.Options{
-				Source: "cutie", Project: project, MapStatus: statuses, MapUser: users, DryRun: dryRun})
+				Source: "cutie", Project: project, MapStatus: statuses, MapUser: users, DryRun: dryRun, Command: qt})
 			if err != nil {
 				return err
 			}

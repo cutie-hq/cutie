@@ -204,6 +204,27 @@ Flags:
       --since string   only events after this cursor
 ```
 
+## qt import
+
+```text
+Import one project's tickets, keeping their numbers (cutie's JSON lines: qt export's, or your own)
+
+Usage:
+  qt import [file|-] --project <PREFIX> [flags]
+
+Examples:
+  qt export --project T -o board.jsonl && qt --global import board.jsonl --project T --dry-run
+  qt import board.jsonl --project T --map-user anna=anna.k --map-status triage=backlog
+
+Flags:
+      --dry-run              check and print the counts and mappings; write nothing
+      --format string        the source format: jsonl (cutie's JSON lines; see the Import guide) (default "jsonl")
+  -h, --help                 help for import
+      --map-status strings   source=destination status, repeated or comma separated (default: the same name, else the only status of its category)
+      --map-user strings     source=member to assign, or source=- to leave unassigned (default: the same name, if a member)
+      --project string       the destination project's prefix (required); ticket numbers are kept under it
+```
+
 ## qt ls
 
 ```text

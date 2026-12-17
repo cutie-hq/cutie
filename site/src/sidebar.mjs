@@ -5,6 +5,7 @@ export const startHere = ['docs/introduction', 'docs/quickstart', 'docs/skills',
 
 export const guides = [
 	'docs/guides/local-boards',
+	'docs/guides/import',
 	'docs/guides/cli',
 	'docs/guides/connect-agents',
 	'docs/guides/complete-on-merge',

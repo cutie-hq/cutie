@@ -109,7 +109,7 @@ func newRoot() *cobra.Command {
 	add(grpWork, claimCmd(), getCmd(), lsCmd(), newCmd(), editCmd(),
 		transitionCmd("advance", "Hand off to the next status, or --to a named one (releases your lease; --hold keeps it)"),
 		transitionCmd("done", "Complete a ticket; prints what it unblocked"),
-		releaseCmd(), heartbeatCmd(), planCmd(), historyCmd(), batchCmd(), watchCmd(), exportCmd(), rmCmd())
+		releaseCmd(), heartbeatCmd(), planCmd(), historyCmd(), batchCmd(), watchCmd(), exportCmd(), importCmd(), rmCmd())
 	add(grpParts, commentCmd(), attachmentCmd())
 	add(grpWorkspace, projectCmd(), labelCmd(), statusCmd(), memberCmd(), workspaceCmd(), ciCmd(), auditCmd())
 	add(grpSetup, initCmd(), uiCmd(), authCmd(), configCmd(), mcpCmd())

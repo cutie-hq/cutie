@@ -83,6 +83,26 @@ addresses (IPv4 ones, or IPv6 when it has no IPv4), since only you know which
 one another machine can reach, and opens the `127.0.0.1` one on this
 machine. To share a board with a team, run [a server](/docs/deploy/server/) instead.
 
+## Move to a server
+
+When the team outgrows the local board, move its tickets onto a
+[server](/docs/deploy/server/) with their numbers. Log in (`qt auth login`),
+then, in the repo:
+
+```sh
+qt export --project T -o board.jsonl
+qt --global project add T "Main"    # if the server has no project T yet
+qt --global import board.jsonl --project T --map-user anna=anna.k
+```
+
+`--global` sends both commands to the login's server instead of the local
+board. Your local `--as` names aren't members of the server, so map each one
+with `--map-user`. Unmapped assignees are reported and left unassigned;
+unmapped reporters and comment authors keep their names. See
+[Import](/docs/guides/import/) for the mappings, `--dry-run` and resuming.
+Once the server has everything, remove `.cutie/` so that `qt` in the repo
+uses the server.
+
 ## Which board qt uses
 
 First match wins:

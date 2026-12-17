@@ -3636,6 +3636,87 @@ There is no MCP tool: agents don't need a whole-board dump, and it would cost
 them tokens. `query_tickets` and `get_ticket` cover what agents read.
 Attachment bytes stay out (they are in the backups).
 
+### Import (T-238)
+
+`qt import` brings one project into a project of this workspace through the
+public API: `GET /v1/vocabulary`, `GET /v1/export?project=P` (the
+destination's tickets, to resume) and `POST /v1/batch`. There's no import
+endpoint. `internal/importer` is the core and the sources plug into it: a
+converter (cutie's JSON lines now; CSV, GitHub, Jira and Linear in T-239 to
+T-242) produces `Record`s, and `importer.Run` does the rest.
+
+- **Numbers are kept.** `create` takes an optional `num`, admin scope only.
+  It must be at least the project's next number, and the next becomes
+  `num+1`, so a number is never issued twice or reused after a delete, with no
+  other check. Replay already takes the number from `ticket.created`'s id and
+  advances the next past it (`replay.go`), so there is no new event and no
+  migration. `num` is capped at 10,000,000, because `State.nums` is dense (4
+  bytes a number, gaps included). Every destination id is known up front
+  (`<PREFIX>-<num>`), so ops use real ids, not `$refs`.
+- **cutie's JSON lines are an input format, not only `qt export`'s
+  output** (comment 1333: GitHub and Linear are recipes, T-243, in which an
+  agent writes the file). Only `id` and `title` are required. Defaults:
+  without a status, the only status of the line's `category`, or with no
+  category the ready status; priority 2; no created_at, which is then left
+  out of `meta.import`, so it matches on (source, id); a comment needs only
+  its body. Decoding stays strict, and an unknown field fails on its line.
+  The export's extra fields (`updated_at`, attachment metadata, comment ids)
+  are accepted and ignored.
+- **One project per import** (`--project`, required). A file with several
+  source prefixes is refused. A reference to a ticket that isn't in the
+  file (another project, a filtered export) is dropped and reported.
+- **Order: ascending number.** A reference to a lower number goes in the
+  create. A reference to a higher one (parent, depends_on, or a ticket link,
+  which create resolves) is an `update` on the referrer, sent in the batch
+  that creates its target. A ticket's group is its create, the edges aimed at
+  it, and its comments, and a group never splits across batches. Batches stay
+  under 500 ops and 3 MiB (the body cap is 4 MiB).
+- **Checks before any write:** loops (depends_on and parent, every loop
+  named), status and user mappings, strict-labels misses, and numbers at or
+  below the destination's highest ticket. The project's next number isn't on
+  the wire (`ProjectView` feeds `describe_workspace` and stays small), so a
+  number freed by a deleted ticket gets past the check. Batches go in
+  ascending order, so the server refuses such a number on the first create of
+  the first batch (`next_num` in the error's extra), and nothing lands.
+- **Resume:** each created ticket gets `meta.import = {source, id,
+  created_at}`, merged into its meta (an earlier hop's key is
+  replaced). A record whose (source, id, created_at) is already in the
+  destination is skipped; created_at keeps two boards' T-1s apart. A failure
+  leaves a prefix of the numbers imported, so the same command run again
+  finishes (after fixing the file, when the error was in it: the failed
+  batch landed nothing, so its tickets are still to create). What the server
+  would refuse for size (title, body, a comment with its `Outcome:` line,
+  meta with `meta.import`, a number over `MaxNum`) or as invalid (a blank
+  title; a reporter, comment author or time that `engine.CheckAttribution`,
+  create's and comment's own rule, refuses) is refused before any write
+  instead, so a valid-looking file doesn't stop halfway.
+- **Statuses** map by `--map-status`, then the same name, then the record's
+  category, but only when the destination has exactly one status in it.
+  Anything else is refused, because a guess would be silent.
+- **People:** `--map-user` (a member, or `-`), then the same name if it's a
+  current member. Any other assignee is unassigned and reported, never
+  invented.
+- **Attribution is kept** (comment 1335). Create takes `reporter` and
+  `created_at`, and batch's comment op takes `author` and `created_at`.
+  These are admin-only, like `num`. A name is 1-64 characters with no
+  control characters, and not `me` or `-`; it needn't be a member. A time
+  can't be in the future, or before 1970 (the store keeps Unix nanoseconds,
+  which can't hold a date before 1678). The event's actor and time stay the importer and
+  now, so the log and history stay true. `ticket.created` carries
+  `reporter`/`created_at`, and `comment.added` carries `author`/
+  `created_at`, only when they differ from the actor and the event time.
+  Replay (`attributed`) and the web reducer use them when present and fall
+  back to the actor and time, so older logs replay unchanged, with no
+  migration (the columns exist). A comment's owner (who may delete it
+  without admin) is its displayed author, as a reload from the table already
+  gives. An attributed comment can't carry a live `outcome` (desk scores);
+  the importer puts a source outcome in the text (`Outcome: passed`).
+  `--map-user` maps reporters and authors too; an unmapped name stays as
+  written, not the importer's. This replaces the earlier `From <author> at
+  <time>:` prefix and `meta.import.reporter`.
+- **Attachments** are not imported (the export carries metadata only); the
+  import reports their count.
+
 ### Outcome comments (T-224)
 
 Commander used to learn that a worker had finished its stage only by guessing.

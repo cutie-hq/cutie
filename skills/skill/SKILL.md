@@ -118,7 +118,11 @@ hard-code a status name another team might not have.
   atomic: all or nothing), wiring `depends_on` with `$refs`. Dependencies
   drive scheduling: a ticket can't be claimed until everything it depends on is
   done, and `get_plan` (`qt plan <id>`) shows the parallel waves. "Blocked" is
-  derived from that, never a status.
+  derived from that, never a status. A `$ref` stands for the new ticket only in
+  a later op's `id`, `parent`, `depends_on` or link `id`; in text (titles,
+  bodies, comments) it stays a literal `$ref`. To name a new ticket in text,
+  write that text after the batch, from the `refs` map it returns, or create
+  the ticket first.
 - Prefer several small claimable tickets to one big one: they parallelise, and a
   ticket with open children is a container that can't be claimed itself.
 - `parent` is decomposition (epic → task); `depends_on` is ordering. Don't use

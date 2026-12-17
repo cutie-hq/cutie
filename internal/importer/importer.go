@@ -90,7 +90,8 @@ type Vocabulary struct {
 		Name string `json:"name"`
 	} `json:"labels"`
 	Settings struct {
-		StrictLabels bool `json:"strict_labels"`
+		StrictLabels bool   `json:"strict_labels"`
+		ReadyStatus  string `json:"ready_status"`
 	} `json:"settings"`
 	Members []string `json:"members"`
 }
@@ -107,7 +108,7 @@ type Existing struct {
 type Provenance struct {
 	Source    string `json:"source"`
 	ID        string `json:"id"`
-	CreatedAt string `json:"created_at"`
+	CreatedAt string `json:"created_at,omitempty"`
 	Reporter  string `json:"reporter,omitempty"`
 }
 
@@ -332,34 +333,53 @@ func mapStatuses(recs []Record, voc *Vocabulary, flags map[string]string, r *Rep
 	out := map[string]string{}
 	count := map[string]int{}
 	var unknown []string
-	for _, rec := range recs {
-		count[rec.Status]++
-		if _, ok := out[rec.Status]; ok {
+	for i := range recs {
+		rec := &recs[i]
+		key := statusKey(rec)
+		count[key]++
+		if _, ok := out[key]; ok {
 			continue
 		}
 		var to string
-		if f, ok := flags[rec.Status]; ok {
+		if f, ok := flags[rec.Status]; ok && rec.Status != "" {
 			if to = find(f); to == "" {
 				return nil, fmt.Errorf("--map-status %s=%s: no status %q in the destination (it has %s)", rec.Status, f, f, strings.Join(names, ", "))
 			}
+		} else if rec.Status == "" && rec.Category == "" {
+			to = voc.Settings.ReadyStatus // none given: where a new ticket goes
 		} else if to = find(rec.Status); to == "" && len(byCat[rec.Category]) == 1 {
 			to = byCat[rec.Category][0]
 		}
 		if to == "" {
-			unknown = append(unknown, rec.Status)
-			out[rec.Status] = ""
+			unknown = append(unknown, key)
+			out[key] = ""
 			continue
 		}
-		out[rec.Status] = to
+		out[key] = to
 	}
 	if len(unknown) > 0 {
-		return nil, fmt.Errorf("no destination status for %s (it has %s): map each with --map-status <source>=<destination>",
-			strings.Join(unknown, ", "), strings.Join(names, ", "))
+		hint := "map each with --map-status <source>=<destination>"
+		if slices.ContainsFunc(unknown, func(k string) bool { return strings.HasPrefix(k, "(") }) {
+			hint += "; a ticket with a category but no status needs a status when the destination has several in that category"
+		}
+		return nil, fmt.Errorf("no destination status for %s (it has %s): %s", strings.Join(unknown, ", "), strings.Join(names, ", "), hint)
 	}
 	for _, from := range slices.Sorted(maps.Keys(out)) {
 		r.Statuses = append(r.Statuses, Mapping{From: from, To: out[from], Count: count[from]})
 	}
 	return out, nil
+}
+
+// statusKey names a record's source status for the mapping: its status,
+// else its category in brackets, else "(none)".
+func statusKey(rec *Record) string {
+	switch {
+	case rec.Status != "":
+		return rec.Status
+	case rec.Category != "":
+		return "(" + rec.Category + ")"
+	}
+	return "(none)"
 }
 
 func mapUsers(recs []Record, voc *Vocabulary, flags map[string]string, r *Report) (map[string]string, error) {
@@ -474,7 +494,11 @@ func checkCycles(recs []Record) error {
 }
 
 func provenance(source string, rec *Record) Provenance {
-	return Provenance{Source: source, ID: rec.ID, CreatedAt: rec.CreatedAt.UTC().Format(time.RFC3339Nano), Reporter: rec.Reporter}
+	p := Provenance{Source: source, ID: rec.ID, Reporter: rec.Reporter}
+	if !rec.CreatedAt.IsZero() {
+		p.CreatedAt = rec.CreatedAt.UTC().Format(time.RFC3339Nano)
+	}
+	return p
 }
 
 // list joins ids, eliding past ten.
@@ -545,7 +569,7 @@ func (p *planner) plan(recs []Record) (batches [][]json.RawMessage, owners [][]s
 	for i := range recs {
 		rec := &recs[i]
 		c := &createOp{Op: "create", Project: p.prefix, Num: rec.Num, Title: rec.Title, Body: rec.Body,
-			Status: p.status[rec.Status], Assignee: p.user[rec.Assignee], Priority: rec.Priority, Labels: rec.Labels}
+			Status: p.status[statusKey(rec)], Assignee: p.user[rec.Assignee], Priority: rec.Priority, Labels: rec.Labels}
 		up := &updateOp{Op: "update", ID: p.dest(rec)}
 		// ref resolves a reference: inline when the target is lower (it
 		// exists by then), deferred to the target's group when higher,

@@ -206,12 +206,50 @@ func TestFromCutie(t *testing.T) {
 		t.Fatalf("%+v %v", recs, err)
 	}
 	for in, want := range map[string]string{
-		`{"id":"T-1","title":"a","status":"todo","ready":true}`:                  `line 1: json: unknown field "ready"`,
-		`{"id":"x","title":"a","status":"todo"}`:                                 `line 1: id "x" is not a ticket id like T-12`,
-		"{\"id\":\"T-1\",\"title\":\"a\",\"status\":\"todo\"}\n{\"id\":\"T-2\"}": "line 2 (T-2): no title or status",
+		`{"id":"T-1","title":"a","status":"todo","ready":true}`: `line 1: json: unknown field "ready"`,
+		`{"id":"x","title":"a","status":"todo"}`:                `line 1: id "x" is not a ticket id like T-12`,
+		"{\"id\":\"T-1\",\"title\":\"a\"}\n{\"id\":\"T-2\"}":    "line 2 (T-2): no title",
+		`{"id":"T-1","title":"a","priority":5}`:                 "line 1 (T-1): priority 5 (0-3, 0 most urgent)",
+		`{"id":"T-1","title":"a","category":"doing"}`:           `line 1 (T-1): category "doing" (todo, active, done or cancelled)`,
+		`{"id":"T-1","title":"a","comments":[{"author":"x"}]}`:  "line 1 (T-1): comment 1 has no body",
+		`{"id":"T-1","title":"a","comments":[{"text":"x"}]}`:    `line 1: json: unknown field "text"`,
 	} {
 		if _, err := FromCutie(strings.NewReader(in)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", in, err, want)
 		}
+	}
+}
+
+// A hand-written file needs only id and title per line (the Import guide's
+// input contract): no status means the ready status, a category alone maps
+// when it is the only status of its kind, and a comment needs only a body.
+// It imports, and a re-run skips it all.
+func TestMinimalInput(t *testing.T) {
+	c := server(t)
+	recs, err := FromCutie(strings.NewReader(`{"id":"T-1","title":"Set up the repo"}
+{"id":"T-2","title":"Write the API","depends_on":["T-1"],"labels":["area:api"],"priority":1}
+{"id":"T-3","title":"Ship it","category":"done","comments":[{"body":"Released"}]}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := Options{Source: "cutie", Project: "T"}
+	r, err := Run(context.Background(), ClientDest{c}, recs, o)
+	if err != nil || len(r.Created) != 3 {
+		t.Fatalf("import: %+v %v", r, err)
+	}
+	got := tickets(t, c)
+	if got["T-1"]["status"] != "todo" || got["T-1"]["priority"] != float64(2) || got["T-3"]["status"] != "done" ||
+		fmt.Sprint(got["T-2"]["depends_on"]) != "[T-1]" || fmt.Sprint(got["T-2"]["labels"]) != "[area:api]" || got["T-2"]["priority"] != float64(1) {
+		t.Fatalf("tickets: %v", got)
+	}
+	if cm := got["T-3"]["comments"].([]any)[0].(map[string]any); cm["body"] != "From unknown:\n\nReleased" {
+		t.Fatalf("comment: %v", cm)
+	}
+	if imp := got["T-1"]["meta"].(map[string]any)["import"]; fmt.Sprint(imp) != "map[id:T-1 source:cutie]" {
+		t.Fatalf("meta.import: %v", imp)
+	}
+	if r, err := Run(context.Background(), ClientDest{c}, recs, o); err != nil || r.Skipped != 3 || len(r.Created) != 0 {
+		t.Fatalf("re-run: %+v %v", r, err)
 	}
 }

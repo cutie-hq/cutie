@@ -207,7 +207,7 @@ Flags:
 ## qt import
 
 ```text
-Import one project's tickets, keeping their numbers (from qt export's JSON lines)
+Import one project's tickets, keeping their numbers (cutie's JSON lines: qt export's, or your own)
 
 Usage:
   qt import [file|-] --project <PREFIX> [flags]
@@ -218,7 +218,7 @@ Examples:
 
 Flags:
       --dry-run              check and print the counts and mappings; write nothing
-      --format string        the source format: jsonl (qt export) (default "jsonl")
+      --format string        the source format: jsonl (cutie's JSON lines; see the Import guide) (default "jsonl")
   -h, --help                 help for import
       --map-status strings   source=destination status, repeated or comma separated (default: the same name, else the only status of its category)
       --map-user strings     source=member to assign, or source=- to leave unassigned (default: the same name, if a member)

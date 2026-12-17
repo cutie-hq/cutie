@@ -15,7 +15,7 @@ func importCmd() *cobra.Command {
 	var project, format string
 	var mapStatus, mapUser []string
 	var dryRun bool
-	cmd := &cobra.Command{Use: "import [file|-] --project <PREFIX>", Short: "Import one project's tickets, keeping their numbers (from qt export's JSON lines)",
+	cmd := &cobra.Command{Use: "import [file|-] --project <PREFIX>", Short: "Import one project's tickets, keeping their numbers (cutie's JSON lines: qt export's, or your own)",
 		Args: cobra.MaximumNArgs(1), RunE: func(_ *cobra.Command, a []string) error {
 			if format != "jsonl" {
 				return fmt.Errorf("unknown format %q (jsonl)", format)
@@ -51,7 +51,7 @@ func importCmd() *cobra.Command {
 		}}
 	f := cmd.Flags()
 	f.StringVar(&project, "project", "", "the destination project's prefix (required); ticket numbers are kept under it")
-	f.StringVar(&format, "format", "jsonl", "the source format: jsonl (qt export)")
+	f.StringVar(&format, "format", "jsonl", "the source format: jsonl (cutie's JSON lines; see the Import guide)")
 	f.StringSliceVar(&mapStatus, "map-status", nil, "source=destination status, repeated or comma separated (default: the same name, else the only status of its category)")
 	f.StringSliceVar(&mapUser, "map-user", nil, "source=member to assign, or source=- to leave unassigned (default: the same name, if a member)")
 	f.BoolVar(&dryRun, "dry-run", false, "check and print the counts and mappings; write nothing")

@@ -7,9 +7,11 @@ sidebar:
 
 `qt import` brings one project's tickets into a project of this workspace. It
 keeps the parent tree, dependencies, labels, links, statuses and comments,
-and it keeps **ticket numbers**: T-12 is still number 12 afterwards. Today it
-reads cutie's own [JSON lines](/docs/reference/export/) (from `qt export`),
-which is how a board moves between workspaces or servers.
+and it keeps **ticket numbers**: T-12 is still number 12 afterwards. It
+reads cutie's JSON lines: what [`qt export`](/docs/reference/export/) writes,
+which is how a board moves between workspaces or servers, or a file you (or
+an agent) write from another tracker, in the [input format](#input-format)
+below.
 
 ```sh
 qt export --project T -o board.jsonl              # on the source board
@@ -38,6 +40,44 @@ admin.
 The file holds one project: a file that holds several is refused, so export
 with `qt export --project <PREFIX>`. A file argument of `-` (or none) reads
 stdin.
+
+## Input format
+
+One JSON object per line, one ticket per object. Only `id` and `title` are
+required, so a minimal file is:
+
+```json
+{"id":"T-1","title":"Set up the repo"}
+{"id":"T-2","title":"Write the API","depends_on":["T-1"],"labels":["area:api"],"priority":1}
+{"id":"T-3","title":"Ship it","category":"done","comments":[{"author":"anna","body":"Released"}]}
+```
+
+`qt export`'s lines are a superset, so the same file works both ways. Field
+names are checked strictly: an unknown field (a typo such as `depends`)
+stops the import and names its line, before anything is written.
+
+| Field | When absent | |
+|---|---|---|
+| `id` | required | `PREFIX-NUMBER`, e.g. `T-12`. The number is kept; the prefix is replaced by `--project`'s. Every line has the same prefix, and no number repeats |
+| `title` | required | |
+| `body` | empty | Markdown |
+| `status` | see `category` | a status name, mapped as [below](#mapping) |
+| `category` | | `todo`, `active`, `done` or `cancelled`. Without a `status`, the ticket gets the only status of that category, or the import stops and asks for a status if there are several. With neither, it gets the workspace's ready status (where a new ticket goes) |
+| `priority` | 2 | 0–3, 0 most urgent |
+| `assignee` | unassigned | a person, mapped as [below](#mapping) |
+| `reporter` | | kept in `meta.import.reporter` |
+| `labels` | none | `key:value` names |
+| `parent` | none | the `id` of another line |
+| `depends_on` | none | `id`s of other lines |
+| `links` | none | `{"type":"relates","id":"T-4"}` for another line, `{"type":"mr","url":"https://..."}` for a URL |
+| `meta` | none | a JSON object |
+| `created_at` | | RFC 3339; recorded in `meta.import` and used to tell sources apart on a re-run, so give it when two files may share ids |
+| `comments` | none | oldest first, `{"author","body","created_at","outcome"}`; only `body` is required, and a missing author shows as `unknown` |
+
+`id`s that `parent`, `depends_on` and `links` name can come later in the
+file. `updated_at`, attachment metadata (`attachments`) and a comment's
+`id` are accepted, so `qt export`'s lines import as they are, but they
+aren't imported.
 
 ## Mapping
 

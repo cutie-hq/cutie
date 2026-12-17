@@ -46,9 +46,11 @@ type cutieComment struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// FromCutie reads qt export's JSON lines. Fields are decoded strictly, so
-// a file of another shape fails on its first line rather than importing
-// half a ticket.
+// FromCutie reads cutie's JSON lines: qt export's output, or a file an
+// agent or script writes (the Import guide's input contract). Only id and
+// title are required; everything else has a default (see Run). Fields are
+// decoded strictly, so a typo or a file of another shape fails on its line
+// rather than importing half a ticket.
 func FromCutie(r io.Reader) ([]Record, error) {
 	dec := json.NewDecoder(r)
 	var out []Record
@@ -58,14 +60,27 @@ func FromCutie(r io.Reader) ([]Record, error) {
 		if err := dec.Decode(&t); errors.Is(err, io.EOF) {
 			return out, nil
 		} else if err != nil {
-			return nil, fmt.Errorf("line %d: %w (expected qt export's JSON lines)", line, err)
+			return nil, fmt.Errorf("line %d: %w (expected cutie's JSON lines: see the Import guide)", line, err)
 		}
 		prefix, num, err := model.SplitID(t.ID)
 		if err != nil || prefix == "" {
 			return nil, fmt.Errorf("line %d: id %q is not a ticket id like T-12", line, t.ID)
 		}
-		if t.Title == "" || t.Status == "" {
-			return nil, fmt.Errorf("line %d (%s): no title or status (expected qt export's JSON lines)", line, t.ID)
+		if t.Title == "" {
+			return nil, fmt.Errorf("line %d (%s): no title", line, t.ID)
+		}
+		if t.Priority != nil && (*t.Priority < 0 || *t.Priority > 3) {
+			return nil, fmt.Errorf("line %d (%s): priority %d (0-3, 0 most urgent)", line, t.ID, *t.Priority)
+		}
+		switch t.Category {
+		case "", "todo", "active", "done", "cancelled":
+		default:
+			return nil, fmt.Errorf("line %d (%s): category %q (todo, active, done or cancelled)", line, t.ID, t.Category)
+		}
+		for i, c := range t.Comments {
+			if c.Body == "" {
+				return nil, fmt.Errorf("line %d (%s): comment %d has no body", line, t.ID, i+1)
+			}
 		}
 		rec := Record{ID: t.ID, Num: num, Project: prefix, Title: t.Title, Body: t.Body,
 			Status: t.Status, Category: t.Category, Priority: t.Priority, Assignee: t.Assignee,

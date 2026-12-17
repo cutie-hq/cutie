@@ -3653,6 +3653,15 @@ T-242) produces `Record`s, and `importer.Run` does the rest.
   migration. `num` is capped at 10,000,000, because `State.nums` is dense (4
   bytes a number, gaps included). Every destination id is known up front
   (`<PREFIX>-<num>`), so ops use real ids, not `$refs`.
+- **cutie's JSON lines are an input format, not only `qt export`'s
+  output** (comment 1333: GitHub and Linear are recipes, T-243, in which an
+  agent writes the file). Only `id` and `title` are required. Defaults:
+  without a status, the only status of the line's `category`, or with no
+  category the ready status; priority 2; no created_at, which is then left
+  out of `meta.import`, so it matches on (source, id); a comment needs only
+  its body. Decoding stays strict, and an unknown field fails on its line.
+  The export's extra fields (`updated_at`, attachment metadata, comment ids)
+  are accepted and ignored.
 - **One project per import** (`--project`, required). A file with several
   source prefixes is refused. A reference to a ticket that isn't in the
   file (another project, a filtered export) is dropped and reported.

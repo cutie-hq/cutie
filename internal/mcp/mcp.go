@@ -215,7 +215,7 @@ const batchDesc = `Apply several operations atomically (all or nothing). ops is 
   {"op":"comment","id":"...","body":"...","outcome":"passed"}   (outcome is optional: passed or failed marks your stage's result)
   {"op":"complete"|"release","id":"..."}
   {"op":"advance","id":"...","to":"in_review"}   (to is optional; default: the next status; "hold":true keeps your lease)
-Refs ($name) defined by a create can be used as id, parent or depends_on in later ops.
+Refs ($name) defined by a create can be used as id, parent, depends_on or a link's id in later ops; never inside text (title, body, comment), which is stored as written.
 To end a stage in one call: an outcome comment, then advance.`
 
 // defaultProject sets the session's default project from the client's

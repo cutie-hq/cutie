@@ -25,9 +25,9 @@ instead.
 
 `--project` names the destination project, and the tickets take its prefix.
 Numbers are kept, so the destination project must have no tickets at or
-above the source's lowest number. A project that has never had tickets
-always works; one whose tickets were deleted still keeps their numbers
-used (see [below](#what-is-refused-before-anything-is-written)). If you keep
+above the source's lowest number. Numbers never collide in a project that
+has never had tickets; one whose tickets were deleted still keeps their
+numbers used (see [below](#what-is-refused-before-anything-is-written)). If you keep
 the same prefix, ids that bodies and comments mention ("see T-12") still
 point at the right ticket. Under another prefix, that text is left as it is.
 

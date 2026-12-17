@@ -1420,6 +1420,13 @@ export interface components {
              * @enum {string}
              */
             outcome?: "passed" | "failed";
+            /** @description admin only, for imports: the original author (default: you); need not be a member */
+            author?: string;
+            /**
+             * Format: date-time
+             * @description admin only, for imports: the original time (default: now); not in the future
+             */
+            created_at?: string;
         };
         BatchCreateOp: {
             /**
@@ -1448,6 +1455,13 @@ export interface components {
             meta?: unknown;
             /** @description admin only, for imports: this ticket's number, at least the project's next; the next becomes num+1 */
             num?: number;
+            /** @description admin only, for imports: the original reporter (default: you); need not be a member */
+            reporter?: string;
+            /**
+             * Format: date-time
+             * @description admin only, for imports: the original creation time (default: now); not in the future
+             */
+            created_at?: string;
         };
         BatchIDOp: {
             /**
@@ -1668,6 +1682,13 @@ export interface components {
             meta?: unknown;
             /** @description admin only, for imports: this ticket's number, at least the project's next; the next becomes num+1 */
             num?: number;
+            /** @description admin only, for imports: the original reporter (default: you); need not be a member */
+            reporter?: string;
+            /**
+             * Format: date-time
+             * @description admin only, for imports: the original creation time (default: now); not in the future
+             */
+            created_at?: string;
         };
         DeleteResult: {
             id: string;

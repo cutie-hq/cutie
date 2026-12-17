@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 )
 
 // exported decodes qt export's JSON lines.
@@ -87,7 +86,10 @@ func TestImportLocalToHosted(t *testing.T) {
 	if len(dst) != len(src) {
 		t.Fatalf("%d tickets, want %d", len(dst), len(src))
 	}
-	same := []string{"id", "title", "body", "status", "category", "priority", "labels", "parent", "depends_on", "links"}
+	// Mapped names become the member; unmapped ones (bob) keep their name,
+	// as reporter and comment author, though not as assignee.
+	person := map[any]any{"anna": "root", "bob": "bob"}
+	same := []string{"id", "title", "body", "status", "category", "priority", "labels", "parent", "depends_on", "links", "created_at"}
 	for i, s := range src {
 		d := dst[i]
 		for _, k := range same {
@@ -95,12 +97,14 @@ func TestImportLocalToHosted(t *testing.T) {
 				t.Errorf("%s %s: %v, want %v", s["id"], k, d[k], s[k])
 			}
 		}
-		want := map[any]any{"anna": "root", "bob": nil, nil: nil}[s["assignee"]]
-		if d["assignee"] != want {
+		if want := map[any]any{"anna": "root", "bob": nil, nil: nil}[s["assignee"]]; d["assignee"] != want {
 			t.Errorf("%s assignee %v, want %v", s["id"], d["assignee"], want)
 		}
+		if d["reporter"] != person[s["reporter"]] {
+			t.Errorf("%s reporter %v, want %v", s["id"], d["reporter"], person[s["reporter"]])
+		}
 		imp, _ := d["meta"].(map[string]any)["import"].(map[string]any)
-		if imp["source"] != "cutie" || imp["id"] != s["id"] || imp["reporter"] != s["reporter"] || imp["created_at"] == nil {
+		if fmt.Sprint(imp) != fmt.Sprintf("map[created_at:%s id:%s source:cutie]", s["created_at"], s["id"]) {
 			t.Errorf("%s meta.import %v", s["id"], imp)
 		}
 		sc, _ := s["comments"].([]any)
@@ -110,15 +114,18 @@ func TestImportLocalToHosted(t *testing.T) {
 		}
 		for j := range sc {
 			c, got := sc[j].(map[string]any), dc[j].(map[string]any)
-			at, _ := time.Parse(time.RFC3339Nano, c["created_at"].(string))
-			head := fmt.Sprintf("From %s at %s", c["author"], at.UTC().Format(time.RFC3339))
-			if c["outcome"] != nil {
-				head += fmt.Sprintf(" (outcome %s)", c["outcome"])
+			body := c["body"].(string)
+			if c["outcome"] != nil { // an old outcome stays text, never live
+				body = fmt.Sprintf("Outcome: %s\n\n%s", c["outcome"], body)
 			}
-			if got["body"] != head+":\n\n"+c["body"].(string) || got["outcome"] != nil {
-				t.Errorf("%s comment %d: %v", s["id"], j, got)
+			if got["body"] != body || got["outcome"] != nil || got["author"] != person[c["author"]] || got["created_at"] != c["created_at"] {
+				t.Errorf("%s comment %d: %v, from %v", s["id"], j, got, c)
 			}
 		}
+	}
+	// The event log still says the importer did it.
+	if r := hosted("history", "T-3").ok(t, "history"); !strings.Contains(r.out, " T-3 root created ") || !strings.Contains(r.out, " T-3 root commented: ") {
+		t.Errorf("history: %s", r.out)
 	}
 	ids := regexp.MustCompile(`T-\d+`)
 	localReady := ids.FindAllString(qtIn(t, repo, nil, "", "ls", "--ready").ok(t, "ls").out, -1)
@@ -138,6 +145,17 @@ func TestImportLocalToHosted(t *testing.T) {
 	if r := hosted("import", file, "--project", "OPS", "--map-user", "anna=root,bob=-"); r.code == 0 || !strings.Contains(r.err, "OPS already has tickets up to OPS-2, and numbers are kept: T-1, T-2 would collide") {
 		t.Fatalf("collision: %+v", r)
 	}
+	// Into a fresh local board as well, where qt admin verify replays the
+	// log: the carried reporters, authors and times reproduce the tables.
+	repo2 := newRepo(t, "")
+	qtIn(t, repo2, nil, "", "init", "--yes").ok(t, "init 2")
+	t.Cleanup(func() { stopDaemon(boardDB(repo2)) })
+	qtIn(t, repo2, nil, "", "import", file, "--project", "T", "--as", "importer").ok(t, "import local")
+	if r := qtIn(t, repo2, nil, "", "get", "T-3", "-f", "reporter,comments", "--json").ok(t, "get"); !strings.Contains(r.out, `"reporter": "bob"`) || !strings.Contains(r.out, `"author": "bob"`) {
+		t.Fatalf("local import: %s", r.out)
+	}
+	qtIn(t, repo2, nil, "", "admin", "verify").ok(t, "verify")
+
 	b, _ := os.ReadFile(file)
 	two := string(b) + strings.Replace(strings.SplitN(string(b), "\n", 2)[0], `"id":"T-1"`, `"id":"OPS-1"`, 1) + "\n"
 	if r := qtIn(t, repo, nil, two, "--global", "import", "--project", "T"); r.code == 0 || !strings.Contains(r.err, "the source holds tickets of 2 projects (OPS, T): import one project at a time") {

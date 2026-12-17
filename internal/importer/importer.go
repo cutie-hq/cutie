@@ -109,7 +109,6 @@ type Provenance struct {
 	Source    string `json:"source"`
 	ID        string `json:"id"`
 	CreatedAt string `json:"created_at,omitempty"`
-	Reporter  string `json:"reporter,omitempty"`
 }
 
 func (p Provenance) key() string { return p.Source + "\x00" + p.ID + "\x00" + p.CreatedAt }
@@ -494,7 +493,7 @@ func checkCycles(recs []Record) error {
 }
 
 func provenance(source string, rec *Record) Provenance {
-	p := Provenance{Source: source, ID: rec.ID, Reporter: rec.Reporter}
+	p := Provenance{Source: source, ID: rec.ID}
 	if !rec.CreatedAt.IsZero() {
 		p.CreatedAt = rec.CreatedAt.UTC().Format(time.RFC3339Nano)
 	}
@@ -543,6 +542,8 @@ type (
 		DependsOn []string        `json:"depends_on,omitempty"`
 		Links     []linkOp        `json:"links,omitempty"`
 		Meta      json.RawMessage `json:"meta"`
+		Reporter  string          `json:"reporter,omitempty"`
+		CreatedAt *time.Time      `json:"created_at,omitempty"`
 	}
 	updateOp struct {
 		Op        string   `json:"op"`
@@ -552,9 +553,11 @@ type (
 		Links     []linkOp `json:"add_links,omitempty"`
 	}
 	commentOp struct {
-		Op   string `json:"op"`
-		ID   string `json:"id"`
-		Body string `json:"body"`
+		Op        string     `json:"op"`
+		ID        string     `json:"id"`
+		Body      string     `json:"body"`
+		Author    string     `json:"author,omitempty"`
+		CreatedAt *time.Time `json:"created_at,omitempty"`
 	}
 )
 
@@ -569,7 +572,8 @@ func (p *planner) plan(recs []Record) (batches [][]json.RawMessage, owners [][]s
 	for i := range recs {
 		rec := &recs[i]
 		c := &createOp{Op: "create", Project: p.prefix, Num: rec.Num, Title: rec.Title, Body: rec.Body,
-			Status: p.status[statusKey(rec)], Assignee: p.user[rec.Assignee], Priority: rec.Priority, Labels: rec.Labels}
+			Status: p.status[statusKey(rec)], Assignee: p.user[rec.Assignee], Priority: rec.Priority, Labels: rec.Labels,
+			Reporter: p.person(rec.Reporter), CreatedAt: timePtr(rec.CreatedAt)}
 		up := &updateOp{Op: "update", ID: p.dest(rec)}
 		// ref resolves a reference: inline when the target is lower (it
 		// exists by then), deferred to the target's group when higher,
@@ -640,7 +644,8 @@ func (p *planner) plan(recs []Record) (batches [][]json.RawMessage, owners [][]s
 			group = append(group, onlyTarget(u, p.dest(rec)))
 		}
 		for _, cm := range rec.Comments {
-			group = append(group, &commentOp{Op: "comment", ID: p.dest(rec), Body: commentBody(cm, p.user)})
+			group = append(group, &commentOp{Op: "comment", ID: p.dest(rec), Body: commentBody(cm),
+				Author: p.person(cm.Author), CreatedAt: timePtr(cm.CreatedAt)})
 		}
 		var enc []json.RawMessage
 		bytes := 0
@@ -688,25 +693,31 @@ func onlyTarget(u *updateOp, target string) *updateOp {
 	return out
 }
 
-// commentBody is a comment as the importer posts it: the author and time
-// first, since the API records the importer as both. A source outcome is
-// named there, not set, so it doesn't read as a fresh stage result.
-func commentBody(c Comment, users map[string]string) string {
-	who := c.Author
-	if to := users[who]; to != "" && to != "-" {
-		who = to
-	}
-	if who == "" {
-		who = "unknown"
-	}
-	head := "From " + who
-	if !c.CreatedAt.IsZero() {
-		head += " at " + c.CreatedAt.UTC().Format(time.RFC3339)
-	}
+// commentBody is a comment's text as imported. The author and time travel
+// as fields; a source outcome stays text, so it doesn't read as a fresh
+// stage result.
+func commentBody(c Comment) string {
 	if c.Outcome != "" {
-		head += " (outcome " + c.Outcome + ")"
+		return "Outcome: " + c.Outcome + "\n\n" + c.Body
 	}
-	return head + ":\n\n" + c.Body
+	return c.Body
+}
+
+// person is a historical name (a reporter or comment author) as imported:
+// the member --map-user maps it to, else the name itself, which need not
+// be a member.
+func (p *planner) person(name string) string {
+	if to := p.o.MapUser[name]; to != "" && to != "-" {
+		return to
+	}
+	return name
+}
+
+func timePtr(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
 }
 
 // withProvenance is the source meta with meta.import set (an earlier

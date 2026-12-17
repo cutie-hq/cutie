@@ -3679,7 +3679,7 @@ T-242) produces `Record`s, and `importer.Run` does the rest.
   ascending order, so the server refuses such a number on the first create of
   the first batch (`next_num` in the error's extra), and nothing lands.
 - **Resume:** each created ticket gets `meta.import = {source, id,
-  created_at, reporter}`, merged into its meta (an earlier hop's key is
+  created_at}`, merged into its meta (an earlier hop's key is
   replaced). A record whose (source, id, created_at) is already in the
   destination is skipped; created_at keeps two boards' T-1s apart. A failure
   leaves a prefix of the numbers imported, so the same command run again
@@ -3688,12 +3688,25 @@ T-242) produces `Record`s, and `importer.Run` does the rest.
   category, but only when the destination has exactly one status in it.
   Anything else is refused, because a guess would be silent.
 - **People:** `--map-user` (a member, or `-`), then the same name if it's a
-  current member. Anyone else is unassigned and reported, never invented.
-  The reporter is only in `meta.import.reporter`; `ticket.created` keeps the
-  importer as actor.
-- **Comments** are posted by the importer as `From <author> at <time>:`
-  followed by the text. A source outcome is named in that line and not set
-  as `outcome`, so a commander doesn't read it as a new stage result.
+  current member. Any other assignee is unassigned and reported, never
+  invented.
+- **Attribution is kept** (comment 1335). Create takes `reporter` and
+  `created_at`, and batch's comment op takes `author` and `created_at`.
+  These are admin-only, like `num`. A name is 1-64 characters with no
+  control characters, and not `me` or `-`; it needn't be a member. A time
+  can't be in the future. The event's actor and time stay the importer and
+  now, so the log and history stay true. `ticket.created` carries
+  `reporter`/`created_at`, and `comment.added` carries `author`/
+  `created_at`, only when they differ from the actor and the event time.
+  Replay (`attributed`) and the web reducer use them when present and fall
+  back to the actor and time, so older logs replay unchanged, with no
+  migration (the columns exist). A comment's owner (who may delete it
+  without admin) is its displayed author, as a reload from the table already
+  gives. An attributed comment can't carry a live `outcome` (desk scores);
+  the importer puts a source outcome in the text (`Outcome: passed`).
+  `--map-user` maps reporters and authors too; an unmapped name stays as
+  written, not the importer's. This replaces the earlier `From <author> at
+  <time>:` prefix and `meta.import.reporter`.
 - **Attachments** are not imported (the export carries metadata only); the
   import reports their count.
 

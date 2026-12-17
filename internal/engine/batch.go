@@ -21,9 +21,11 @@ type BatchOp struct {
 	Create  *CreateInput
 	Update  *UpdateInput
 	Comment string
-	Outcome string // comment: "" or the stage's result (passed, failed)
-	To      string // advance: target status (empty = next)
-	Hold    bool   // advance: keep the caller's lease in the new status
+	Outcome string     // comment: "" or the stage's result (passed, failed)
+	Author  string     // comment: an import's original author (admin only)
+	At      *time.Time // comment: an import's original time (admin only)
+	To      string     // advance: target status (empty = next)
+	Hold    bool       // advance: keep the caller's lease in the new status
 }
 
 // The wire shapes of each op, decoded strictly (and documented in the
@@ -39,10 +41,12 @@ type (
 		UpdateInput
 	}
 	BatchCommentOp struct {
-		Op      string `json:"op" enum:"comment"`
-		ID      string `json:"id" jsonschema:"ticket id or a $ref from an earlier create"`
-		Body    string `json:"body"`
-		Outcome string `json:"outcome,omitempty" enum:"passed,failed" jsonschema:"optional: marks this comment as the author's stage result (passed or failed), so a stage can report and hand off in one batch; omit for an ordinary comment"`
+		Op        string     `json:"op" enum:"comment"`
+		ID        string     `json:"id" jsonschema:"ticket id or a $ref from an earlier create"`
+		Body      string     `json:"body"`
+		Outcome   string     `json:"outcome,omitempty" enum:"passed,failed" jsonschema:"optional: marks this comment as the author's stage result (passed or failed), so a stage can report and hand off in one batch; omit for an ordinary comment"`
+		Author    string     `json:"author,omitempty" jsonschema:"admin only, for imports: the original author (default: you); need not be a member"`
+		CreatedAt *time.Time `json:"created_at,omitempty" jsonschema:"admin only, for imports: the original time (default: now); not in the future"`
 	}
 	BatchIDOp struct {
 		Op string `json:"op" enum:"complete,release"`
@@ -91,7 +95,7 @@ func (o *BatchOp) UnmarshalJSON(b []byte) error {
 		if err := strict(&v); err != nil {
 			return err
 		}
-		o.ID, o.Comment, o.Outcome = v.ID, v.Body, v.Outcome
+		o.ID, o.Comment, o.Outcome, o.Author, o.At = v.ID, v.Body, v.Outcome, v.Author, v.CreatedAt
 	case "complete", "release":
 		var v BatchIDOp
 		if err := strict(&v); err != nil {
@@ -161,7 +165,7 @@ func (tx *Tx) batchOp(r refs, op *BatchOp) (any, error) {
 	case "update":
 		return tx.update(r, n, op.Update)
 	case "comment":
-		return tx.Comment(n, op.Comment, op.Outcome)
+		return tx.CommentAs(n, op.Comment, op.Outcome, op.Author, op.At)
 	case "complete":
 		return tx.Complete(n, nil)
 	case "advance":

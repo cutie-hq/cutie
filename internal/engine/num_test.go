@@ -2,7 +2,9 @@ package engine
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/cutie-hq/cutie/internal/model"
 )
@@ -61,5 +63,92 @@ func TestCreateNum(t *testing.T) {
 	}
 	if id := must(do(t, tn, alice, func(tx *Tx) (*WriteResult, error) { return tx.Create(&CreateInput{Title: "next"}) })).ID; id != "T-22" {
 		t.Fatalf("next after the batch: %s", id)
+	}
+}
+
+// An import keeps who wrote a ticket or comment and when (admin only). The
+// event's actor stays the importer; the payload carries the original only
+// where it differs, and replay uses it (T-238).
+func TestCreateAttribution(t *testing.T) {
+	tn, p, c := newTenant(t)
+	then := time.Date(2025, 3, 1, 9, 30, 0, 0, time.UTC)
+	future := c.now().Add(time.Hour)
+	mk := func(a model.Actor, in CreateInput) (*WriteResult, error) {
+		return do(t, tn, a, func(tx *Tx) (*WriteResult, error) { return tx.Create(&in) })
+	}
+	cm := func(a model.Actor, id, outcome, who string, at *time.Time) (*CommentResult, error) {
+		return do(t, tn, a, func(tx *Tx) (*CommentResult, error) { return tx.CommentAs(n(id), "hi", outcome, who, at) })
+	}
+	for _, in := range []CreateInput{{Title: "x", Reporter: "anna"}, {Title: "x", CreatedAt: &then}} {
+		if _, err := mk(alice, in); code(err) != model.CodeForbidden {
+			t.Fatalf("write scope %+v: %v", in, err)
+		}
+	}
+	for _, in := range []CreateInput{{Title: "x", Reporter: "me"}, {Title: "x", Reporter: "a\nb"}, {Title: "x", CreatedAt: &future}} {
+		if _, err := mk(admin, in); code(err) != model.CodeInvalid {
+			t.Fatalf("bad attribution %+v: %v", in, err)
+		}
+	}
+	// Ex-colleagues and agents need not be members.
+	id := must(mk(admin, CreateInput{Title: "old", Reporter: "Anna K.", CreatedAt: &then})).ID
+	plain := must(mk(admin, CreateInput{Title: "plain", Reporter: "root"})).ID // the actor: no payload key
+	if _, err := cm(alice, id, "", "anna", nil); code(err) != model.CodeForbidden {
+		t.Fatalf("comment write scope: %v", err)
+	}
+	if _, err := cm(admin, id, "passed", "anna", nil); code(err) != model.CodeInvalid {
+		t.Fatalf("imported outcome: %v", err)
+	}
+	must(cm(admin, id, "", "anna", &then))
+	must(cm(admin, id, "", "", nil))
+
+	var tk *model.Ticket
+	_ = tn.Read(func(s *State) error { tk = s.ticket(n(id)); return nil })
+	if tk.Reporter != "Anna K." || !tk.CreatedAt.Equal(then) || tk.UpdatedAt.Equal(then) {
+		t.Fatalf("ticket %+v", tk)
+	}
+	var created, plainCreated, comments []model.Event
+	for _, b := range p.batches {
+		for _, e := range b.Events {
+			switch {
+			case e.Type == model.EvTicketCreated && e.ID == id:
+				created = append(created, e)
+			case e.Type == model.EvTicketCreated && e.ID == plain:
+				plainCreated = append(plainCreated, e)
+			case e.Type == model.EvCommentAdded:
+				comments = append(comments, e)
+			}
+		}
+	}
+	if e := created[0]; e.Actor != "root" || !strings.Contains(string(e.Payload), `"reporter":"Anna K."`) || !strings.Contains(string(e.Payload), `"created_at":"2025-03-01T09:30:00Z"`) {
+		t.Fatalf("ticket.created %s %s", e.Actor, e.Payload)
+	}
+	if pl := string(plainCreated[0].Payload); strings.Contains(pl, "reporter") || strings.Contains(pl, "created_at") {
+		t.Fatalf("an ordinary create carries attribution: %s", pl)
+	}
+	if len(comments) != 2 || comments[0].Actor != "root" || string(comments[0].Payload) != `{"author":"anna","body":"hi","comment":1,"created_at":"2025-03-01T09:30:00Z"}` ||
+		string(comments[1].Payload) != `{"body":"hi","comment":2}` {
+		t.Fatalf("comment.added %+v", comments)
+	}
+
+	rp := NewReplayer()
+	for _, b := range p.batches {
+		for _, e := range b.Events {
+			if err := rp.Apply(e); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	replayed, _ := json.Marshal(rp.State().Snapshot())
+	if live := snapshotJSON(t, tn); string(replayed) != live {
+		t.Fatalf("replay differs:\nlive     %s\nreplayed %s", live, replayed)
+	}
+	var live []model.Comment
+	for _, b := range p.batches {
+		live = append(live, b.Comments...)
+	}
+	lj, _ := json.Marshal(live)
+	rj, _ := json.Marshal(rp.Comments)
+	if string(lj) != string(rj) || rp.Comments[0].Author != "anna" || !rp.Comments[0].CreatedAt.Equal(then) || rp.Comments[1].Author != "root" {
+		t.Fatalf("replayed comments:\nlive     %s\nreplayed %s", lj, rj)
 	}
 }

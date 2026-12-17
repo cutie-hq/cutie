@@ -65,14 +65,14 @@ stops the import and names its line, before anything is written.
 | `category` | | `todo`, `active`, `done` or `cancelled`. Without a `status`, the ticket gets the only status of that category, or the import stops and asks for a status if there are several. With neither, it gets the workspace's ready status (where a new ticket goes) |
 | `priority` | 2 | 0–3, 0 most urgent |
 | `assignee` | unassigned | a person, mapped as [below](#mapping) |
-| `reporter` | | kept in `meta.import.reporter` |
+| `reporter` | the importing token | a person, kept as written or mapped as [below](#mapping) |
 | `labels` | none | `key:value` names |
 | `parent` | none | the `id` of another line |
 | `depends_on` | none | `id`s of other lines |
 | `links` | none | `{"type":"relates","id":"T-4"}` for another line, `{"type":"mr","url":"https://..."}` for a URL |
 | `meta` | none | a JSON object |
-| `created_at` | | RFC 3339; recorded in `meta.import` and used to tell sources apart on a re-run, so give it when two files may share ids |
-| `comments` | none | oldest first, `{"author","body","created_at","outcome"}`; only `body` is required, and a missing author shows as `unknown` |
+| `created_at` | the time of the import | RFC 3339, not in the future; the ticket keeps it, and a re-run uses it to tell sources apart, so give it when two files may share ids |
+| `comments` | none | oldest first, `{"author","body","created_at","outcome"}`; only `body` is required. Without an author or time, the comment is the importing token's, at the time of the import |
 
 `id`s that `parent`, `depends_on` and `links` name can come later in the
 file. `updated_at`, attachment metadata (`attachments`) and a comment's
@@ -90,12 +90,17 @@ aren't imported.
   are left unassigned, never assigned to someone made up. A
   [local board](/docs/guides/local-boards/)'s people are its `--as` names,
   which are not members of a server, so map them.
-- **Reporter:** the importing token is the reporter. The original reporter
-  is kept in the ticket's `meta.import.reporter`.
-- **Comments** are posted by the importing token, with the original author
-  and time on their first line: `From anna at 2026-12-02T10:30:00Z:`. A
-  comment that was a stage's outcome says so there (`(outcome passed)`)
-  instead of being marked as one, so it doesn't look like a new report.
+- **Attribution is kept.** A ticket keeps its reporter and creation time,
+  and each comment keeps its author and time. They needn't be members:
+  people leave, and a local board's names are agents. `--map-user` maps
+  them too, and an unmapped name stays as written. Map names onto members
+  where you can: an unmapped name matches no account, so "reported by me"
+  and similar filters don't find those tickets for anyone. The ticket's
+  history still shows the import as done by the importing token, at the
+  time of the import.
+- **Outcomes:** a comment that was a stage's outcome says so in its text
+  (`Outcome: passed`) instead of being marked as one, so it doesn't look
+  like a new report.
 - **Labels** come by name. On a workspace with strict labels, an admin
   creates any missing labels first; the import lists them.
 - **Attachments** are not imported: the export holds only their metadata.

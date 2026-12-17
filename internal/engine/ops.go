@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/cutie-hq/cutie/internal/model"
@@ -57,6 +58,8 @@ type CreateInput struct {
 	Links     []LinkView      `json:"links,omitempty"`
 	Meta      json.RawMessage `json:"meta,omitempty"`
 	Num       *uint32         `json:"num,omitempty" jsonschema:"admin only, for imports: this ticket's number, at least the project's next; the next becomes num+1"`
+	Reporter  string          `json:"reporter,omitempty" jsonschema:"admin only, for imports: the original reporter (default: you); need not be a member"`
+	CreatedAt *time.Time      `json:"created_at,omitempty" jsonschema:"admin only, for imports: the original creation time (default: now); not in the future"`
 }
 
 type UpdateInput struct {
@@ -400,11 +403,15 @@ func (tx *Tx) create(r refs, in *CreateInput) (*model.Ticket, error) {
 	if err != nil {
 		return nil, err
 	}
+	reporter, created, err := tx.attribution(in.Reporter, in.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
 	n := s.nextN()
 	t := &model.Ticket{
 		N: n, Project: proj.ID, Num: num, Title: in.Title, Body: in.Body,
-		Reporter: tx.actor.Name, Version: 1,
-		CreatedAt: tx.now, UpdatedAt: tx.now,
+		Reporter: reporter, Version: 1,
+		CreatedAt: created, UpdatedAt: tx.now,
 	}
 	if t.Assignee, err = tx.assignee(in.Assignee, ""); err != nil {
 		return nil, err
@@ -460,8 +467,51 @@ func (tx *Tx) create(r refs, in *CreateInput) (*model.Ticket, error) {
 	np := *proj
 	np.NextNum = t.Num + 1
 	tx.setProject(proj.ID, &np)
-	tx.emit(model.EvTicketCreated, n, s.fieldMap(t))
+	fm := s.fieldMap(t)
+	tx.withAttribution(fm, "reporter", t.Reporter, t.CreatedAt)
+	tx.emit(model.EvTicketCreated, n, fm)
 	return t, nil
+}
+
+// attribution is who wrote something and when: the actor and now, or, for
+// an import (admin only), the original author and time. A historical name
+// need not be a member: people leave, and a local board's names are agents.
+// The event's actor stays the importer, so the log still says who did it.
+func (tx *Tx) attribution(who string, at *time.Time) (string, time.Time, error) {
+	if who == "" && at == nil {
+		return tx.actor.Name, tx.now, nil
+	}
+	if !tx.actor.Can(model.ScopeAdmin) {
+		return "", time.Time{}, model.Forbidden("reporter, author and created_at need admin scope").
+			WithHint("they keep an import's original attribution; leave them out to write as yourself")
+	}
+	name, when := tx.actor.Name, tx.now
+	if who != "" {
+		name = strings.TrimSpace(who)
+		if name == "" || name == "me" || name == "-" || utf8.RuneCountInString(name) > MaxPrincipal ||
+			strings.ContainsFunc(name, unicode.IsControl) {
+			return "", time.Time{}, model.Invalid("author %q: 1-%d characters, no control characters, not me or -", who, MaxPrincipal)
+		}
+	}
+	if at != nil {
+		if at.After(tx.now) {
+			return "", time.Time{}, model.Invalid("created_at %s is in the future", at.Format(time.RFC3339))
+		}
+		when = at.UTC()
+	}
+	return name, when, nil
+}
+
+// withAttribution adds the historical author (under key) and time to an
+// event payload, each only when it differs from the event's actor and
+// time; replay falls back to those, so ordinary events are unchanged.
+func (tx *Tx) withAttribution(p map[string]any, key, who string, at time.Time) {
+	if who != tx.actor.Name {
+		p[key] = who
+	}
+	if !at.Equal(tx.now) {
+		p["created_at"] = at
+	}
 }
 
 // createNum is a new ticket's number: the project's next, or an explicit
@@ -1011,6 +1061,13 @@ func (tx *Tx) ExpireLeases() int {
 // Comment adds a comment; outcome is "" (an ordinary comment) or a stage's
 // result, model.OutcomePassed or model.OutcomeFailed.
 func (tx *Tx) Comment(n uint32, body, outcome string) (*CommentResult, error) {
+	return tx.CommentAs(n, body, outcome, "", nil)
+}
+
+// CommentAs is Comment with an import's original author and time (admin
+// only; "" and nil are the actor and now). Such a comment can't carry a
+// live outcome: an old stage result stays in the text.
+func (tx *Tx) CommentAs(n uint32, body, outcome, who string, at *time.Time) (*CommentResult, error) {
 	s := tx.s
 	if _, err := tx.mustTicket(n); err != nil {
 		return nil, err
@@ -1024,11 +1081,20 @@ func (tx *Tx) Comment(n uint32, body, outcome string) (*CommentResult, error) {
 	if outcome != "" && outcome != model.OutcomePassed && outcome != model.OutcomeFailed {
 		return nil, model.Invalid("outcome is passed or failed, not %q", outcome)
 	}
+	if outcome != "" && (who != "" || at != nil) {
+		return nil, model.Invalid("an imported comment (author or created_at) can't carry an outcome").
+			WithHint("put the original outcome in the comment's text")
+	}
+	author, created, err := tx.attribution(who, at)
+	if err != nil {
+		return nil, err
+	}
 	id := s.nextComment
 	s.nextComment++
 	tx.undo = append(tx.undo, func() { s.nextComment-- })
-	tx.setCommentOwner(id, n, tx.actor.Name)
+	tx.setCommentOwner(id, n, author)
 	p := map[string]any{"comment": id, "body": body}
+	tx.withAttribution(p, "author", author, created)
 	if outcome != "" {
 		p["outcome"] = outcome
 		k := len(s.outcomes)
@@ -1042,7 +1108,7 @@ func (tx *Tx) Comment(n uint32, body, outcome string) (*CommentResult, error) {
 	}
 	tx.emit(model.EvCommentAdded, n, p)
 	tx.comments = append(tx.comments, model.Comment{
-		ID: id, N: n, Author: tx.actor.Name, Agent: tx.actor.Agent, Body: body, Outcome: outcome, Seq: tx.seq(), CreatedAt: tx.now,
+		ID: id, N: n, Author: author, Agent: tx.actor.Agent, Body: body, Outcome: outcome, Seq: tx.seq(), CreatedAt: created,
 	})
 	return &CommentResult{ID: tx.s.id(n), Comment: id}, nil
 }

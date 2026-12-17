@@ -222,7 +222,8 @@ func TestFromCutie(t *testing.T) {
 
 // A hand-written file needs only id and title per line (the Import guide's
 // input contract): no status means the ready status, a category alone maps
-// when it is the only status of its kind, and a comment needs only a body.
+// when it is the only status of its kind, and a comment needs only a body
+// (with no author, the importer posts it).
 // It imports, and a re-run skips it all.
 func TestMinimalInput(t *testing.T) {
 	c := server(t)
@@ -243,7 +244,7 @@ func TestMinimalInput(t *testing.T) {
 		fmt.Sprint(got["T-2"]["depends_on"]) != "[T-1]" || fmt.Sprint(got["T-2"]["labels"]) != "[area:api]" || got["T-2"]["priority"] != float64(1) {
 		t.Fatalf("tickets: %v", got)
 	}
-	if cm := got["T-3"]["comments"].([]any)[0].(map[string]any); cm["body"] != "From unknown:\n\nReleased" {
+	if cm := got["T-3"]["comments"].([]any)[0].(map[string]any); cm["body"] != "Released" || cm["author"] != "root" {
 		t.Fatalf("comment: %v", cm)
 	}
 	if imp := got["T-1"]["meta"].(map[string]any)["import"]; fmt.Sprint(imp) != "map[id:T-1 source:cutie]" {

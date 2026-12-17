@@ -305,9 +305,12 @@ export class HttpBackend implements Backend {
 
 		switch (e.type) {
 			case 'ticket.created': {
-				const blank = { n: n!, project: this.projectOf(e.id ?? ''), title: '', status_id: 0, priority: 2 as Priority, version: 0, created_at: e.ts, updated_at: e.ts };
-				// The reporter is the creating event's actor; no payload carries it.
-				const t = { ...this.patchTicket(blank, d, e.ts), reporter: e.actor || undefined };
+				// An import's payload carries the original reporter and time (T-238);
+				// otherwise they are the creating event's actor and time.
+				const created = typeof d.created_at === 'string' ? d.created_at : e.ts;
+				const blank = { n: n!, project: this.projectOf(e.id ?? ''), title: '', status_id: 0, priority: 2 as Priority, version: 0, created_at: created, updated_at: e.ts };
+				const reporter = typeof d.reporter === 'string' ? d.reporter : e.actor;
+				const t = { ...this.patchTicket(blank, d, e.ts), reporter: reporter || undefined };
 				this.tickets.set(t.n, t);
 				return { ...base, ticket: t, summary: 'created', text: true };
 			}
@@ -347,7 +350,15 @@ export class HttpBackend implements Backend {
 				if (!n) return null;
 				return {
 					...base,
-					comment: { id: Number(d.comment), author: e.actor, body: String(d.body ?? ''), ...(d.outcome ? { outcome: d.outcome as Comment['outcome'] } : {}), created_at: e.ts, n },
+					// An imported comment carries its original author and time (T-238).
+					comment: {
+						id: Number(d.comment),
+						author: typeof d.author === 'string' ? d.author : e.actor,
+						body: String(d.body ?? ''),
+						...(d.outcome ? { outcome: d.outcome as Comment['outcome'] } : {}),
+						created_at: typeof d.created_at === 'string' ? d.created_at : e.ts,
+						n
+					},
 					...(d.outcome === 'passed' ? { passed: { principal: e.actor, ...(d.agent ? { agent: String(d.agent) } : {}) } } : {}),
 					summary: d.outcome ? `outcome: ${d.outcome}` : 'commented'
 				};

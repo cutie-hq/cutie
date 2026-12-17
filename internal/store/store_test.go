@@ -115,6 +115,16 @@ func TestRoundTripAndReplay(t *testing.T) {
 	do(t, tn, "", func(tx *engine.Tx) (any, error) {
 		return nil, tx.SetHookStatus("h_1", engine.HookStatus{Cursor: 5, CursorTS: hookAt, FailingSince: hookAt, LastError: "HTTP 503"})
 	})
+	// An import's historical reporter, comment author and times, none of
+	// them members, round-trip and replay (T-238).
+	var imp []engine.BatchOp
+	if err := json.Unmarshal([]byte(`[
+		{"op":"create","ref":"$i","title":"Imported","reporter":"Anna K.","created_at":"2025-03-01T09:30:00Z"},
+		{"op":"comment","id":"$i","body":"from the old tracker","author":"ex-colleague","created_at":"2025-03-02T10:00:00Z"}
+	]`), &imp); err != nil {
+		t.Fatal(err)
+	}
+	do(t, tn, "", func(tx *engine.Tx) (any, error) { return tx.Batch(imp) })
 
 	var before string
 	_ = tn.Read(func(s *engine.State) error { before = snapJSON(t, s); return nil })
@@ -131,6 +141,9 @@ func TestRoundTripAndReplay(t *testing.T) {
 		t.Fatalf("reload mismatch:\n%s\n%s", before, after)
 	}
 	// fizz's first lease gave it an avatar: it round-trips and replays (T-191).
+	if !strings.Contains(before, `"reporter":"Anna K."`) || !strings.Contains(before, `"created_at":"2025-03-01T09:30:00Z"`) {
+		t.Fatalf("no imported reporter and time in %s", before)
+	}
 	if !strings.Contains(before, `{"principal":"alice","agent":"fizz","avatar":`) {
 		t.Fatalf("no avatar for alice (fizz) in %s", before)
 	}
@@ -163,7 +176,7 @@ func TestRoundTripAndReplay(t *testing.T) {
 	}
 	cj, _ := json.Marshal(comments)
 	rj, _ := json.Marshal(rp.Comments)
-	if string(cj) != string(rj) || len(comments) != 1 {
+	if string(cj) != string(rj) || len(comments) != 2 || comments[1].Author != "ex-colleague" || comments[1].CreatedAt.Year() != 2025 {
 		t.Fatalf("comments mismatch: %s vs %s", cj, rj)
 	}
 

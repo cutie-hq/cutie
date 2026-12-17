@@ -3841,6 +3841,15 @@
               "passed",
               "failed"
             ]
+          },
+          "author": {
+            "type": "string",
+            "description": "admin only, for imports: the original author (default: you); need not be a member"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "admin only, for imports: the original time (default: now); not in the future"
           }
         },
         "required": [
@@ -3916,6 +3925,15 @@
             "type": "integer",
             "description": "admin only, for imports: this ticket's number, at least the project's next; the next becomes num+1",
             "minimum": 0
+          },
+          "reporter": {
+            "type": "string",
+            "description": "admin only, for imports: the original reporter (default: you); need not be a member"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "admin only, for imports: the original creation time (default: now); not in the future"
           }
         },
         "required": [
@@ -4680,6 +4698,15 @@
             "type": "integer",
             "description": "admin only, for imports: this ticket's number, at least the project's next; the next becomes num+1",
             "minimum": 0
+          },
+          "reporter": {
+            "type": "string",
+            "description": "admin only, for imports: the original reporter (default: you); need not be a member"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "admin only, for imports: the original creation time (default: now); not in the future"
           }
         },
         "required": [

@@ -67,6 +67,24 @@ type evPayload struct {
 	Avatar    *uint8 `json:"avatar"`
 }
 
+// attributed is who wrote a ticket or comment and when: the import's
+// original author (payload key) and created_at when the event carries
+// them, else the event's actor and time (every event before T-238).
+func attributed(e model.Event, key string) (string, time.Time) {
+	var a map[string]json.RawMessage
+	_ = json.Unmarshal(e.Payload, &a)
+	who, at := e.Actor, e.TS
+	var name string
+	if json.Unmarshal(a[key], &name) == nil && name != "" {
+		who = name
+	}
+	var t time.Time
+	if json.Unmarshal(a["created_at"], &t) == nil && !t.IsZero() {
+		at = t
+	}
+	return who, at
+}
+
 // Apply folds one event into the state.
 func (r *Replayer) Apply(e model.Event) error {
 	s := r.s
@@ -110,7 +128,8 @@ func (r *Replayer) Apply(e model.Event) error {
 		if n == 0 {
 			n = s.nextTicket
 		}
-		t := &model.Ticket{N: n, Project: pid, Num: num, Reporter: e.Actor, CreatedSeq: e.Seq, CreatedAt: e.TS}
+		who, at := attributed(e, "reporter")
+		t := &model.Ticket{N: n, Project: pid, Num: num, Reporter: who, CreatedSeq: e.Seq, CreatedAt: at}
 		if err := r.patch(t, &p, e.TS); err != nil {
 			return fmt.Errorf("event %d: %w", e.Seq, err)
 		}
@@ -164,9 +183,10 @@ func (r *Replayer) Apply(e model.Event) error {
 			Outcome string `json:"outcome"`
 		}
 		_ = json.Unmarshal(e.Payload, &body)
-		r.Comments = append(r.Comments, model.Comment{ID: p.Comment, N: n, Author: e.Actor, Agent: p.Agent, Body: body.Body, Outcome: body.Outcome, Seq: e.Seq, CreatedAt: e.TS})
+		who, at := attributed(e, "author")
+		r.Comments = append(r.Comments, model.Comment{ID: p.Comment, N: n, Author: who, Agent: p.Agent, Body: body.Body, Outcome: body.Outcome, Seq: e.Seq, CreatedAt: at})
 		s.nextComment = p.Comment + 1
-		s.setCommentOwner(p.Comment, n, e.Actor)
+		s.setCommentOwner(p.Comment, n, who)
 		if body.Outcome != "" {
 			s.addOutcome(p.Comment, p.Agent, body.Outcome, e.TS)
 		}

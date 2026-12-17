@@ -158,7 +158,7 @@ func TestRefusals(t *testing.T) {
 	recs = records(3)
 	recs[2].DependsOn = []string{"T-1"}
 	check("cycle", recs, Options{Source: "cutie", Project: "T"}, "the source has loops, which cutie refuses; break them in the source first: depends_on T-1 → T-2 → T-3 → T-1")
-	check("unknown project", records(1), Options{Source: "cutie", Project: "X"}, `no project "X" in the destination (it has T)`)
+	check("unknown project", records(1), Options{Source: "cutie", Project: "x"}, `no project "x" in the destination (it has T): create it first, e.g. qt project add X <name>`)
 	check("bad --map-user", records(1), Options{Source: "cutie", Project: "T", MapUser: map[string]string{"anna": "zed"}}, "--map-user anna=zed: zed is not a member")
 
 	// What the server would refuse for its size is refused up front, not
@@ -172,6 +172,13 @@ func TestRefusals(t *testing.T) {
 	recs[1].Comments[0].Body, recs[1].Comments[0].Outcome = strings.Repeat("x", engine.MaxComment-5), "passed"
 	recs[2].Meta = json.RawMessage(`{"k":"` + strings.Repeat("x", engine.MaxMeta-10) + `"}`)
 	check("too large", recs, o, "too large for cutie: T-2's comment 1 (over 65536 bytes), T-3's meta with meta.import (over 65536 bytes)")
+	// So is what it would refuse as invalid: a blank title, and a
+	// reporter, comment author or time it doesn't take as attribution.
+	recs = records(3)
+	recs[0].Title, recs[1].Reporter = "  ", "me"
+	recs[1].Comments[0].CreatedAt = time.Now().Add(time.Hour)
+	check("invalid", recs, o, `cutie refuses T-1's title (blank), T-2's reporter or created_at (author "me": 1-64 characters`)
+	check("invalid, comment time", recs, o, "T-2's comment 1 author or created_at (created_at ")
 
 	// A dropped reference is reported, and a category maps when it is the
 	// only status of its kind.

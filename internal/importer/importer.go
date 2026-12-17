@@ -220,7 +220,11 @@ func Run(ctx context.Context, d Dest, recs []Record, o Options) (*Report, error)
 		for i, p := range voc.Projects {
 			names[i] = p.Prefix
 		}
-		return nil, fmt.Errorf("no project %q in the destination (it has %s)", o.Project, strings.Join(names, ", "))
+		has := strings.Join(names, ", ")
+		if has == "" {
+			has = "none"
+		}
+		return nil, fmt.Errorf("no project %q in the destination (it has %s): create it first, e.g. qt project add %s <name>", o.Project, has, model.NormalizePrefix(o.Project))
 	}
 	r := &Report{DryRun: o.DryRun, Project: prefix}
 	status, err := mapStatuses(recs, voc, o.MapStatus, r)
@@ -641,15 +645,30 @@ func (p *planner) plan(recs []Record) (batches [][]json.RawMessage, owners [][]s
 			cur, curOwners, size = nil, nil, 0
 		}
 	}
-	// big lists what the server would refuse for its size, so that is
-	// refused here, before any batch, rather than partway.
-	var big []string
+	// big lists what the server would refuse for its size, and bad what it
+	// would refuse otherwise, so that is refused here, before any batch,
+	// rather than partway.
+	var big, bad []string
+	now := time.Now()
+	attributed := func(what, who string, at time.Time) {
+		if err := engine.CheckAttribution(who, timePtr(at), now); err != nil {
+			msg := err.Error()
+			if me := (*model.Error)(nil); errors.As(err, &me) {
+				msg = me.Message
+			}
+			bad = append(bad, fmt.Sprintf("%s (%s)", what, msg))
+		}
+	}
 	for i := range recs {
 		rec := &recs[i]
 		if !p.todo[rec.ID] {
 			continue
 		}
 		c := creates[rec.ID]
+		if strings.TrimSpace(c.Title) == "" {
+			bad = append(bad, fmt.Sprintf("%s's title (blank)", rec.ID))
+		}
+		attributed(rec.ID+"'s reporter or created_at", c.Reporter, rec.CreatedAt)
 		if utf8.RuneCountInString(c.Title) > engine.MaxTitle {
 			big = append(big, fmt.Sprintf("%s's title (over %d characters)", rec.ID, engine.MaxTitle))
 		}
@@ -666,6 +685,7 @@ func (p *planner) plan(recs []Record) (batches [][]json.RawMessage, owners [][]s
 		}
 		for j, cm := range rec.Comments {
 			body := commentBody(cm)
+			attributed(fmt.Sprintf("%s's comment %d author or created_at", rec.ID, j+1), p.person(cm.Author), cm.CreatedAt)
 			if len(body) > engine.MaxComment {
 				big = append(big, fmt.Sprintf("%s's comment %d (over %d bytes)", rec.ID, j+1, engine.MaxComment))
 			}
@@ -699,6 +719,9 @@ func (p *planner) plan(recs []Record) (batches [][]json.RawMessage, owners [][]s
 	}
 	if len(big) > 0 {
 		return nil, nil, fmt.Errorf("too large for cutie: %s; shorten them in the source", list(big))
+	}
+	if len(bad) > 0 {
+		return nil, nil, fmt.Errorf("cutie refuses %s; fix them in the source", list(bad))
 	}
 	flush()
 	return batches, owners, nil

@@ -485,26 +485,41 @@ func (tx *Tx) attribution(who string, at *time.Time) (string, time.Time, error) 
 		return "", time.Time{}, model.Forbidden("reporter, author and created_at need admin scope").
 			WithHint("they keep an import's original attribution; leave them out to write as yourself")
 	}
+	if err := CheckAttribution(who, at, tx.now); err != nil {
+		return "", time.Time{}, err
+	}
 	name, when := tx.actor.Name, tx.now
 	if who != "" {
 		name = strings.TrimSpace(who)
+	}
+	if at != nil {
+		when = at.UTC()
+	}
+	return name, when, nil
+}
+
+// CheckAttribution is what create and comment refuse in an import's
+// historical author (who, "" for none) or time (at, nil for none), so an
+// importer can check a whole source before it writes.
+func CheckAttribution(who string, at *time.Time, now time.Time) error {
+	if who != "" {
+		name := strings.TrimSpace(who)
 		if name == "" || name == "me" || name == "-" || utf8.RuneCountInString(name) > MaxPrincipal ||
 			strings.ContainsFunc(name, unicode.IsControl) {
-			return "", time.Time{}, model.Invalid("author %q: 1-%d characters, no control characters, not me or -", who, MaxPrincipal)
+			return model.Invalid("author %q: 1-%d characters, no control characters, not me or -", who, MaxPrincipal)
 		}
 	}
 	if at != nil {
-		if at.After(tx.now) {
-			return "", time.Time{}, model.Invalid("created_at %s is in the future", at.Format(time.RFC3339))
+		if at.After(now) {
+			return model.Invalid("created_at %s is in the future", at.Format(time.RFC3339))
 		}
 		// The store keeps times as Unix nanoseconds, which can't hold a
 		// date before 1678; nothing a tracker holds predates 1970.
 		if at.Before(time.Unix(0, 0)) {
-			return "", time.Time{}, model.Invalid("created_at %s is before 1970", at.Format(time.RFC3339))
+			return model.Invalid("created_at %s is before 1970", at.Format(time.RFC3339))
 		}
-		when = at.UTC()
 	}
-	return name, when, nil
+	return nil
 }
 
 // withAttribution adds the historical author (under key) and time to an

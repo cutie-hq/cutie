@@ -24,6 +24,8 @@ that board: `qt --global import` sends the import to your login's server
 instead.
 
 `--project` names the destination project, and the tickets take its prefix.
+The project must exist: on a new server, create it first with
+`qt project add T "Main"`.
 Numbers are kept, so the destination project must have no tickets at or
 above the source's lowest number. Numbers never collide in a project that
 has never had tickets; one whose tickets were deleted still keeps their
@@ -121,7 +123,10 @@ aren't imported.
   every loop named;
 - missing labels on a workspace with strict labels;
 - a title, body, comment or `meta` larger than cutie takes (a comment's
-  `Outcome:` line and `meta.import` count), or a number above 10,000,000.
+  `Outcome:` line and `meta.import` count), or a number above 10,000,000;
+- a blank title, a `created_at` in the future or before 1970, or a reporter
+  or comment author that is `me`, `-`, over 64 characters or holds control
+  characters.
 
 A parent, dependency or link to a ticket that isn't in the file (another
 project, or one a filtered export left out) is dropped and listed under

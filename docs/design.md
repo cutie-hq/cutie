@@ -3834,6 +3834,63 @@ hand on PR #3 is now a served skill, `mr-review`.
   cursor, the no-CLI fallback and `cursor_reset` stay inline, because every
   arm needs them.
 
+### commander's Claude Desktop backend (T-11)
+
+The second backend, `backends/claude-desktop.md`, runs workers as Claude Code
+sessions in Claude Desktop's Code tab, driven by the app's session tools
+(`start_session`, `send_message`, `get_session`, `list_sessions`,
+`stop_session`, `archive_session`). It is
+detected by `CLAUDE_CODE_ENTRYPOINT=claude-desktop`. Workers are Claude Code
+only. Probed against the app before it was written:
+
+- **commander makes the worktree.** An app-made worktree belongs to one
+  session and gets a prefixed branch name (`claude/<slug>-<suffix>`), which
+  `qt`'s `branchID` doesn't read and which no later stage could share. So
+  commander runs `git worktree add` under `<repo>/.claude/worktrees/` (the
+  app's own location), and each worker starts there with `cwd`.
+  Archiving such a session leaves the worktree and branch alone; teardown is
+  `git worktree remove`.
+- **The watcher reads the transcript.** The app has no CLI, so a shell
+  watcher can't ask it for a session's state, and its own wake-ups come
+  only once every worker it started is idle, and never for a worker waiting
+  on a request. `claude-desktop-phase-done.sh` keeps the `watch.sh` contract by reading
+  the worker's Claude Code transcript (`$CLAUDE_CONFIG_DIR/projects/<cwd
+  slug>/*.jsonl`, the one whose title starts with the agent name):
+  `end_turn` last is at rest; a `tool_use` with no `call-started` (written
+  only once a tool really runs) and no result is a gate; a "running in
+  background with ID" result with no matching `<task-notification>` is a
+  running shell. It parses only the bytes appended since its last sample.
+  It can't report `GONE`; commander checks `list_sessions` instead. The
+  transcript format is Claude Code's own, not a published interface: if it
+  changes, this watcher is what breaks, and its tests pin the entries it
+  relies on.
+- **Every worker starts on the human's turn, on standby.** The app lets a
+  session start another only on a turn the human typed into it: a turn
+  that `watch.sh`, a side-session event or another session's message woke
+  is refused, with or without a worktree (found in the live test on
+  simple-crm). So on the command's own turn commander starts every worker
+  the run needs, for each picked ticket, idle with a "reply standby"
+  prompt, and later briefs each by `send_message`, which works on any turn.
+  A spare per ticket covers conflicts and a re-dispatch. `commander auto`
+  can't refill slots that way, so this backend refuses it. There is no
+  liaison either (opening one is a start): an escalation is asked in
+  commander's own session, and the human's reply is the decision.
+- **Plan and build are two sessions.** A worker's dialogs surface in
+  commander's window, and there the app's auto mode approved a worker's
+  ExitPlanMode with no one reading it. Raising a worker out of plan mode
+  shows the human a card each time, and telling the worker to leave plan
+  mode itself is refused by auto mode as undermining oversight. So a
+  planner (`plan-t12`, plan mode) puts its plan in its reply (`IDLE`),
+  commander decides the gate per *Gates*, posts the approved plan, and only
+  then briefs a separate builder (`impl-t12`, auto mode) with it. The gate
+  is real without any card: the planner can't edit, and the builder has
+  nothing to build until briefed. Question forms and permission prompts in
+  the window are the human's; commander parks the worker until it resumes.
+- **The worktrees stay out of the main checkout.** A repo that doesn't
+  ignore `.claude/` would list `.claude/worktrees/` as untracked in the
+  checkout commander must not touch, so the workspace step adds it to the
+  repo's local `info/exclude`.
+
 ### Acked writes are on the change feed (T-189)
 
 The tenant publishes a batch's events to the watch hub before it acks the

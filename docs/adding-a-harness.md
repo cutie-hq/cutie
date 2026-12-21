@@ -106,11 +106,17 @@ cover it (`herdr-phase-done.sh`):
 - the running-shell marker in the footer (`N shells`, `N monitors`,
   `N background tasks`, `N background terminals`).
 
-Then regenerate `scripts.sha256` (`sha256sum watch.sh
-backends/herdr-phase-done.sh` in `skills/commander`), and add a case to the
-watcher tests in `internal/mcp/commander_scripts_test.go`. The fake Herdr
-there serves a screen from a file. The backend's own doc
-(`backends/herdr.md`) changes only if a step works differently.
+Then regenerate `scripts.sha256` (in `skills/commander`, every `*.sh` through
+`sha256sum`, the lines sorted), and add a case to the watcher tests in
+`internal/mcp/commander_scripts_test.go`. The fake Herdr there serves a
+screen from a file. The backend's own doc (`backends/herdr.md`) changes only
+if a step works differently.
+
+The Claude Desktop backend (`claude-desktop-phase-done.sh`) reads a Claude
+Code transcript instead of a screen, and runs only Claude Code workers. A
+new harness doesn't touch it. If Claude Code's transcript entries change,
+update its parser and the fixtures in
+`internal/mcp/commander_desktop_test.go`.
 
 ### 5. Setup skill (`skills/setup/SKILL.md`)
 

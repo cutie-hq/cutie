@@ -36,7 +36,7 @@ added as `cutie` (as `qt mcp setup` does) they are `cutie:skill`,
 The stage skills work on their own or under `cutie:commander`. Commander reads its
 pipeline from the board (`describe_workspace`), so a board with other columns
 needs no edits. The app workers run in is each person's own: commander detects it per
-session (Herdr when `HERDR_ENV=1`), so teammates can use different ones.
+session (Herdr when `HERDR_ENV=1`, Claude Desktop in its Code tab), so teammates can use different ones.
 
 ## commander: hand-picked tickets
 
@@ -195,7 +195,7 @@ your session.
 | App | Status |
 |---|---|
 | [Herdr](https://herdr.dev) | Supported. It needs `herdr` and `python3` on your `PATH`, and a session started inside Herdr (`HERDR_ENV=1`). |
-| Claude Code Desktop | Coming soon. |
+| Claude Desktop | Supported, in its Code tab, with `python3` on your `PATH`, for hand-picked tickets (not `auto`). Workers are Claude Code sessions nested under commander's, each in the ticket's worktree. The app lets commander start sessions only on a turn you typed, so it starts every worker the run needs on standby when you run the command, then briefs each in turn. A planner replies with the plan, and a separate builder builds it once approved. Question forms and permission prompts show in commander's window for you to answer. |
 | Orca | Coming soon. |
 | Others | Coming soon. |
 
@@ -206,8 +206,9 @@ supports if none is. If you always want a particular one, say so in your own
 user-level instruction file, not in the repo.
 
 The app is separate from the agent that works in it. Any supported agent can
-be a worker in any supported app, and by default workers are the same agent as
-the commander. Name another with `workers:`.
+be a worker in any supported app (except Claude Desktop, which runs only
+Claude Code), and by default workers are the same agent as the commander.
+Name another with `workers:`.
 
 | Worker agent | `workers:` | Status |
 |---|---|---|
@@ -277,8 +278,9 @@ loading a skill (Claude Code outside auto mode) asks again for a new version.
 The skills use what your repo and machine already have. `cutie:setup` doesn't check
 for any of it yet.
 
-- **`cutie:commander`** needs an [app to run its workers in](#where-workers-run). Herdr is the one today, and it needs
-  `herdr` and `python3` on your `PATH`. It also needs `git` for worktrees and
+- **`cutie:commander`** needs an [app to run its workers in](#where-workers-run): Herdr,
+  which needs `herdr` and `python3` on your `PATH`, or Claude Desktop, which
+  needs `python3`. It also needs `git` for worktrees and
   pushing, and it opens each merge request the way your repo says to, so any
   CLI that needs (such as `gh` or `glab`) has to be installed and signed in.
 - **`cutie:qa`** runs the app the way your repo's `CLAUDE.md`, `AGENTS.md` or README

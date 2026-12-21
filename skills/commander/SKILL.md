@@ -1,6 +1,6 @@
 ---
 name: commander
-description: Drive cutie tickets through the team's board with worker agents - one worktree per ticket, a fresh agent per stage (implement, review, QA), plan gates reviewed by the human or, under `auto`, decided by commander, explicit hand-offs, then push and open the merge request. Use for "commander T-4 T-7", "commander auto", "run these tickets", "work the queue", or orchestrating several agents on the board. Runs workers through a pluggable backend (Herdr today).
+description: Drive cutie tickets through the team's board with worker agents - one worktree per ticket, a fresh agent per stage (implement, review, QA), plan gates reviewed by the human or, under `auto`, decided by commander, explicit hand-offs, then push and open the merge request. Use for "commander T-4 T-7", "commander auto", "run these tickets", "work the queue", or orchestrating several agents on the board. Runs workers through a pluggable backend (Herdr or Claude Desktop).
 ---
 
 # commander
@@ -123,10 +123,11 @@ A team that wants QA visible adds an active status after review (e.g. `in_qa`).
 
 ## Backends
 
-A backend is how workers get a place to run and how you talk to them. Herdr is the
-only one implemented so far, and more are coming. The workflow below uses only
+A backend is how workers get a place to run and how you talk to them. Herdr and
+Claude Desktop (`claude-desktop`) are implemented. The workflow below uses only
 these operations, so a new backend is one more `backends/<name>.md` that
-implements them, with no change to this file:
+implements them, with no change to this file (where a backend's doc says it
+overrides a step here, it wins):
 
 | Operation | What it must do |
 |---|---|
@@ -134,7 +135,7 @@ implements them, with no change to this file:
 | **start** | Start a named worker agent in that worktree, in plan or auto mode, with a model and an effort, as its agent adapter says. Verify it really started, in that directory and that mode. |
 | **send** | Deliver a brief to a worker without blocking on it. |
 | **watch** | A script `backends/<name>-phase-done.sh <agent> --worktree PATH --base SHA --max S` that exits with one line starting `IDLE` (at rest: never a completion, which only an outcome comment reports), `BLOCKED` (at a gate), `GONE`, `ERROR` or `TIMEOUT` (at `--max`; `--max 0` means no clock, so never), plus any outcome the backend documents, then details. With `--parked` it waits for a parked worker to start working again: `RESUMED`, `GONE`, `ERROR` or `TIMEOUT`. Never polls from your turns. You don't run it yourself: `watch.sh` runs one per live worker. |
-| **gate** | Show a blocked worker's gate (plan gate, question, permission prompt), and answer it with the keys its agent adapter gives: approve, approve with feedback, or pick options. |
+| **gate** | Show a blocked worker's gate (plan gate, question, permission prompt), and answer it with the keys its agent adapter gives: approve, approve with feedback, or pick options. A backend may route a gate differently (Claude Desktop: a planner replies with the plan, and a separate builder gets the approved plan); its doc says how. |
 | **stop** | Exit a worker and close its place, after the next stage's place exists. |
 | **list** | Live workers and their directories, for recovery. |
 | **teardown** | Remove a ticket's worktree and keep its branch. |
@@ -218,8 +219,9 @@ Below, *the repo's instruction file* means the one your agents read
    dash, `impl-t12`, `impl-crm3`) **in its agent's real plan mode**, verified
    as the adapter says: "plan first" in a brief is not a gate. **send** its
    brief (below), and re-arm `watch.sh` with it as a `--worker` (*Waiting*).
-5. **Plan gate.** When it blocks at the plan gate, read the plan it presents (a
-   plan file it names, or the plan in the gate itself), **and open the files it
+5. **Plan gate.** When it blocks at the plan gate (or, where the backend
+   says so, replies with its plan), read the plan it presents (a plan file it
+   names, the plan in the gate, or its reply), **and open the files it
    touches**. Judge what the plan gets wrong about the code, what it leaves
    undecided and what it doesn't know from the ticket's comments. Prefer the
    simpler solution; a new component for a rare trigger needs a reason why a
@@ -239,6 +241,8 @@ Below, *the repo's instruction file* means the one your agents read
      worker builds from the plan comment.
    - With changes: dismiss, send the feedback, re-arm, review the revision. Two
      rounds that don't converge go to the human.
+   - A plan that finds the work already done goes to the human: on their
+     yes, comment the evidence, `complete` it with no push or PR, and tear down.
 
 ## 3. Review, then QA (only when routed)
 

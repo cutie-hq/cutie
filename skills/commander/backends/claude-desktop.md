@@ -1,0 +1,254 @@
+# commander backend: Claude Desktop
+
+Implements commander's backend operations with the session tools of Claude
+Desktop's Code tab: each worker is a Claude Code session the app shows
+nested under yours, working in the ticket's worktree.
+
+**Preconditions:** this session runs in Claude Desktop
+(`CLAUDE_CODE_ENTRYPOINT` is `claude-desktop`), its session tools are
+available, and `python3` is on the `PATH`. This is how commander detects
+Claude Desktop. The tools are `start_session`, `get_session`,
+`list_sessions`, `stop_session`, `archive_session`, and the session tools'
+`send_message` (`mcp__ccd_session_mgmt__send_message`, which reports
+delivery). Load any that are deferred with one `ToolSearch` before intake.
+**Workers are Claude Code only**: `workers: <another kind>` is refused here.
+
+What differs from a terminal backend, and where this doc **overrides**
+SKILL.md and `agents/claude.md` (step 4's plan-mode impl worker, the plan
+dialog and its keys, the liaison):
+
+- **Workers start only on the human's turn.** The app lets you start a
+  session only on a turn the human typed into your session. A turn that
+  `watch.sh`, a side-session event or another session's message woke is
+  refused, with or without a worktree. So on the turn that runs the command,
+  you **start every worker the run will need, on standby** (*start*), and
+  later only brief them by message, which works on any turn.
+- **No `auto` queue.** Refilling a slot needs new workers on a turn nobody
+  typed. `commander auto` is refused here: say so, and offer hand-picked
+  tickets or another backend.
+- **Plan and build are two sessions.** A worker's dialogs (its plan dialog,
+  question forms, permission prompts) show in your window as "Request from
+  <worker>", where the app's auto mode may answer them before anyone reads
+  them, and raising a worker out of plan mode needs the human's approval
+  card. So a **planner** (`plan-t12`) plans in plan mode and puts the plan in
+  its reply, and a separate **builder** (`impl-t12`, auto mode) gets its brief
+  only once the plan is approved. The gate is real: the planner can't edit,
+  and the builder has nothing to build until you send it.
+- **There is no CLI.** Only you can call the session tools, so the watcher
+  reads each worker's Claude Code transcript instead of a screen.
+
+## The operations
+
+| Operation | Claude Desktop |
+|---|---|
+| workspace | `git worktree add` under `<repo>/.claude/worktrees/`, at intake |
+| start | at intake, on the human's turn: `start_session` for every stage's worker, in its ticket's worktree (`cwd`), on standby |
+| send | `send_message` to the worker's session id; the stage's brief is the first one |
+| watch | `claude-desktop-phase-done.sh` beside this file, run for you by commander's `watch.sh` from the local copy of its scripts (`$CUTIE_SCRIPTS/backends/`) |
+| gate | the planner's reply; approve by briefing the builder; everything in your window is the human's |
+| stop | `stop_session` if it's mid-turn, then `archive_session` |
+| list | `list_sessions` (`{"linked": true}` while you are the session that started them) |
+| teardown | `git worktree remove` |
+| open, notify | no liaison: the human answers in your session (*Park*) |
+
+## workspace
+
+At intake, for every picked ticket you'll run: you make the worktree, not the
+app, so every stage shares it and the branch keeps the name `qt` reads a
+ticket from (an app-made worktree belongs to one session and gets a prefixed
+branch name).
+
+```bash
+git fetch origin --prune
+root=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")   # the main checkout, even from a worktree
+git worktree add "$root/.claude/worktrees/t-12-slug" -b t-12-slug origin/<default branch>
+git -C "$root/.claude/worktrees/t-12-slug" branch --unset-upstream   # `git push -u` sets the real one
+git -C "$root" check-ignore -q .claude/worktrees/x ||
+  echo '.claude/worktrees/' >> "$(git rev-parse --git-common-dir)/info/exclude"
+```
+
+The last line keeps the worktrees out of the main checkout's `git status`
+when the repo doesn't ignore `.claude/` (it stays local, never committed).
+
+- **An existing branch**: `git worktree add <path> t-12-slug`, then read
+  `git -C <path> log --oneline -1`.
+- **A ticket that waits on another picked ticket** gets its worktree now,
+  from the default branch. When it can start, bring it to its real base
+  before the first brief: `git -C <path> reset --hard <the dependency's
+  branch>` (nothing has touched it yet), and record that as `START`.
+
+Use the absolute path from here on: it is each worker's `cwd` and how the
+watcher finds them.
+
+## start
+
+On the turn that runs the command, after intake's claims and the worktrees,
+start every worker the run needs, ticket by ticket:
+
+| Worker | Name | Mode | Model row |
+|---|---|---|---|
+| planner | `plan-t12` | `plan` | Implement |
+| builder | `impl-t12` | `auto` | Implement |
+| review | `rev-t12` | `auto` | Review |
+| QA, when routed | `qa-t12` | `auto` | QA |
+| merge request review, unless the rule is `none` | `mrr-t12` | `auto` | Review |
+| one spare, for conflicts or a re-dispatch | `fix-t12` | `auto` | Conflict resolution |
+
+Each is one `start_session` call:
+
+| Field | Value |
+|---|---|
+| `initiation` | `"user_asked"`: the human asked you to run these tickets |
+| `context` | `"fresh"` |
+| `cwd` | the ticket's worktree, absolute |
+| `use_worktree` | `false` (the worktree is already there) |
+| `name` | the worker's name |
+| `title` | the name, a colon, then the ticket and stage: `rev-t12: T-12 review`. **The watcher finds the transcript by it.** |
+| `model`, `effort` | the model matrix's values (*Worker agents*) |
+| `permission_mode` | from the table |
+| `prompt` | "You are `<name>`, the commander's `<stage>` worker for T-12 in this worktree. Don't start on anything yet: reply `standby` and end your turn. Your brief comes later, as a message." |
+| `background` | one line: the ticket, and that the commander holds its lease |
+
+- **The app caps model and effort at your own**, and a mode at yours: a
+  higher value is lowered or ignored. Check that your session's model,
+  effort and mode cover the matrix, and say so if they don't.
+- The first start in a new folder may ask the human to **trust the
+  workspace**; that worker starts once they do.
+- **Verify** each with `get_session` on the returned id: `cwd` is the
+  worktree, and `permissionMode`, `model` and `effort` are what you asked
+  for. Keep each id: it is the worker's address. A refused start (the turn
+  isn't the human's) means you can't start workers in this run: stop and say
+  so.
+- In the same turn, brief the first ticket's planner (*send*), and arm
+  `watch.sh` with it as a `--worker`.
+- A worker you find you need later and have no standby for (a second spare,
+  say): ask the human for one reply, and start it on that turn.
+
+## send
+
+`send_message` with the worker's session id, never a blocking wait. Its
+result says `delivered`, `queued` (after its current turn) or `unconfirmed`
+(don't send again). A stage's first message is its whole brief (SKILL.md's
+*Briefs*, plus what *gate* adds); a standby worker takes it as its task.
+Then arm `watch.sh` with that worker as `--worker <name> <worktree> <START>`.
+
+## watch
+
+```bash
+CUTIE_SCRIPTS="${XDG_DATA_HOME:-$HOME/.local/share}/cutie/commander"
+bash "$CUTIE_SCRIPTS/backends/claude-desktop-phase-done.sh" <agent> --worktree <path> --base <START> --max <S>
+```
+
+commander's `watch.sh` runs one per `--worker` (and per `--parked`, with no
+worktree: the transcript is then found by title) and prefixes its line with
+`WORKER <agent>`. Run it directly only in the no-`qt`-CLI fallback, with
+`--max 840`. It samples every 5 s, reading only what the transcript gained.
+Arm only briefed workers: a standby one is at rest.
+
+| Outcome | Meaning | Do |
+|---|---|---|
+| IDLE | the turn ended, no request pending, no background job, transcript unchanged for 20 s (`--quiet`); prints the commits since base and the last reply | read the reply (SKILL.md, *Waiting*): the planner's plan is the **gate**; a question in a plain reply too |
+| BLOCKED | a tool request waiting on 2 samples (a permission prompt, a question form, a plan dialog); prints it | **gate** |
+| IDLE-WITH-SHELL | the turn ended 10 minutes ago with a background job still running | read the reply: a kept server or a long job (re-arm) |
+| TIMEOUT | still working after `--max` seconds (never with `--max 0`) | re-arm |
+| ERROR | no transcript titled `<agent>` for 5 samples | check the session's title starts with the agent name, then re-arm |
+| RESUMED | `--parked` only: seen at rest, then working on 2 samples | SKILL.md, *On `RESUMED`* |
+
+There is no `GONE`: a transcript can't show that its session ended. On IDLE,
+or when a worker seems silent, `list_sessions` says whether it is live.
+
+The app also wakes you when a worker you started ends a turn, but only once
+none of them is still working. Treat it as a hint: the watcher is the
+signal. Expect one such wake right after the standby starts (their
+`standby` replies): nothing to do, re-arm and end your turn. If it wakes you while `watch.sh` runs, stop that job, act, then
+re-arm from the same `--since`.
+
+## gate
+
+**The plan gate.** SKILL.md's *Per ticket* step 4 starts the impl worker in
+plan mode: here that's briefing the planner. Its brief is *Briefs*' items **except**
+its comments (decisions and outcome) and "plan first; after approval build…", and instead:
+"Plan in plan mode. When the plan is ready, put all of it in your reply and
+end your turn. Don't call ExitPlanMode or ask for approval any other way.
+Post no comments: put the decisions you'd post in your reply, and I post
+them with the plan. Another worker builds the approved plan and reports."
+(In plan mode every ticket write is a permission prompt in the human's
+window, and it stalls the plan until they answer.) `WORKER plan-t12
+IDLE` then carries the plan. The reply is the plan that counts, even when the
+planner also saved it to a plan file.
+
+1. Judge it as *Per ticket* step 5 says, and decide or ask as *Gates* says.
+   The human answers in your session; their reply is your turn.
+   A plan waiting on their approval isn't parked: re-arm `watch.sh` with
+   the planner as `--parked` (it keeps the lease) and end your turn. Only
+   an escalation parks the ticket (*Park*).
+2. **With changes**: `send_message` the feedback to the planner; it revises
+   and replies again.
+3. **Approve**: post the `Plan (approved by <who>)` comment with the whole
+   plan and its calls, then brief the builder `impl-t12` with *Briefs*'
+   items and: "Build the approved plan in comment <N> on T-12; don't re-plan.
+   Run the checks, commit, and report the commits and the test counts."
+   Arm it as `--worker`, then archive the planner (*stop*).
+
+**Everything in your window is the human's.** A question form, a permission
+prompt, or a plan dialog a worker raised despite its brief shows there as
+"Request from <worker>", and you never answer one. On `BLOCKED`: tell the
+human which worker asks what and your recommendation, and re-arm the worker
+as `--parked`; their answer makes it work again (`RESUMED`), then re-arm it
+as `--worker`.
+
+## stop
+
+A worker that has reported is still live: a message wakes it, and it can keep
+committing on a branch that has moved on. Once the next stage is briefed:
+
+1. `stop_session` if it is mid-turn, then `archive_session` with a reason
+   (`T-12 implement passed`). The app may ask the human to approve the
+   archive. Archiving leaves your worktree and branch alone: the app
+   cleans up only worktrees it made (`use_worktree: true`), whatever
+   `archive_session`'s description says.
+2. Confirm with `list_sessions` that it is archived.
+
+A stage that isn't needed after all (QA dropped, the run stopped): archive
+its standby worker the same way.
+
+## Re-dispatch
+
+A worker lost mid-stage: a stopped session resumes when messaged; an
+archived one after `unarchive_session`. A worker that can't continue: brief
+the spare `fix-t12` with that stage's brief and the dead worker's last
+report. With no spare left, ask the human for one reply and start one.
+
+## list
+
+`list_sessions {"linked": true}`: each worker's `name`, `cwd`, `state` and
+`permissionMode`. After a restart in a new session they are no longer linked
+to you: `list_sessions` with no filter, and match titles by name. Standby
+workers that were never briefed are still idle there.
+
+## Park
+
+There is no liaison: opening one is a start, which a watcher-woken turn
+can't do. An escalation goes to the human in your own session.
+
+1. Park as SKILL.md's *Park* says (label, comment, `--parked`), with
+   `liaison: none (the commander's session)` in the park comment.
+2. Ask the human here: the question, the options, your recommendation, and
+   what each ticket's worker is waiting on. You are not blocked: re-arm
+   `watch.sh` and end your turn.
+3. Their reply wakes you as their turn. Post `Decision (by <who>): <the
+   decision>` on each ticket, relay it to each parked worker with
+   `send_message`, and carry on from SKILL.md's *On `RESUMED`*, with your
+   own comment as the decision.
+
+## teardown
+
+Archive the ticket's workers, standby ones included, and check
+`git status --short` in the worktree. Then:
+
+```bash
+git worktree remove <path>
+```
+
+The branch survives. Never `--force` past files you didn't create. Removing a
+worktree whose commits exist nowhere else discards work; ask first.

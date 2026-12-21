@@ -36,6 +36,12 @@ Launch args, after the backend's `--`:
   person types into that one.
 - Check: the response's `argv` carries every flag, `--settings` included.
   Without them the start still succeeds, in the default mode.
+- **Under Claude Desktop** there are no launch args: `name`, `model`,
+  `effort` and `permission_mode` are `start_session` fields, and
+  `backends/claude-desktop.md` says how to start (every worker on standby,
+  on the human's turn), verify, gate (a planner, then a builder) and resume.
+  `--settings` has no counterpart there and isn't needed, since nothing
+  reads a screen.
 
 ## Park and liaison (SKILL.md's *Parking and the liaison*)
 

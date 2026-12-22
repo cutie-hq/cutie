@@ -41,7 +41,7 @@ func TestReporterAndReplay(t *testing.T) {
 	if v := view(t, tn, byBob, AllFields); v.Reporter != "bob" {
 		t.Fatalf("all fields reporter = %q, want bob", v.Reporter)
 	}
-	f, err := ParseFields("+reporter")
+	f, err := ParseFields("+reporter", AllFields)
 	if err != nil || f&FReporter == 0 {
 		t.Fatalf("+reporter: %v %v", f, err)
 	}

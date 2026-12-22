@@ -8,7 +8,8 @@ sidebar:
 cutie serves MCP over streamable HTTP at `/mcp` (bearer-only) and over stdio
 with `qt mcp`. See [Connect your agents](/docs/guides/connect-agents/) to
 register it. Responses are terse: absent fields are empty or false, and most
-reads take a `fields` argument to ask for more (`+body`, `+comments`, `all`).
+reads take a `fields` argument to ask for more (`+body`, `+attachments`, `all`).
+Only `get_ticket` returns comments (`+comments`, or as part of `all`).
 
 ## Working a ticket
 
@@ -25,7 +26,7 @@ reads take a `fields` argument to ask for more (`+body`, `+comments`, `all`).
 
 | Tool | What it does |
 |---|---|
-| `get_ticket` | Reads one ticket. The default is a short summary. |
+| `get_ticket` | Reads one ticket. The default is a short summary; `all` returns everything, comments included. |
 | `query_tickets` | Filters tickets by status, category, labels, assignee, parent, readiness, blocked state or text. Clauses are ANDed. |
 | `get_plan` | The dependency plan under a ticket: open work grouped into parallel waves, plus the critical path. |
 | `ticket_history` | Everything that happened to a ticket, oldest first. |

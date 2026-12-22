@@ -298,7 +298,7 @@ func getCmd() *cobra.Command {
 		}
 		return call(server(), "GET", "/v1/tickets/"+id+"?fields="+url.QueryEscape(fields), nil, as(ticketText))
 	}}
-	cmd.Flags().StringVarP(&fields, "fields", "f", "all", "fields: all, default, +body, +comments, ...")
+	cmd.Flags().StringVarP(&fields, "fields", "f", "all", "fields: all (comments included), default, +body, +comments, ...")
 	return cmd
 }
 
@@ -396,7 +396,7 @@ func lsCmd() *cobra.Command {
 	f.StringVar(&parent, "parent", "", "children of this ticket")
 	f.StringVarP(&text, "query", "q", "", "full-text search over title, body and comments: words stemmed, word* for prefix, no other operators")
 	f.StringVar(&order, "order", "", "relevance (default with -q), n (default otherwise), -n or priority")
-	f.StringVar(&fields, "fields", "", "fields to return; prints each ticket as qt get does")
+	f.StringVar(&fields, "fields", "", "fields to return, never comments; prints each ticket as qt get does")
 	f.IntVar(&limit, "limit", 50, "max results")
 	f.StringVar(&cursor, "cursor", "", "page cursor")
 	return cmd

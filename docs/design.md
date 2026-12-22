@@ -633,7 +633,7 @@ draft above. Where they conflict, this section wins.
 | 2 | Ticket ids | Per-project `<PREFIX>-<n>` (T-50, see Projects below): a project owns the prefix and numbers its tickets. The internal `n` is a workspace-wide dense index that is never shown. Before T-50 it was per-workspace `T-<n>`. |
 | 3 | Does `cancelled` satisfy a dependency? | **Yes** — cancelled unblocks dependents, same as done. |
 | 4 | `claim_next` ordering | Priority ascending, then creation order (oldest first). No critical-path boost yet. |
-| 5 | Comments | First-class records (`comments` table), also emitted as `comment.added` events. Read with `fields=+comments`. Immutable; the author (write scope) or an admin can delete one (`comment.deleted`, see below). A comment can carry an `outcome`, `passed` or `failed`: its stage's result (§12, "Outcome comments"). |
+| 5 | Comments | First-class records (`comments` table), also emitted as `comment.added` events. Read with `fields=+comments`, or as part of `fields=all` on a single ticket (T-246, below). Immutable; the author (write scope) or an admin can delete one (`comment.deleted`, see below). A comment can carry an `outcome`, `passed` or `failed`: its stage's result (§12, "Outcome comments"). |
 | 6 | Body edits | Full replace. |
 | 7 | Leases | Claim TTL default 5 min, min 5 s, max 1 h; a heartbeat takes no TTL and renews by the lease's own length. Only the holder (or an admin) may heartbeat/release. Any writer may complete/advance; a status change releases the lease, except the holder's own `advance(hold: true)`. |
 | 8 | Auth | Per-principal workspace API tokens (`cutie_...`), sha256-hashed at rest, scopes read/write/admin. 30 s auth cache, so revocation takes up to 30 s. IdP later. **Since T-114:** humans sign in to the web UI through an OIDC provider (explicit invites), browsers hold server-side sessions, and tokens are owned by the person who minted them (§12, "Web sign-in"). |
@@ -1581,7 +1581,7 @@ carry.
   it, so a projection whose object differs from the log fails verify. It is held in memory per ticket, beside tickets and
   leases (about 150 B each), and projected to the `attachments` table
   (migration 0009). `fields=attachments` shows them on a ticket, and so does
-  `all`, since they cost no store read. Default reads are unchanged. Ids
+  `all`, in lists too, since they cost no store read. Default reads are unchanged. Ids
   count per workspace and are never reused; `kv.next_attachment_id` is
   written only by a batch that adds one. Limits: name 1–255 bytes, no `/`,
   `\` or control characters; 1,000 per ticket; 100 MiB per file; no
@@ -3773,6 +3773,27 @@ any agent.
   asked to post one. A worker waiting on something is re-armed as `--parked`,
   so it doesn't wake commander again every 20 s, and goes back to `--worker`
   on `RESUMED`. `BLOCKED` and `GONE` are unchanged.
+
+### `fields=all` includes comments on a single-ticket read (T-246)
+
+`all` used to leave comments out, because they cost a store read, and the
+response said nothing about it: a ticket with 8 comments looked like one with
+none. Agents read tickets that way and missed approved plans and stage
+outcomes.
+
+- **A single-ticket read with `all` returns the comments too**: `GET
+  /v1/tickets/{id}`, MCP `get_ticket` and `qt get`, whose default is `all`.
+  They have the same shape as with `+comments`. A caller that doesn't want
+  them names the fields it does want (`+body`).
+- **Lists never return comments.** `all` in a list is every other field
+  (`engine.AllFields`), and the descriptions say so. `engine.ParseFields`
+  takes what `all` stands for from its caller.
+- **Why include them:** turns cost more than tokens. We rejected describing
+  the omission, which relies on the agent reading the description, and
+  returning a count of what was left out, which only prompts a second call.
+  On our own board (2026-12-21, the 216 of 242 tickets with comments), a
+  ticket's comments were 6.9 KB of JSON at the median, 31 KB at p95 and
+  57 KB at most. The default summary is unchanged.
 
 ### Answering the merge request's review bot: mr-review (T-188)
 

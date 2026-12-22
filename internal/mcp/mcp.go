@@ -134,7 +134,7 @@ Workflow for doing work:
 Planning: use batch to create an epic, its children and their depends_on edges atomically with $refs.
 Dependencies drive scheduling: a ticket is only claimable once everything it depends_on is done.
 "Blocked" is derived, never a status. Tickets with open children are containers and are not claimable.
-Responses are terse; absent fields are empty or false. Ask for more with fields (e.g. "+body" or "all").
+Responses are terse; absent fields are empty or false. Ask for more with fields (e.g. "+body" or "all"); only get_ticket returns comments.
 Agent skills for working this board are served by this server (skill, commander, review-loop, review, qa, mr-review, pair); start with skill://skill/SKILL.md. The setup skill tailors them to a repo (CUTIE.md) and installs the scripts commander runs.`
 
 type srv struct {
@@ -177,7 +177,7 @@ func newServer(s *srv, vocab string) *sdk.Server {
 	add(server, &sdk.Tool{Name: "release", Description: "Give up your lease without changing status."}, s.release)
 	add(server, &sdk.Tool{Name: "complete", Description: "Mark a ticket done. Returns tickets that just became unblocked."}, s.complete)
 	add(server, &sdk.Tool{Name: "advance", Description: "Hand a ticket to the next stage: the next status in order, or the one named in to (e.g. to: \"in_review\"). Releases your lease so that stage can claim it; hold: true keeps your lease in the new status instead (to move a ticket you go on working). Returns tickets that just became unblocked."}, s.advance)
-	add(server, &sdk.Tool{Name: "get_ticket", Description: "Read one ticket. Default fields are a summary; use fields \"all\", \"+body\", \"+comments\", \"+attachments\", etc.", Annotations: ro}, s.get)
+	add(server, &sdk.Tool{Name: "get_ticket", Description: "Read one ticket. Default fields are a summary; \"all\" returns everything, comments included. Or add to the summary: \"+body\", \"+comments\", \"+attachments\", etc.", Annotations: ro}, s.get)
 	add(server, &sdk.Tool{Name: "query_tickets", Description: "Filter tickets. All clauses are ANDed; label \"key:*\" matches any value." + vocab, Annotations: ro}, s.query)
 	add(server, &sdk.Tool{Name: "create_ticket", Description: "Create one ticket. For several related tickets use batch." + vocab}, s.create)
 	add(server, &sdk.Tool{Name: "update_ticket", Description: "Patch a ticket. Pass if_version to guard against concurrent edits (conflicts return the current version)."}, s.update)
@@ -395,11 +395,11 @@ func (s *srv) advance(ctx context.Context, in advanceIn) (any, error) {
 
 type getIn struct {
 	ID     string `json:"id" jsonschema:"ticket id"`
-	Fields string `json:"fields,omitempty" jsonschema:"comma list, \"+field\" to add to the summary, or \"all\"; fields: body parent depends_on blocked_by unblocks children links meta lease reporter comments attachments"`
+	Fields string `json:"fields,omitempty" jsonschema:"comma list, \"+field\" to add to the summary, or \"all\" for every field; fields: body parent depends_on blocked_by unblocks children links meta lease reporter comments attachments"`
 }
 
 func (s *srv) get(ctx context.Context, in getIn) (any, error) {
-	f, err := engine.ParseFields(in.Fields)
+	f, err := engine.ParseFields(in.Fields, engine.AllFields|engine.FComments)
 	if err != nil {
 		return nil, err
 	}
@@ -417,14 +417,14 @@ type queryIn struct {
 	Ready    *bool    `json:"ready,omitempty" jsonschema:"claimable now"`
 	Blocked  *bool    `json:"blocked,omitempty" jsonschema:"has unfinished dependencies"`
 	Text     string   `json:"text,omitempty" jsonschema:"full-text search over title, body and comments; words are stemmed, word* for prefix, no other operators; best match first. Hits contain every word. If fewer than 50 tickets do, the 10 best with only some of the words follow them, in relevance order only (match: any; every_word: how many come first with every word). If none do, you get those with any of them (match: any), best first. Over 10,000 every-word matches is too_broad"`
-	Fields   string   `json:"fields,omitempty"`
+	Fields   string   `json:"fields,omitempty" jsonschema:"as in get_ticket, but never comments"`
 	Order    string   `json:"order,omitempty" jsonschema:"relevance (best match first; the default with text), n (oldest first; the default otherwise), -n, or priority"`
 	Cursor   string   `json:"cursor,omitempty"`
 	Limit    int      `json:"limit,omitempty" jsonschema:"default 50, max 500"`
 }
 
 func (s *srv) query(ctx context.Context, in queryIn) (any, error) {
-	f, err := engine.ParseFields(in.Fields)
+	f, err := engine.ParseFields(in.Fields, engine.AllFields)
 	if err != nil {
 		return nil, err
 	}

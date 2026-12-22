@@ -36,7 +36,7 @@ added as `cutie` (as `qt mcp setup` does) they are `cutie:skill`,
 The stage skills work on their own or under `cutie:commander`. Commander reads its
 pipeline from the board (`describe_workspace`), so a board with other columns
 needs no edits. The app workers run in is each person's own: commander detects it per
-session (Herdr when `HERDR_ENV=1`), so teammates can use different ones.
+session (Herdr when `HERDR_ENV=1`, Claude Desktop in its Code tab), so teammates can use different ones.
 
 ## commander: hand-picked tickets
 
@@ -139,6 +139,9 @@ merge requests. You still merge.
 /cutie:commander auto max 3 labels area:web with plan review
 ```
 
+`auto` doesn't work in Claude Desktop: run your workers in Herdr for it (see
+[Where workers run](#where-workers-run)).
+
 `auto` is the same pipeline with one difference: commander makes the calls.
 Instead of sending you each plan, it approves a plan that does what the ticket
 asks, with its own feedback where the plan misreads the code, and answers the
@@ -194,10 +197,25 @@ your session.
 
 | App | Status |
 |---|---|
-| [Herdr](https://herdr.dev) | Supported. It needs `herdr` and `python3` on your `PATH`, and a session started inside Herdr (`HERDR_ENV=1`). |
-| Claude Code Desktop | Coming soon. |
+| [Herdr](https://herdr.dev) (Recommended) | Supported. It needs `herdr` and `python3` on your `PATH`, and a session started inside Herdr (`HERDR_ENV=1`). |
+| Claude Desktop | Supported\*, in its Code tab. It needs `python3` on your `PATH`. |
 | Orca | Coming soon. |
 | Others | Coming soon. |
+
+\* `/cutie:commander auto` does not work in Claude Desktop, with or without
+ticket ids. Name the tickets and approve each plan yourself, or use Herdr.
+
+In Claude Desktop, workers are Claude Code sessions nested under commander's,
+each in its ticket's worktree:
+
+- **They all start at once.** The app lets commander start sessions only on a
+  turn you typed, so it starts every worker the run needs when you run the
+  command. Each waits until commander briefs it.
+- **You answer in commander's session.** It brings you each plan, and any
+  question a worker has, and passes your answer on. Permission prompts are
+  yours to answer in the app.
+- **Finished workers are archived if you agree.** Commander asks when it brings
+  you the plan. If you don't agree, its report lists the ones left open.
 
 Which app is a personal choice, not a team rule, so one teammate can use Herdr
 while another prefers a desktop app. commander uses the one that is available
@@ -206,8 +224,9 @@ supports if none is. If you always want a particular one, say so in your own
 user-level instruction file, not in the repo.
 
 The app is separate from the agent that works in it. Any supported agent can
-be a worker in any supported app, and by default workers are the same agent as
-the commander. Name another with `workers:`.
+be a worker in any supported app (except Claude Desktop, which runs only
+Claude Code), and by default workers are the same agent as the commander.
+Name another with `workers:`.
 
 | Worker agent | `workers:` | Status |
 |---|---|---|
@@ -277,8 +296,9 @@ loading a skill (Claude Code outside auto mode) asks again for a new version.
 The skills use what your repo and machine already have. `cutie:setup` doesn't check
 for any of it yet.
 
-- **`cutie:commander`** needs an [app to run its workers in](#where-workers-run). Herdr is the one today, and it needs
-  `herdr` and `python3` on your `PATH`. It also needs `git` for worktrees and
+- **`cutie:commander`** needs an [app to run its workers in](#where-workers-run): Herdr,
+  which needs `herdr` and `python3` on your `PATH`, or Claude Desktop, which
+  needs `python3`. It also needs `git` for worktrees and
   pushing, and it opens each merge request the way your repo says to, so any
   CLI that needs (such as `gh` or `glab`) has to be installed and signed in.
 - **`cutie:qa`** runs the app the way your repo's `CLAUDE.md`, `AGENTS.md` or README

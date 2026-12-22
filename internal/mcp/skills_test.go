@@ -126,7 +126,7 @@ func TestScriptsManifest(t *testing.T) {
 // home-relative paths allowed are the generic locations setup and
 // commander name.
 func TestSkillsHaveNoUserPaths(t *testing.T) {
-	allowed := strings.NewReplacer("${XDG_DATA_HOME:-$HOME/.local/share}", "", "~/.claude/skills/", "", "~/.config/opencode/skills/", "")
+	allowed := strings.NewReplacer("${XDG_DATA_HOME:-$HOME/.local/share}", "", "${CLAUDE_CONFIG_DIR:-$HOME/.claude}", "", "~/.claude/skills/", "", "~/.config/opencode/skills/", "")
 	_ = fs.WalkDir(embedded.FS, ".", func(p string, e fs.DirEntry, err error) error {
 		if err != nil || e.IsDir() || !strings.Contains(p, "/") {
 			return err

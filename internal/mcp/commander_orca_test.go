@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -197,14 +198,25 @@ func TestOrcaWatch(t *testing.T) {
 		if err := os.MkdirAll(day, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		for name, cwd := range map[string]string{"rollout-a.jsonl": w.wt, "rollout-b.jsonl": "/elsewhere"} {
-			lines := `{"type":"session_meta","payload":{"cwd":"` + cwd + `"}}` + "\n" +
-				`{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"1. first step in ` + cwd + `\n70. last step"}]}}` + "\n"
-			if err := os.WriteFile(filepath.Join(day, name), []byte(lines), 0o644); err != nil {
+		// The worker's own session is the oldest: the newer ones are another
+		// worktree's, and the reviewer --approve-for-me runs in this one.
+		for i, s := range []struct{ cwd, source, text string }{
+			{w.wt, `"cli"`, "1. first step"},
+			{"/elsewhere", `"cli"`, "another worktree"},
+			{w.wt, `{"subagent":{"other":"guardian"}}`, "the reviewer"},
+		} {
+			lines := `{"type":"session_meta","payload":{"cwd":"` + s.cwd + `","source":` + s.source + `}}` + "\n" +
+				`{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"` + s.text + `\n70. last step"}]}}` + "\n"
+			f := filepath.Join(day, "rollout-"+strconv.Itoa(i)+".jsonl")
+			if err := os.WriteFile(f, []byte(lines), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			at := time.Now().Add(time.Duration(i-3) * time.Minute)
+			if err := os.Chtimes(f, at, at); err != nil {
 				t.Fatal(err)
 			}
 		}
-		w.want(w.watch(), "BLOCKED: impl-t1 is at a gate (plan menu)", "1. first step in "+w.wt, "enter select")
+		w.want(w.watch(), "BLOCKED: impl-t1 is at a gate (plan menu)", "--- the plan\n1. first step\n70. last step", "enter select")
 	})
 	t.Run("Codex's queued question", func(t *testing.T) {
 		t.Parallel()

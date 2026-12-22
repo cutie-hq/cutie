@@ -108,13 +108,15 @@ def screen(handle):
     return [l for l in (r.get("terminal") or {}).get("tail") or [] if re.search(r"[^\s│┃]", l)]
 
 def codex_reply(cwd):
-    """The last reply of the newest Codex session in cwd."""
+    """The last reply of the newest Codex session in cwd. A subagent, such as
+    the reviewer behind --approve-for-me, has a session there too: not that."""
     home = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
     files = glob.glob(os.path.join(home, "sessions/*/*/*/rollout-*.jsonl"))
     for f in sorted(files, key=os.path.getmtime, reverse=True)[:50]:
         said = ""
         with open(f, errors="replace") as lines:
-            if json.loads(next(lines, "{}")).get("payload", {}).get("cwd") != cwd:
+            meta = json.loads(next(lines, "{}")).get("payload", {})
+            if meta.get("cwd") != cwd or "subagent" in (meta.get("source") or ""):
                 continue
             for line in lines:
                 p = json.loads(line).get("payload") or {} if "assistant" in line else {}

@@ -63,6 +63,13 @@ func assistant(stop string, content ...map[string]any) map[string]any {
 	return map[string]any{"type": "assistant", "message": map[string]any{"role": "assistant", "content": content, "stop_reason": stop}}
 }
 
+// message is an assistant entry of the API message id, calling tools.
+func message(id string, content ...map[string]any) map[string]any {
+	e := assistant("tool_use", content...)
+	e["message"].(map[string]any)["id"] = id
+	return e
+}
+
 func toolUse(id, name string, input map[string]any) map[string]any {
 	return map[string]any{"type": "tool_use", "id": id, "name": name, "input": input}
 }
@@ -317,6 +324,20 @@ func TestClaudeDesktopWatcher(t *testing.T) {
 		d.add(toolResult("q1", "yes"), assistant("tool_use", toolUse("q2", "ExitPlanMode", nil)))
 		if line := s.firstLine(t, 20*time.Second); line != "WORKER impl-t1 BLOCKED: impl-t1 is at a gate (ExitPlanMode)" {
 			t.Fatalf("got:\n%s", s.out.String())
+		}
+	})
+	// The app defers a worker's question and ends its run; a relayed answer
+	// starts a new turn, and the question never gets a result.
+	t.Run("gated, answered by message: the dead question hides no later gate", func(t *testing.T) {
+		t.Parallel()
+		d := newDesktopTranscript(t)
+		d.add(message("m1", toolUse("q1", "AskUserQuestion", nil)))
+		s := d.watch("--worktree", d.wt, "--gated", "--gate", "2")
+		s.running(t, 3*time.Second)
+		d.add(message("m2", toolUse("u1", "Bash", nil)), callStarted("u1"), toolResult("u1", "ok"),
+			message("m3", toolUse("u2", "mcp__cutie__add_comment", nil)))
+		if line := s.firstLine(t, 10*time.Second); line != "BLOCKED: impl-t1 is at a gate (mcp__cutie__add_comment)" {
+			t.Fatalf("first line %q, want BLOCKED at add_comment", line)
 		}
 	})
 	t.Run("gated, answered before the re-arm: IDLE", func(t *testing.T) {

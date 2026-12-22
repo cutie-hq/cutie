@@ -163,7 +163,7 @@ if not path or not os.path.exists(path):
     st = {'path': path, 'off': 0, 'tools': {}, 'started': [], 'bg': [],
           'last': '', 'reply': ''}
 started, bg = set(st['started']), set(st['bg'])
-tools = st['tools']  # calls with no result yet: id -> [name, input]
+tools = st['tools']  # calls with no result yet: id -> [name, input, message id]
 # a background start, by the tool it came from: at the start of its result, so
 # a command that prints these words doesn't count
 bg_re = {
@@ -210,9 +210,12 @@ for raw in data[:cut].splitlines():
         continue
     c = m.get('content')
     if t == 'assistant':
+        # a new message means the calls of earlier ones are over, answered or
+        # not: a question answered by message never gets a result
+        for i in [i for i in tools if tools[i][2] != m.get('id')]: del tools[i]
         for x in c if isinstance(c, list) else []:
             if isinstance(x, dict) and x.get('type') == 'tool_use':
-                tools[x['id']] = [x.get('name', ''), x.get('input', {})]
+                tools[x['id']] = [x.get('name', ''), x.get('input', {}), m.get('id')]
         txt = text_of(c).strip()
         if txt: st['reply'] = txt
         if m.get('stop_reason') in (None, 'tool_use', 'pause_turn'):
@@ -263,7 +266,7 @@ else:
     print('working')
 if mode == 'detail':
     if gated:
-        name, inp = tools[head]
+        name, inp = tools[head][:2]
         if name == 'ExitPlanMode' and isinstance(inp, dict) and inp.get('plan'):
             print(inp['plan'])
         else:

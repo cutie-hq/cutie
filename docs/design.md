@@ -3852,8 +3852,8 @@ only. Probed against the app before it was written:
   `git worktree remove`.
 - **The watcher reads the transcript.** The app has no CLI, so a shell
   watcher can't ask it for a session's state, and its own wake-ups come
-  only once every worker it started is idle, and never for a worker waiting
-  on a request. `claude-desktop-phase-done.sh` keeps the `watch.sh` contract by reading
+  only once every worker it started is idle (one holding a question
+  counts as idle). `claude-desktop-phase-done.sh` keeps the `watch.sh` contract by reading
   the worker's Claude Code transcript (`$CLAUDE_CONFIG_DIR/projects/<cwd
   slug>/*.jsonl`, the one whose title starts with the agent name):
   a last assistant entry with any `stop_reason` but `tool_use` is at rest
@@ -3882,7 +3882,8 @@ only. Probed against the app before it was written:
   *Worktree setup* therefore holds back a ticket's first brief, not its
   workers' start: the setup job's exit is such a woken turn too.
   A spare per ticket covers conflicts and a re-dispatch. `commander auto`
-  without ids can't refill slots that way, so this backend refuses it. There is no
+  can't refill slots that way, so this backend refuses it, with or without
+  ticket ids: every gate here is the human's. There is no
   liaison either (opening one is a start): an escalation is asked in
   commander's own session, and the human's reply is the decision.
 - **Plan and build are two sessions.** A worker's dialogs surface in
@@ -3891,14 +3892,26 @@ only. Probed against the app before it was written:
   shows the human a card each time, and telling the worker to leave plan
   mode itself is refused by auto mode as undermining oversight. So a
   planner (`plan-t12`, plan mode) puts its plan in its reply (`IDLE`),
-  commander decides the gate per *Gates*, posts the approved plan, and only
+  the human approves it, commander posts the approved plan, and only
   then briefs a separate builder (`impl-t12`, auto mode) with it. No card
   is needed: the builder has nothing to build until briefed. The planner is
   only told not to call ExitPlanMode, so commander also checks that it is
   still in plan mode, with an untouched worktree, before judging the plan.
-- **A gate the human answers is watched as `--gated`.** Question forms and
-  permission prompts in the window are the human's, who may answer before
-  commander has re-armed. `--parked` would miss that: it waits for a resting
+- **A worker's question is answered through commander.** The app defers an
+  AskUserQuestion: it ends the worker's run and holds the question, so the
+  worker lists as idle. In the T-23 live run on simple-crm the human
+  answered in commander's chat, which reached nobody until commander relayed
+  it by `send_message`; that started the worker again. So commander puts
+  the question to the human and relays the answer. The question never gets a
+  result in the transcript, so the watcher drops a message's open calls once
+  a later message appears. Permission prompts stay the human's, in the app:
+  a message from another session is no approval.
+- **Finished workers may stay open.** In the same run auto mode refused
+  every `archive_session` as destructive. A worker at rest does nothing
+  unless messaged, so commander carries on, tears down, and names the open
+  ones in its report for the human to archive.
+- **A gate the human answers is watched as `--gated`.** They may answer
+  before commander has re-armed. `--parked` would miss that: it waits for a resting
   worker to resume, so a planner that had already gone on and finished
   would never wake commander. `watch.sh --gated` runs the ordinary watch
   minus the one gate already there. With only gated and parked workers it

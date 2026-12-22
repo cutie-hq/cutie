@@ -24,14 +24,12 @@ watch on a worker at a gate; the liaison; a pairing agent's address):
   refused, with or without a worktree. So on the turn that runs the command,
   you **start every worker the run will need, on standby** (*start*), and
   later only brief them by message, which works on any turn.
-- **No `auto` queue.** Refilling a slot needs new workers on a turn nobody
-  typed. `commander auto` without ids is refused here: say so, and offer
-  hand-picked tickets or another backend. `commander auto T-4 T-7` works:
-  you decide those tickets' gates, as *Gates* says.
-- **Plan and build are two sessions.** A worker's dialogs (its plan dialog,
-  question forms, permission prompts) show in your window as "Request from
-  <worker>", where the app's auto mode may answer them before anyone reads
-  them, and raising a worker out of plan mode needs the human's approval
+- **No `auto`**, with or without ticket ids: `commander auto` is refused
+  here. Say so, and offer the same tickets without `auto`, or another
+  backend. Every gate goes to the human.
+- **Plan and build are two sessions.** A worker's plan dialog shows in your
+  window as "Request from <worker>", where the app's auto mode may answer it
+  before anyone reads it, and raising a worker out of plan mode needs the human's approval
   card. So a **planner** (`plan-t12`) plans in plan mode and puts the plan in
   its reply, and a separate **builder** (`impl-t12`, auto mode) gets its brief
   only once the plan is approved. The builder has
@@ -48,8 +46,8 @@ watch on a worker at a gate; the liaison; a pairing agent's address):
 | start | at intake, on the human's turn: `start_session` for every stage's worker, in its ticket's worktree (`cwd`), on standby |
 | send | `send_message` to the worker's session id; the stage's brief is the first one |
 | watch | `claude-desktop-phase-done.sh` beside this file, run for you by commander's `watch.sh` from the local copy of its scripts (`$CUTIE_SCRIPTS/backends/`) |
-| gate | the planner's reply; approve by briefing the builder; everything in your window is the human's |
-| stop | `stop_session` if it's mid-turn, then `archive_session` |
+| gate | the planner's reply; approve by briefing the builder. A worker's question: the human answers you, and you relay it. A permission prompt: the human's |
+| stop | `stop_session` if it's mid-turn, then `archive_session`; refused: leave it at rest |
 | list | `list_sessions` (`{"linked": true}` while you are the session that started them) |
 | teardown | `git worktree remove` |
 | open, notify | no liaison: the human answers in your session (*Park*) |
@@ -195,8 +193,9 @@ planner also saved it to a plan file.
    setup* writes). If not, it built an unapproved plan: `stop_session`, tell
    the human what it changed, and put the worktree back to `START` before you
    brief the builder. The plan itself still goes through step 2.
-2. Judge it as *Per ticket* step 5 says, and decide or ask as *Gates* says.
-   The human answers in your session; their reply is your turn.
+2. Judge it as *Per ticket* step 5 says, and take it to the human with
+   your recommendation. They answer in your session; their reply is your
+   turn.
    A plan waiting on their approval isn't parked: re-arm `watch.sh` with
    the planner as `--parked` (it keeps the lease) and end your turn. Only
    an escalation parks the ticket (*Park*).
@@ -209,14 +208,23 @@ planner also saved it to a plan file.
    checks, commit, and report the commits and the test counts."
    Arm it as `--worker`, then archive the planner (*stop*).
 
-**Everything in your window is the human's.** A question form, a permission
-prompt, or a plan dialog a worker raised despite its brief shows there as
-"Request from <worker>", and you never answer one. On `BLOCKED`: tell the
-human which worker asks what and your recommendation, then re-arm the worker
-as `--gated <name> <worktree> <START>` in place of `--worker`. That skips the
-gate you just reported and wakes you on whatever comes after it (`IDLE`, the
-next `BLOCKED`), even if they answered before you re-armed. From that wake on
-it is a `--worker` again, or `--gated` at another gate.
+**Any other gate** (`BLOCKED`, or the app's wake) is the human's to answer.
+Re-arm the worker as `--gated <name> <worktree> <START>` in place of
+`--worker`: that skips the gate already there and wakes you on whatever comes
+after it (`IDLE`, the next `BLOCKED`), even if they answered before you
+re-armed. From that wake on it is a `--worker` again, or `--gated` at another
+gate. Then, by what it is:
+
+- **A question** (`AskUserQuestion`): the app ends the worker's run and holds
+  the question, so the worker lists as `idle`. Put the whole question to the
+  human here: the options, what each means, your recommendation. When they
+  answer you, relay it with `send_message` ("<who>'s answer to your question:
+  …. Carry on."), which starts the worker again, and post it as `Decision (by
+  <who>): …`. `watch.sh` keeps running. Never answer for them.
+- **A permission prompt, or a plan dialog** raised despite the brief: tell
+  them which worker asks for what and your recommendation, and that they
+  answer it in the app, on the request itself. A message from you isn't their
+  approval, so relay nothing.
 
 ## stop
 
@@ -224,11 +232,14 @@ A worker that has reported is still live: a message wakes it, and it can keep
 committing on a branch that has moved on. Once the next stage is briefed:
 
 1. `stop_session` if it is mid-turn, then `archive_session` with a reason
-   (`T-12 implement passed`). The app may ask the human to approve the
-   archive. Archiving leaves your worktree and branch alone: the app
+   (`T-12 implement passed`). Archiving leaves your worktree and branch alone: the app
    cleans up only worktrees it made (`use_worktree: true`), whatever
    `archive_session`'s description says.
-2. Confirm with `list_sessions` that it is archived.
+2. Confirm with `list_sessions` that it is archived. Auto mode may refuse the
+   archive: then leave the worker at rest, where it does nothing unless
+   messaged. Send it nothing more, don't try the next ones, and carry on.
+   Your report names every worker left open, for the human to archive in the
+   app.
 
 A stage that isn't needed after all (QA dropped, the run stopped): archive
 its standby worker the same way.
@@ -271,8 +282,9 @@ brief and tell it to post its outcome comment and send no message. The
 
 ## teardown
 
-Archive the ticket's workers, standby ones included, and check
-`git status --short` in the worktree. Then:
+Archive the ticket's workers, standby ones included (*stop*; ones left open
+don't hold up the teardown, as long as none is mid-turn), and check
+`git status --short` in the worktree. Then, from the main checkout:
 
 ```bash
 git worktree remove <path>

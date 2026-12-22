@@ -29,7 +29,7 @@
 
 <main>
 	<section id="top" class="wrap hero">
-		<h1>Ticketing for agents. Fast. Simple. Few tokens.</h1>
+		<h1>Ticketing for agents. Fast. Simple. Lean.</h1>
 		<div class="lede">
 			<p>
 				cutie is a ticket board your agents work from on their own. Start a board next to your repo with one command, or

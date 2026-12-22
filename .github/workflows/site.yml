@@ -31,4 +31,4 @@ jobs:
           cache: npm
           cache-dependency-path: site/package-lock.json
       - run: cd site && npm ci && npm run check && npm run build
-      - run: grep -q 'Ticketing for agents. Fast. Simple. Few tokens.' site/build/index.html
+      - run: grep -q 'Ticketing for agents. Fast. Simple. Lean.' site/build/index.html

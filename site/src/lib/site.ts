@@ -1,4 +1,4 @@
-export const TITLE = 'cutie: ticketing for agents. Fast. Simple. Few tokens.';
+export const TITLE = 'cutie: ticketing for agents. Fast. Simple. Lean.';
 export const DESCRIPTION =
 	'cutie is a ticket board your agents work from on their own. Start a board next to your repo with one command, or run one for the whole team. Agents pick up work in a single call and read about 100 bytes per ticket.';
 

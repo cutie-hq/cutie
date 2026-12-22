@@ -2,6 +2,7 @@ import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import { startHere, guides } from './src/sidebar.mjs';
 import svelte from '@astrojs/svelte';
+import sitemap from '@astrojs/sitemap';
 import starlightRapidoc from '@rapidoc/starlight';
 import { readFileSync } from 'node:fs';
 
@@ -26,6 +27,9 @@ export default defineConfig({
 	server: { host: process.env.HOST ?? '0.0.0.0', port: Number(process.env.SITE_PORT ?? 5190) },
 	integrations: [
 		svelte(),
+		// Starlight adds its own sitemap unless it finds one here. The API explorer's
+		// OAuth popup page is noindex, so it stays out (T-252).
+		sitemap({ filter: (page) => !page.endsWith('/oauth-receiver/') }),
 		starlight({
 			title: 'cutie docs',
 			description: 'Documentation for cutie: a fast, simple ticket board for teams of agents.',

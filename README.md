@@ -52,9 +52,10 @@ image) and log in with `qt auth login`. See the docs below.
 The docs are Markdown in [`site/src/content/docs/docs/`](site/src/content/docs/docs/)
 and are published with the site at https://cutie.sh/docs/ (`make site-dev` serves
 them locally). The `site` workflow deploys the site to GitHub Pages on each push to
-`main` that changes `site/`; DNS for `cutie.sh` is GitHub's apex A/AAAA records
-plus `www` as a CNAME to `cutie-hq.github.io`, and Pages from this private repo
-needs the org's paid (Team) plan. No secrets are involved.
+`main` that changes `site/`, `install.sh` or `.nvmrc`; DNS for `cutie.sh` is
+GitHub's apex A/AAAA records plus `www` as a CNAME to `cutie-hq.github.io`, and
+Pages from this private repo needs the org's paid (Team) plan. No secrets are
+involved.
 
 - **Start here:** [Why cutie exists](site/src/content/docs/docs/introduction.md),
   [Quick start](site/src/content/docs/docs/quickstart.mdx),

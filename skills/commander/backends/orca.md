@@ -218,8 +218,9 @@ committing on a branch that has moved on.
   question goes to a temp file `$body` through a quoted heredoc, as for **send**,
   then
   `orca worktree set --worktree "path:$(git rev-parse --show-toplevel)" --comment "$(cat "$body")" --json`
-  (`T-9 needs you: <the question> · tab hitl-t9`). Clear it (`--comment ""`) once
-  the decision is in.
+  (`T-9 needs you: <the question> · tab hitl-t9`). Once the
+  decision is in, clear it with `--comment " "`, a space: Orca ignores an empty
+  one without an error.
 - **Your address**, for the liaison's first prompt: a title you pin on your own
   terminal, once per session, because a ticket can stay parked past an Orca
   restart and a handle can't:

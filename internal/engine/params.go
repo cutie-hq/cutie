@@ -39,7 +39,7 @@ func ParseQueryValues(v url.Values) (*Query, string, error) {
 			return nil, "", model.Invalid("limit must be a number")
 		}
 	}
-	if q.Fields, err = ParseFields(v.Get("fields")); err != nil {
+	if q.Fields, err = ParseFields(v.Get("fields"), AllFields); err != nil {
 		return nil, "", err
 	}
 	if q.Fields&FComments != 0 {

@@ -649,6 +649,7 @@ func TestMCPSmoke(t *testing.T) {
 	want("delete_comment", call("delete_comment", map[string]any{"id": "T-1", "comment": 1}), `"deleted":true`)
 	want("add_comment outcome", call("add_comment", map[string]any{"id": "T-1", "body": "stage done", "outcome": "passed"}), `"comment":2`)
 	want("get_ticket outcome", call("get_ticket", map[string]any{"id": "T-1", "fields": "+comments"}), `"outcome":"passed"`)
+	want("get_ticket all", call("get_ticket", map[string]any{"id": "T-1", "fields": "all"}), `"body":"spec"`, `"outcome":"passed"`)
 	// A stage's outcome rides in a batch with its hand-off (T-228).
 	want("batch outcome", call("batch", map[string]any{"ops": []map[string]any{
 		{"op": "comment", "id": "T-2", "body": "stage failed", "outcome": "failed"},

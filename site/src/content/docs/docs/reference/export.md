@@ -52,7 +52,7 @@ cutie, empty fields are left out.
 | `links` | `{type, id}` for a ticket, `{type, url}` for a URL |
 | `meta` | free-form JSON |
 | `created_at`, `updated_at` | RFC 3339 times |
-| `comments` | `{id, author, body, created_at}`, oldest first |
+| `comments` | `{id, author, body, outcome, created_at}`, oldest first; `outcome` (`passed` or `failed`) only on a stage's result |
 | `attachments` | metadata: `{id, name, size, content_type, sha256, author, created_at}` |
 
 ```json

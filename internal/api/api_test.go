@@ -340,6 +340,15 @@ func TestHTTPFlow(t *testing.T) {
 	if cs := r.body["comments"].([]any); len(cs) != 2 {
 		t.Fatalf("comments: %s", r.raw)
 	}
+	// "all" includes them on a single-ticket read, never in a list (T-246).
+	r = e.do(e.agent, "GET", "/v1/tickets/T-3?fields=all", nil)
+	if cs, _ := r.body["comments"].([]any); len(cs) != 2 {
+		t.Fatalf("fields=all comments: %s", r.raw)
+	}
+	r = e.do(e.agent, "GET", "/v1/tickets?fields=all", nil)
+	if r.code != 200 || strings.Contains(r.raw, `"comments"`) {
+		t.Fatalf("list fields=all: %d %s", r.code, r.raw)
+	}
 
 	// History: T-2 was created, claimed, edited, completed.
 	r = e.do(e.read, "GET", "/v1/tickets/T-2/history", nil)

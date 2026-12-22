@@ -2318,7 +2318,7 @@
           {
             "name": "fields",
             "in": "query",
-            "description": "comma list of fields; +field adds to the defaults; all for everything (not comments)",
+            "description": "comma list of fields; +field adds to the defaults; all for everything but comments, which only a single-ticket read returns",
             "schema": {
               "type": "string"
             }
@@ -2526,7 +2526,7 @@
           {
             "name": "fields",
             "in": "query",
-            "description": "comma list of fields; +field adds to the defaults; all for everything; +comments for comments",
+            "description": "comma list of fields; +field adds to the defaults; all for everything, comments included",
             "schema": {
               "type": "string"
             }

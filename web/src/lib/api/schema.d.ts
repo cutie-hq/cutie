@@ -3570,7 +3570,7 @@ export interface operations {
                 /** @description next_cursor from the previous page */
                 cursor?: string;
                 limit?: number;
-                /** @description comma list of fields; +field adds to the defaults; all for everything (not comments) */
+                /** @description comma list of fields; +field adds to the defaults; all for everything but comments, which only a single-ticket read returns */
                 fields?: string;
             };
             header?: never;
@@ -3654,7 +3654,7 @@ export interface operations {
     getTicket: {
         parameters: {
             query?: {
-                /** @description comma list of fields; +field adds to the defaults; all for everything; +comments for comments */
+                /** @description comma list of fields; +field adds to the defaults; all for everything, comments included */
                 fields?: string;
             };
             header?: never;

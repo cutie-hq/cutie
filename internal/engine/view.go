@@ -94,8 +94,9 @@ var fieldNames = map[string]Fields{
 // DefaultFields is the summary returned unless the caller asks for more.
 const DefaultFields = FTitle | FStatus | FAssignee | FPriority | FLabels | FReady | FVersion
 
-// AllFields is everything except comments (which costs a store read).
-// Attachments are metadata held in memory, so all includes them.
+// AllFields is every field held in memory: everything except comments,
+// which cost a store read. It is what "all" means in a list; a single-ticket
+// read adds FComments (T-246).
 const AllFields = DefaultFields | FCategory | FBody | FParent | FDependsOn | FBlockedBy |
 	FUnblocks | FChildren | FLinks | FMeta | FLease | FTimes | FAttachments | FReporter
 
@@ -106,8 +107,9 @@ const AllFields = DefaultFields | FCategory | FBody | FParent | FDependsOn | FBl
 const ExportFields = FTitle | FStatus | FCategory | FAssignee | FReporter | FPriority | FLabels |
 	FBody | FParent | FDependsOn | FLinks | FMeta | FTimes | FAttachments
 
-// ParseFields parses "title,body", "+body" (default plus), or "all".
-func ParseFields(s string) (Fields, error) {
+// ParseFields parses "title,body", "+body" (default plus), or "all", which
+// selects all: AllFields, plus FComments on a single-ticket read.
+func ParseFields(s string, all Fields) (Fields, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return DefaultFields, nil
@@ -118,7 +120,7 @@ func ParseFields(s string) (Fields, error) {
 		switch {
 		case part == "":
 		case part == "all":
-			f |= AllFields
+			f |= all
 		case part == "default":
 			f |= DefaultFields
 		case part == "id":

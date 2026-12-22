@@ -168,7 +168,7 @@ Examples:
   qt get                               # the ticket this branch is named after
 
 Flags:
-  -f, --fields string   fields: all, default, +body, +comments, ... (default "all")
+  -f, --fields string   fields: all (comments included), default, +body, +comments, ... (default "all")
   -h, --help            help for get
 ```
 
@@ -246,7 +246,7 @@ Flags:
       --blocked            only tickets with open dependencies
       --category strings   todo, active, done, cancelled
       --cursor string      page cursor
-      --fields string      fields to return; prints each ticket as qt get does
+      --fields string      fields to return, never comments; prints each ticket as qt get does
   -h, --help               help for ls
   -l, --label strings      labels (all must match; key:* allowed)
       --limit int          max results (default 50)

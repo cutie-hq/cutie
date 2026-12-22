@@ -753,7 +753,7 @@ type tokenCreated struct {
 // and the handlers) ----------------------------------------------------------
 
 type fieldsQuery struct {
-	Fields string `query:"fields" jsonschema:"comma list of fields; +field adds to the defaults; all for everything; +comments for comments"`
+	Fields string `query:"fields" jsonschema:"comma list of fields; +field adds to the defaults; all for everything, comments included"`
 }
 
 type ticketQuery struct {
@@ -772,7 +772,7 @@ type ticketQuery struct {
 	Order    string   `query:"order" enum:"n,-n,priority,relevance" jsonschema:"relevance (best match first; the default with q), n (oldest first; the default otherwise), -n, or priority"`
 	Cursor   string   `query:"cursor" jsonschema:"next_cursor from the previous page"`
 	Limit    int      `query:"limit"`
-	Fields   string   `query:"fields" jsonschema:"comma list of fields; +field adds to the defaults; all for everything (not comments)"`
+	Fields   string   `query:"fields" jsonschema:"comma list of fields; +field adds to the defaults; all for everything but comments, which only a single-ticket read returns"`
 }
 
 type labelsQuery struct {

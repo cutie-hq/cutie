@@ -719,7 +719,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) get(w http.ResponseWriter, r *http.Request) error {
-	f, err := engine.ParseFields(r.URL.Query().Get("fields"))
+	f, err := engine.ParseFields(r.URL.Query().Get("fields"), engine.AllFields|engine.FComments)
 	if err != nil {
 		return err
 	}

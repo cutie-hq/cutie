@@ -155,6 +155,7 @@ near-duplicates. They are `key:value`:
 
 Reads are terse by default: absent fields are empty or false, not missing.
 Ask for more only when needed, e.g. `fields: "+body"` or `"+comments"`, or
-`"all"` for everything (`-f`/`--fields`). To wait for something on the board,
+`"all"` for everything, comments included (`-f`/`--fields`). A list
+(`query_tickets`) never returns comments. To wait for something on the board,
 use `wait_for_changes` (`qt watch`) with a cursor rather than re-querying in a
 loop.

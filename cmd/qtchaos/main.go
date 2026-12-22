@@ -937,7 +937,14 @@ func compareFollower(ctx context.Context, c *client.Client, f *follower, rp *eng
 				if err != nil {
 					return nil, err
 				}
-				return s.Get(n, engine.AllFields) // "all" excludes comments
+				v, err := s.Get(n, engine.AllFields)
+				// Get leaves comments to the store; the replayer has them.
+				for _, cm := range f.rp.Comments {
+					if cm.N == n {
+						v.Comments = append(v.Comments, cm)
+					}
+				}
+				return v, err
 			}},
 			probe{"/v1/plan/" + id, func(s *engine.State) (any, error) {
 				n, err := s.Resolve(id)

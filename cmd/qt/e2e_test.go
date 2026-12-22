@@ -151,6 +151,10 @@ func TestHostedRepoProject(t *testing.T) {
 	if r := qtIn(t, wt, nil, "", "get", "-f", "comments").ok(t, "comments"); strings.Count(r.out, "\n#") != 1 || !strings.Contains(r.out, "\n  from the branch\n") {
 		t.Fatalf("one comment, the branch's: %s", r.out)
 	}
+	// A plain qt get (--fields all) shows it too (T-246).
+	if r := qtIn(t, wt, nil, "", "get").ok(t, "get"); !strings.Contains(r.out, "\n  from the branch\n") {
+		t.Fatalf("get without -f leaves out the comment: %s", r.out)
+	}
 	// Text that is exactly a subcommand's name needs --.
 	qtIn(t, wt, nil, "", "comment", "--", "add").ok(t, "comment -- add")
 	if r := qtIn(t, wt, nil, "", "get", "-f", "comments").ok(t, "comments"); !strings.Contains(r.out, "\n  add\n") {

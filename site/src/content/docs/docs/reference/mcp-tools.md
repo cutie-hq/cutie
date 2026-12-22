@@ -9,7 +9,8 @@ cutie serves MCP over streamable HTTP at `/mcp` (bearer-only) and over stdio
 with `qt mcp`. See [Connect your agents](/docs/guides/connect-agents/) to
 register it. Responses are terse: absent fields are empty or false, and most
 reads take a `fields` argument to ask for more (`+body`, `+attachments`, `all`).
-Only `get_ticket` returns comments (`+comments`, or as part of `all`).
+Only `get_ticket` has a `comments` field (`+comments`, or as part of `all`);
+`ticket_history` returns comments as events.
 
 ## Working a ticket
 

@@ -12,9 +12,10 @@ import (
 )
 
 // fakeOrca answers the watcher's calls from files in $FAKE_ORCA, one per
-// command; a missing file is a failed call, as when Orca isn't running.
+// command; a missing file is a failed call, as when Orca isn't running. The
+// value "NOW" becomes the current time: a working agent repaints all the time.
 const fakeOrca = `#!/usr/bin/env bash
-cat "$FAKE_ORCA/$1-$2.json" 2>/dev/null || { echo '{"ok":false,"error":{"code":"runtime_unavailable"}}'; exit 1; }
+[ -f "$FAKE_ORCA/$1-$2.json" ] && sed "s/\"NOW\"/$(date +%s)000/" "$FAKE_ORCA/$1-$2.json" || { echo '{"ok":false,"error":{"code":"runtime_unavailable"}}'; exit 1; }
 `
 
 type obj = map[string]any
@@ -46,7 +47,7 @@ func newOrcaWorker(t *testing.T) *orcaWorker {
 	}
 	w := &orcaWorker{t: t, dir: dir, state: state, wt: t.TempDir(), env: append(env, "FAKE_ORCA="+state)}
 	w.terminal = obj{"handle": "term_1", "title": "impl-t1", "connected": true, "agentIdentity": "claude",
-		"worktreePath": w.wt, "tabId": "tab", "leafId": "leaf", "lastOutputAt": time.Now().UnixMilli()}
+		"worktreePath": w.wt, "tabId": "tab", "leafId": "leaf", "lastOutputAt": "NOW"}
 	w.agent = obj{"paneKey": "tab:leaf", "state": "working", "stateStartedAt": 1, "mainAgent": obj{"state": "working"}}
 	w.screen = []string{"> "}
 	w.write()
@@ -136,6 +137,9 @@ func TestOrcaWatch(t *testing.T) {
 			want: "BLOCKED: impl-t1 is at a gate (agent-interactive-prompt)"},
 		{name: "a turn that died stays working", terminal: obj{"lastOutputAt": stale}, screen: "invalid_request_error",
 			want: "IDLE: impl-t1 (orca: working, but no output for", contains: []string{"invalid_request_error"}},
+		{name: "stays working, no output time", terminal: obj{"lastOutputAt": nil}, args: []string{"--stall", "3"},
+			want: "IDLE: impl-t1 (orca: working, but no output for"},
+		{name: "a cut reply says so", agent: done(strings.Repeat("plan ", 1600)), want: "IDLE: ", contains: []string{"NOT THE WHOLE REPLY"}},
 		{name: "Claude Code's background job", agent: obj{"mainAgent": obj{"state": "done"}, "workingMode": "monitoring"}, args: []string{"--shell-quiet", "3"},
 			want: "IDLE-WITH-SHELL: "},
 		{name: "a background job only the footer shows", agent: done(""), screen: "gpt · 1 background terminal · /ps", args: []string{"--shell-quiet", "3"},
@@ -168,6 +172,35 @@ func TestOrcaWatch(t *testing.T) {
 			t.Fatal(err)
 		}
 		w.want(w.watch(), "ERROR: cannot read impl-t1 from orca")
+	})
+	// The footer is the only sign of some background jobs: a failed read of
+	// it must not pass for none.
+	t.Run("the footer can't be read", func(t *testing.T) {
+		t.Parallel()
+		w := newOrcaWorker(t)
+		w.set(nil, done("ok"))
+		read := filepath.Join(w.state, "terminal-read.json")
+		if err := os.Rename(read, read+".gone"); err != nil {
+			t.Fatal(err)
+		}
+		s := w.watch()
+		s.running(t, 6*time.Second)
+		if err := os.Rename(read+".gone", read); err != nil {
+			t.Fatal(err)
+		}
+		w.want(s, "IDLE: ")
+	})
+	// A short turn between two samples restarts the background job's clock.
+	t.Run("a new turn restarts the shell clock", func(t *testing.T) {
+		t.Parallel()
+		w := newOrcaWorker(t)
+		w.screen = []string{"1 background terminal"}
+		w.set(nil, done("first"))
+		s := w.watch("--quiet", "1", "--shell-quiet", "8")
+		s.running(t, 7*time.Second)
+		w.set(nil, obj{"stateStartedAt": 3})
+		s.running(t, 6*time.Second)
+		w.want(s, "IDLE-WITH-SHELL: ")
 	})
 	// `done` shows between turns: a new turn restarts the wait.
 	t.Run("done between turns is not rest", func(t *testing.T) {
@@ -203,6 +236,18 @@ func TestOrcaParkedWatch(t *testing.T) {
 		w.set(nil, done(""))
 		s.running(t, 4*time.Second)
 		w.set(nil, obj{"state": "working", "mainAgent": obj{"state": "working"}})
+		w.want(s, "RESUMED: ")
+	})
+	// A dead turn stays "working": opening its tab repaints it once.
+	t.Run("one repaint is not work", func(t *testing.T) {
+		t.Parallel()
+		w := newOrcaWorker(t)
+		w.set(obj{"lastOutputAt": time.Now().Add(-time.Hour).UnixMilli()}, nil)
+		s := w.watch("--parked")
+		s.running(t, 3*time.Second)
+		w.set(obj{"lastOutputAt": time.Now().UnixMilli()}, nil)
+		s.running(t, 5*time.Second)
+		w.set(obj{"lastOutputAt": "NOW"}, nil)
 		w.want(s, "RESUMED: ")
 	})
 	t.Run("watch.sh", func(t *testing.T) {

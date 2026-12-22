@@ -19,8 +19,8 @@ claim, heartbeat, advance or release. Skip *Set up* step 2 and the advances in
 *Hand on*. Post the outcome comment as below, then send `Pairing done on T-12
 (comment N)` to the commander's address from your brief, the way the brief
 says (under Herdr, `herdr agent prompt <address> "<message>"` without
-`--wait`; under Orca, `orca terminal send --terminal <address> --text
-"<message>" --enter`). Pairing that nobody started from a commander runs as written.
+`--wait`; under Orca, `orca terminal send --terminal <handle> --text
+"<message>" --enter`, the handle looked up from the address). Pairing that nobody started from a commander runs as written.
 
 ## Set up
 

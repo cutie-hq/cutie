@@ -65,7 +65,10 @@ made=$(git -C <path> branch --show-current)
 - **An existing branch** is never checked out: Orca makes `t-12-slug-2` from the
   base instead, without an error. Switch to the real one and drop the extra:
   `git -C <path> switch t-12-slug && git -C <path> branch -D "$made"`. Then read
-  `git -C <path> log --oneline -1` before dispatching.
+  `git -C <path> log --oneline -1` before dispatching. The switch is refused while
+  another worktree has the branch (`git worktree list`), for example one made
+  outside Orca: once that one is clean and nothing runs in it, free the
+  branch with `git -C <that path> switch --detach`.
 
 The new workspace has one plain shell terminal. Leave it; teardown closes it.
 
@@ -89,7 +92,9 @@ orca terminal rename --terminal <handle> --title impl-t12 --json
   whatever title the agent sets; a renamed one stays. The watcher finds the
   worker by it.
 - `create` may warn that it "could not make it discoverable". The terminal is
-  running; carry on.
+  running; carry on, as long as `orca terminal show` says `orphaned: false`. If it
+  says `true`, run `orca terminal focus --terminal <handle>` first: Orca reports no
+  agent state for a terminal without a tab.
 - **Verify before the brief**, once `orca terminal show --terminal <handle> --json`
   has an `agentIdentity`: it is the `<kind>`, `worktreePath` is the ticket's
   worktree, and `agentWait` is `null`. Then read the screen (*gate*): the input
@@ -136,7 +141,7 @@ a stage reports by its outcome comment on the board, which `watch.sh` wakes on.
 
 | Outcome | Meaning | Do |
 |---|---|---|
-| IDLE | done for 20 s (`--quiet`) with no background job; prints the commits since base and the last reply. Or `working` with no output for 2 minutes (`--stall`): a turn that died on an API error stays `working` in Orca | read the reply (SKILL.md, *Waiting*): a plan or question in a plain reply, a stop without an outcome comment, or a wait. After an error: "Carry on" once it has passed |
+| IDLE | done for 20 s (`--quiet`) with no background job; prints the commits since base and the last reply. Or `working` with no output for 2 minutes (`--stall`): a turn that died on an API error stays `working` in Orca | read the reply (SKILL.md, *Waiting*): a plan or question in a plain reply, a stop without an outcome comment, or a wait. `NOT THE WHOLE REPLY` under it: read the rest before you judge a plan. After an error: "Carry on" once it has passed |
 | BLOCKED | a gate on 2 samples; names the tool (`ExitPlanMode`, `AskUserQuestion`) or Orca's reason, and prints the screen | **gate** |
 | IDLE-WITH-SHELL | the turn ended 10 minutes ago with a background job still running | read the reply: a kept server or a long job (re-arm) |
 | TIMEOUT | still working after `--max` seconds (never with `--max 0`) | re-arm |
@@ -215,10 +220,13 @@ committing on a branch that has moved on.
   `orca worktree set --worktree "path:$(git rev-parse --show-toplevel)" --comment "$(cat "$body")" --json`
   (`T-9 needs you: <the question> · tab hitl-t9`). Clear it (`--comment ""`) once
   the decision is in.
-- **Your address**, for the liaison's first prompt: the value of your
-  `$ORCA_TERMINAL_HANDLE`, written into the prompt as it is: in the
-  liaison's shell that variable names its own terminal. The liaison sends to it
-  with `orca terminal send --terminal <address> --text … --enter`.
+- **Your address**, for the liaison's first prompt: a title you pin on your own
+  terminal, once per session, because a ticket can stay parked past an Orca
+  restart and a handle can't:
+  `orca terminal rename --terminal "$ORCA_TERMINAL_HANDLE" --title commander-<repo> --json`.
+  Write into the prompt that title and the lookup above (*Names and handles*).
+  The liaison looks the handle up when it is ready to send, then uses
+  `orca terminal send --terminal <handle> --text … --enter`.
 - **A worker's session id**: Orca doesn't list one. Claude Code: choose it at
   the start by adding `--session-id <a new uuid>` to the launch args. Codex: the
   id ending the name of the newest `rollout-*.jsonl` under

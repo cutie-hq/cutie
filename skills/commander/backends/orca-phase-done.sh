@@ -21,7 +21,7 @@
 #   - `done` shows between turns, so it must hold for --quiet seconds.
 #   - a turn that dies on an API error can stay `working` for good. A working
 #     agent repaints several times a second, so `working` with no output for
-#     --stall seconds is at rest.
+#     --stall seconds, on 2 samples, is at rest.
 #   - a background job reads as `working` with the main agent `done` (Claude
 #     Code), or as plain `done` with a count in the footer (Codex, OpenCode).
 #
@@ -72,6 +72,8 @@ while args:
         print("unknown argument: " + a, file=sys.stderr); sys.exit(2)
 wt, base = opt["worktree"].rstrip("/"), opt["base"]
 
+# Orca cuts lastAssistantMessage at 8000 characters.
+REPLY_CAP = 7990
 SHELLS = re.compile(r"\b[0-9]+ (shells?|monitors?|background (terminals?|tasks?))([ ,·]|$)")
 
 def orca(*cmd):
@@ -88,8 +90,13 @@ def git(*cmd):
     return p.stdout.decode("utf-8", "replace").rstrip("\n")
 
 def screen(handle):
-    r = orca("terminal", "read", "--terminal", handle, "--screen") or {}
+    """The non-blank lines on screen, or None when the read failed."""
+    r = orca("terminal", "read", "--terminal", handle, "--screen")
+    if r is None:
+        return None
     return [l for l in (r.get("terminal") or {}).get("tail") or [] if re.search(r"[^\s│┃]", l)]
+
+silent_from = None  # when a terminal with no output time was first seen
 
 def sample():
     """The worker now: (state, info). States: unknown, ambiguous, gone, gate,
@@ -119,9 +126,11 @@ def sample():
         info["gate"] = row.get("toolName") if st == "waiting" else None
         info["gate"] = info["gate"] or (wait or {}).get("reason") or "a prompt"
         return "gate", info
+    global silent_from
     last = t.get("lastOutputAt")
-    silent = time.time() - last / 1000 if last else 0
-    info["silent"] = int(silent)
+    silent_from = None if last else silent_from or time.time()
+    silent = time.time() - (last / 1000 if last else silent_from)
+    info["last"], info["silent"] = last, int(silent)
     if st == "done":
         return "rest", info
     if st == "working" and (row.get("mainAgent") or {}).get("state") == "done":
@@ -143,10 +152,13 @@ def details(info, lines):
         if dirty: print("\n".join(dirty))
     if info.get("reply"):
         print("--- the last reply of %s (last %d lines)" % (agent, lines))
-        print("\n".join(info["reply"].splitlines()[-lines:]))
+        said = info["reply"].splitlines()
+        print("\n".join(said[-lines:]))
+        if len(info["reply"]) >= REPLY_CAP or len(said) > lines:
+            print("--- NOT THE WHOLE REPLY: read the rest before judging it (orca terminal read --terminal %s --limit 1000)" % info["handle"])
     elif info.get("handle"):
         print("--- the screen of %s" % agent)
-        print("\n".join(screen(info["handle"])[-lines:]))
+        print("\n".join((screen(info["handle"]) or ["(could not be read)"])[-lines:]))
 
 def finish(line, info=None, lines=None):
     print(line)
@@ -156,7 +168,7 @@ def finish(line, info=None, lines=None):
 
 start = time.time()
 count = {"unknown": 0, "ambiguous": 0, "gone": 0, "gate": 0}
-rested, busy = False, 0
+rested, busy, stalled, last = False, 0, 0, None
 rest_since = rest_key = shell_since = None
 while True:
     st, info = sample()
@@ -170,9 +182,14 @@ while True:
     if count["gone"] >= 2:
         finish("GONE: %s" % ("no agent runs in the terminal titled %s any more" % agent if info["shell"]
                              else "no live terminal is titled %s" % agent))
+    # A working agent repaints all the time; one repaint (a resized tab) is not work.
+    moved = info.get("last") != last
+    if st in ("working", "stalled", "rest", "shell"):
+        last = info["last"]
+        stalled = 0 if st != "stalled" else 1 if moved else stalled + 1
     if parked:
         if st == "working":
-            busy = busy + 1 if rested else 0
+            busy = busy + 1 if rested and moved else 0
         elif st in ("gate", "rest", "shell", "stalled"):
             rested, busy = True, 0
         if busy >= 2:
@@ -180,16 +197,21 @@ while True:
     else:
         if count["gate"] >= 2:
             print("BLOCKED: %s is at a gate (%s)" % (agent, info["gate"]))
-            print("\n".join(screen(info["handle"])[-80:]))
+            print("\n".join((screen(info["handle"]) or ["(the screen could not be read)"])[-80:]))
             sys.exit(0)
-        if st == "stalled":
+        if stalled >= 2:
             finish("IDLE: %s (orca: %s, but no output for %ds) - at rest, not a completion: read the pane, its turn may have died on an error"
                    % (agent, info["orca"], info["silent"]), dict(info, reply=""))
+        if st in ("rest", "shell") and rest_key != info["since"]:  # another turn ended
+            rest_since = shell_since = None
+            rest_key = info["since"]
         if st == "rest":
-            if rest_since is None or rest_key != info["since"]:
-                rest_since, rest_key = now, info["since"]
+            rest_since = rest_since or now
             if now - rest_since >= opt["quiet"]:
-                if any(SHELLS.search(l) for l in screen(info["handle"])[-4:]):
+                shown = screen(info["handle"])
+                if shown is None:
+                    st = "unknown"  # a job may be running: look again
+                elif any(SHELLS.search(l) for l in shown[-4:]):
                     st = "shell"
                 else:
                     finish("IDLE: %s (done for %ds, no background job) - at rest, not a completion: read its reply" % (agent, now - rest_since), info)

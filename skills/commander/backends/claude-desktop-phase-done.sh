@@ -16,8 +16,9 @@
 # with it and a space or colon. The session's title must start with it.
 #
 # What the transcript says (only new bytes are read each sample):
-#   - an assistant entry last, with a stop_reason that isn't tool_use: the
-#     turn ended (end_turn; stop_sequence at a usage limit or an API error);
+#   - an assistant entry last, with a stop_reason other than tool_use or
+#     pause_turn: the turn ended (end_turn; stop_sequence at a usage limit or
+#     an API error);
 #   - a tool_use with neither a `call-started` entry nor a tool_result, and no
 #     other tool running: a gate, at once for AskUserQuestion and
 #     ExitPlanMode, for any other tool (a permission prompt) once the same

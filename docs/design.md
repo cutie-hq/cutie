@@ -3856,8 +3856,8 @@ only. Probed against the app before it was written:
   counts as idle). `claude-desktop-phase-done.sh` keeps the `watch.sh` contract by reading
   the worker's Claude Code transcript (`$CLAUDE_CONFIG_DIR/projects/<cwd
   slug>/*.jsonl`, the one whose title starts with the agent name):
-  a last assistant entry with any `stop_reason` but `tool_use` is at rest
-  (usage limits and API errors end a turn with `stop_sequence`); a result
+  a last assistant entry with a `stop_reason` other than `tool_use` or
+  `pause_turn` is at rest (usage limits and API errors end a turn with `stop_sequence`); a result
   that starts a background command, Monitor or agent, with no later
   `<task-notification>` or `TaskStop` for it, is a running shell. A
   `tool_use` with no result and no `call-started` (written once a tool

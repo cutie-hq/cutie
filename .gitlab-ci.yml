@@ -100,7 +100,8 @@ test:
 # The web UI: svelte-check and the Playwright smoke suite (make test-web), whose
 # global setup builds qt with the UI and serves a temp workspace. The
 # Playwright image carries Node, the Chromium matching the pinned
-# @playwright/test and its system libraries, so no browser is downloaded; keep
+# @playwright/test and its system libraries, so no browser is downloaded. That
+# Node is the image's own (24), not .nvmrc's: nothing here needs 26. Keep
 # its tag in step with web/package.json. qt needs Go and CGO: gcc from apt, and
 # Go from go.dev into .goroot, which is cached.
 test-web:
@@ -143,7 +144,8 @@ test-web:
 # Storybook (T-144, dev-only): a build-only check so stories can't rot
 # silently when the components they render change. It runs on merge requests
 # that touch web/, never on the default branch or the schedule, and release
-# doesn't need it. Same image and npm cache as test-web (Node, no browser use).
+# doesn't need it. Same image and npm cache as test-web (the image's Node 24, no
+# browser use).
 storybook:
   stage: test
   image: mcr.microsoft.com/playwright:v1.63.0-noble
@@ -169,7 +171,7 @@ storybook:
 # site isn't part of qt or its image. Deployment is not defined yet.
 site:
   stage: test
-  image: node:22-bookworm-slim
+  image: node:26-bookworm-slim
   variables:
     npm_config_cache: $CI_PROJECT_DIR/.npm
   cache:

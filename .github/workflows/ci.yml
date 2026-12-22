@@ -66,6 +66,7 @@ jobs:
   # whose global setup builds qt with the UI and serves a temp workspace. The
   # Playwright image carries Node, the Chromium that matches the pinned
   # @playwright/test and its system libraries, so no browser is downloaded.
+  # That Node is the image's own (24), not .nvmrc's: nothing here needs 26.
   # Keep its tag in step with web/package.json. qt needs Go and CGO: gcc
   # comes from apt and Go from setup-go.
   test-web:

@@ -2,7 +2,8 @@
 # job: a build-only check so stories can't rot silently when the components
 # they render change. It runs on pull requests that touch web/, never on main
 # or on a schedule, and release doesn't need it. It uses the same image and
-# npm cache as test-web (Node only, no browser).
+# npm cache as test-web (Node only, no browser; the image's own Node 24,
+# not .nvmrc's).
 name: storybook
 
 on:

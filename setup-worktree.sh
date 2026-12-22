@@ -22,7 +22,7 @@ die() {
 root=$(git rev-parse --show-toplevel 2>/dev/null) || die "not inside a git checkout"
 cd "$root"
 
-command -v npm >/dev/null || die "npm not found: install Node 22 (needed for web/)"
+command -v npm >/dev/null || die "npm not found: install Node 26 (needed for web/)"
 
 # The stamp lives in node_modules, so any npm ci wipes it and the next run
 # reinstalls; a lockfile change does the same.

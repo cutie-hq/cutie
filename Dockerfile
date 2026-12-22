@@ -3,8 +3,9 @@
 # Run:    see docker-compose.yml and the docs' Docker page
 #         (site/src/content/docs/docs/deploy/docker.mdx).
 
-# Web UI: built first, then embedded into the qt binary.
-FROM node:22.19.0-bookworm-slim AS web
+# Web UI: built first, then embedded into the qt binary. Keep Node's major in
+# step with .nvmrc.
+FROM node:26.15.1-bookworm-slim AS web
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci

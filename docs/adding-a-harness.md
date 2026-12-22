@@ -112,6 +112,11 @@ Then regenerate `scripts.sha256` (in `skills/commander`, every `*.sh` through
 screen from a file. The backend's own doc (`backends/herdr.md`) changes only
 if a step works differently.
 
+The Orca backend (`orca-phase-done.sh`) reads the state Orca's hooks report, so
+most harnesses need nothing there. Check that Orca knows the new one
+(`agentIdentity` in `orca terminal show`), that its gates read as `waiting` or
+carry an `agentWait`, and that a background job shows in its state or its footer.
+
 The Claude Desktop backend (`claude-desktop-phase-done.sh`) reads a Claude
 Code transcript instead of a screen, and runs only Claude Code workers. A
 new harness doesn't touch it. If Claude Code's transcript entries change,

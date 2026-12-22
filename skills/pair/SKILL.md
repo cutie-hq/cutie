@@ -19,7 +19,8 @@ claim, heartbeat, advance or release. Skip *Set up* step 2 and the advances in
 *Hand on*. Post the outcome comment as below, then send `Pairing done on T-12
 (comment N)` to the commander's address from your brief, the way the brief
 says (under Herdr, `herdr agent prompt <address> "<message>"` without
-`--wait`). Pairing that nobody started from a commander runs as written.
+`--wait`; under Orca, `orca terminal send --terminal <address> --text
+"<message>" --enter`). Pairing that nobody started from a commander runs as written.
 
 ## Set up
 
@@ -35,8 +36,10 @@ says (under Herdr, `herdr agent prompt <address> "<message>"` without
    (`t-12-filter-bar`). If `git worktree list` shows it checked out, work
    there. Otherwise `git fetch origin --prune` and create one: from the
    existing branch, or a new branch from
-   `origin/<default branch>`. When `HERDR_ENV` is `1`, create it the way the
-   Herdr backend's *workspace* operation does (`backends/herdr.md` in the
+   `origin/<default branch>`. When `HERDR_ENV` is `1` (Herdr) or
+   `ORCA_TERMINAL_HANDLE` is set (Orca), create it the way that
+   backend's *workspace* operation does (`backends/herdr.md` or
+   `backends/orca.md` in the
    commander skill, which the cutie MCP server serves with this one)
    and use the path it returns, never a guessed one; otherwise use plain
    `git worktree add`. A new worktree gets the commander skill's *Worktree

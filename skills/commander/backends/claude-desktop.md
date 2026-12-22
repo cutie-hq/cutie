@@ -8,14 +8,15 @@ nested under yours, working in the ticket's worktree.
 (`CLAUDE_CODE_ENTRYPOINT` is `claude-desktop`), its session tools are
 available, and `python3` is on the `PATH`. This is how commander detects
 Claude Desktop. The tools are `start_session`, `get_session`,
-`list_sessions`, `stop_session`, `archive_session`, and the session tools'
-`send_message` (`mcp__ccd_session_mgmt__send_message`, which reports
+`list_sessions`, `stop_session`, `archive_session`, `unarchive_session`, and
+the session tools' `send_message` (`mcp__ccd_session_mgmt__send_message`, which reports
 delivery). Load any that are deferred with one `ToolSearch` before intake.
 **Workers are Claude Code only**: `workers: <another kind>` is refused here.
 
 What differs from a terminal backend, and where this doc **overrides**
-SKILL.md and `agents/claude.md` (step 4's plan-mode impl worker, the plan
-dialog and its keys, the liaison):
+SKILL.md and `agents/claude.md` (when a worker starts, *Worktree setup*
+included; step 4's plan-mode impl worker; the plan dialog and its keys; the
+watch on a worker at a gate; the liaison; a pairing agent's address):
 
 - **Workers start only on the human's turn.** The app lets you start a
   session only on a turn the human typed into your session. A turn that
@@ -24,16 +25,18 @@ dialog and its keys, the liaison):
   you **start every worker the run will need, on standby** (*start*), and
   later only brief them by message, which works on any turn.
 - **No `auto` queue.** Refilling a slot needs new workers on a turn nobody
-  typed. `commander auto` is refused here: say so, and offer hand-picked
-  tickets or another backend.
+  typed. `commander auto` without ids is refused here: say so, and offer
+  hand-picked tickets or another backend. `commander auto T-4 T-7` works:
+  you decide those tickets' gates, as *Gates* says.
 - **Plan and build are two sessions.** A worker's dialogs (its plan dialog,
   question forms, permission prompts) show in your window as "Request from
   <worker>", where the app's auto mode may answer them before anyone reads
   them, and raising a worker out of plan mode needs the human's approval
   card. So a **planner** (`plan-t12`) plans in plan mode and puts the plan in
   its reply, and a separate **builder** (`impl-t12`, auto mode) gets its brief
-  only once the plan is approved. The gate is real: the planner can't edit,
-  and the builder has nothing to build until you send it.
+  only once the plan is approved. The builder has
+  nothing to build until you send it, and you check that the planner stayed
+  in plan mode (*gate*).
 - **There is no CLI.** Only you can call the session tools, so the watcher
   reads each worker's Claude Code transcript instead of a screen.
 
@@ -77,6 +80,12 @@ when the repo doesn't ignore `.claude/` (it stays local, never committed).
   before the first brief: `git -C <path> reset --hard <the dependency's
   branch>` (nothing has touched it yet), and record that as `START`.
 
+**Worktree setup** (the team rule) runs in each worktree as SKILL.md says,
+but don't wait for it to start the workers: its exit wakes you on a turn
+nobody typed, when a start is refused. Start them all on this turn, and hold
+only the ticket's first **brief** until its setup exits 0. A worktree you reset
+to a dependency's branch gets it again before the first brief.
+
 Use the absolute path from here on: it is each worker's `cwd` and how the
 watcher finds them.
 
@@ -119,8 +128,9 @@ Each is one `start_session` call:
   for. Keep each id: it is the worker's address. A refused start (the turn
   isn't the human's) means you can't start workers in this run: stop and say
   so.
-- In the same turn, brief the first ticket's planner (*send*), and arm
-  `watch.sh` with it as a `--worker`.
+- Brief each ticket's planner (*send*) once its *Worktree setup* has exited 0
+  (with `none`: in the same turn), and arm `watch.sh` with it as a
+  `--worker`.
 - A worker you find you need later and have no standby for (a second spare,
   say): ask the human for one reply, and start it on that turn.
 
@@ -139,23 +149,25 @@ CUTIE_SCRIPTS="${XDG_DATA_HOME:-$HOME/.local/share}/cutie/commander"
 bash "$CUTIE_SCRIPTS/backends/claude-desktop-phase-done.sh" <agent> --worktree <path> --base <START> --max <S>
 ```
 
-commander's `watch.sh` runs one per `--worker` (and per `--parked`, with no
-worktree: the transcript is then found by title) and prefixes its line with
-`WORKER <agent>`. Run it directly only in the no-`qt`-CLI fallback, with
+commander's `watch.sh` runs one per `--worker`, per `--gated` (*gate*) and per
+`--parked` (with no worktree: the transcript is then found by title, in this
+repo's `.claude/worktrees/` first) and prefixes its line with
+`WORKER <agent>`. Run `watch.sh` from your checkout. Run it directly only in the no-`qt`-CLI fallback, with
 `--max 840`. It samples every 5 s, reading only what the transcript gained.
 Arm only briefed workers: a standby one is at rest.
 
 | Outcome | Meaning | Do |
 |---|---|---|
-| IDLE | the turn ended, no request pending, no background job, transcript unchanged for 20 s (`--quiet`); prints the commits since base and the last reply | read the reply (SKILL.md, *Waiting*): the planner's plan is the **gate**; a question in a plain reply too |
-| BLOCKED | a tool request waiting on 2 samples (a permission prompt, a question form, a plan dialog); prints it | **gate** |
-| IDLE-WITH-SHELL | the turn ended 10 minutes ago with a background job still running | read the reply: a kept server or a long job (re-arm) |
-| TIMEOUT | still working after `--max` seconds (never with `--max 0`) | re-arm |
+| IDLE | the turn ended, no request pending, no background job, transcript unchanged for 20 s (`--quiet`); prints the commits since base and the last reply | read the reply (SKILL.md, *Waiting*): the planner's plan is the **gate**; a question in a plain reply too. A usage limit or an API error ends a turn the same way: once it has passed, send the worker "Carry on" |
+| BLOCKED | a tool request waiting: a question form or a plan dialog on 2 samples, any other tool (a permission prompt) for 60 s (`--gate`); prints it. A read-only command that runs that long looks the same | **gate** |
+| IDLE-WITH-SHELL | the turn ended 10 minutes ago with a background job (a command, a Monitor, an agent) still running | read the reply: a kept server or a long job (re-arm) |
+| TIMEOUT | still working after `--max` seconds (never with `--max 0`) | check with `list_sessions` that it is still live (a dead one: *Re-dispatch*), then re-arm |
 | ERROR | no transcript titled `<agent>` for 5 samples | check the session's title starts with the agent name, then re-arm |
-| RESUMED | `--parked` only: seen at rest, then working on 2 samples | SKILL.md, *On `RESUMED`* |
+| RESUMED | `--parked` only: seen at rest, then working on 2 samples, or a turn ended since it was armed | SKILL.md, *On `RESUMED`* |
 
-There is no `GONE`: a transcript can't show that its session ended. On IDLE,
-or when a worker seems silent, `list_sessions` says whether it is live.
+There is no `GONE`: a transcript can't show that its session ended, and one
+that died mid-turn reads as working. On IDLE or TIMEOUT, or when a worker
+seems silent, `list_sessions` says whether it is live.
 
 The app also wakes you when a worker you started ends a turn, but only once
 none of them is still working. Treat it as a hint: the watcher is the
@@ -177,25 +189,34 @@ window, and it stalls the plan until they answer.) `WORKER plan-t12
 IDLE` then carries the plan. The reply is the plan that counts, even when the
 planner also saved it to a plan file.
 
-1. Judge it as *Per ticket* step 5 says, and decide or ask as *Gates* says.
+1. **Check that it stayed in plan mode**: the app's auto mode can approve an
+   ExitPlanMode nobody read. `get_session` still says `plan`, and the `IDLE`
+   output lists no commits and no uncommitted files (beyond any *Worktree
+   setup* writes). If not, it built an unapproved plan: `stop_session`, tell
+   the human what it changed, and put the worktree back to `START` before you
+   brief the builder. The plan itself still goes through step 2.
+2. Judge it as *Per ticket* step 5 says, and decide or ask as *Gates* says.
    The human answers in your session; their reply is your turn.
    A plan waiting on their approval isn't parked: re-arm `watch.sh` with
    the planner as `--parked` (it keeps the lease) and end your turn. Only
    an escalation parks the ticket (*Park*).
-2. **With changes**: `send_message` the feedback to the planner; it revises
+3. **With changes**: `send_message` the feedback to the planner; it revises
    and replies again.
-3. **Approve**: post the `Plan (approved by <who>)` comment with the whole
+4. **Approve**: post the `Plan (approved by <who>)` comment with the whole
    plan and its calls, then brief the builder `impl-t12` with *Briefs*'
-   items and: "Build the approved plan in comment <N> on T-12; don't re-plan.
-   Run the checks, commit, and report the commits and the test counts."
+   items **except** "plan first; after approval build…", and instead:
+   "Build the approved plan in comment <N> on T-12; don't re-plan. Run the
+   checks, commit, and report the commits and the test counts."
    Arm it as `--worker`, then archive the planner (*stop*).
 
 **Everything in your window is the human's.** A question form, a permission
 prompt, or a plan dialog a worker raised despite its brief shows there as
 "Request from <worker>", and you never answer one. On `BLOCKED`: tell the
-human which worker asks what and your recommendation, and re-arm the worker
-as `--parked`; their answer makes it work again (`RESUMED`), then re-arm it
-as `--worker`.
+human which worker asks what and your recommendation, then re-arm the worker
+as `--gated <name> <worktree> <START>` in place of `--worker`. That skips the
+gate you just reported and wakes you on whatever comes after it (`IDLE`, the
+next `BLOCKED`), even if they answered before you re-armed. From that wake on
+it is a `--worker` again, or `--gated` at another gate.
 
 ## stop
 
@@ -240,6 +261,13 @@ can't do. An escalation goes to the human in your own session.
    decision>` on each ticket, relay it to each parked worker with
    `send_message`, and carry on from SKILL.md's *On `RESUMED`*, with your
    own comment as the decision.
+
+## Pairing
+
+`pairing.md`'s agent is a start: do it on the turn the human takes it up, with
+`permission_mode` left out. It gets no **address**: leave that line out of its
+brief and tell it to post its outcome comment and send no message. The
+`OUTCOME` from `watch.sh` is what wakes you.
 
 ## teardown
 

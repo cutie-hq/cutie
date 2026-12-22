@@ -241,7 +241,7 @@ Below, *the repo's instruction file* means the one your agents read
      worker builds from the plan comment.
    - With changes: dismiss, send the feedback, re-arm, review the revision. Two
      rounds that don't converge go to the human.
-   - A plan that finds the work already done goes to the human: on their
+   - A plan that finds the work already done (*Gates*: the human's): on their
      yes, comment the evidence, `complete` it with no push or PR, and tear down.
 
 ## 3. Review, then QA (only when routed)
@@ -492,7 +492,7 @@ ambiguity at intake.
   - a plan far more complex than the ticket implies (a new subsystem,
     dependency, schema redesign or abstraction): prefer the simple solution;
   - a ticket that rests on something false or that the system doesn't have,
-    or can't be done well within its scope;
+    whose work is already done, or can't be done well within its scope;
   - a worker's question you can't answer from those sources; plan revisions
     that don't converge after two rounds; merging; anything destructive
     outside the worktrees; filing tickets other than the workers' 📋 drafts;

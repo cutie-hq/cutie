@@ -16,13 +16,17 @@
 # with it and a space or colon. The session's title must start with it.
 #
 # What the transcript says (only new bytes are read each sample):
-#   - an assistant entry with stop_reason end_turn, last: the turn ended;
-#   - a tool_use whose id has neither a `call-started` entry nor a
-#     tool_result: a gate (a permission prompt, AskUserQuestion,
-#     ExitPlanMode), since `call-started` is written once a tool really runs;
-#   - a tool_result "running in background with ID: X" and no later
-#     <task-notification> with <task-id>X</task-id>: a background job still
-#     running.
+#   - an assistant entry last, with a stop_reason that isn't tool_use: the
+#     turn ended (end_turn; stop_sequence at a usage limit or an API error);
+#   - a tool_use with neither a `call-started` entry nor a tool_result, and no
+#     other tool running: a gate, at once for AskUserQuestion and
+#     ExitPlanMode, for any other tool (a permission prompt) once the same
+#     call has waited --gate seconds. `call-started` is written once a tool
+#     really runs, but never for a read-only one, and a call can be queued
+#     behind a running one: only the wait tells those from a prompt;
+#   - a tool_result that starts a background command, Monitor or agent, and
+#     no later <task-notification> with its id and a status, nor a TaskStop
+#     of it: a background job still running.
 #
 # At rest = for --quiet seconds: the turn ended, no gate, no background job,
 # and the transcript unchanged. A turn that ended with the reply `standby`
@@ -45,27 +49,37 @@
 # at a gate is expected, so IDLE, BLOCKED and IDLE-WITH-SHELL don't fire;
 # it exits only with ERROR, TIMEOUT or
 #   RESUMED          seen not working, then working on 2 consecutive samples,
-#                    or a turn ended since: a message or an answer reached it.
+#                    or a turn ended since this started: a message or an
+#                    answer reached it.
+#
+# --gated: re-armed after BLOCKED, while the human answers that gate in the
+# app. The gate already there when this starts doesn't fire; everything after
+# it does, as usual (IDLE, the next BLOCKED, ...).
 #
 # usage: claude-desktop-phase-done.sh <agent> [--worktree PATH --base SHA]
-#                      [--parked] [--interval 5] [--quiet 20]
-#                      [--shell-quiet 600] [--max 840] [--report 60]
+#                      [--parked | --gated] [--interval 5] [--quiet 20]
+#                      [--gate 60] [--shell-quiet 600] [--max 840]
+#                      [--report 60]
 #
 # Without --worktree (watch.sh's --parked passes none), the transcript is
-# looked for by title in every project, among files changed in 14 days.
+# looked for by title, among files changed in 14 days: in the worktrees
+# commander makes in this repo (<main checkout>/.claude/worktrees/), else in
+# every project. Another repo's worker can have the same name.
 # --max defaults to 840 s, under half of commander's 1800 s lease; --max 0
 # means no clock. --shell-quiet must stay under --max.
 set -u
-agent="${1:?usage: claude-desktop-phase-done.sh <agent> [--worktree PATH --base SHA] [--parked] [--interval S] [--quiet S] [--shell-quiet S] [--max S] [--report N]}"
+agent="${1:?usage: claude-desktop-phase-done.sh <agent> [--worktree PATH --base SHA] [--parked | --gated] [--interval S] [--quiet S] [--gate S] [--shell-quiet S] [--max S] [--report N]}"
 shift
-wt=""; base=""; parked=0; every=5; quiet=20; shell_quiet=600; max=840; report=60
+wt=""; base=""; parked=0; gated_arm=0; every=5; quiet=20; gate=60; shell_quiet=600; max=840; report=60
 while [ $# -gt 0 ]; do
   case "$1" in
     --worktree) wt="$2"; shift 2 ;;
     --base) base="$2"; shift 2 ;;
     --parked) parked=1; shift ;;
+    --gated) gated_arm=1; shift ;;
     --interval) every="$2"; shift 2 ;;
     --quiet) quiet="$2"; shift 2 ;;
+    --gate) gate="$2"; shift 2 ;;
     --shell-quiet) shell_quiet="$2"; shift 2 ;;
     --max) max="$2"; shift 2 ;;
     --report) report="$2"; shift 2 ;;
@@ -73,6 +87,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
+# the worktrees commander makes in this repo, to find a parked worker's
+root=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && root="$(dirname "$root")/.claude/worktrees/"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
 # transcript reads the worker's transcript and prints one line:
@@ -81,9 +97,9 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 # the last reply's tail). State between samples is kept in $tmp/state.json,
 # so each sample parses only what was appended.
 transcript() {
-  python3 - "$projects" "$wt" "$agent" "$tmp/state.json" "${1:-}" "$report" <<'PY'
+  python3 - "$projects" "$wt" "$agent" "$tmp/state.json" "${1:-}" "$report" "$root" "$gate" "$gated_arm" <<'PY'
 import json, os, re, sys, time
-projects, wt, agent, state_path, mode, report = sys.argv[1:7]
+projects, wt, agent, state_path, mode, report, root, gate, gated_arm = sys.argv[1:10]
 
 def slug(p): return re.sub(r'[^A-Za-z0-9]', '-', p)
 
@@ -113,10 +129,17 @@ def find():
             d = os.path.join(projects, slug(p))
             if os.path.isdir(d) and d not in dirs: dirs.append(d)
     elif os.path.isdir(projects):
-        # no worktree (a parked worker): every project, recent files only
-        dirs = [os.path.join(projects, d) for d in os.listdir(projects)]
+        # no worktree (a parked worker): this repo's worktrees, else every
+        # project; recent files only
+        names = os.listdir(projects)
+        mine = [d for d in names if root and d.startswith(slug(root))]
+        return newest(mine) or newest(names)
+    return newest(dirs)
+
+def newest(dirs):
     best = None
     for d in dirs:
+        d = os.path.join(projects, d)
         if not os.path.isdir(d): continue
         for n in os.listdir(d):
             if not n.endswith('.jsonl'): continue
@@ -137,12 +160,24 @@ if not path or not os.path.exists(path):
     path = find()
     if not path:
         print('none'); sys.exit()
-    st = {'path': path, 'off': 0, 'tools': {}, 'started': [], 'done': [],
-          'bg': [], 'last': '', 'reply': '', 'gate_input': {}}
-started, done, bg = set(st['started']), set(st['done']), set(st['bg'])
-tools = st['tools']
-bg_re = re.compile(r'running in background with ID: ([A-Za-z0-9_-]+)')
+    st = {'path': path, 'off': 0, 'tools': {}, 'started': [], 'bg': [],
+          'last': '', 'reply': ''}
+started, bg = set(st['started']), set(st['bg'])
+tools = st['tools']  # calls with no result yet: id -> [name, input]
+# a background start, by the tool it came from: at the start of its result, so
+# a command that prints these words doesn't count
+bg_re = {
+    'Bash': re.compile(r'Command running in background with ID: ([A-Za-z0-9_-]+)'),
+    'Monitor': re.compile(r'Monitor started \(task ([A-Za-z0-9_-]+)'),
+    'Agent': re.compile(r'Async agent launched[\s\S]*?agentId: ([A-Za-z0-9_-]+)'),
+}
+stop_re = re.compile(r'Successfully stopped task: ([A-Za-z0-9_-]+)')
 note_re = re.compile(r'<task-id>([A-Za-z0-9_-]+)</task-id>[\s\S]*?<status>(completed|failed|killed|stopped)</status>')
+
+def turn_ended():
+    # no call outlives its turn, even one cut off with no result
+    st['last'] = 'rest'
+    tools.clear(); started.clear()
 
 def text_of(c):
     if isinstance(c, str): return c
@@ -177,27 +212,48 @@ for raw in data[:cut].splitlines():
     if t == 'assistant':
         for x in c if isinstance(c, list) else []:
             if isinstance(x, dict) and x.get('type') == 'tool_use':
-                tools[x['id']] = x.get('name', '')
-                st['gate_input'][x['id']] = x.get('input', {})
+                tools[x['id']] = [x.get('name', ''), x.get('input', {})]
         txt = text_of(c).strip()
         if txt: st['reply'] = txt
-        st['last'] = 'rest' if m.get('stop_reason') == 'end_turn' else 'working'
-        if st['last'] == 'rest': st['turns'] = st.get('turns', 0) + 1
+        if m.get('stop_reason') in (None, 'tool_use', 'pause_turn'):
+            st['last'] = 'working'
+        else:
+            turn_ended()
+            st['turns'] = st.get('turns', 0) + 1
     else:
         if o.get('isMeta'): continue
         s = text_of(c)
         for x in c if isinstance(c, list) else []:
             if isinstance(x, dict) and x.get('type') == 'tool_result':
-                done.add(x.get('tool_use_id'))
-                st['gate_input'].pop(x.get('tool_use_id'), None)
-                for tid in bg_re.findall(text_of(x.get('content'))): bg.add(tid)
+                name = tools.pop(x.get('tool_use_id'), [''])[0]
+                started.discard(x.get('tool_use_id'))
+                res = text_of(x.get('content')).lstrip()
+                hit = bg_re[name].match(res) if name in bg_re else None
+                if hit: bg.add(hit.group(1))
+                if name == 'TaskStop':  # it sends no task-notification
+                    bg.difference_update(stop_re.findall(res))
         for tid, _ in note_re.findall(s): bg.discard(tid)
-        st['last'] = 'rest' if s.lstrip().startswith('[Request interrupted') else 'working'
-st['started'], st['done'], st['bg'] = sorted(started), sorted(done), sorted(bg)
-pending = [i for i in tools if i not in started and i not in done]
+        if s.lstrip().startswith('[Request interrupted'):
+            turn_ended()
+        elif s.lstrip().startswith('<command-name>'):
+            st['before_cmd'] = st['last']; st['last'] = 'working'
+        elif s.lstrip().startswith('<local-command-stdout>'):
+            # a local command (/model): no turn follows it
+            st['last'] = st.pop('before_cmd', st['last'])
+        else:
+            st['last'] = 'working'
+st['started'], st['bg'] = sorted(started), sorted(bg)
+# the call at the head of the queue, and since when: the one a prompt is for
+head = next((i for i in tools if i not in started), None)
+if head != st.get('head'): st['head'], st['head_since'] = head, time.time()
+if 'ignore' not in st: st['ignore'] = head if gated_arm == '1' else None
+gated = head and head != st['ignore'] and not any(i in started for i in tools) and (
+    tools[head][0] in ('AskUserQuestion', 'ExitPlanMode') or time.time() - st['head_since'] >= float(gate))
 json.dump(st, open(state_path, 'w'))
-if pending:
-    print('gate', tools[pending[-1]] or 'tool')
+if gated:
+    print('gate', tools[head][0] or 'tool')
+elif head:
+    print('working')
 elif st['last'] == 'rest' and st['reply'].strip().strip('`.').lower() == 'standby':
     # a standby worker not briefed yet: not at rest from any stage
     print('working')
@@ -206,9 +262,9 @@ elif st['last'] == 'rest':
 else:
     print('working')
 if mode == 'detail':
-    if pending:
-        inp = st['gate_input'].get(pending[-1], {})
-        if tools[pending[-1]] == 'ExitPlanMode' and isinstance(inp, dict) and inp.get('plan'):
+    if gated:
+        name, inp = tools[head]
+        if name == 'ExitPlanMode' and isinstance(inp, dict) and inp.get('plan'):
             print(inp['plan'])
         else:
             print(json.dumps(inp, indent=1)[:4000])
@@ -253,10 +309,11 @@ while :; do
     case "$st" in
       working) [ "$rested" = 1 ] && busy=$((busy + 1)) ;;
       none) ;;
-      *) rested=1; busy=0; turns0=${turns0:-$(turns)} ;;
+      *) rested=1; busy=0 ;;
     esac
-    # a short turn can start and end between samples: a turn ended since
-    # the worker was first seen at rest counts too
+    # a turn ended since the first sample counts too: it can start and end
+    # between two samples, or be under way already when this starts
+    [ "$st" = none ] || turns0=${turns0:-$(turns)}
     if [ "$busy" -ge 2 ] || { [ -n "$turns0" ] && [ "$(turns)" -gt "$turns0" ]; }; then
       echo "RESUMED: $agent is working again after being parked"
       details; exit 0

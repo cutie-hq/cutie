@@ -3856,11 +3856,19 @@ only. Probed against the app before it was written:
   on a request. `claude-desktop-phase-done.sh` keeps the `watch.sh` contract by reading
   the worker's Claude Code transcript (`$CLAUDE_CONFIG_DIR/projects/<cwd
   slug>/*.jsonl`, the one whose title starts with the agent name):
-  `end_turn` last is at rest; a `tool_use` with no `call-started` (written
-  only once a tool really runs) and no result is a gate; a "running in
-  background with ID" result with no matching `<task-notification>` is a
-  running shell. It parses only the bytes appended since its last sample.
-  It can't report `GONE`; commander checks `list_sessions` instead. The
+  a last assistant entry with any `stop_reason` but `tool_use` is at rest
+  (usage limits and API errors end a turn with `stop_sequence`); a result
+  that starts a background command, Monitor or agent, with no later
+  `<task-notification>` or `TaskStop` for it, is a running shell. A
+  `tool_use` with no result and no `call-started` (written once a tool
+  really runs) is a gate, with two exceptions found in real transcripts:
+  read-only tools never get a `call-started`, and a call can be queued behind
+  a running one. So nothing is a gate while another tool runs, and only the
+  dialogs (AskUserQuestion, ExitPlanMode) count at once; any other tool
+  counts after the same call has waited 60 s, which 173 of 175 real calls
+  with no `call-started` finished within. It parses only the bytes appended
+  since its last sample. It can't report `GONE`; commander checks
+  `list_sessions` instead. The
   transcript format is Claude Code's own, not a published interface: if it
   changes, this watcher is what breaks, and its tests pin the entries it
   relies on.
@@ -3871,8 +3879,10 @@ only. Probed against the app before it was written:
   simple-crm). So on the command's own turn commander starts every worker
   the run needs, for each picked ticket, idle with a "reply standby"
   prompt, and later briefs each by `send_message`, which works on any turn.
+  *Worktree setup* therefore holds back a ticket's first brief, not its
+  workers' start: the setup job's exit is such a woken turn too.
   A spare per ticket covers conflicts and a re-dispatch. `commander auto`
-  can't refill slots that way, so this backend refuses it. There is no
+  without ids can't refill slots that way, so this backend refuses it. There is no
   liaison either (opening one is a start): an escalation is asked in
   commander's own session, and the human's reply is the decision.
 - **Plan and build are two sessions.** A worker's dialogs surface in
@@ -3882,10 +3892,17 @@ only. Probed against the app before it was written:
   mode itself is refused by auto mode as undermining oversight. So a
   planner (`plan-t12`, plan mode) puts its plan in its reply (`IDLE`),
   commander decides the gate per *Gates*, posts the approved plan, and only
-  then briefs a separate builder (`impl-t12`, auto mode) with it. The gate
-  is real without any card: the planner can't edit, and the builder has
-  nothing to build until briefed. Question forms and permission prompts in
-  the window are the human's; commander parks the worker until it resumes.
+  then briefs a separate builder (`impl-t12`, auto mode) with it. No card
+  is needed: the builder has nothing to build until briefed. The planner is
+  only told not to call ExitPlanMode, so commander also checks that it is
+  still in plan mode, with an untouched worktree, before judging the plan.
+- **A gate the human answers is watched as `--gated`.** Question forms and
+  permission prompts in the window are the human's, who may answer before
+  commander has re-armed. `--parked` would miss that: it waits for a resting
+  worker to resume, so a planner that had already gone on and finished
+  would never wake commander. `watch.sh --gated` runs the ordinary watch
+  minus the one gate already there. With only gated and parked workers it
+  has no clock.
 - **The worktrees stay out of the main checkout.** A repo that doesn't
   ignore `.claude/` would list `.claude/worktrees/` as untracked in the
   checkout commander must not touch, so the workspace step adds it to the

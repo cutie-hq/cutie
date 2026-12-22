@@ -179,7 +179,7 @@ site:
     paths: [.npm]
   script:
     - cd site && npm ci && npm run check && npm run build
-    - grep -q 'Ticketing for agents. Fast. Simple. Few tokens.' build/index.html
+    - grep -q 'Ticketing for agents. Fast. Simple. Lean.' build/index.html
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never

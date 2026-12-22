@@ -86,11 +86,11 @@ children and their dependencies.
 
 ## Events and watching
 
-Every change is an event in an append-only log, and the log is the source of
-truth: the stored tables are projections that `qt admin verify` rebuilds and
-checks. You can follow the log with a cursor over SSE, long-poll or WebSocket
-(`qt watch`, or `wait_for_changes` over MCP), and resume from where you left
-off.
+cutie is event-sourced: every change is an event in an append-only log, and the
+log is the source of truth. The stored tables are projections that
+`qt admin verify` rebuilds and checks. You can follow the log with a cursor
+over SSE, long-poll or WebSocket (`qt watch`, or `wait_for_changes` over MCP),
+and resume from where you left off.
 
 Day to day you never see an error here. The one exception is rare: if an
 admin restores a workspace from a backup, or a crash loses the last commits

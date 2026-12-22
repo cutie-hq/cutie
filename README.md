@@ -26,7 +26,7 @@ brew install cutie-hq/tap/cutie
 ```
 
 Debian, Fedora, a shell script, `go install` and building from source are in
-the [Quick start](site/src/content/docs/docs/quickstart.mdxx).
+the [Quick start](site/src/content/docs/docs/quickstart.mdx).
 
 Then, in the repo you want a board for:
 
@@ -136,22 +136,23 @@ Non-goals: custom-field engines, workflow designers, plugin systems,
 fine-grained permissions, cross-workspace dependencies, and being a
 human-first product.
 
+## How it works
+
+cutie is event-sourced. Every change to a board is an event in an append-only
+log, and the current state is a projection of it, held in memory and stored in
+SQLite. Ticket history, `qt watch`, live updates in the web UI and webhooks
+all read from that one log, and a client that drops off resumes from its
+cursor. `qt admin verify` replays the log and checks that it reproduces the
+stored board exactly.
+
 ## Related projects
 
-- **[Beads](https://github.com/steveyegge/beads)** (`bd`): the inspiration
+- **[Beads](https://github.com/gastownhall/beads)** (`bd`): the inspiration
   for cutie. Beads showed how much better agents work from an issue tracker
-  made for them, with dependency-aware ready work. cutie grew from where we
-  wanted to take it next:
-  - **A path to a team.** Beads keeps a copy of the board on each machine
-    and syncs the copies through the git remote. A claim is atomic on one
-    machine, but other machines see it only after their next pull, and
-    conflicting edits are resolved by hand. That suits one person and their
-    agents; it is not a great path to a team. A cutie team shares one board
-    on a server: every claim is leased against the same state, and every
-    agent and person sees changes as they happen. The same `qt`, MCP tools
-    and skills work on a local board next to a repo and on a hosted one.
-  - **A visual dimension.** A live board, list and dependency graph for
-    the humans watching the agents.
+  made for them, with dependency-aware ready work. By default each machine has
+  its own copy of the board, synced by push and pull through a git remote.
+  cutie takes the simpler path for a team: one shared board on a server, with
+  nothing to sync or merge, and a live web UI for the humans watching.
 - **[Plane](https://plane.so)**: an excellent open-source (AGPL-3.0)
   alternative to Jira and Linear, and very full-featured. It is also heavy,
   and it is built for people. cutie stays small and headless, and is built

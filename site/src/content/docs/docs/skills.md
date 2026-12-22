@@ -139,6 +139,9 @@ merge requests. You still merge.
 /cutie:commander auto max 3 labels area:web with plan review
 ```
 
+`auto` doesn't work in Claude Desktop: run your workers in Herdr for it (see
+[Where workers run](#where-workers-run)).
+
 `auto` is the same pipeline with one difference: commander makes the calls.
 Instead of sending you each plan, it approves a plan that does what the ticket
 asks, with its own feedback where the plan misreads the code, and answers the
@@ -194,10 +197,25 @@ your session.
 
 | App | Status |
 |---|---|
-| [Herdr](https://herdr.dev) | Supported. It needs `herdr` and `python3` on your `PATH`, and a session started inside Herdr (`HERDR_ENV=1`). |
-| Claude Desktop | Supported, in its Code tab, with `python3` on your `PATH`, for hand-picked tickets (not `auto`). Workers are Claude Code sessions nested under commander's, each in the ticket's worktree. The app lets commander start sessions only on a turn you typed, so it starts every worker the run needs on standby when you run the command, then briefs each in turn. The implement worker replies with its plan and builds it once you approve. When a worker has a question, commander asks you and passes your answer on; permission prompts are yours to answer in the app. Commander asks, along with the plan, to archive the workers as they finish; if you don't agree, its report lists them. |
+| [Herdr](https://herdr.dev) (Recommended) | Supported. It needs `herdr` and `python3` on your `PATH`, and a session started inside Herdr (`HERDR_ENV=1`). |
+| Claude Desktop | Supported\*, in its Code tab. It needs `python3` on your `PATH`. |
 | Orca | Coming soon. |
 | Others | Coming soon. |
+
+\* `/cutie:commander auto` does not work in Claude Desktop, with or without
+ticket ids. Name the tickets and approve each plan yourself, or use Herdr.
+
+In Claude Desktop, workers are Claude Code sessions nested under commander's,
+each in its ticket's worktree:
+
+- **They all start at once.** The app lets commander start sessions only on a
+  turn you typed, so it starts every worker the run needs when you run the
+  command. Each waits until commander briefs it.
+- **You answer in commander's session.** It brings you each plan, and any
+  question a worker has, and passes your answer on. Permission prompts are
+  yours to answer in the app.
+- **Finished workers are archived if you agree.** Commander asks when it brings
+  you the plan. If you don't agree, its report lists the ones left open.
 
 Which app is a personal choice, not a team rule, so one teammate can use Herdr
 while another prefers a desktop app. commander uses the one that is available

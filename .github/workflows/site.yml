@@ -2,8 +2,8 @@
 # .gitlab-ci.yml's site job. It type-checks, prerenders, and fails if the home
 # page stops being prerendered HTML (the hero headline must be in
 # build/index.html), so a change can't quietly switch it to client-side
-# rendering. It runs only when site/ or install.sh changes (the site serves
-# install.sh at /install.sh, through a symlink in site/public). Release
+# rendering. It runs only when site/, install.sh (the site serves it at
+# /install.sh, through a symlink in site/public) or .nvmrc changes. Release
 # doesn't need it, since the site isn't part of qt or its image. Deployment
 # is not defined yet.
 name: site
@@ -11,10 +11,10 @@ name: site
 on:
   pull_request:
     branches: [main]
-    paths: ["site/**", "install.sh"]
+    paths: ["site/**", "install.sh", ".nvmrc"]
   push:
     branches: [main]
-    paths: ["site/**", "install.sh"]
+    paths: ["site/**", "install.sh", ".nvmrc"]
 
 permissions: {}
 
@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: site/package-lock.json
       - run: cd site && npm ci && npm run check && npm run build

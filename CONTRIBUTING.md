@@ -18,12 +18,13 @@ it is built.
 ## Setup
 
 You need Go and a C toolchain, because CGO is required (`mattn/go-sqlite3`),
-and Node for the web UI.
+and Node 26 for the web UI and the site (`.nvmrc` names the version, so `nvm use`
+picks it up).
 
 ```sh
 ./setup-worktree.sh   # web dependencies; idempotent
 make build            # bin/qt and the dev tools
-make release          # qt with the web UI inside (needs Node 22)
+make release          # qt with the web UI inside (needs Node 26)
 make run              # serve a throwaway workspace (.cutie/run); prints its URL and an admin token
 make dev              # qt serve + simulated agents + the web UI's dev server on :5180
 make site-dev         # the marketing site and docs on :5190 (HOST, default 0.0.0.0)
@@ -43,7 +44,7 @@ gofmt -l internal cmd # prints nothing when clean
 Also, depending on what you changed:
 
 - **A route or wire type:** `make openapi`, then `make openapi-check`.
-- **The docs or marketing site (`site/`, needs Node 22.23.4 or newer):** `cd site && npm run check && npm run build`.
+- **The docs or marketing site (`site/`, needs Node 26):** `cd site && npm run check && npm run build`.
   The CLI reference is generated: after changing a command, `make build` then
   `cd site && npm run gen:cli`.
 - **The web UI (`web/`):** `cd web && npm run check` (0 errors), then

@@ -3886,17 +3886,19 @@ only. Probed against the app before it was written:
   ticket ids: every gate here is the human's. There is no
   liaison either (opening one is a start): an escalation is asked in
   commander's own session, and the human's reply is the decision.
-- **Plan and build are two sessions.** A worker's dialogs surface in
-  commander's window, and there the app's auto mode approved a worker's
-  ExitPlanMode with no one reading it. Raising a worker out of plan mode
-  shows the human a card each time, and telling the worker to leave plan
-  mode itself is refused by auto mode as undermining oversight. So a
-  planner (`plan-t12`, plan mode) puts its plan in its reply (`IDLE`),
-  the human approves it, commander posts the approved plan, and only
-  then briefs a separate builder (`impl-t12`, auto mode) with it. No card
-  is needed: the builder has nothing to build until briefed. The planner is
-  only told not to call ExitPlanMode, so commander also checks that it is
-  still in plan mode, with an untouched worktree, before judging the plan.
+- **One session plans and builds, and commander switches its mode.** A
+  worker's plan dialog surfaces in commander's window, and there the app's
+  auto mode approved a worker's ExitPlanMode with no one reading it. Telling
+  the worker to leave plan mode itself is refused by auto mode as undermining
+  oversight. So `impl-t12` starts in plan mode and puts its plan in its
+  reply (`IDLE`); only once the human approves does commander post it, call
+  `set_session_permission_mode` and send the build brief. In the T-28 live run
+  that went through with no card (earlier probing saw one each time), so the
+  human's approval of the plan is the gate, not the card. The worker is only
+  told not to call ExitPlanMode, so commander also checks that it is still in
+  plan mode, with an untouched worktree, before judging the plan. The first
+  version used a separate planner and builder; the builder then started
+  without what the planner had read.
 - **A worker's question is answered through commander.** The app defers an
   AskUserQuestion: it ends the worker's run and holds the question, so the
   worker lists as idle. In the T-23 live run on simple-crm the human
@@ -3906,13 +3908,15 @@ only. Probed against the app before it was written:
   result in the transcript, so the watcher drops a message's open calls once
   a later message appears. Permission prompts stay the human's, in the app:
   a message from another session is no approval.
-- **Finished workers may stay open.** In the same run auto mode refused
-  every `archive_session` as destructive. A worker at rest does nothing
-  unless messaged, so commander carries on, tears down, and names the open
-  ones in its report for the human to archive.
+- **Archiving needs the human's agreement.** `archive_session` is for a
+  session the user has agreed to archive, and auto mode refused it on T-23,
+  where nobody had asked them. On T-28 the human agreed up front and every
+  archive went through. So commander asks at the plan gate, naming the
+  workers. Without agreement it leaves them at rest, where they do nothing
+  unless messaged, tears down, and names them in its report.
 - **A gate the human answers is watched as `--gated`.** They may answer
   before commander has re-armed. `--parked` would miss that: it waits for a resting
-  worker to resume, so a planner that had already gone on and finished
+  worker to resume, so a worker that had already gone on and finished its plan
   would never wake commander. `watch.sh --gated` runs the ordinary watch
   minus the one gate already there. With only gated and parked workers it
   has no clock.

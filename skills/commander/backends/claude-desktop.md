@@ -8,15 +8,16 @@ nested under yours, working in the ticket's worktree.
 (`CLAUDE_CODE_ENTRYPOINT` is `claude-desktop`), its session tools are
 available, and `python3` is on the `PATH`. This is how commander detects
 Claude Desktop. The tools are `start_session`, `get_session`,
-`list_sessions`, `stop_session`, `archive_session`, `unarchive_session`, and
-the session tools' `send_message` (`mcp__ccd_session_mgmt__send_message`, which reports
-delivery). Load any that are deferred with one `ToolSearch` before intake.
+`list_sessions`, `stop_session`, `archive_session`, `unarchive_session`,
+`set_session_permission_mode`, and the session tools' `send_message`
+(`mcp__ccd_session_mgmt__send_message`, which reports delivery). Load any
+that are deferred with one `ToolSearch` before intake.
 **Workers are Claude Code only**: `workers: <another kind>` is refused here.
 
 What differs from a terminal backend, and where this doc **overrides**
 SKILL.md and `agents/claude.md` (when a worker starts, *Worktree setup*
-included; step 4's plan-mode impl worker; the plan dialog and its keys; the
-watch on a worker at a gate; the liaison; a pairing agent's address):
+included; the plan dialog and its keys; the watch on a worker at a gate; the
+liaison; a pairing agent's address):
 
 - **Workers start only on the human's turn.** The app lets you start a
   session only on a turn the human typed into your session. A turn that
@@ -27,14 +28,11 @@ watch on a worker at a gate; the liaison; a pairing agent's address):
 - **No `auto`**, with or without ticket ids: `commander auto` is refused
   here. Say so, and offer the same tickets without `auto`, or another
   backend. Every gate goes to the human.
-- **Plan and build are two sessions.** A worker's plan dialog shows in your
-  window as "Request from <worker>", where the app's auto mode may answer it
-  before anyone reads it, and raising a worker out of plan mode needs the human's approval
-  card. So a **planner** (`plan-t12`) plans in plan mode and puts the plan in
-  its reply, and a separate **builder** (`impl-t12`, auto mode) gets its brief
-  only once the plan is approved. The builder has
-  nothing to build until you send it, and you check that the planner stayed
-  in plan mode (*gate*).
+- **A plan comes as a reply, and you switch the mode.** A worker's plan dialog
+  shows in your window as "Request from <worker>", where the app's auto mode
+  may answer it before anyone reads it. So the impl worker plans in plan mode
+  and puts its plan in its reply. Once the human approves, and never before,
+  you switch it to auto mode and tell it to build (*gate*).
 - **There is no CLI.** Only you can call the session tools, so the watcher
   reads each worker's Claude Code transcript instead of a screen.
 
@@ -46,7 +44,7 @@ watch on a worker at a gate; the liaison; a pairing agent's address):
 | start | at intake, on the human's turn: `start_session` for every stage's worker, in its ticket's worktree (`cwd`), on standby |
 | send | `send_message` to the worker's session id; the stage's brief is the first one |
 | watch | `claude-desktop-phase-done.sh` beside this file, run for you by commander's `watch.sh` from the local copy of its scripts (`$CUTIE_SCRIPTS/backends/`) |
-| gate | the planner's reply; approve by briefing the builder. A worker's question: the human answers you, and you relay it. A permission prompt: the human's |
+| gate | the plan is the impl worker's reply; on approval, `set_session_permission_mode` to `auto`, then the build brief. A worker's question: the human answers you, and you relay it. A permission prompt: the human's |
 | stop | `stop_session` if it's mid-turn, then `archive_session`; refused: leave it at rest |
 | list | `list_sessions` (`{"linked": true}` while you are the session that started them) |
 | teardown | `git worktree remove` |
@@ -94,8 +92,7 @@ start every worker the run needs, ticket by ticket:
 
 | Worker | Name | Mode | Model row |
 |---|---|---|---|
-| planner | `plan-t12` | `plan` | Implement |
-| builder | `impl-t12` | `auto` | Implement |
+| implement | `impl-t12` | `plan`, `auto` once its plan is approved | Implement |
 | review | `rev-t12` | `auto` | Review |
 | QA, when routed | `qa-t12` | `auto` | QA |
 | merge request review, unless the rule is `none` | `mrr-t12` | `auto` | Review |
@@ -126,7 +123,7 @@ Each is one `start_session` call:
   for. Keep each id: it is the worker's address. A refused start (the turn
   isn't the human's) means you can't start workers in this run: stop and say
   so.
-- Brief each ticket's planner (*send*) once its *Worktree setup* has exited 0
+- Brief each ticket's impl worker (*send*) once its *Worktree setup* has exited 0
   (with `none`: in the same turn), and arm `watch.sh` with it as a
   `--worker`.
 - A worker you find you need later and have no standby for (a second spare,
@@ -156,7 +153,7 @@ Arm only briefed workers: a standby one is at rest.
 
 | Outcome | Meaning | Do |
 |---|---|---|
-| IDLE | the turn ended, no request pending, no background job, transcript unchanged for 20 s (`--quiet`); prints the commits since base and the last reply | read the reply (SKILL.md, *Waiting*): the planner's plan is the **gate**; a question in a plain reply too. A usage limit or an API error ends a turn the same way: once it has passed, send the worker "Carry on" |
+| IDLE | the turn ended, no request pending, no background job, transcript unchanged for 20 s (`--quiet`); prints the commits since base and the last reply | read the reply (SKILL.md, *Waiting*): the impl worker's plan is the **gate**; a question in a plain reply too. A usage limit or an API error ends a turn the same way: once it has passed, send the worker "Carry on" |
 | BLOCKED | a tool request waiting: a question form or a plan dialog on 2 samples, any other tool (a permission prompt) for 60 s (`--gate`); prints it. A read-only command that runs that long looks the same | **gate** |
 | IDLE-WITH-SHELL | the turn ended 10 minutes ago with a background job (a command, a Monitor, an agent) still running | read the reply: a kept server or a long job (re-arm) |
 | TIMEOUT | still working after `--max` seconds (never with `--max 0`) | check with `list_sessions` that it is still live (a dead one: *Re-dispatch*), then re-arm |
@@ -175,38 +172,47 @@ re-arm from the same `--since`.
 
 ## gate
 
-**The plan gate.** SKILL.md's *Per ticket* step 4 starts the impl worker in
-plan mode: here that's briefing the planner. Its brief is *Briefs*' items **except**
-its comments (decisions and outcome) and "plan first; after approval build…", and instead:
-"Plan in plan mode. When the plan is ready, put all of it in your reply and
-end your turn. Don't call ExitPlanMode or ask for approval any other way.
-Post no comments: put the decisions you'd post in your reply, and I post
-them with the plan. Another worker builds the approved plan and reports."
-(In plan mode every ticket write is a permission prompt in the human's
-window, and it stalls the plan until they answer.) `WORKER plan-t12
+**The plan gate.** The impl worker's first brief is *Briefs*' items **except**
+its comments (decisions and outcome) and "plan first; after approval
+build…", and instead: "Plan in plan mode. When the plan is ready, put all of
+it in your reply and end your turn. Don't call ExitPlanMode or ask for
+approval any other way. Post no comments: put the decisions you'd post in
+your reply, and I post them with the plan. I tell you when it is approved and
+you can build." (In plan mode every ticket write is a permission prompt in the
+human's window, and it stalls the plan until they answer.) `WORKER impl-t12
 IDLE` then carries the plan. The reply is the plan that counts, even when the
-planner also saved it to a plan file.
+worker also saved it to a plan file.
 
 1. **Check that it stayed in plan mode**: the app's auto mode can approve an
    ExitPlanMode nobody read. `get_session` still says `plan`, and the `IDLE`
    output lists no commits and no uncommitted files (beyond any *Worktree
    setup* writes). If not, it built an unapproved plan: `stop_session`, tell
-   the human what it changed, and put the worktree back to `START` before you
-   brief the builder. The plan itself still goes through step 2.
+   the human what it changed, and put the worktree back to `START` before it
+   builds. The plan itself still goes through step 2.
 2. Judge it as *Per ticket* step 5 says, and take it to the human with
-   your recommendation. They answer in your session; their reply is your
-   turn.
+   your recommendation. In the same message, ask to archive the ticket's
+   workers, by name, as each one finishes ("Approving also lets me archive
+   impl-t12, rev-t12, … as they finish"): the app archives a session only with
+   the human's agreement (*stop*). They answer in your session; their reply is
+   your turn.
    A plan waiting on their approval isn't parked: re-arm `watch.sh` with
-   the planner as `--parked` (it keeps the lease) and end your turn. Only
+   the worker as `--parked` (it keeps the lease) and end your turn. Only
    an escalation parks the ticket (*Park*).
-3. **With changes**: `send_message` the feedback to the planner; it revises
-   and replies again.
-4. **Approve**: post the `Plan (approved by <who>)` comment with the whole
-   plan and its calls, then brief the builder `impl-t12` with *Briefs*'
-   items **except** "plan first; after approval build…", and instead:
-   "Build the approved plan in comment <N> on T-12; don't re-plan. Run the
-   checks, commit, and report the commits and the test counts."
-   Arm it as `--worker`, then archive the planner (*stop*).
+3. **With changes**: `send_message` the feedback to the worker; it revises
+   and replies again, still in plan mode.
+4. **Approve**, in this order:
+   1. Post the `Plan (approved by <who>)` comment with the whole plan and its
+      calls.
+   2. `set_session_permission_mode` the worker to `auto`. The app may show the
+      human a card for it. Check with `get_session` that `permissionMode` is
+      `auto`. Refused: tell the human, who can switch it in the worker's
+      session.
+   3. `send_message` the build brief: "Your plan is approved and you are in
+      auto mode. Build the approved plan in comment <N> on T-12; don't
+      re-plan. Run the checks, commit, and report the commits and the test
+      counts.", with what the first brief left out: *Briefs*' comments
+      (decisions and outcome).
+   4. Arm it as `--worker`.
 
 **Any other gate** (`BLOCKED`, or the app's wake) is the human's to answer.
 Re-arm the worker as `--gated <name> <worktree> <START>` in place of
@@ -232,11 +238,12 @@ A worker that has reported is still live: a message wakes it, and it can keep
 committing on a branch that has moved on. Once the next stage is briefed:
 
 1. `stop_session` if it is mid-turn, then `archive_session` with a reason
-   (`T-12 implement passed`). Archiving leaves your worktree and branch alone: the app
-   cleans up only worktrees it made (`use_worktree: true`), whatever
-   `archive_session`'s description says.
-2. Confirm with `list_sessions` that it is archived. Auto mode may refuse the
-   archive: then leave the worker at rest, where it does nothing unless
+   (`T-12 implement passed`). Archiving leaves your worktree and branch
+   alone: the app cleans up only worktrees it made (`use_worktree: true`),
+   whatever `archive_session`'s description says.
+2. Confirm with `list_sessions` that it is archived. Archive only with the
+   human's agreement, which you ask for at the plan gate: without it auto mode
+   refuses. Refused, or they didn't agree: leave the worker at rest, where it does nothing unless
    messaged. Send it nothing more, don't try the next ones, and carry on.
    Your report names every worker left open, for the human to archive in the
    app.

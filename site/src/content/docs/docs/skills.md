@@ -195,7 +195,7 @@ your session.
 | App | Status |
 |---|---|
 | [Herdr](https://herdr.dev) | Supported. It needs `herdr` and `python3` on your `PATH`, and a session started inside Herdr (`HERDR_ENV=1`). |
-| Claude Desktop | Supported, in its Code tab, with `python3` on your `PATH`, for hand-picked tickets (not `auto`). Workers are Claude Code sessions nested under commander's, each in the ticket's worktree. The app lets commander start sessions only on a turn you typed, so it starts every worker the run needs on standby when you run the command, then briefs each in turn. A planner replies with the plan, and a separate builder builds it once approved. When a worker has a question, commander asks you and passes your answer on; permission prompts are yours to answer in the app. Auto mode may stop commander from archiving finished workers, and then its report lists the ones to archive yourself. |
+| Claude Desktop | Supported, in its Code tab, with `python3` on your `PATH`, for hand-picked tickets (not `auto`). Workers are Claude Code sessions nested under commander's, each in the ticket's worktree. The app lets commander start sessions only on a turn you typed, so it starts every worker the run needs on standby when you run the command, then briefs each in turn. The implement worker replies with its plan and builds it once you approve. When a worker has a question, commander asks you and passes your answer on; permission prompts are yours to answer in the app. Commander asks, along with the plan, to archive the workers as they finish; if you don't agree, its report lists them. |
 | Orca | Coming soon. |
 | Others | Coming soon. |
 

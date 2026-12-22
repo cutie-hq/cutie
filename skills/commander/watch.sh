@@ -34,14 +34,14 @@
 #
 # usage: watch.sh --ids T-1,T-2 --since N [--exclude-actor me]
 #                 [--backend NAME --worker AGENT WORKTREE BASE...
-#                  --gated AGENT WORKTREE BASE... --parked AGENT...] [--max S]
+#                  --gated AGENT WORKTREE BASE GATE... --parked AGENT...] [--max S]
 #
 # --ids      every ticket whose lease you hold (comments on them wake you too)
 # --since    your handled-through comment cursor H
 # --worker   a live worker: its agent name, worktree path and START sha
-# --gated    a worker at a gate the human answers where it is, already
-#            reported as BLOCKED: wakes you on what comes after that gate.
-#            Only with a backend whose doc uses it
+# --gated    a worker at a gate the human answers, already reported as
+#            BLOCKED: wakes you on anything but that gate (GATE, the id its
+#            BLOCKED gave). Only with a backend whose doc uses it
 # --parked   a parked worker (waiting on the human): its agent name
 # --max      a quiet wake-up after S seconds; 0 means none. Default: 2700
 #            with a --worker, else 0. Given, it always wins
@@ -57,7 +57,7 @@ while [ $# -gt 0 ]; do
     --since) since="$2"; shift 2 ;;
     --exclude-actor) exclude=(--exclude-actor "$2"); shift 2 ;;
     --worker) workers+=("$2|$3|$4|"); working=1; shift 4 ;;
-    --gated) workers+=("$2|$3|$4|--gated"); shift 4 ;;
+    --gated) workers+=("$2|$3|$4|$5"); shift 5 ;;
     --parked) workers+=("$2|parked||"); shift 2 ;;
     --backend) backend="$2"; shift 2 ;;
     --max) max="$2"; shift 2 ;;
@@ -70,7 +70,7 @@ if [ -z "$max" ]; then
   if [ "$working" = 1 ]; then max=2700; else max=0; fi
 fi
 if [ ${#workers[@]} -gt 0 ]; then
-  [ -n "$backend" ] || { echo "ERROR --backend is required with --worker or --parked (the backend you chose for this session)"; exit 2; }
+  [ -n "$backend" ] || { echo "ERROR --backend is required with --worker, --gated or --parked (the backend you chose for this session)"; exit 2; }
   phase="$here/backends/$backend-phase-done.sh"
   [ -f "$phase" ] || { echo "ERROR no worker watcher for backend $backend: $phase"; exit 2; }
 fi
@@ -100,7 +100,7 @@ for w in ${workers[@]+"${workers[@]}"}; do
   if [ "$wt" = parked ]; then
     bash "$phase" "$name" --parked --max "$wmax" >"$tmp/w-$name" 2>&1 &
   else
-    bash "$phase" "$name" --worktree "$wt" --base "$base" ${gated:+"$gated"} --max "$wmax" >"$tmp/w-$name" 2>&1 &
+    bash "$phase" "$name" --worktree "$wt" --base "$base" ${gated:+--gated "$gated"} --max "$wmax" >"$tmp/w-$name" 2>&1 &
   fi
   wnames+=("$name"); wpids+=($!); pids+=($!)
 done

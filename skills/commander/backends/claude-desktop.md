@@ -154,9 +154,9 @@ Arm only briefed workers: a standby one is at rest.
 | Outcome | Meaning | Do |
 |---|---|---|
 | IDLE | the turn ended, no request pending, no background job, transcript unchanged for 20 s (`--quiet`); prints the commits since base and the last reply | read the reply (SKILL.md, *Waiting*): the impl worker's plan is the **gate**; a question in a plain reply too. A usage limit or an API error ends a turn the same way: once it has passed, send the worker "Carry on" |
-| BLOCKED | a tool request waiting: a question form or a plan dialog on 2 samples, any other tool (a permission prompt) for 60 s (`--gate`); prints it. A read-only command that runs that long looks the same | **gate** |
+| BLOCKED | a tool request waiting: a question form or a plan dialog on 2 samples, any other tool (a permission prompt) for 60 s (`--gate`); prints its `gate id` and the request. A read-only command that runs that long looks the same | **gate** |
 | IDLE-WITH-SHELL | the turn ended 10 minutes ago with a background job (a command, a Monitor, an agent) still running | read the reply: a kept server or a long job (re-arm) |
-| TIMEOUT | still working after `--max` seconds (never with `--max 0`) | check with `list_sessions` that it is still live (a dead one: *Re-dispatch*), then re-arm |
+| TIMEOUT | still working after `--max` seconds (never with `--max 0`) | check with `list_sessions` that it is still live (a dead one: *Re-dispatch*), then re-arm. A permission prompt inside a worker's subagent also reads as working: ask the human to look at a worker that seems stuck |
 | ERROR | no transcript titled `<agent>` for 5 samples | check the session's title starts with the agent name, then re-arm |
 | RESUMED | `--parked` only: seen at rest, then working on 2 samples, or a turn ended since it was armed | SKILL.md, *On `RESUMED`* |
 
@@ -167,8 +167,9 @@ seems silent, `list_sessions` says whether it is live.
 The app also wakes you when a worker you started ends a turn, but only once
 none of them is still working. Treat it as a hint: the watcher is the
 signal. Expect one such wake right after the standby starts (their
-`standby` replies): nothing to do, re-arm and end your turn. If it wakes you while `watch.sh` runs, stop that job, act, then
-re-arm from the same `--since`.
+`standby` replies): nothing to do, re-arm and end your turn. If it wakes you
+while `watch.sh` runs, and the worker didn't stop at a question (*gate*), stop
+that job, act, then re-arm from the same `--since`.
 
 ## gate
 
@@ -198,9 +199,10 @@ worker also saved it to a plan file.
    A plan waiting on their approval isn't parked: re-arm `watch.sh` with
    the worker as `--parked` (it keeps the lease) and end your turn. Only
    an escalation parks the ticket (*Park*).
-3. **With changes**: `send_message` the feedback to the worker; it revises
-   and replies again, still in plan mode.
-4. **Approve**, in this order:
+3. **With changes**: stop the running `watch.sh`, `send_message` the feedback
+   to the worker, and arm it as `--worker`: it revises, still in plan mode,
+   and the new plan comes as `IDLE`.
+4. **Approve**: stop the running `watch.sh`, then, in this order:
    1. Post the `Plan (approved by <who>)` comment with the whole plan and its
       calls.
    2. `set_session_permission_mode` the worker to `auto`. The app may show the
@@ -214,12 +216,13 @@ worker also saved it to a plan file.
       (decisions and outcome).
    4. Arm it as `--worker`.
 
-**Any other gate** (`BLOCKED`, or the app's wake) is the human's to answer.
-Re-arm the worker as `--gated <name> <worktree> <START>` in place of
-`--worker`: that skips the gate already there and wakes you on whatever comes
-after it (`IDLE`, the next `BLOCKED`), even if they answered before you
-re-armed. From that wake on it is a `--worker` again, or `--gated` at another
-gate. Then, by what it is:
+**Any other gate** (`BLOCKED`) is the human's to answer. When the app's wake
+comes first, leave `watch.sh` running: `BLOCKED` follows with the `gate id`.
+Re-arm the worker as `--gated <name> <worktree> <START> <gate id>` in place of
+`--worker`: that skips the gate you were told about and wakes you on anything
+else (`IDLE`, another `BLOCKED`), even if they answered before you re-armed.
+From that wake on it is a `--worker` again, or `--gated` with the new id. Then,
+by what it is:
 
 - **A question** (`AskUserQuestion`): the app ends the worker's run and holds
   the question, so the worker lists as `idle`. Put the whole question to the

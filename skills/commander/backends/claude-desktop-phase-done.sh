@@ -23,7 +23,9 @@
 #     ExitPlanMode, for any other tool (a permission prompt) once the same
 #     call has waited --gate seconds. `call-started` is written once a tool
 #     really runs, but never for a read-only one, and a call can be queued
-#     behind a running one: only the wait tells those from a prompt;
+#     behind a running one: only the wait tells those from a prompt. An Agent
+#     call is never a gate, and a prompt inside a subagent isn't seen (its
+#     transcript is another file): it reads as working;
 #   - a tool_result that starts a background command, Monitor or agent, and
 #     no later <task-notification> with its id and a status, nor a TaskStop
 #     of it: a background job still running.
@@ -35,7 +37,8 @@
 #
 # Outcomes (first line):
 #   IDLE             at rest; prints commits since --base and the last reply
-#   BLOCKED          a gate on 2 consecutive samples; prints the gate
+#   BLOCKED          a gate on 2 consecutive samples; prints `gate id: ID`
+#                    (for --gated) and the gate
 #   IDLE-WITH-SHELL  the turn ended, transcript unchanged for --shell-quiet
 #                    seconds, a background job still running: a kept server
 #                    or a long job
@@ -52,12 +55,12 @@
 #                    or a turn ended since this started: a message or an
 #                    answer reached it.
 #
-# --gated: re-armed after BLOCKED, while the human answers that gate in the
-# app. The gate already there when this starts doesn't fire; everything after
-# it does, as usual (IDLE, the next BLOCKED, ...).
+# --gated ID: re-armed after BLOCKED, while the human answers that gate. The
+# gate with that id doesn't fire; everything else does, as usual (IDLE,
+# another BLOCKED, ...).
 #
 # usage: claude-desktop-phase-done.sh <agent> [--worktree PATH --base SHA]
-#                      [--parked | --gated] [--interval 5] [--quiet 20]
+#                      [--parked | --gated ID] [--interval 5] [--quiet 20]
 #                      [--gate 60] [--shell-quiet 600] [--max 840]
 #                      [--report 60]
 #
@@ -68,15 +71,15 @@
 # --max defaults to 840 s, under half of commander's 1800 s lease; --max 0
 # means no clock. --shell-quiet must stay under --max.
 set -u
-agent="${1:?usage: claude-desktop-phase-done.sh <agent> [--worktree PATH --base SHA] [--parked | --gated] [--interval S] [--quiet S] [--gate S] [--shell-quiet S] [--max S] [--report N]}"
+agent="${1:?usage: claude-desktop-phase-done.sh <agent> [--worktree PATH --base SHA] [--parked | --gated ID] [--interval S] [--quiet S] [--gate S] [--shell-quiet S] [--max S] [--report N]}"
 shift
-wt=""; base=""; parked=0; gated_arm=0; every=5; quiet=20; gate=60; shell_quiet=600; max=840; report=60
+wt=""; base=""; parked=0; answered=""; every=5; quiet=20; gate=60; shell_quiet=600; max=840; report=60
 while [ $# -gt 0 ]; do
   case "$1" in
     --worktree) wt="$2"; shift 2 ;;
     --base) base="$2"; shift 2 ;;
     --parked) parked=1; shift ;;
-    --gated) gated_arm=1; shift ;;
+    --gated) answered="$2"; shift 2 ;;
     --interval) every="$2"; shift 2 ;;
     --quiet) quiet="$2"; shift 2 ;;
     --gate) gate="$2"; shift 2 ;;
@@ -97,9 +100,9 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 # the last reply's tail). State between samples is kept in $tmp/state.json,
 # so each sample parses only what was appended.
 transcript() {
-  python3 - "$projects" "$wt" "$agent" "$tmp/state.json" "${1:-}" "$report" "$root" "$gate" "$gated_arm" <<'PY'
+  python3 - "$projects" "$wt" "$agent" "$tmp/state.json" "${1:-}" "$report" "$root" "$gate" "$answered" <<'PY'
 import json, os, re, sys, time
-projects, wt, agent, state_path, mode, report, root, gate, gated_arm = sys.argv[1:10]
+projects, wt, agent, state_path, mode, report, root, gate, answered = sys.argv[1:10]
 
 def slug(p): return re.sub(r'[^A-Za-z0-9]', '-', p)
 
@@ -167,12 +170,13 @@ tools = st['tools']  # calls with no result yet: id -> [name, input, message id]
 # a background start, by the tool it came from: at the start of its result, so
 # a command that prints these words doesn't count
 bg_re = {
-    'Bash': re.compile(r'Command running in background with ID: ([A-Za-z0-9_-]+)'),
+    'Bash': re.compile(r'(?:Command running in background with ID: |Command [^\n]{0,200}moved to the background \(ID: )([A-Za-z0-9_-]+)'),
     'Monitor': re.compile(r'Monitor started \(task ([A-Za-z0-9_-]+)'),
     'Agent': re.compile(r'Async agent launched[\s\S]*?agentId: ([A-Za-z0-9_-]+)'),
 }
 stop_re = re.compile(r'Successfully stopped task: ([A-Za-z0-9_-]+)')
-note_re = re.compile(r'<task-id>([A-Za-z0-9_-]+)</task-id>[\s\S]*?<status>(completed|failed|killed|stopped)</status>')
+# a job's last notification: a status, or a Monitor's expiry, which has none
+note_re = re.compile(r'<task-id>([A-Za-z0-9_-]+)</task-id>(?:(?!<task-id>)[\s\S])*?(?:<status>(?:completed|failed|killed|stopped)</status>|\[Monitor expired)')
 
 def turn_ended():
     # no call outlives its turn, even one cut off with no result
@@ -203,7 +207,7 @@ for raw in data[:cut].splitlines():
         if o.get('toolUseId'): started.add(o['toolUseId'])
         continue
     if t == 'queue-operation':
-        for tid, _ in note_re.findall(str(o.get('content', ''))): bg.discard(tid)
+        bg.difference_update(note_re.findall(str(o.get('content', ''))))
         continue
     m = o.get('message')
     if t not in ('assistant', 'user') or not isinstance(m, dict) or o.get('isSidechain'):
@@ -224,7 +228,8 @@ for raw in data[:cut].splitlines():
             turn_ended()
             st['turns'] = st.get('turns', 0) + 1
     else:
-        if o.get('isMeta'): continue
+        # a message from another session (commander's) is a prompt too
+        if o.get('isMeta') and (o.get('origin') or {}).get('kind') not in ('peer', 'auto-continuation'): continue
         s = text_of(c)
         for x in c if isinstance(c, list) else []:
             if isinstance(x, dict) and x.get('type') == 'tool_result':
@@ -235,7 +240,7 @@ for raw in data[:cut].splitlines():
                 if hit: bg.add(hit.group(1))
                 if name == 'TaskStop':  # it sends no task-notification
                     bg.difference_update(stop_re.findall(res))
-        for tid, _ in note_re.findall(s): bg.discard(tid)
+        bg.difference_update(note_re.findall(s))
         if s.lstrip().startswith('[Request interrupted'):
             turn_ended()
         elif s.lstrip().startswith('<command-name>'):
@@ -245,12 +250,13 @@ for raw in data[:cut].splitlines():
             st['last'] = st.pop('before_cmd', st['last'])
         else:
             st['last'] = 'working'
+            if not any(isinstance(x, dict) and x.get('type') == 'tool_result' for x in c if isinstance(c, list)):
+                st['reply'] = ''  # a new prompt: the last reply answered another
 st['started'], st['bg'] = sorted(started), sorted(bg)
 # the call at the head of the queue, and since when: the one a prompt is for
 head = next((i for i in tools if i not in started), None)
 if head != st.get('head'): st['head'], st['head_since'] = head, time.time()
-if 'ignore' not in st: st['ignore'] = head if gated_arm == '1' else None
-gated = head and head != st['ignore'] and not any(i in started for i in tools) and (
+gated = head and head != answered and tools[head][0] != 'Agent' and not any(i in started for i in tools) and (
     tools[head][0] in ('AskUserQuestion', 'ExitPlanMode') or time.time() - st['head_since'] >= float(gate))
 json.dump(st, open(state_path, 'w'))
 if gated:
@@ -267,6 +273,7 @@ else:
 if mode == 'detail':
     if gated:
         name, inp = tools[head][:2]
+        print('gate id:', head)
         if name == 'ExitPlanMode' and isinstance(inp, dict) and inp.get('plan'):
             print(inp['plan'])
         else:

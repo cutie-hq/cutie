@@ -325,7 +325,7 @@ func TestWatchNoClock(t *testing.T) {
 		}{
 			{"no worker", 0, nil},
 			{"only --parked", 1, []string{"--parked", "hitl-t2"}},
-			{"only --gated", 1, []string{"--gated", "impl-t1", t.TempDir(), "HEAD"}},
+			{"only --gated", 1, []string{"--gated", "impl-t1", t.TempDir(), "HEAD", "toolu_1"}},
 			{"--max 0 wins over a worker", 1, []string{"--worker", "impl-t1", t.TempDir(), "HEAD", "--max", "0"}},
 		} {
 			t.Run(c.name, func(t *testing.T) {

@@ -3865,7 +3865,7 @@ only. Probed against the app before it was written:
   read-only tools never get a `call-started`, and a call can be queued behind
   a running one. So nothing is a gate while another tool runs, and only the
   dialogs (AskUserQuestion, ExitPlanMode) count at once; any other tool
-  counts after the same call has waited 60 s, which 173 of 175 real calls
+  (but Agent) counts after the same call has waited 60 s, which 173 of 175 real calls
   with no `call-started` finished within. It parses only the bytes appended
   since its last sample. It can't report `GONE`; commander checks
   `list_sessions` instead. The
@@ -3918,7 +3918,8 @@ only. Probed against the app before it was written:
   before commander has re-armed. `--parked` would miss that: it waits for a resting
   worker to resume, so a worker that had already gone on and finished its plan
   would never wake commander. `watch.sh --gated` runs the ordinary watch
-  minus the one gate already there. With only gated and parked workers it
+  minus the one gate it is given the id of (`BLOCKED` prints it), so a second
+  gate raised before the re-arm still fires. With only gated and parked workers it
   has no clock.
 - **The worktrees stay out of the main checkout.** A repo that doesn't
   ignore `.claude/` would list `.claude/worktrees/` as untracked in the

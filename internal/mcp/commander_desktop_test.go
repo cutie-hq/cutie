@@ -46,16 +46,21 @@ func newDesktopTranscript(t *testing.T) *desktopTranscript {
 // add appends entries, one JSON line each.
 func (d *desktopTranscript) add(entries ...map[string]any) {
 	d.t.Helper()
+	for _, e := range entries {
+		b, _ := json.Marshal(e)
+		d.write(append(b, '\n'))
+	}
+}
+
+func (d *desktopTranscript) write(b []byte) {
+	d.t.Helper()
 	f, err := os.OpenFile(d.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		d.t.Fatal(err)
 	}
 	defer f.Close()
-	for _, e := range entries {
-		b, _ := json.Marshal(e)
-		if _, err := f.Write(append(b, '\n')); err != nil {
-			d.t.Fatal(err)
-		}
+	if _, err := f.Write(b); err != nil {
+		d.t.Fatal(err)
 	}
 }
 
@@ -76,6 +81,14 @@ func toolUse(id, name string, input map[string]any) map[string]any {
 
 func userText(s string) map[string]any {
 	return map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": s}}
+}
+
+// peerText is a message another session sent, as commander's briefs and
+// relayed answers arrive.
+func peerText(s string) map[string]any {
+	e := userText("Another Claude session sent a message: " + s)
+	e["isMeta"], e["origin"] = true, map[string]any{"kind": "peer"}
+	return e
 }
 
 func toolResult(id, text string) map[string]any {
@@ -184,6 +197,49 @@ func TestClaudeDesktopWatcher(t *testing.T) {
 			t.Fatalf("first line %q, want RESUMED", line)
 		}
 	})
+	t.Run("a brief from commander starts a turn: the old reply is not IDLE", func(t *testing.T) {
+		t.Parallel()
+		d := newDesktopTranscript(t)
+		d.add(reply("the approved plan"), peerText("build it"))
+		s := d.watch("--worktree", d.wt)
+		s.running(t, 5*time.Second)
+		d.add(reply("built"))
+		if line := s.firstLine(t, 15*time.Second); !strings.HasPrefix(line, "IDLE: ") || !strings.HasSuffix(strings.TrimSpace(s.out.String()), "built") {
+			t.Fatalf("got:\n%s", s.out.String())
+		}
+	})
+	t.Run("briefed, then interrupted before any reply, is IDLE", func(t *testing.T) {
+		t.Parallel()
+		d := newDesktopTranscript(t)
+		d.add(reply("standby"), peerText("the brief"), callStarted("u1"), assistant("tool_use", toolUse("u1", "Bash", nil)),
+			toolResult("u1", "ok"), userText("[Request interrupted by user]"))
+		s := d.watch("--worktree", d.wt)
+		if line := s.firstLine(t, 15*time.Second); !strings.HasPrefix(line, "IDLE: ") {
+			t.Fatalf("first line %q, want IDLE", line)
+		}
+	})
+	// A line can be read half written; call-started usually comes first.
+	t.Run("a half-written line is read once whole", func(t *testing.T) {
+		t.Parallel()
+		d := newDesktopTranscript(t)
+		d.add(callStarted("u1"), assistant("tool_use", toolUse("u1", "Bash", nil)))
+		s := d.watch("--worktree", d.wt, "--gate", "2")
+		s.running(t, 4*time.Second)
+		d.add(toolResult("u1", "ok"))
+		b, _ := json.Marshal(reply("the plan"))
+		d.write(b[:len(b)/2])
+		s.running(t, 3*time.Second)
+		d.write(append(b[len(b)/2:], '\n'))
+		if line := s.firstLine(t, 15*time.Second); !strings.HasPrefix(line, "IDLE: ") || !strings.Contains(s.out.String(), "the plan") {
+			t.Fatalf("got:\n%s", s.out.String())
+		}
+	})
+	t.Run("a foreground agent is work, not a gate", func(t *testing.T) {
+		t.Parallel()
+		d := newDesktopTranscript(t)
+		d.add(assistant("tool_use", toolUse("u1", "Agent", nil)))
+		d.watch("--worktree", d.wt, "--gate", "1").running(t, 5*time.Second)
+	})
 	t.Run("no transcript titled for the agent is ERROR", func(t *testing.T) {
 		t.Parallel()
 		d := newDesktopTranscript(t)
@@ -240,9 +296,13 @@ func TestClaudeDesktopWatcher(t *testing.T) {
 			t.Fatalf("first line %q, want BLOCKED at add_comment", line)
 		}
 	})
-	for name, launched := range map[string][2]string{
-		"Monitor": {"Monitor", "Monitor started (task b1, expires in 20m unless the source ends first)"},
-		"agent":   {"Agent", "Async agent launched successfully. (internal)\nagentId: b1 (internal ID)"},
+	const completed = "<status>completed</status>"
+	for name, launched := range map[string][3]string{
+		"Monitor":                 {"Monitor", "Monitor started (task b1, expires in 20m unless the source ends first)", completed},
+		"Monitor that expires":    {"Monitor", "Monitor started (task b1, expires in 20m unless the source ends first)", "<event>[Monitor expired after 20m with 0 events delivered.]</event>"},
+		"agent":                   {"Agent", "Async agent launched successfully. (internal)\nagentId: b1 (internal ID)", completed},
+		"command that timed out":  {"Bash", "Command did not complete within its 120s timeout and was moved to the background (ID: b1).", completed},
+		"command moved to the bg": {"Bash", "Command was moved to the background (ID: b1) so that a message can reach you", completed},
 	} {
 		t.Run("a running "+name+" is background work until it ends", func(t *testing.T) {
 			t.Parallel()
@@ -250,7 +310,7 @@ func TestClaudeDesktopWatcher(t *testing.T) {
 			d.add(assistant("tool_use", toolUse("u1", launched[0], nil)), callStarted("u1"), toolResult("u1", launched[1]), reply("waiting"))
 			s := d.watch("--worktree", d.wt)
 			s.running(t, 5*time.Second)
-			d.add(userText("<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>"), reply("done"))
+			d.add(userText("<task-notification>\n<task-id>b1</task-id>\n"+launched[2]+"\n</task-notification>"), reply("done"))
 			if line := s.firstLine(t, 15*time.Second); !strings.HasPrefix(line, "IDLE: ") {
 				t.Fatalf("first line %q, want IDLE", line)
 			}
@@ -319,7 +379,7 @@ func TestClaudeDesktopWatcher(t *testing.T) {
 		t.Parallel()
 		d := newDesktopTranscript(t)
 		d.add(assistant("tool_use", toolUse("q1", "AskUserQuestion", nil)))
-		s := startScript(t, d.env, filepath.Join(d.dir, "watch.sh"), "--ids", "T-1", "--since", "1", "--backend", "claude-desktop", "--gated", "impl-t1", d.wt, "HEAD")
+		s := startScript(t, d.env, filepath.Join(d.dir, "watch.sh"), "--ids", "T-1", "--since", "1", "--backend", "claude-desktop", "--gated", "impl-t1", d.wt, "HEAD", "q1")
 		s.running(t, 12*time.Second)
 		d.add(toolResult("q1", "yes"), assistant("tool_use", toolUse("q2", "ExitPlanMode", nil)))
 		if line := s.firstLine(t, 20*time.Second); line != "WORKER impl-t1 BLOCKED: impl-t1 is at a gate (ExitPlanMode)" {
@@ -332,19 +392,28 @@ func TestClaudeDesktopWatcher(t *testing.T) {
 		t.Parallel()
 		d := newDesktopTranscript(t)
 		d.add(message("m1", toolUse("q1", "AskUserQuestion", nil)))
-		s := d.watch("--worktree", d.wt, "--gated", "--gate", "2")
+		s := d.watch("--worktree", d.wt, "--gated", "q1", "--gate", "2")
 		s.running(t, 3*time.Second)
-		d.add(message("m2", toolUse("u1", "Bash", nil)), callStarted("u1"), toolResult("u1", "ok"),
+		d.add(peerText("the answer"), message("m2", toolUse("u1", "Bash", nil)), callStarted("u1"), toolResult("u1", "ok"),
 			message("m3", toolUse("u2", "mcp__cutie__add_comment", nil)))
 		if line := s.firstLine(t, 10*time.Second); line != "BLOCKED: impl-t1 is at a gate (mcp__cutie__add_comment)" {
 			t.Fatalf("first line %q, want BLOCKED at add_comment", line)
+		}
+	})
+	t.Run("gated, a second gate raised before the re-arm is BLOCKED", func(t *testing.T) {
+		t.Parallel()
+		d := newDesktopTranscript(t)
+		d.add(message("m1", toolUse("q1", "AskUserQuestion", nil)), toolResult("q1", "yes"), message("m2", toolUse("q2", "AskUserQuestion", nil)))
+		s := d.watch("--worktree", d.wt, "--gated", "q1")
+		if line := s.firstLine(t, 10*time.Second); !strings.HasPrefix(line, "BLOCKED: ") || !strings.Contains(s.out.String(), "\ngate id: q2\n") {
+			t.Fatalf("got:\n%s", s.out.String())
 		}
 	})
 	t.Run("gated, answered before the re-arm: IDLE", func(t *testing.T) {
 		t.Parallel()
 		d := newDesktopTranscript(t)
 		d.add(assistant("tool_use", toolUse("q1", "AskUserQuestion", nil)), toolResult("q1", "yes"), reply("the plan"))
-		s := d.watch("--worktree", d.wt, "--gated")
+		s := d.watch("--worktree", d.wt, "--gated", "q1")
 		if line := s.firstLine(t, 15*time.Second); !strings.HasPrefix(line, "IDLE: ") {
 			t.Fatalf("first line %q, want IDLE", line)
 		}

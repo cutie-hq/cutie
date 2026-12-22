@@ -3963,14 +3963,27 @@ OpenCode before it was written:
 - **State comes from Orca's hooks, not the screen.** Orca installs hooks in
   each agent and reports `working`, `waiting` (with the tool: `ExitPlanMode`,
   `AskUserQuestion`) and `done` in `worktree ps`, plus `agentWait` in
-  `terminal show`, which also catches prompts it reads off the screen: Codex's
-  plan menu (whose hook state is `done`), trust and update prompts. So
-  `orca-phase-done.sh` needs no gate patterns. It corrects two things. A
+  `terminal show`, which also catches some prompts it reads off the screen:
+  the plan menu of older Codex versions, trust and update prompts. So
+  `orca-phase-done.sh` matches no gate text for Claude Code or OpenCode.
+  Codex 0.179 has two gates Orca 1.4.218 misses: its reworded plan menu (state
+  `done`, no `agentWait`) and a question queued without waiting for the answer
+  (`working` for good), so a Codex worker's screen is checked for both. The script
+  also corrects two states. A
   Codex turn that died on an API error stayed `working` indefinitely; a working
   agent repaints within 0.1 s, so `working` with no output for 2 minutes
   is at rest. And a background job is `working` with the main agent `done` for
   Claude Code, but a plain `done` for others, so the footer's count is read
   before reporting `IDLE`.
+- **A long plan is read from the agent, not from Orca.** Orca keeps 8000
+  characters of a reply and a full-screen TUI has no scrollback: at a Codex plan
+  menu 26 of a 70-step plan were readable. So the watcher prints the plan from
+  Codex's session file, and OpenCode's last reply from its API.
+- **OpenCode runs `--standalone`.** OpenCode 2's sessions share one background
+  server, where Orca's status plugin runs with the environment of the terminal
+  that started it. With two workers, the second one's question was reported on
+  the first one's terminal. A private server per terminal fixes that, and still
+  sees the sessions and plan-to-build switches made through the shared one.
 - **Workers are found by title, never by a stored handle.** Orca's own
   guide says handles go stale when it restarts. A `--title` given at creation is overwritten by the agent's
   own title; `terminal rename` pins it, so commander always renames.

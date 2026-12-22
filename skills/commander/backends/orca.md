@@ -10,6 +10,12 @@ and `orca` and `python3` are on the `PATH`. This is how commander detects Orca.
 once per session and read it. This file covers what that doesn't: the traps met
 when one agent session drives others.
 
+**You run on OpenCode:** check that `$ORCA_TERMINAL_HANDLE` is your own terminal
+(its screen, read as in *gate*, shows this session). If it isn't, you are on
+OpenCode's shared server, which has the variables of whichever terminal started
+it: ask the human to restart you with `opencode --standalone --session <your
+session id>`.
+
 **Don't use `orca orchestration`** (Runs, Tasks, `worker-start`,
 `worker_done`), even if an Orca skill suggests it for supervising agents. The
 board already holds that state: a worker would get a second set of
@@ -104,6 +110,12 @@ orca terminal rename --terminal <handle> --title impl-t12 --json
   rest. `agent-trust-workspace` (a repo this agent hasn't run in) is the
   human's to answer. `agent-update-prompt`: choose to skip, never update. An
   offer of a new feature: `esc`.
+- **OpenCode workers: add `--standalone` to the launch args.** Without it every
+  OpenCode on the machine shares one server, and Orca credits all their states
+  to the terminal that started it: one worker's question shows up as another's.
+  The session is still made and switched with `opencode api`, as the adapter
+  says, but the screen keeps saying `Plan` until the worker's next turn after a
+  switch to `build`: check the switch with the API.
 - Agent names are `<stage>-<id>`, the id lowercased without its dash
   (`impl-t12`, `rev-crm3`), unique among live agents.
 
@@ -141,8 +153,8 @@ a stage reports by its outcome comment on the board, which `watch.sh` wakes on.
 
 | Outcome | Meaning | Do |
 |---|---|---|
-| IDLE | done for 20 s (`--quiet`) with no background job; prints the commits since base and the last reply. Or `working` with no output for 2 minutes (`--stall`): a turn that died on an API error stays `working` in Orca | read the reply (SKILL.md, *Waiting*): a plan or question in a plain reply, a stop without an outcome comment, or a wait. `NOT THE WHOLE REPLY` under it: read the rest before you judge a plan. After an error: "Carry on" once it has passed |
-| BLOCKED | a gate on 2 samples; names the tool (`ExitPlanMode`, `AskUserQuestion`) or Orca's reason, and prints the screen | **gate** |
+| IDLE | done for 20 s (`--quiet`) with no background job; prints the commits since base and the last reply. Or `working` with no output for 2 minutes (`--stall`): a turn that died on an API error stays `working` in Orca | read the reply (SKILL.md, *Waiting*): a plan or question in a plain reply, a stop without an outcome comment, or a wait. `NOT THE WHOLE REPLY` under it: do what it says before you judge a plan. After an error: "Carry on" once it has passed |
+| BLOCKED | a gate on 2 samples; names the tool (`ExitPlanMode`, `AskUserQuestion`), Orca's reason, `plan menu` or `a queued question` (Codex), and prints the screen, after the whole plan at a Codex plan menu | **gate** |
 | IDLE-WITH-SHELL | the turn ended 10 minutes ago with a background job still running | read the reply: a kept server or a long job (re-arm) |
 | TIMEOUT | still working after `--max` seconds (never with `--max 0`) | re-arm |
 | GONE | no terminal has that title, or its agent has exited | find out why. A live worker under another title: rename it back |
@@ -174,12 +186,13 @@ a stage reports by its outcome comment on the board, which `watch.sh` wakes on.
   | `esc` | `--text $'\x1b'` |
   | `up`, `down`, `right`, `left` | `--text $'\x1b[A'`, `$'\x1b[B'`, `$'\x1b[C'`, `$'\x1b[D'` |
   | `tab`, `shift+tab` | `--text $'\t'`, `$'\x1b[Z'` |
+  | `shift+left` | `--text $'\x1b[1;2D'` |
   | `ctrl+c` | `--text $'\x03'` |
 
 - **One key per call, then read the screen.** Most menus act on the digit at
   once: an `enter` after it goes to whatever comes next.
-- **Feedback after `esc`** (approve with changes) can't use *send* as it is.
-  Orca records the gate until the worker's next turn, so a prompt with
+- **Feedback after `esc`** (approve with changes, Claude Code) can't use *send* as
+  it is. Orca records the gate until the worker's next turn, so a prompt with
   `--enter` is refused (`agent_prompt_blocked`; `--retry-request` doesn't
   help). Once the screen shows the gate is closed, send the text, then the key:
 
@@ -224,8 +237,8 @@ committing on a branch that has moved on.
 - **Your address**, for the liaison's first prompt: a title you pin on your own
   terminal, once per session, because a ticket can stay parked past an Orca
   restart and a handle can't:
-  `orca terminal rename --terminal "$ORCA_TERMINAL_HANDLE" --title commander-<repo> --json`.
-  Write into the prompt that title and the lookup above (*Names and handles*).
+  `orca terminal rename --terminal "$ORCA_TERMINAL_HANDLE" --title commander-<repo>-<4 random characters> --json`
+  (another commander may be running in this repo). Write into the prompt that title and the lookup above (*Names and handles*).
   The liaison looks the handle up when it is ready to send, then uses
   `orca terminal send --terminal <handle> --text … --enter`.
 - **A worker's session id**: Orca doesn't list one. Claude Code: choose it at

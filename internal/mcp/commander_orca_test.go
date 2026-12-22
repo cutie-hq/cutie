@@ -18,6 +18,12 @@ const fakeOrca = `#!/usr/bin/env bash
 [ -f "$FAKE_ORCA/$1-$2.json" ] && sed "s/\"NOW\"/$(date +%s)000/" "$FAKE_ORCA/$1-$2.json" || { echo '{"ok":false,"error":{"code":"runtime_unavailable"}}'; exit 1; }
 `
 
+// fakeOpenCode answers "opencode api get <path>" from
+// $FAKE_ORCA/<path with _ for />.json.
+const fakeOpenCode = `#!/usr/bin/env bash
+cat "$FAKE_ORCA/${3//\//_}.json"
+`
+
 type obj = map[string]any
 
 // orcaWorker is a worker titled "impl-t1" in its own worktree dir, as Orca
@@ -40,12 +46,15 @@ func newOrcaWorker(t *testing.T) *orcaWorker {
 	if err := os.WriteFile(filepath.Join(bin, "orca"), []byte(fakeOrca), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(bin, "opencode"), []byte(fakeOpenCode), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	for i, e := range env {
 		if p, ok := strings.CutPrefix(e, "PATH="); ok {
 			env[i] = "PATH=" + bin + ":" + p
 		}
 	}
-	w := &orcaWorker{t: t, dir: dir, state: state, wt: t.TempDir(), env: append(env, "FAKE_ORCA="+state)}
+	w := &orcaWorker{t: t, dir: dir, state: state, wt: t.TempDir(), env: append(env, "FAKE_ORCA="+state, "CODEX_HOME="+filepath.Join(state, "codex"))}
 	w.terminal = obj{"handle": "term_1", "title": "impl-t1", "connected": true, "agentIdentity": "claude",
 		"worktreePath": w.wt, "tabId": "tab", "leafId": "leaf", "lastOutputAt": "NOW"}
 	w.agent = obj{"paneKey": "tab:leaf", "state": "working", "stateStartedAt": 1, "mainAgent": obj{"state": "working"}}
@@ -172,6 +181,53 @@ func TestOrcaWatch(t *testing.T) {
 			t.Fatal(err)
 		}
 		w.want(w.watch(), "ERROR: cannot read impl-t1 from orca")
+	})
+	// Codex 0.179's two gates that Orca doesn't report. The plan is read
+	// whole from the session file: the screen shows only its end.
+	codex := func(t *testing.T, state string, screen ...string) *orcaWorker {
+		w := newOrcaWorker(t)
+		w.screen = screen
+		w.set(obj{"agentIdentity": "codex"}, obj{"state": state, "mainAgent": obj{"state": state}})
+		return w
+	}
+	t.Run("Codex 0.179's plan menu", func(t *testing.T) {
+		t.Parallel()
+		w := codex(t, "done", "70. last step", "Implement this plan?", "› 1. Yes, implement this plan", "enter select · esc back")
+		day := filepath.Join(w.state, "codex/sessions/2026/12/22")
+		if err := os.MkdirAll(day, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for name, cwd := range map[string]string{"rollout-a.jsonl": w.wt, "rollout-b.jsonl": "/elsewhere"} {
+			lines := `{"type":"session_meta","payload":{"cwd":"` + cwd + `"}}` + "\n" +
+				`{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"1. first step in ` + cwd + `\n70. last step"}]}}` + "\n"
+			if err := os.WriteFile(filepath.Join(day, name), []byte(lines), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		w.want(w.watch(), "BLOCKED: impl-t1 is at a gate (plan menu)", "1. first step in "+w.wt, "enter select")
+	})
+	t.Run("Codex's queued question", func(t *testing.T) {
+		t.Parallel()
+		w := codex(t, "working", "• Working (26s • esc to interrupt)", "? 1 question", "shift+← to answer", "› Ask Codex to do anything")
+		w.want(w.watch(), "BLOCKED: impl-t1 is at a gate (a queued question)")
+	})
+	t.Run("OpenCode's whole reply", func(t *testing.T) {
+		t.Parallel()
+		w := newOrcaWorker(t)
+		at := obj{"directory": w.wt}
+		for name, data := range map[string][]obj{
+			"_api_session": {{"id": "s2", "title": "rev-t1", "location": at}, {"id": "s1", "title": "impl-t1", "location": at}},
+			"_api_session_s1_message": {{"type": "user", "content": []obj{}},
+				{"type": "assistant", "content": []obj{{"type": "text", "text": "the whole plan"}}},
+				{"type": "assistant", "content": []obj{{"type": "text", "text": "an older reply"}}}},
+		} {
+			b, _ := json.Marshal(obj{"data": data})
+			if err := os.WriteFile(filepath.Join(w.state, name+".json"), b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		w.set(obj{"agentIdentity": "opencode"}, done("the whole pl"))
+		w.want(w.watch(), "IDLE: ", "\nthe whole plan\n")
 	})
 	// The footer is the only sign of some background jobs: a failed read of
 	// it must not pass for none.

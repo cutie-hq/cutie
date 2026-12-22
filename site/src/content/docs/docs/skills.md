@@ -210,7 +210,10 @@ In Orca, each ticket gets its own workspace, and each worker a terminal in it
 named after its stage and ticket (`impl-t12`). You can open one to watch, or
 answer its question there. commander adds the repo to Orca if it isn't there yet.
 When a ticket needs your decision, commander opens a terminal in its own workspace
-(`hitl-t12`) that asks you, and says so in the workspace's comment.
+(`hitl-t12`) that asks you, and says so in the workspace's comment. To run
+commander itself on OpenCode in Orca, start it with `opencode --standalone`:
+otherwise all your OpenCode sessions share one server, and Orca can't tell them
+apart.
 
 In Claude Desktop, workers are Claude Code sessions nested under commander's,
 each in its ticket's worktree:

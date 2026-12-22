@@ -22,12 +22,22 @@
 #   - a turn that dies on an API error can stay `working` for good. A working
 #     agent repaints several times a second, so `working` with no output for
 #     --stall seconds, on 2 samples, is at rest.
+#   - Codex 0.179 has two gates Orca does not report: its plan menu reads as
+#     `done`, and a question it queued without waiting for the answer
+#     (request_user_input_async) as `working`, for good. So a Codex worker
+#     also has the bottom of its screen checked, one more call a sample.
 #   - a background job reads as `working` with the main agent `done` (Claude
 #     Code), or as plain `done` with a count in the footer (Codex, OpenCode).
 #
+# Orca keeps 8000 characters of a reply, and a full-screen TUI shows one
+# screenful, so a long plan is not whole in either. Codex and OpenCode workers
+# give their plan that way: it is read from the Codex session file or the
+# OpenCode API instead. (Claude Code names its plan file in the dialog.)
+#
 # Outcomes (first line):
 #   IDLE             at rest; prints commits since --base and the last reply
-#   BLOCKED          a gate on 2 consecutive samples; prints the screen
+#   BLOCKED          a gate on 2 consecutive samples; prints the plan at a Codex
+#                    plan menu, then the screen
 #   IDLE-WITH-SHELL  the turn ended --shell-quiet seconds ago with a
 #                    background job still running: a kept server or a long job
 #   TIMEOUT          --max seconds passed (never with --max 0); still working (re-arm)
@@ -44,21 +54,21 @@
 #
 # usage: orca-phase-done.sh <agent> [--worktree PATH --base SHA] [--parked]
 #                      [--interval 5] [--quiet 20] [--stall 120]
-#                      [--shell-quiet 600] [--max 840] [--report 60]
+#                      [--shell-quiet 600] [--max 840] [--report 200]
 #
 # Without --worktree (watch.sh's --parked passes none), the name is looked up
 # in every Orca workspace on this machine.
 # --max defaults to 840 s, under half of commander's 1800 s lease; --max 0
 # means no clock. --shell-quiet must stay under --max.
 exec python3 -u -c '
-import json, re, subprocess, sys, time
+import glob, json, os, re, subprocess, sys, time
 
 USAGE = "usage: orca-phase-done.sh <agent> [--worktree PATH --base SHA] [--parked] [--interval S] [--quiet S] [--stall S] [--shell-quiet S] [--max S] [--report N]"
 args = sys.argv[1:]
 if not args or args[0].startswith("--"):
     print(USAGE, file=sys.stderr); sys.exit(2)
 agent = args.pop(0)
-opt = {"worktree": "", "base": "", "interval": 5, "quiet": 20, "stall": 120, "shell-quiet": 600, "max": 840, "report": 60}
+opt = {"worktree": "", "base": "", "interval": 5, "quiet": 20, "stall": 120, "shell-quiet": 600, "max": 840, "report": 200}
 parked = False
 while args:
     a = args.pop(0)
@@ -72,6 +82,7 @@ while args:
         print("unknown argument: " + a, file=sys.stderr); sys.exit(2)
 wt, base = opt["worktree"].rstrip("/"), opt["base"]
 
+CODEX_GATE = re.compile(r"Implement this plan\?|shift\+← to answer")
 # Orca cuts lastAssistantMessage at 8000 characters.
 REPLY_CAP = 7990
 SHELLS = re.compile(r"\b[0-9]+ (shells?|monitors?|background (terminals?|tasks?))([ ,·]|$)")
@@ -95,6 +106,43 @@ def screen(handle):
     if r is None:
         return None
     return [l for l in (r.get("terminal") or {}).get("tail") or [] if re.search(r"[^\s│┃]", l)]
+
+def codex_reply(cwd):
+    """The last reply of the newest Codex session in cwd."""
+    home = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
+    files = glob.glob(os.path.join(home, "sessions/*/*/*/rollout-*.jsonl"))
+    for f in sorted(files, key=os.path.getmtime, reverse=True)[:50]:
+        said = ""
+        with open(f, errors="replace") as lines:
+            if json.loads(next(lines, "{}")).get("payload", {}).get("cwd") != cwd:
+                continue
+            for line in lines:
+                p = json.loads(line).get("payload") or {} if "assistant" in line else {}
+                if p.get("type") == "message" and p.get("role") == "assistant":
+                    said = "\n".join(c.get("text") or "" for c in p.get("content") or []) or said
+        return said
+    return ""
+
+def opencode_reply(cwd):
+    """The last reply of the OpenCode session titled with the agent name in cwd."""
+    def api(path):
+        p = subprocess.run(["opencode", "api", "get", path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30)
+        return json.loads(p.stdout.decode("utf-8", "replace"))["data"]
+    here = [s for s in api("/api/session") if (s.get("location") or {}).get("directory") == cwd]
+    here = [s for s in here if s.get("title") == agent] or here
+    for m in api("/api/session/%s/message" % here[0]["id"]) if here else []:
+        said = "\n".join(c.get("text") or "" for c in m.get("content") or [] if c.get("type") == "text").strip()
+        if m.get("type") == "assistant" and said:
+            return said
+    return ""
+
+def whole_reply(info):
+    """The last reply, from the agent itself where Orca may have cut it."""
+    try:
+        said = {"codex": codex_reply, "opencode": opencode_reply}[info["kind"]](info["cwd"])
+    except Exception:
+        said = ""
+    return said or info["reply"]
 
 silent_from = None  # when a terminal with no output time was first seen
 
@@ -120,12 +168,20 @@ def sample():
     row = next((g for w in ps["worktrees"] for g in w.get("agents") or [] if g.get("paneKey") == key), {})
     st = row.get("state")
     info = {"handle": t["handle"], "orca": st or "no state", "since": row.get("stateStartedAt"),
-            "reply": row.get("lastAssistantMessage") or ""}
+            "reply": row.get("lastAssistantMessage") or "", "kind": t.get("agentIdentity"), "cwd": t.get("worktreePath")}
     wait = t.get("agentWait")
     if wait or st == "waiting":
         info["gate"] = row.get("toolName") if st == "waiting" else None
         info["gate"] = info["gate"] or (wait or {}).get("reason") or "a prompt"
         return "gate", info
+    if t.get("agentIdentity") == "codex":
+        shown = screen(t["handle"])
+        if shown is None:
+            return "unknown", {}
+        asks = next((m.group(0) for m in map(CODEX_GATE.search, shown[-12:]) if m), None)
+        if asks:
+            info["gate"] = "plan menu" if asks.startswith("Implement") else "a queued question"
+            return "gate", info
     global silent_from
     last = t.get("lastOutputAt")
     silent_from = None if last else silent_from or time.time()
@@ -150,12 +206,15 @@ def details(info, lines):
         print("uncommitted:")
         dirty = git("status", "--short").splitlines()[:20]
         if dirty: print("\n".join(dirty))
-    if info.get("reply"):
+    reply = info.get("reply") is not None and whole_reply(info)
+    if reply and not info.get("died"):
         print("--- the last reply of %s (last %d lines)" % (agent, lines))
-        said = info["reply"].splitlines()
+        said = reply.splitlines()
         print("\n".join(said[-lines:]))
-        if len(info["reply"]) >= REPLY_CAP or len(said) > lines:
-            print("--- NOT THE WHOLE REPLY: read the rest before judging it (orca terminal read --terminal %s --limit 1000)" % info["handle"])
+        if len(said) > lines == opt["report"]:
+            print("--- NOT THE WHOLE REPLY: it has %d lines; run this again with --report %d" % (len(said), len(said)))
+        if reply == info["reply"] and len(reply) >= REPLY_CAP:
+            print("--- NOT THE WHOLE REPLY: Orca cut it; read the end in the session transcript of the agent")
     elif info.get("handle"):
         print("--- the screen of %s" % agent)
         print("\n".join((screen(info["handle"]) or ["(could not be read)"])[-lines:]))
@@ -197,11 +256,13 @@ while True:
     else:
         if count["gate"] >= 2:
             print("BLOCKED: %s is at a gate (%s)" % (agent, info["gate"]))
+            if info["gate"] == "plan menu":
+                print("--- the plan\n%s\n--- the screen" % (whole_reply(info) or "(could not be read: the screen may show only its end)"))
             print("\n".join((screen(info["handle"]) or ["(the screen could not be read)"])[-80:]))
             sys.exit(0)
         if stalled >= 2:
             finish("IDLE: %s (orca: %s, but no output for %ds) - at rest, not a completion: read the pane, its turn may have died on an error"
-                   % (agent, info["orca"], info["silent"]), dict(info, reply=""))
+                   % (agent, info["orca"], info["silent"]), dict(info, died=True))
         if st in ("rest", "shell") and rest_key != info["since"]:  # another turn ended
             rest_since = shell_since = None
             rest_key = info["since"]

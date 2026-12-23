@@ -166,8 +166,9 @@ a stage reports by its outcome comment on the board, which `watch.sh` wakes on.
 - Read it: `orca terminal read --terminal <handle> --screen --json`
   (`.result.terminal.tail`, a list of lines). Without `--screen` a TUI comes back
   as overlapping fragments.
-- **Check and act in one call**, so nobody else answers the gate between your read
-  and your key:
+- **Check and act in one call**, so your key follows the read by a moment, not by
+  the seconds a turn takes. That narrows the race with anyone else answering the
+  gate; it doesn't close it:
 
   ```bash
   orca terminal read --terminal <handle> --screen --json | grep -q '<expected text>' &&

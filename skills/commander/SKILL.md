@@ -141,7 +141,8 @@ overrides a step here, it wins):
 | **teardown** | Remove a ticket's worktree and keep its branch. |
 
 **Choosing** is per person, not per team, so it isn't a team rule. Each
-`backends/<name>.md` opens with its preconditions (Herdr: `HERDR_ENV` is `1`; Orca: `ORCA_TERMINAL_HANDLE` is set). Use
+`backends/<name>.md` opens with its preconditions, led by the variable that
+detects it (Herdr: `HERDR_ENV` is `1`; Orca: `ORCA_TERMINAL_HANDLE` is set). Use
 the backend whose preconditions hold in this session. If several hold, ask which.
 If none hold, stop and list the backends that exist. `backend: <name>` on the
 command overrides detection. Someone who always wants a particular one says so in

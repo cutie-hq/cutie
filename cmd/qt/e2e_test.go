@@ -16,13 +16,21 @@ import (
 // itself with CUTIE_TEST_MAIN=1 and runs main(), so a daemon it starts
 // (os.Executable) is this binary too. CUTIE_TEST_VERSION stands in for the
 // build stamp; CUTIE_TEST_SOCK_DIR, when set, is where a long path's
-// socket goes instead of the user's runtime dir.
+// socket goes instead of the user's runtime dir. XDG_CONFIG_HOME, when
+// set, is where the config goes on every OS (os.UserConfigDir reads it
+// on Linux only), so the tests' isolation holds on Windows too.
 func TestMain(m *testing.M) {
 	sockBase = func() string {
 		if d := os.Getenv("CUTIE_TEST_SOCK_DIR"); d != "" {
 			return d
 		}
 		return defaultSockBase()
+	}
+	userConfigDir = func() (string, error) {
+		if d := os.Getenv("XDG_CONFIG_HOME"); d != "" {
+			return d, nil
+		}
+		return os.UserConfigDir()
 	}
 	if os.Getenv("CUTIE_TEST_MAIN") == "1" {
 		if v := os.Getenv("CUTIE_TEST_VERSION"); v != "" {

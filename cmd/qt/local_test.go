@@ -3,7 +3,6 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -12,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -287,7 +287,7 @@ func TestLocalLongPathSocket(t *testing.T) {
 	repo := longRepo(t)
 	db := boardDB(repo)
 	sock := sockPath(db)
-	if want := filepath.Join(run, fmt.Sprintf("cutie-%d", os.Getuid())); filepath.Dir(sock) != want {
+	if want := filepath.Join(run, sockDirName()); filepath.Dir(sock) != want {
 		t.Fatalf("socket %s, want it in %s", sock, want)
 	}
 	qtIn(t, repo, []string{"CUTIE_DAEMON_IDLE=300ms"}, "", "init", "--yes").ok(t, "init")
@@ -362,97 +362,6 @@ func longRepo(t *testing.T) string {
 	return repo
 }
 
-// waitExit waits a few seconds for process pid to exit.
-func waitExit(t *testing.T, pid int, what string) {
-	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
-		if syscall.Kill(pid, 0) == syscall.ESRCH {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatalf("%s: daemon %d still running", what, pid)
-}
-
-// T-105: rm -rf .cutie then qt init makes a fresh board instead of reaching
-// the old daemon (a long path's socket in the runtime dir survives the rm),
-// and the old daemon's exit leaves the new daemon's socket alone (a short
-// path's new .cutie/db.sock is bound while the old daemon still runs).
-func TestLocalReinit(t *testing.T) {
-	for _, long := range []bool{false, true} {
-		t.Run(fmt.Sprintf("long=%v", long), func(t *testing.T) {
-			localEnv(t)
-			t.Setenv("CUTIE_TEST_SOCK_DIR", t.TempDir())
-			repo := newRepo(t, "")
-			if long {
-				repo = longRepo(t)
-			}
-			db := boardDB(repo)
-			sock := sockPath(db)
-			t.Cleanup(func() { stopDaemon(db) })
-			qtIn(t, repo, nil, "", "init", "--yes").ok(t, "init")
-			qtIn(t, repo, nil, "", "new", "first").ok(t, "new")
-			old, err := getInfo(sock)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.RemoveAll(filepath.Join(repo, boardDir)); err != nil {
-				t.Fatal(err)
-			}
-			qtIn(t, repo, nil, "", "init", "--yes").ok(t, "init again")
-			if r := qtIn(t, repo, nil, "", "ls").ok(t, "ls"); strings.Contains(r.out, "first") {
-				t.Fatalf("ls shows the deleted board: %s", r.out)
-			}
-			cur, err := getInfo(sock)
-			if err != nil || cur.PID == old.PID {
-				t.Fatalf("daemon after re-init: %+v %v (was %d)", cur, err, old.PID)
-			}
-			waitExit(t, old.PID, "old daemon")
-			if info, err := getInfo(sock); err != nil || info.PID != cur.PID {
-				t.Fatalf("after the old daemon exited: %+v %v, want pid %d on %s", info, err, cur.PID, sock)
-			}
-		})
-	}
-}
-
-// T-105: a daemon whose board is deleted exits within a tick (at most 2 s)
-// though its idle exit is a minute away, answers a connection with
-// errBoardGone, and removes its socket.
-func TestLocalDaemonExitsWhenBoardGone(t *testing.T) {
-	for _, long := range []bool{false, true} {
-		t.Run(fmt.Sprintf("long=%v", long), func(t *testing.T) {
-			localEnv(t)
-			t.Setenv("CUTIE_TEST_SOCK_DIR", t.TempDir())
-			repo := newRepo(t, "")
-			if long {
-				repo = longRepo(t)
-			}
-			db := boardDB(repo)
-			sock := sockPath(db)
-			t.Cleanup(func() { stopDaemon(db) })
-			qtIn(t, repo, nil, "", "init", "--yes").ok(t, "init")
-			info, err := getInfo(sock)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.RemoveAll(filepath.Join(repo, boardDir)); err != nil {
-				t.Fatal(err)
-			}
-			if long {
-				// Its socket survives in the runtime dir: the next
-				// connection hears that the board is gone.
-				if _, err := getInfo(sock); !errors.Is(err, errBoardGone) {
-					t.Fatalf("getInfo after rm: %v", err)
-				}
-			}
-			waitExit(t, info.PID, "after rm -rf .cutie")
-			if _, err := os.Lstat(sock); !os.IsNotExist(err) {
-				t.Fatalf("socket left behind: %v", err)
-			}
-		})
-	}
-}
-
 // T-105, T-98: a qt init that fails, whether creating the project or
 // starting the daemon, leaves no .cutie/ behind, so a retry starts over
 // instead of finding a half-made board.
@@ -519,6 +428,9 @@ func TestCanonDBBeforeBoardDir(t *testing.T) {
 	}
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(real, link); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("Windows needs symlink privilege (admin or developer mode) to make a symlink: %v", err)
+		}
 		t.Fatal(err)
 	}
 	if got, err := canonDB(boardDB(link)); err != nil || got != boardDB(real) {

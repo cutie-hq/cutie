@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -93,7 +94,8 @@ func TestAuthLoginGetLogout(t *testing.T) {
 		t.Fatalf("login: %q %v", out, err)
 	}
 	path, _ := configPath()
-	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+	// Windows has no file modes: only the read-only bit maps to one.
+	if fi, err := os.Stat(path); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
 		t.Fatalf("config mode: %v %v", fi, err)
 	}
 	out, _, err = run(authCmd(), "", "status")

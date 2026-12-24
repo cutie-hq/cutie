@@ -348,7 +348,7 @@ func TestOAuthTokenWithoutOIDC(t *testing.T) {
 
 	// An expired code.
 	old := control.OAuthCodeTTL
-	control.OAuthCodeTTL = time.Nanosecond
+	control.OAuthCodeTTL = -time.Second // expired at birth, whatever the clock's resolution (Windows: ~16 ms)
 	t.Cleanup(func() { control.OAuthCodeTTL = old })
 	sess = e.signIn(t, e.agent)
 	q, v := authz(app, appRedirect)

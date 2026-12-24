@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -105,6 +106,9 @@ func TestWaitServerLock(t *testing.T) {
 // data directory: the newcomer holds a request until the old server is
 // stopped, then serves it, along with what the old server wrote.
 func TestServeHandoff(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the hand-off starts with SIGTERM to the old server, which Windows can't send to another process")
+	}
 	dir := t.TempDir()
 	data := dir + "/data"
 	if r := qtIn(t, dir, nil, "", "admin", "workspace", "add", "w", "--data", data); r.code != 0 {

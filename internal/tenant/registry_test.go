@@ -83,7 +83,7 @@ func TestIdleEviction(t *testing.T) {
 	defer r.Close()
 	h, _ := r.Get(context.Background(), "ws")
 	h.Hub.Watching(1)
-	time.Sleep(5 * time.Millisecond)
+	time.Sleep(50 * time.Millisecond) // past the TTL on Windows' coarse clock too
 	r.evictIdle()
 	if r.Open() != 1 {
 		t.Fatal("workspace with an active watcher was evicted")

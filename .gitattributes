@@ -1,0 +1,4 @@
+# LF in every checkout, Windows included: Git for Windows' autocrlf would
+# otherwise write CRLF, and qt embeds and byte-compares many of these files
+# (skills, templates, docs/openapi.json, scripts.sha256). T-254.
+* text=auto eol=lf

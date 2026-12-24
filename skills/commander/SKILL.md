@@ -1,6 +1,6 @@
 ---
 name: commander
-description: Drive cutie tickets through the team's board with worker agents - one worktree per ticket, a fresh agent per stage (implement, review, QA), plan gates reviewed by the human or, under `auto`, decided by commander, explicit hand-offs, then push and open the merge request. Use for "commander T-4 T-7", "commander auto", "run these tickets", "work the queue", or orchestrating several agents on the board. Runs workers through a pluggable backend (Herdr or Claude Desktop).
+description: Drive cutie tickets through the team's board with worker agents - one worktree per ticket, a fresh agent per stage (implement, review, QA), plan gates reviewed by the human or, under `auto`, decided by commander, explicit hand-offs, then push and open the merge request. Use for "commander T-4 T-7", "commander auto", "run these tickets", "work the queue", or orchestrating several agents on the board. Runs workers through a pluggable backend (Herdr, Orca or Claude Desktop).
 ---
 
 # commander
@@ -123,8 +123,8 @@ A team that wants QA visible adds an active status after review (e.g. `in_qa`).
 
 ## Backends
 
-A backend is how workers get a place to run and how you talk to them. Herdr and
-Claude Desktop (`claude-desktop`) are implemented. The workflow below uses only
+A backend is how workers get a place to run and how you talk to them. Herdr,
+Orca and Claude Desktop (`claude-desktop`) are implemented. The workflow below uses only
 these operations, so a new backend is one more `backends/<name>.md` that
 implements them, with no change to this file (where a backend's doc says it
 overrides a step here, it wins):
@@ -141,7 +141,8 @@ overrides a step here, it wins):
 | **teardown** | Remove a ticket's worktree and keep its branch. |
 
 **Choosing** is per person, not per team, so it isn't a team rule. Each
-`backends/<name>.md` opens with its preconditions (Herdr: `HERDR_ENV` is `1`). Use
+`backends/<name>.md` opens with its preconditions, led by the variable that
+detects it (Herdr: `HERDR_ENV` is `1`; Orca: `ORCA_TERMINAL_HANDLE` is set). Use
 the backend whose preconditions hold in this session. If several hold, ask which.
 If none hold, stop and list the backends that exist. `backend: <name>` on the
 command overrides detection. Someone who always wants a particular one says so in

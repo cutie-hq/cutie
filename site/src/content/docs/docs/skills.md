@@ -36,7 +36,7 @@ added as `cutie` (as `qt mcp setup` does) they are `cutie:skill`,
 The stage skills work on their own or under `cutie:commander`. Commander reads its
 pipeline from the board (`describe_workspace`), so a board with other columns
 needs no edits. The app workers run in is each person's own: commander detects it per
-session (Herdr when `HERDR_ENV=1`, Claude Desktop in its Code tab), so teammates can use different ones.
+session (Herdr when `HERDR_ENV=1`, Orca in its terminals, Claude Desktop in its Code tab), so teammates can use different ones.
 
 ## commander: hand-picked tickets
 
@@ -139,7 +139,7 @@ merge requests. You still merge.
 /cutie:commander auto max 3 labels area:web with plan review
 ```
 
-`auto` doesn't work in Claude Desktop: run your workers in Herdr for it (see
+`auto` doesn't work in Claude Desktop: run your workers in Herdr or Orca for it (see
 [Where workers run](#where-workers-run)).
 
 `auto` is the same pipeline with one difference: commander makes the calls.
@@ -198,12 +198,22 @@ your session.
 | App | Status |
 |---|---|
 | [Herdr](https://herdr.dev) (Recommended) | Supported. It needs `herdr` and `python3` on your `PATH`, and a session started inside Herdr (`HERDR_ENV=1`). |
+| [Orca](https://orca.dev) | Supported. It needs `orca` and `python3` on your `PATH`, and a session started in an Orca terminal, on the desktop or under `orca serve`. |
 | Claude Desktop | Supported\*, in its Code tab. It needs `python3` on your `PATH`. |
-| Orca | Coming soon. |
 | Others | Coming soon. |
 
 \* `/cutie:commander auto` does not work in Claude Desktop, with or without
-ticket ids. Name the tickets and approve each plan yourself, or use Herdr.
+ticket ids. Name the tickets and approve each plan yourself, or use Herdr or
+Orca.
+
+In Orca, each ticket gets its own workspace, and each worker a terminal in it
+named after its stage and ticket (`impl-t12`). You can open one to watch, or
+answer its question there. commander adds the repo to Orca if it isn't there yet.
+When a ticket needs your decision, commander opens a terminal in its own workspace
+(`hitl-t12`) that asks you, and says so in the workspace's comment. To run
+commander itself on OpenCode in Orca, start it with `opencode --standalone`:
+otherwise all your OpenCode sessions share one server, and Orca can't tell them
+apart.
 
 In Claude Desktop, workers are Claude Code sessions nested under commander's,
 each in its ticket's worktree:
@@ -297,7 +307,8 @@ The skills use what your repo and machine already have. `cutie:setup` doesn't ch
 for any of it yet.
 
 - **`cutie:commander`** needs an [app to run its workers in](#where-workers-run): Herdr,
-  which needs `herdr` and `python3` on your `PATH`, or Claude Desktop, which
+  which needs `herdr` and `python3` on your `PATH`, Orca, which needs `orca` and
+  `python3`, or Claude Desktop, which
   needs `python3`. It also needs `git` for worktrees and
   pushing, and it opens each merge request the way your repo says to, so any
   CLI that needs (such as `gh` or `glab`) has to be installed and signed in.

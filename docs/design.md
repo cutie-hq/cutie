@@ -709,8 +709,8 @@ draft above. Where they conflict, this section wins.
   paths (a test checks this). **Backends are pluggable:** the workflow uses
   only a small set of operations (workspace, start, send, watch, gate, stop,
   list, teardown), and each backend is a `backends/<name>.md` implementing
-  them. Herdr is the first; others (T-11) add a file without touching the
-  workflow. The backend is a personal choice, so it is **detected per session**
+  them. Herdr was the first; Claude Desktop (T-11) and Orca (T-46) added files
+  without touching the workflow. The backend is a personal choice, so it is **detected per session**
   from each backend's preconditions (Herdr: `HERDR_ENV=1`), never set in the
   team's repo; team rules are edited in place in the repo-scoped skill copy.
   A team rule names the **worktree setup** command (any command, or `none`),
@@ -3946,6 +3946,57 @@ only. Probed against the app before it was written:
   ignore `.claude/` would list `.claude/worktrees/` as untracked in the
   checkout commander must not touch, so the workspace step adds it to the
   repo's local `info/exclude`.
+
+### commander's Orca backend (T-46)
+
+The third backend, `backends/orca.md`, runs workers as agents in Orca terminals,
+one Orca workspace per ticket, driven by the `orca` CLI. It is detected by
+`ORCA_TERMINAL_HANDLE`. Like Herdr it is a terminal backend, so the agent
+adapters apply unchanged, `auto` works, and the liaison is a terminal in
+commander's workspace. Probed against Orca 1.4.218 with Claude Code, Codex and
+OpenCode before it was written:
+
+- **Not Orca's own orchestration.** Orca has Runs, Tasks and supervised
+  workers that report `worker_done`. The board already holds that state, and
+  a second reporting protocol in each worker's prompt would compete with the
+  outcome comment. The backend uses worktrees and terminals only.
+- **State comes from Orca's hooks, not the screen.** Orca installs hooks in
+  each agent and reports `working`, `waiting` (with the tool: `ExitPlanMode`,
+  `AskUserQuestion`) and `done` in `worktree ps`, plus `agentWait` in
+  `terminal show`, which also catches some prompts it reads off the screen:
+  the plan menu of older Codex versions, trust and update prompts. So
+  `orca-phase-done.sh` matches no gate text for Claude Code or OpenCode.
+  Codex 0.179 has two gates Orca 1.4.218 misses: its reworded plan menu (state
+  `done`, no `agentWait`) and a question queued without waiting for the answer
+  (`working` for good), so a Codex worker's screen is checked for both. The script
+  also corrects two states. A
+  Codex turn that died on an API error stayed `working` indefinitely; a working
+  agent repaints within 0.1 s, so `working` with no output for 2 minutes
+  is at rest. And a background job is `working` with the main agent `done` for
+  Claude Code, but a plain `done` for others, so the footer's count is read
+  before reporting `IDLE`.
+- **A long plan is read from the agent, not from Orca.** Orca keeps 8000
+  characters of a reply and a full-screen TUI has no scrollback: at a Codex plan
+  menu 26 of a 70-step plan were readable. So the watcher prints the plan from
+  Codex's session file, and OpenCode's last reply from its API.
+- **OpenCode runs `--standalone`.** OpenCode 2's sessions share one background
+  server, where Orca's status plugin runs with the environment of the terminal
+  that started it. With two workers, the second one's question was reported on
+  the first one's terminal. A private server per terminal fixes that, and still
+  sees the sessions and plan-to-build switches made through the shared one.
+- **Workers are found by title, never by a stored handle.** Orca's own
+  guide says handles go stale when it restarts. A `--title` given at creation is overwritten by the agent's
+  own title; `terminal rename` pins it, so commander always renames.
+- **Orca makes the worktree, commander fixes the branch.** Orca can't open a
+  terminal in a worktree it didn't make. But it may prefix the branch with the
+  person's username, which `qt`'s `branchID` doesn't read, and given an existing
+  branch's name it silently creates `<name>-2` from the base. Teardown
+  detaches HEAD first, because `orca worktree rm` deletes a checked-out branch
+  it judges merged.
+- **A dismissed gate blocks the next prompt.** After `esc` on a plan dialog no hook
+  fires, so Orca still holds the gate and refuses a text-plus-Enter prompt
+  (`agent_prompt_blocked`). Sent as text and then a bare Enter, it goes
+  through. Found in the live run on simple-crm.
 
 ### Acked writes are on the change feed (T-189)
 

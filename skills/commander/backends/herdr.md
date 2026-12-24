@@ -121,8 +121,9 @@ keys on the status alone:
 
 - Read it with `herdr agent read <name> --source visible` (other sources fail while
   blocked).
-- **Check and act in one call**, so nobody else answers the gate between your read and
-  your key:
+- **Check and act in one call**, so your key follows the read by a moment, not by the
+  seconds a turn takes. That narrows the race with anyone else answering the gate; it
+  doesn't close it:
   `herdr agent read <name> --source visible | grep -q '<expected text>' && herdr agent send-keys <name> enter`.
   A gate belongs to the human or to you, never both at once.
 - What each gate looks like, and the keys that answer it (approve, approve with

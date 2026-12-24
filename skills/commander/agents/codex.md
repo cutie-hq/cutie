@@ -75,6 +75,10 @@ Launch args, after the backend's `--`, the same for every stage:
   recommended option is already selected. `↑`/`↓` move, `tab` adds notes,
   `enter` submits. Read every question and its options; who answers is in
   SKILL.md's *Gates*.
+- **Queued question** (`request_user_input_async`): Codex may ask this way
+  instead, and then keeps `working` while it waits. The screen shows
+  `N question · shift+← to answer`. Send `shift+left` to open it, then answer it as a
+  question form.
 - **Permission prompts:** `--approve-for-me` routes them to Codex's
   automatic review, including cutie's tools that write (Codex asks before
   any MCP tool that writes). One that still shows: answer it when it

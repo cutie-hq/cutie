@@ -66,6 +66,20 @@ CGO. This build has no web UI. Install a package or build from source if you
 want one.
 
 </TabItem>
+<TabItem label="Windows">
+
+There are no Windows packages yet: install with Go, from PowerShell.
+
+```powershell
+$env:CGO_ENABLED = "1"
+go install -tags sqlite_fts5 github.com/cutie-hq/cutie/cmd/qt@latest
+```
+
+You need Go 1.26 or newer and a MinGW-w64 gcc on `PATH`, because the SQLite
+driver uses CGO (MSYS2's `mingw-w64-x86_64-gcc`, for example). This build has
+no web UI. See [On Windows](#on-windows) for what differs there.
+
+</TabItem>
 <TabItem label="Source">
 
 ```sh
@@ -82,6 +96,21 @@ search needs. `make build` skips the web UI and needs no Node.
 </Tabs>
 
 Check it with `qt --version`.
+
+### On Windows
+
+`qt` works on Windows 10 (1803) or later: the CLI, local boards, `qt ui`,
+`qt mcp` and `qt serve`. A few things differ:
+
+- A local board's `.cutie/` folder is made private to your Windows account,
+  in place of Unix file modes. A board kept outside `.cutie/` (`--db`) is as
+  private as the folder you put it in.
+- Stop the board's background process before you delete `.cutie/`: Windows
+  won't delete files it has open. It exits by itself after 15 minutes idle.
+- `qt serve`'s zero-downtime deploy hand-off isn't supported: it starts
+  with SIGTERM, which Windows can't send to another process.
+- commander's scripts are bash: run commander from WSL or Git Bash.
+- `qt mcp setup` hasn't been tested on Windows yet.
 
 ## 2. Make a board in your repo
 

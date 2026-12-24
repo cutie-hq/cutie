@@ -16,7 +16,7 @@ bin/qtload -url http://localhost:8080 -token $ADMIN_TOKEN -data ./data -agents 3
                            # mints its agents with qt admin token add in the server's data dir
 bin/qt admin verify acme   # event replay == stored projections
 
-# Chaos: SIGKILL/SIGTERM/SIGSTOP the server and drop/truncate/slow connections
+# Chaos (Linux and macOS only): SIGKILL/SIGTERM/SIGSTOP the server and drop/truncate/slow connections
 # while agents, an SSE watcher and a change-feed follower run; then check no
 # acked write was lost or duplicated, the feed is gap-free, the follower
 # matches the server and verify passes.

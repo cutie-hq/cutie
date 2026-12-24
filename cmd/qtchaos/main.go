@@ -1,3 +1,5 @@
+//go:build !windows
+
 // Command qtchaos breaks a real `qt serve` process while agents, an SSE watcher
 // and a change-feed follower are using it, then checks that nothing was lost,
 // duplicated or diverged.
@@ -15,6 +17,8 @@
 //   - the SSE watcher saw every event exactly once, in order
 //   - the follower matches the server field-for-field
 //   - `qt admin verify` passes (projections == event replay)
+//
+// It isn't built on Windows, which has no SIGSTOP/SIGCONT (T-254).
 package main
 
 import (

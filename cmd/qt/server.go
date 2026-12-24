@@ -122,15 +122,7 @@ func ensureDataDir(dataDir string) error {
 	// file", which reads like a missing path; say what is actually wrong.
 	probe, err := os.CreateTemp(dataDir, ".write-probe-*")
 	if err != nil {
-		owner := ""
-		if fi, serr := os.Stat(dataDir); serr == nil {
-			if st, ok := fi.Sys().(*syscall.Stat_t); ok {
-				owner = fmt.Sprintf(" (owned by %d:%d)", st.Uid, st.Gid)
-			}
-		}
-		return fmt.Errorf("data directory %s%s is not writable by uid %d: %w\n"+
-			"hint: chown the directory to uid %d, or run qt as its owner (Compose: CUTIE_UID/CUTIE_GID)",
-			dataDir, owner, os.Getuid(), err, os.Getuid())
+		return dataDirError(dataDir, err)
 	}
 	probe.Close()
 	os.Remove(probe.Name())

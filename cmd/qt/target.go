@@ -283,7 +283,9 @@ func repoAt(dir string) (gitRepo, bool) {
 	if len(lines) != 2 {
 		return gitRepo{}, false
 	}
-	return gitRepo{top: lines[0], common: lines[1]}, true
+	// Clean: git on Windows prints C:/x/y, which must compare equal to
+	// filepath's C:\x\y.
+	return gitRepo{top: filepath.Clean(lines[0]), common: filepath.Clean(lines[1])}, true
 }
 
 // mainCheckout is the directory holding the main checkout's .git: a linked

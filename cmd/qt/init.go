@@ -151,13 +151,18 @@ func lastLogLine(db string) string {
 }
 
 // stopDaemon asks db's daemon to exit and waits until it has (its lock is
-// free).
+// free; on Windows, also its process gone: see waitGone).
 func stopDaemon(db string) {
+	pid := 0
+	if info, err := getInfo(sockPath(db)); err == nil {
+		pid = info.PID
+	}
 	if res, err := probe(sockPath(db)).Post("http://qt/local/shutdown", "", nil); err == nil {
 		res.Body.Close()
 	}
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
 		if lockFree(db) {
+			waitGone(pid, deadline)
 			return
 		}
 		time.Sleep(10 * time.Millisecond)

@@ -7,9 +7,9 @@ package main
 // same as on a server.
 //
 // Files in .cutie/: db (with db-wal and db-shm), db.sock (the socket, 0600),
-// db.lock (an flock elects the daemon; it also holds the daemon's pid and
-// version, for people), db.log (the daemon's log), blobs/ (attachment
-// bytes, see internal/blob).
+// db.lock (a lock elects the daemon: flock, or LockFileEx on Windows; it
+// also holds the daemon's pid and version, for people), db.log (the
+// daemon's log), blobs/ (attachment bytes, see internal/blob).
 
 import (
 	"bytes"
@@ -35,6 +35,7 @@ import (
 	"github.com/cutie-hq/cutie/internal/api"
 	"github.com/cutie-hq/cutie/internal/blob"
 	"github.com/cutie-hq/cutie/internal/client"
+	"github.com/cutie-hq/cutie/internal/control"
 	"github.com/cutie-hq/cutie/internal/hooks"
 	"github.com/cutie-hq/cutie/internal/mcp"
 	"github.com/cutie-hq/cutie/internal/tenant"
@@ -68,13 +69,14 @@ func blobDir(db string) string {
 const defaultIdleExit = 15 * time.Minute
 
 // sockPath is the daemon's socket for db: next to it, or, when that path is
-// too long for a Unix socket (about 104 bytes), in a per-user dir under a
-// name derived from db.
+// too long for a Unix socket (about 104 bytes) or (on Windows) db is
+// outside a .cutie directory, in a per-user dir under a name derived from
+// db.
 func sockPath(db string) string {
-	if p := db + ".sock"; len(p) < 100 {
+	if p := db + ".sock"; len(p) < 100 && sockBeside(db) {
 		return p
 	}
-	dir := filepath.Join(sockBase(), fmt.Sprintf("cutie-%d", os.Getuid()))
+	dir := filepath.Join(sockBase(), sockDirName())
 	_ = os.MkdirAll(dir, 0o700)
 	h := sha256.Sum256([]byte(db))
 	return filepath.Join(dir, hex.EncodeToString(h[:8])+".sock")
@@ -86,33 +88,14 @@ func sockPath(db string) string {
 // runtime dir of the user's own and a long HOME gets there.
 func sockFits(sock string) error {
 	if max := len(syscall.RawSockaddrUnix{}.Path) - 1; len(sock) > max {
-		return fmt.Errorf("socket path %s is %d bytes, too long for a Unix socket (max %d): shorten HOME, give the user a 0700 /run/user/%d of their own, or move the repo to a shorter path", sock, len(sock), max, os.Getuid())
+		return fmt.Errorf("socket path %s is %d bytes, too long for a Unix socket (max %d): %s", sock, len(sock), max, sockHint())
 	}
 	return nil
 }
 
 // sockBase is where a long path's socket dir goes (a var: tests move it).
+// defaultSockBase, per OS, is the real one.
 var sockBase = defaultSockBase
-
-// defaultSockBase is the user's runtime dir, /run/user/<uid>, when it is
-// there and private to them, else ~/.cache: the same answer in every
-// process of the user's, whatever its environment. XDG_RUNTIME_DIR is not
-// read: a harness that starts qt mcp without it (Codex) would otherwise
-// compute a different socket than the shell's qt and miss its daemon
-// (T-158). Never the shared temp dir while the user has a home: another
-// user could create cutie-<uid> there first and swap in their own socket.
-func defaultSockBase() string {
-	run := fmt.Sprintf("/run/user/%d", os.Getuid())
-	if fi, err := os.Stat(run); err == nil && fi.IsDir() && fi.Mode().Perm()&0o077 == 0 {
-		if st, ok := fi.Sys().(*syscall.Stat_t); ok && st.Uid == uint32(os.Getuid()) {
-			return run
-		}
-	}
-	if home, err := os.UserHomeDir(); err == nil {
-		return filepath.Join(home, ".cache")
-	}
-	return os.TempDir()
-}
 
 // canonDB is db as an absolute path with symlinks resolved in its deepest
 // existing directory (qt init names a .cutie/ that doesn't exist yet), so
@@ -246,8 +229,8 @@ func ensureDaemon(db string, replace, create bool) error {
 }
 
 // spawnDaemon starts `qt serve --db` detached from this process: its own
-// session, stdin from /dev/null, output to the log. The channel gets its
-// exit.
+// session (on Windows: no console, its own process group), stdin from the
+// null device, output to the log. The channel gets its exit.
 func spawnDaemon(db string, create bool) (<-chan error, error) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -269,7 +252,7 @@ func spawnDaemon(db string, create bool) (<-chan error, error) {
 	cmd := exec.Command(exe, args...)
 	cmd.Dir = filepath.Dir(db)
 	cmd.Stdout, cmd.Stderr = logf, logf
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.SysProcAttr = detached()
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("starting the qt daemon: %w", err)
 	}
@@ -309,7 +292,7 @@ func serveLocal(ctx context.Context, db string, create bool, idle time.Duration)
 	if err != nil {
 		return err
 	}
-	syscall.Umask(0o077) // the db, its WAL and the socket: owner only
+	ownerOnly() // the db, its WAL and the socket: owner only
 	if !create {
 		if _, err := os.Stat(db); err != nil {
 			return fmt.Errorf("no board at %s: run qt init", db)
@@ -319,6 +302,20 @@ func serveLocal(ctx context.Context, db string, create bool, idle time.Duration)
 	if err := sockFits(sock); err != nil {
 		return err
 	}
+	// On Windows, which has no umask, the directories this daemon creates
+	// files in are made private to the user instead, before any file is:
+	// the board's .cutie/ and the socket's dir, both cutie's own. On Unix
+	// restrictDir does nothing.
+	if sockBeside(db) {
+		if err := restrictDir(filepath.Dir(db)); err != nil {
+			return err
+		}
+	}
+	if dir := filepath.Dir(sock); dir != filepath.Dir(db) {
+		if err := restrictDir(dir); err != nil {
+			return err
+		}
+	}
 	lock, err := takeLock(db+".lock", sock)
 	if errors.Is(err, errLostElection) {
 		return nil
@@ -326,7 +323,7 @@ func serveLocal(ctx context.Context, db string, create bool, idle time.Duration)
 	if err != nil {
 		return err
 	}
-	defer lock.Close() // releases the flock: the next daemon may start
+	defer lock.Close() // releases the lock: the next daemon may start
 
 	// The lock is ours, so a socket file left behind is stale.
 	if _, err := os.Lstat(sock); err == nil {
@@ -479,9 +476,10 @@ wait:
 	return nil
 }
 
-// takeLock elects this process as the board's daemon: an exclusive flock
-// on the lock file. When another process holds it, wait while it starts or
-// stops; if it answers on the socket, it is the daemon (errLostElection).
+// takeLock elects this process as the board's daemon: an exclusive lock
+// on the lock file (tryLock). When another process holds it, wait while it
+// starts or stops; if it answers on the socket, it is the daemon
+// (errLostElection).
 func takeLock(path, sock string) (*os.File, error) {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
@@ -489,11 +487,11 @@ func takeLock(path, sock string) (*os.File, error) {
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil {
+		ok, err := tryLock(f)
+		if ok {
 			return f, nil
 		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) {
+		if err != nil {
 			f.Close()
 			return nil, err
 		}
@@ -517,16 +515,20 @@ func lockFree(db string) bool {
 		return true
 	}
 	defer f.Close()
-	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+	if ok, _ := tryLock(f); !ok {
 		return false
 	}
-	syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	unlock(f)
 	return true
 }
 
 // fallbackActor names requests that carry no X-Cutie-As: the daemon's user.
+// Windows has no USER: its USERNAME is used when it makes a valid name.
 func fallbackActor() string {
 	if u := strings.ToLower(os.Getenv("USER")); u != "" {
+		return u
+	}
+	if u := strings.ToLower(os.Getenv("USERNAME")); u != "" && control.ValidPrincipal(u) == nil {
 		return u
 	}
 	return localWorkspace

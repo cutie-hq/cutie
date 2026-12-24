@@ -273,7 +273,9 @@ func TestAttachmentScriptServedAsText(t *testing.T) {
 		}
 	}
 	r := e.do(e.read, "GET", "/v1/tickets/T-1?fields=attachments", nil)
-	if ct := r.body["attachments"].([]any)[0].(map[string]any)["content_type"]; !strings.HasPrefix(ct.(string), "text/javascript") {
+	// Windows' registry may map .js to application/javascript, which Go's
+	// mime package takes in place of its own text/javascript.
+	if ct := r.body["attachments"].([]any)[0].(map[string]any)["content_type"]; !strings.HasPrefix(ct.(string), "text/javascript") && !strings.HasPrefix(ct.(string), "application/javascript") {
 		t.Fatalf("metadata content_type %v, want the uploaded type", ct)
 	}
 }

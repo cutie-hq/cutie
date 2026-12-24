@@ -883,7 +883,8 @@ draft above. Where they conflict, this section wins.
   every later call and `qt mcp` goes through it, and the engine has no local
   mode. The only server hooks are a registry path option (one id → one
   file; any other id is not_found) and `api.Server.LocalHandler`.
-  - *Election:* an flock on `.cutie/db.lock`. A daemon that can't take it waits
+  - *Election:* an flock on `.cutie/db.lock` (Windows: see "Windows
+    (T-254)" for it, the detached daemon and the socket's DACL). A daemon that can't take it waits
     while the holder starts or stops, and exits 0 once the socket answers.
     The winner removes a stale socket and opens the db at once, so
     migrations run once per daemon start, under the lock. A db newer than
@@ -4572,7 +4573,8 @@ HA of §7.2 (fenced leases, router, standby): one server still owns the data
 directory, and the work is only about handing it from the old process to the
 new one without dropping requests.
 
-- **Writer lock.** `qt serve` takes an exclusive `flock` on
+- **Writer lock.** `qt serve` takes an exclusive `flock` (`LockFileEx` on
+  Windows, which has no SIGTERM hand-off: see "Windows (T-254)") on
   `<data>/server.lock` before it opens `system.db` or any workspace, and
   holds it until every workspace and the control DB are closed (the lock is
   the last thing released; the kernel drops it if the process dies). The
@@ -4682,6 +4684,70 @@ run on main repairs it.
 `:latest`. Those tags and their empty releases stay. No new ones are made,
 and `ignore_tags` can't skip them (it matches exact tags), so a snapshot run
 on a pull request reports one as "not semver" and goes on.
+
+### Windows (T-254)
+
+`qt` builds and runs on Windows: the CLI, `qt serve`, local boards, `qt ui`
+and `qt mcp`. No one on the team has a Windows machine, so the
+`test-windows` CI job on `windows-latest` (`go vet`, `go test -race`) is the
+only test bed, and core functionality, not development parity, is the bar.
+What differs lives in `cmd/qt/osdep_windows.go`; `osdep_unix.go` holds the
+Unix side, unchanged.
+
+- **Locks.** The daemon election (`.cutie/db.lock`) and the server writer
+  lock (`server.lock`) take `LockFileEx` where Unix takes `flock`, on one byte
+  far past the end of the file: Windows locks are mandatory, and a lock over
+  the pid stamp would stop other processes reading it.
+- **The daemon** starts detached (`DETACHED_PROCESS`, its own process group)
+  where Unix uses `Setsid`. Windows can't remove a file a process holds open,
+  so a board can't be deleted under its running daemon: stop it first (it
+  exits after 15 min idle). `stopDaemon` waits for the process to exit, not
+  only for its lock. The "daemon follows its file" exit (T-105) can't happen
+  there.
+- **The no-token socket stays the user's own.** Windows ignores file modes
+  and has no umask, so the daemon gives the socket's directory a protected
+  DACL with one entry before it opens the db or binds: full control for the
+  process's user SID, inherited by everything created inside it (db, WAL,
+  lock, log, blobs and the socket). If the DACL can't be set (a `.cutie`
+  someone else owns), the daemon refuses to start. AF_UNIX on Windows checks
+  the socket file's DACL on `connect`, so other users can't reach the
+  socket. Administrators can still take ownership, as root can on Unix. That
+  directory is always cutie's own: the socket goes next to the db only in a
+  `.cutie/`; a `--db`/`CUTIE_DB` elsewhere, or a path too long for a socket
+  (108 bytes), puts it in `%LOCALAPPDATA%\cutie\` (the folder asked of
+  Windows, not read from the environment, as T-158 needs). A db outside
+  `.cutie/` is as private as the directory the user put it in. CI checks the
+  DACLs (`TestLocalBoardOwnerOnly`); with one user on the runner, it can't
+  check the refusal itself.
+- **The deploy hand-off is unsupported on Windows.** `qt serve`'s hand-off
+  ("Deploy hand-off" above) starts when the deploy sends the old server
+  SIGTERM, which Windows can't send to another process, so a deploy there
+  can't drain the old server. (A Ctrl+C in the old server's own console
+  runs the same drain; the writer lock still keeps two servers from writing
+  at once.) `TestServeHandoff` skips there. Ctrl+C and closing the console
+  stop any `qt` cleanly.
+- **Blob store.** `syncDir` does nothing: Windows can't flush a directory
+  handle, and NTFS journals its metadata.
+- **Line endings.** `.gitattributes` keeps every checkout LF. qt embeds and
+  byte-compares skills, templates, `scripts.sha256` and `docs/openapi.json`,
+  and Git for Windows' `autocrlf` would otherwise write CRLF.
+- **Not on Windows:** `qtchaos` (SIGSTOP/SIGCONT) isn't built there.
+  Commander's scripts and its Herdr and Orca backends are bash and Unix
+  tools: run commander from WSL or Git Bash. There are no Windows release
+  archives yet (T-256): install with `go install`, which needs CGO and a
+  MinGW-w64 gcc.
+- **Tests skipped on Windows,** each with its reason: `TestLocalReinit` and
+  `TestLocalDaemonExitsWhenBoardGone` (a board deleted under its daemon;
+  built on Unix only), `TestServeHandoff` (SIGTERM), the `qt mcp setup` tests
+  that use `mcpsetuptest.Sandbox` (`#!/bin/sh` fake clients, and `HOME`
+  doesn't move a Windows home; T-255), `TestCanonDBBeforeBoardDir` only when
+  the runner can't make a symlink, and the commander script tests (already
+  `!windows`). The S3 blob tests skip for want of SeaweedFS.
+- **The CI toolchain.** mattn/go-sqlite3 and `-race` need gcc: the job
+  installs MSYS2's MINGW64 gcc with `msys2/setup-msys2` (pinned; `-race` needs
+  a mingw-w64 runtime of 8 or later) and puts it first on PATH rather than
+  trusting the image's. It sets `TMP`/`TEMP` to the runner's short temp dir,
+  which keeps test sockets under 108 bytes and avoids 8.3 names.
 
 ### Measured (laptop: Ryzen 7 7840HS, consumer NVMe, loopback)
 

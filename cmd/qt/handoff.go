@@ -9,7 +9,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -17,7 +16,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync/atomic"
-	"syscall"
 	"time"
 )
 
@@ -25,10 +23,11 @@ import (
 const serverLockName = "server.lock"
 
 // lockPoll is how often a waiting server retries the writer lock. flock has
-// no timed or cancellable blocking form, so waiting is a non-blocking retry.
+// no timed or cancellable blocking form (nor has LockFileEx, on Windows), so
+// waiting is a non-blocking retry.
 var lockPoll = 10 * time.Millisecond
 
-// waitServerLock takes the exclusive flock on dataDir's server.lock,
+// waitServerLock takes the exclusive lock (tryLock) on dataDir's server.lock,
 // waiting while another server holds it, until ctx ends. The holder writes
 // its pid and host (the pod name on Kubernetes) into the file so a waiting
 // server can say whom it is waiting for. The lock is released when the
@@ -42,11 +41,11 @@ func waitServerLock(ctx context.Context, dataDir string, log *slog.Logger) (*os.
 	start := time.Now()
 	logged := false
 	for {
-		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil {
+		ok, err := tryLock(f)
+		if ok {
 			break
 		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) {
+		if err != nil {
 			f.Close()
 			return nil, fmt.Errorf("lock %s: %w", path, err)
 		}

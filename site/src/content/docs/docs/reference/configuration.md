@@ -35,7 +35,7 @@ The login lives in `~/.config/cutie/config.json` (mode 0600).
 | `CUTIE_PPROF` | `--pprof` | Serve `/debug/pprof` on the internal listener (unauthenticated). |
 | `CUTIE_BACKUP_DIR` | `--backup-dir` | Write periodic consistent snapshots here. See also `--backup-every` and `--backup-keep`. |
 | `CUTIE_TRUSTED_PROXY` | `--trusted-proxy` | Trust the last `X-Forwarded-For` hop as the client's address, the one shown when someone approves a device sign-in. Set it only behind a reverse proxy that sets that header. Off, the connection's address is used. |
-| `CUTIE_HANDOFF_HOLD` | `--handoff-hold` | While another server holds the data directory, hold requests this long for it to hand over. |
+| `CUTIE_HANDOFF_HOLD` | `--handoff-hold` | While another server holds the data directory, hold requests this long for it to hand over. The hand-off isn't supported on Windows: it starts with SIGTERM to the old server, which Windows can't send. |
 
 ### Sign-in
 

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 // FS is the filesystem Store: <root>/<ws>/<object[:2]>/<object[2:]>.
@@ -151,7 +152,14 @@ func mkdirSynced(dir string) error {
 	return syncDir(filepath.Dir(dir))
 }
 
+// syncDir fsyncs dir, so the entries made in it survive a power loss.
+// Windows can't flush a directory (FlushFileBuffers needs a writable
+// handle, and a directory opens read-only); NTFS journals its metadata, so
+// there it does nothing.
 func syncDir(dir string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
 	d, err := os.Open(dir)
 	if err != nil {
 		return err

@@ -266,7 +266,7 @@ func TestDoneMergedEveryTicket(t *testing.T) {
 	i, j := newTicket(), newTicket()
 	merge(i, "feat: i ("+j+")")
 	shallow := filepath.Join(t.TempDir(), "shallow")
-	git(t, repo, "clone", "-q", "--depth", "2", "file://"+repo, shallow)
+	git(t, repo, "clone", "-q", "--depth", "2", "file:///"+strings.TrimPrefix(filepath.ToSlash(repo), "/"), shallow)
 	r = run(shallow, "done", "--merged").ok(t, "shallow")
 	if r.out != done(i) || !strings.Contains(r.err, "this clone is shallow") {
 		t.Errorf("shallow: out %q err %q", r.out, r.err)

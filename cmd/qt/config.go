@@ -37,8 +37,11 @@ const configVersion = 2
 // defaultLoginName names the one login qt keeps today.
 const defaultLoginName = "default"
 
+// userConfigDir is where cutie/config.json goes (a var: tests move it).
+var userConfigDir = os.UserConfigDir
+
 func configPath() (string, error) {
-	dir, err := os.UserConfigDir()
+	dir, err := userConfigDir()
 	if err != nil {
 		return "", err
 	}

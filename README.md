@@ -28,6 +28,11 @@ brew install cutie-hq/tap/cutie
 Debian, Fedora, a shell script, `go install` and building from source are in
 the [Quick start](site/src/content/docs/docs/quickstart.mdx).
 
+`qt` also runs on Windows, installed with `go install` (no Windows release
+archives yet: T-256). commander's scripts need WSL or Git Bash there, `qt
+serve`'s SIGTERM deploy hand-off isn't supported, and `qt mcp setup` is
+untested on Windows (T-255). See [On Windows](site/src/content/docs/docs/quickstart.mdx#on-windows).
+
 Then, in the repo you want a board for:
 
 ```sh

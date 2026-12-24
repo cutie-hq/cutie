@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -50,6 +51,9 @@ const PastedEntry = `{"type":"http","url":"https://cutie.example/mcp","headers":
 // clients first on PATH. log is the file they log their calls to.
 func Sandbox(t *testing.T) (home, log string) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake clients are #!/bin/sh scripts, which Windows can't run, and HOME doesn't move a Windows user's home (T-255)")
+	}
 	home = t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))

@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -230,7 +231,8 @@ func TestGitLabFiles(t *testing.T) {
 	if !strings.HasPrefix(string(ci), orig+"\n\n# Post-merge") {
 		t.Fatalf("append:\n%s", ci)
 	}
-	if st, _ := os.Stat(filepath.Join(root, ".gitlab-ci.yml")); st.Mode().Perm() != 0o600 {
+	// Windows has no file modes: only the read-only bit maps to one.
+	if st, _ := os.Stat(filepath.Join(root, ".gitlab-ci.yml")); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v", st.Mode())
 	}
 	v := checkInclude(t, ci, 1)

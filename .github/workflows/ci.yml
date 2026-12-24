@@ -62,6 +62,52 @@ jobs:
       - run: make vet
       - run: make test
 
+  # Windows (T-254): qt builds and the Go suite runs on windows-latest, the
+  # only Windows the team has. CGO (mattn/go-sqlite3) and -race need gcc:
+  # MSYS2's MINGW64 gcc (msvcrt, mingw-w64 runtime >= 8 as -race requires),
+  # installed by setup-msys2 rather than trusting whichever gcc the image
+  # ships, and put first on PATH. TMP/TEMP move to the runner's short temp
+  # dir (no 8.3 RUNNER~1 names; test sockets stay under the 108-byte limit).
+  # Steps run in Git Bash; make isn't used, so GOFLAGS is set here as the
+  # Makefile sets it. No gofmt (the Linux job runs it) and no SeaweedFS
+  # (host networking): the S3 tests skip. qtchaos is Linux-only and is not
+  # built; the tests skipped on Windows say why (docs/design.md §12).
+  test-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      CGO_ENABLED: "1"
+      GOFLAGS: -tags=sqlite_fts5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26"
+          cache-dependency-path: go.sum
+      - id: msys2
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: MINGW64
+          update: false
+          install: mingw-w64-x86_64-gcc
+      - name: gcc on PATH, short TMP
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          Add-Content -Path $env:GITHUB_PATH -Value "$env:MSYS2_LOCATION\mingw64\bin"
+          Add-Content -Path $env:GITHUB_ENV -Value "TMP=$env:RUNNER_TEMP"
+          Add-Content -Path $env:GITHUB_ENV -Value "TEMP=$env:RUNNER_TEMP"
+      - run: gcc --version && go version && go env CC CGO_ENABLED GOTMPDIR
+      - run: go build -o bin/ ./cmd/...
+      - run: go vet ./...
+      - run: go test -race -timeout 30m ./...
+
   # The web UI: svelte-check and the Playwright smoke suite (make test-web),
   # whose global setup builds qt with the UI and serves a temp workspace. The
   # Playwright image carries Node, the Chromium that matches the pinned

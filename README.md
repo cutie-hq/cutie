@@ -57,8 +57,8 @@ The docs are Markdown in [`site/src/content/docs/docs/`](site/src/content/docs/d
 and are published with the site at https://cutie.sh/docs/ (`make site-dev` serves
 them locally). The `site` workflow deploys the site to GitHub Pages on pushes to
 `main` that change `site/`, `install.sh`, `install.ps1` or `.nvmrc`, or `web/`,
-the `Makefile` or `scripts/deploy-demo.sh` (it also builds and checks the live
-demo, which only a release deploys); DNS for
+the `Makefile`, `scripts/deploy-demo.sh` or the workflow itself (it also builds
+and checks the live demo, which only a release deploys); DNS for
 `cutie.sh` is GitHub's apex A/AAAA records plus `www` as a CNAME to `cutie-hq.github.io`, and
 Pages from this private repo needs the org's paid (Team) plan. No secrets are
 involved.
@@ -187,7 +187,9 @@ the latest release. Its secrets are `HOMEBREW_TAP_TOKEN` and
 `SCOOP_BUCKET_TOKEN`, fine-grained tokens with contents: write on the tap
 repo and on `cutie-hq/scoop-bucket`, kept in the `release` Environment. A release that isn't a prerelease also publishes the live demo
 at https://demo.cutie.sh to `cutie-hq/demo`'s Pages, with `DEMO_DEPLOY_TOKEN`
-(contents: write on that repo only) from the `demo` Environment. Pushes to `main` that pass the tests update the `:edge` image
+(contents: write on that repo only) from the `demo` Environment, but only
+while its tag is GitHub's latest release: an older or superseded tag's run, or
+a re-run of one, leaves the demo as it is. Pushes to `main` that pass the tests update the `:edge` image
 instead (a burst of merges can skip a middle one).
 `docs/design.md` §12 ("Releases") has the details.
 

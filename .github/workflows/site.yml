@@ -4,8 +4,8 @@
 # build/index.html), so a change can't quietly switch it to client-side
 # rendering. It runs when site/, install.sh or install.ps1 (the site
 # serves them at /install.sh and /install.ps1, through symlinks in
-# site/public) or .nvmrc changes. Release doesn't need it, since the site
-# isn't part of qt or its image. A push to main then deploys the build to
+# site/public), .nvmrc or this workflow changes. Release doesn't need it,
+# since the site isn't part of qt or its image. A push to main then deploys the build to
 # GitHub Pages at https://cutie.sh (T-173); a pull request never deploys. The
 # custom domain is set in the repo's Pages settings, not in a CNAME file, and
 # no secret is needed.
@@ -20,10 +20,10 @@ name: site
 on:
   pull_request:
     branches: [main]
-    paths: ["site/**", "install.sh", "install.ps1", ".nvmrc", "web/**", "Makefile", "scripts/deploy-demo.sh"]
+    paths: ["site/**", "install.sh", "install.ps1", ".nvmrc", "web/**", "Makefile", "scripts/deploy-demo.sh", ".github/workflows/site.yml"]
   push:
     branches: [main]
-    paths: ["site/**", "install.sh", "install.ps1", ".nvmrc", "web/**", "Makefile", "scripts/deploy-demo.sh"]
+    paths: ["site/**", "install.sh", "install.ps1", ".nvmrc", "web/**", "Makefile", "scripts/deploy-demo.sh", ".github/workflows/site.yml"]
 
 permissions: {}
 

@@ -18,7 +18,7 @@ on:
     tags: ["v*"]
   pull_request:
     branches: [main]
-    paths: [".goreleaser.yaml", ".github/workflows/release.yml", ".nvmrc", "install.sh"]
+    paths: [".goreleaser.yaml", ".github/workflows/release.yml", ".nvmrc", "install.sh", "install.ps1"]
 
 permissions: {}
 
@@ -60,7 +60,7 @@ jobs:
       # install.sh's macOS path (shasum, BSD tar, macOS sh) against the
       # snapshot's archives.
       - run: CUTIE_DOWNLOAD_URL="file://$PWD/dist" CUTIE_BIN_DIR="$RUNNER_TEMP/bin" sh install.sh
-      # The windows zips, for a look at a pull request's build.
+      # For snapshot-windows, which tries them on Windows.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-snapshot
@@ -69,6 +69,77 @@ jobs:
             dist/checksums.txt
           if-no-files-found: error
           retention-days: 1
+
+  # The snapshot's windows zip on Windows (T-256). install.ps1 installs it the
+  # documented way (piped into iex) under Windows PowerShell 5.1, the one
+  # Windows ships, then again under PowerShell 7, over the qt.exe it just
+  # installed. Then qt runs a local board and serves its embedded UI.
+  snapshot-windows:
+    needs: snapshot
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-snapshot
+          path: ${{ runner.temp }}/snapshot
+      - name: install.ps1 (Windows PowerShell 5.1)
+        shell: powershell
+        env:
+          CUTIE_DOWNLOAD_URL: ${{ runner.temp }}/snapshot
+        run: |
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          qt --version
+      - name: install.ps1 again (PowerShell 7, an upgrade)
+        shell: pwsh
+        env:
+          CUTIE_DOWNLOAD_URL: ${{ runner.temp }}/snapshot
+        run: Get-Content -Raw install.ps1 | Invoke-Expression
+      # A step's PATH comes from the runner, not the registry, so take the
+      # user PATH install.ps1 wrote.
+      - name: qt on a local board
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $bin = Join-Path $env:LOCALAPPDATA 'Programs\cutie\bin'
+          if (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -notcontains $bin) {
+            throw "install.ps1 did not put $bin on the user PATH"
+          }
+          $env:Path = "$env:Path;$bin"
+          qt --version
+          $board = Join-Path $env:RUNNER_TEMP 'board'
+          New-Item -ItemType Directory -Path $board | Out-Null
+          Set-Location $board
+          git init -q
+          qt init --yes
+          qt new "Windows smoke"
+          qt get T-1
+          # Full-text search: FTS5 is in the build.
+          $hits = qt ls --query smoke
+          $hits
+          if (-not ($hits -match 'T-1')) { throw 'qt ls --query found no T-1' }
+          # The embedded UI, through qt ui's key: the keyed URL sets a cookie
+          # and redirects to the page, which the session's cookie opens.
+          $out = Join-Path $env:RUNNER_TEMP 'ui.out'
+          $ui = Start-Process -FilePath (Join-Path $bin 'qt.exe') -ArgumentList 'ui', '--no-open' -WorkingDirectory $board -RedirectStandardOutput $out -RedirectStandardError "$out.err" -NoNewWindow -PassThru
+          try {
+            $url = $null
+            for ($i = 0; $i -lt 100 -and -not $url; $i++) {
+              Start-Sleep -Milliseconds 200
+              $m = Select-String -LiteralPath $out -Pattern 'http://127\.0\.0\.1:\d+/\?key=\S+' -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($m) { $url = $m.Matches[0].Value }
+            }
+            if (-not $url) { Get-Content -LiteralPath $out, "$out.err"; throw 'qt ui printed no URL' }
+            $page = Invoke-WebRequest -Uri $url -SessionVariable web
+            if ($page.Content -match 'not part of this build' -or $page.Content -notmatch '_app/immutable/') {
+              throw "qt ui did not serve the built UI: $($page.Content)"
+            }
+            'qt ui serves the embedded UI'
+          } finally {
+            Stop-Process -Id $ui.Id -Force
+          }
 
   goreleaser:
     if: github.event_name == 'push'

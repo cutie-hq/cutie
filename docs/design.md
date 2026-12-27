@@ -4785,6 +4785,87 @@ Unix side, unchanged.
   trusting the image's. It sets `TMP`/`TEMP` to the runner's short temp dir,
   which keeps test sockets under 108 bytes and avoids 8.3 names.
 
+### Live demo: demo.cutie.sh (T-259)
+
+https://demo.cutie.sh is the web UI on its in-browser simulator
+(`MockBackend`), published as static files. Every visitor gets their own
+board, seeded and worked by simulated agents in their own tab. They have full
+write access to it, and nothing they do leaves the browser: the page makes no
+request but for its own assets (and its CSP allows no other origin). A reload
+starts a fresh board.
+
+- **Build.** `make demo` runs `npm run build:demo`, which is the usual
+  `vite build` with these variables:
+  - `VITE_CUTIE_BACKEND=mock`, as in `npm run dev:mock`;
+  - `VITE_CUTIE_DEMO=1`, which turns on the demo's banner and hiding;
+  - `CUTIE_WEB_OUT=build-demo`: the adapter writes to `web/build-demo`, never
+    to `web/build`.
+
+  It then copies `index.html` to `404.html`. The base path is empty, because
+  the demo has its own origin. GitHub Pages serves `404.html` for every
+  unknown path, so a deep link or a reload (`/graph`, `/tickets/PLAT-12`)
+  boots the SPA at that URL, with a 404 status that the app ignores. `demo`
+  in `lib/demo.ts` is a literal comparison of the env var, so Vite folds it to
+  `false` in every other build and qt's embedded UI holds none of it. ci.yml
+  checks that after `make test-web`: the banner text must not be in
+  `internal/ui/dist`.
+- **What a server would do.** The demo hides it, rather than faking more of
+  it:
+  - Settings keeps projects, statuses, labels and About.
+  - Agent tokens, people, sessions, CI jobs, the audit log and webhooks are
+    hidden on desktop and phone: the hosted sections a local board already
+    hides, plus webhooks (a destination URL and a signing secret mean nothing
+    without a server).
+  - `/signin`, `/device` and `/oauth/authorize` go straight to `/board`
+    before any API call.
+  - Sign-out is already hidden under the simulator. Its simulator controls
+    (pause, burst, dropped connection) stay.
+  - About shows the release the demo was built from: the mock reports the
+    UI's own build stamp as the server version.
+- **Banner.** On every view, phone and desktop alike, it sits in the page flow
+  above the app. Its measured height is `--demo-top` on `:root`; the app
+  shells and the fixed ticket surfaces (`TicketPanel`, the phone's
+  `TicketPage`) start below it. Outside the demo the variable is unset, so it
+  is 0. ✕ hides the banner for the browser session (sessionStorage). Its link
+  goes to the quickstart on cutie.sh.
+- **Size: 5,000 tickets**, the simulator's default, measured on the static
+  build in Playwright's Chromium:
+  - The phone setup is a 390×844 touch viewport with a CDP CPU throttle of 4×
+    (about 3.6× slower on a loop benchmark), and 6× for the largest size.
+  - The metrics are rAF intervals with the agents running, a fast scroll of
+    the phone's Backlog column, list and graph, plus long tasks and
+    main-thread busy time (CDP `TaskDuration`).
+  - 500, 1,000, 2,000 and 5,000 all held 60 fps at 4× (p95 ≤ 16.8 ms, no
+    frame over 33 ms). At 5,000: ready in about 0.65 s, main thread 6% busy,
+    a 12 MB heap.
+  - At 6×, 5,000 kept list and graph clean. The board had 0.2% of frames over
+    33 ms (one 170 ms task at boot), and was ready in about 1.1 s.
+  - The board views are virtualized, so the size hardly costs anything. The
+    rule was the largest size that held 60 fps on the throttled phone.
+  - `VITE_CUTIE_DEMO_TICKETS` overrides the size in a demo build, to
+    re-measure (`lib/demo-config.ts`, unit-tested with `npm run test:unit`).
+- **Deploy: on release, from the tag.** The demo shows the latest release, not
+  main.
+  - In release.yml, `demo-build` builds it from the tag on its own runner,
+    with no secret near npm's install scripts, as goreleaser builds the UI.
+    It then runs `scripts/deploy-demo.sh` as a dry run, which checks the build
+    (the fallback and the banner) and stages the commit.
+  - `demo-deploy` needs goreleaser and demo-build, and skips prereleases
+    (`-` in the tag). It runs the same script with `--push`: one orphan commit
+    of the build, plus `CNAME` (demo.cutie.sh) and `.nojekyll` (Jekyll would
+    drop `_app/`), force-pushed to the `gh-pages` branch of `cutie-hq/demo`.
+    That is a second repository because a repository has only one Pages site,
+    and cutie.sh is the main repository's.
+  - The push authenticates with `DEMO_DEPLOY_TOKEN`, a fine-grained token with
+    contents: write on cutie-hq/demo only. It lives in the `demo` Environment,
+    which accepts deployments from `v*` tags only, so no pull request run can
+    reach it. Without it the job fails, saying so.
+  - Pull requests never deploy. Those that touch release.yml or the script run
+    demo-build, so everything up to the push runs. The deploy job itself can't
+    run there, because its Environment refuses anything but a tag. site.yml
+    also builds and dry-runs the demo on pull requests and main when `web/`
+    changes.
+
 ### Measured (laptop: Ryzen 7 7840HS, consumer NVMe, loopback)
 
 `qtload`, 32 agents + 4 readers, 5,000 tickets in chains of 5, all

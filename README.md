@@ -28,6 +28,10 @@ brew install cutie-hq/tap/cutie
 Debian, Fedora, a shell script, `go install` and building from source are in
 the [Quick start](site/src/content/docs/docs/quickstart.mdx).
 
+Or try it in your browser first: [demo.cutie.sh](https://demo.cutie.sh/) is
+the web UI on a simulated board with agents working it. It runs entirely in
+your browser, so nothing you change leaves it.
+
 `qt` also runs on Windows: install it from PowerShell with `irm
 https://cutie.sh/install.ps1 | iex`, or with Scoop. commander's scripts need
 WSL or Git Bash there, `qt serve`'s SIGTERM deploy hand-off isn't supported,
@@ -179,7 +183,9 @@ publishes archives for Linux and macOS (amd64 and arm64) with
 and `:X.Y.Z` only: no cask, and it never becomes "latest". `install.sh` (served at https://cutie.sh/install.sh) installs from
 the latest release. The one secret is `HOMEBREW_TAP_TOKEN`, a fine-grained
 token with contents: write on the tap repo, kept in the `release`
-Environment. Pushes to `main` that pass the tests update the `:edge` image
+Environment. A release that isn't a prerelease also publishes the live demo
+at https://demo.cutie.sh to `cutie-hq/demo`'s Pages, with `DEMO_DEPLOY_TOKEN`
+(contents: write on that repo only) from the `demo` Environment. Pushes to `main` that pass the tests update the `:edge` image
 instead (a burst of merges can skip a middle one).
 `docs/design.md` §12 ("Releases") has the details.
 

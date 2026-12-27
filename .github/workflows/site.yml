@@ -2,22 +2,28 @@
 # .gitlab-ci.yml's site job. It type-checks, prerenders, and fails if the home
 # page stops being prerendered HTML (the hero headline must be in
 # build/index.html), so a change can't quietly switch it to client-side
-# rendering. It runs only when site/, install.sh or install.ps1 (the site
+# rendering. It runs when site/, install.sh or install.ps1 (the site
 # serves them at /install.sh and /install.ps1, through symlinks in
 # site/public) or .nvmrc changes. Release doesn't need it, since the site
 # isn't part of qt or its image. A push to main then deploys the build to
 # GitHub Pages at https://cutie.sh (T-173); a pull request never deploys. The
 # custom domain is set in the repo's Pages settings, not in a CNAME file, and
 # no secret is needed.
+#
+# It also builds and checks the live demo (T-259: the web UI on its
+# simulator, `make demo`) with the deploy script's dry run, and so runs when
+# web/, the Makefile or scripts/deploy-demo.sh changes too (a push to main
+# that changes only those redeploys the same site). It never deploys the
+# demo: release.yml does, from a release tag.
 name: site
 
 on:
   pull_request:
     branches: [main]
-    paths: ["site/**", "install.sh", "install.ps1", ".nvmrc"]
+    paths: ["site/**", "install.sh", "install.ps1", ".nvmrc", "web/**", "Makefile", "scripts/deploy-demo.sh"]
   push:
     branches: [main]
-    paths: ["site/**", "install.sh", "install.ps1", ".nvmrc"]
+    paths: ["site/**", "install.sh", "install.ps1", ".nvmrc", "web/**", "Makefile", "scripts/deploy-demo.sh"]
 
 permissions: {}
 
@@ -39,9 +45,13 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: site/package-lock.json
+          cache-dependency-path: |
+            site/package-lock.json
+            web/package-lock.json
       - run: cd site && npm ci && npm run check && npm run build
       - run: grep -q 'Ticketing for agents. Fast. Simple. Lean.' site/build/index.html
+      - run: make demo
+      - run: scripts/deploy-demo.sh web/build-demo
       - if: github.event_name == 'push'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

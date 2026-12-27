@@ -1,0 +1,44 @@
+#!/bin/sh
+# deploy-demo.sh DIR [--push]: check the live demo's build (`make demo`, T-259)
+# and stage it as one commit for GitHub Pages: the files, CNAME
+# (demo.cutie.sh) and .nojekyll (Jekyll would drop _app/). With --push it
+# force-pushes that commit to cutie-hq/demo's gh-pages branch, authenticated
+# by DEMO_DEPLOY_TOKEN (a fine-grained token with contents: write on
+# cutie-hq/demo only, in the `demo` Environment). Without --push it stops
+# there: site.yml and release.yml's pull request runs use that as a dry run.
+set -eu
+
+dir=${1:?usage: deploy-demo.sh DIR [--push]}
+push=${2:-}
+version=${VERSION:-$(git describe --always --dirty 2>/dev/null || echo dev)}
+fail() { echo "::error::deploy-demo: $*" >&2; exit 1; }
+
+# The build: the app, its SPA fallback for deep links, and the demo bundle
+# (the banner text is only in a VITE_CUTIE_DEMO=1 build).
+[ -f "$dir/index.html" ] || fail "$dir/index.html is missing: run make demo"
+cmp -s "$dir/index.html" "$dir/404.html" || fail "$dir/404.html must be a copy of index.html (the SPA fallback)"
+grep -rqF 'runs entirely in your browser' "$dir/_app" || fail "$dir is not a demo build (no banner)"
+
+if [ "$push" = --push ] && [ -z "${DEMO_DEPLOY_TOKEN:-}" ]; then
+	fail "DEMO_DEPLOY_TOKEN is not set: it lives in the demo Environment"
+fi
+
+site=$(mktemp -d)
+trap 'rm -rf "$site"' EXIT
+cp -R "$dir/." "$site/"
+echo demo.cutie.sh >"$site/CNAME"
+: >"$site/.nojekyll"
+git -C "$site" init -q -b gh-pages
+git -C "$site" add -A
+git -C "$site" -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+	commit -q -m "Deploy the demo, cutie $version"
+files=$(git -C "$site" ls-files | wc -l | tr -d ' ')
+
+if [ "$push" != --push ]; then
+	echo "deploy-demo: dry run, staged $files files for cutie $version; not pushed"
+	exit 0
+fi
+# One orphan commit each time, so gh-pages keeps no history. The token is in
+# the URL of this one push only, never in a git config.
+git -C "$site" push -q --force "https://x-access-token:${DEMO_DEPLOY_TOKEN}@github.com/cutie-hq/demo.git" gh-pages
+echo "deploy-demo: pushed $files files for cutie $version to cutie-hq/demo gh-pages"

@@ -8,12 +8,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import X from '@lucide/svelte/icons/x';
-	import { bannerDismissed, dismissBanner } from '$lib/demo-config';
+	import { bannerDismissed, dismissBanner, sessionStore } from '$lib/demo-config';
 
 	const QUICKSTART = 'https://cutie.sh/docs/quickstart/';
-	const store = () => (typeof sessionStorage === 'undefined' ? null : sessionStorage);
 
-	let hidden = $state(bannerDismissed(store()));
+	let hidden = $state(bannerDismissed(sessionStore()));
 	let height = $state(0);
 
 	$effect(() => {
@@ -22,7 +21,7 @@
 	onMount(() => () => document.documentElement.style.removeProperty('--demo-top'));
 
 	function dismiss() {
-		dismissBanner(store());
+		dismissBanner(sessionStore());
 		hidden = true;
 	}
 </script>

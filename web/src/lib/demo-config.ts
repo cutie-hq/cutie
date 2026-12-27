@@ -27,6 +27,15 @@ export const BANNER_KEY = 'cutie-demo-banner';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
+/** This tab's sessionStorage, or null where there is none or the browser blocks site data (merely reading it then throws). */
+export function sessionStore(): Store | null {
+	try {
+		return typeof sessionStorage === 'undefined' ? null : sessionStorage;
+	} catch {
+		return null;
+	}
+}
+
 /** Whether the visitor hid the banner earlier this session. No storage (or storage that throws) shows it. */
 export function bannerDismissed(storage: Store | null | undefined): boolean {
 	try {

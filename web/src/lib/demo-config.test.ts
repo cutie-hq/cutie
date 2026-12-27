@@ -1,7 +1,7 @@
 // node --test (npm run test:unit): the demo's settings (T-259).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BANNER_KEY, DEMO_TICKETS, MAX_TICKETS, MOCK_TICKETS, bannerDismissed, dismissBanner, seedSize } from './demo-config.ts';
+import { BANNER_KEY, DEMO_TICKETS, MAX_TICKETS, MOCK_TICKETS, bannerDismissed, dismissBanner, seedSize, sessionStore } from './demo-config.ts';
 
 test('seedSize: 5,000 outside the demo, override ignored', () => {
 	assert.equal(MOCK_TICKETS, 5000);
@@ -52,4 +52,24 @@ test('banner: no storage, or storage that throws, shows it and never throws', ()
 	assert.equal(bannerDismissed(throwing), false);
 	assert.doesNotThrow(() => dismissBanner(throwing));
 	assert.doesNotThrow(() => dismissBanner(null));
+});
+
+test('sessionStore: null when the browser blocks site data, instead of throwing', (t) => {
+	const g = globalThis as Record<string, unknown>;
+	const saved = Object.getOwnPropertyDescriptor(g, 'sessionStorage');
+	t.after(() => (saved ? Object.defineProperty(g, 'sessionStorage', saved) : delete g.sessionStorage));
+
+	const s = memory();
+	Object.defineProperty(g, 'sessionStorage', { value: s, configurable: true });
+	assert.equal(sessionStore(), s);
+
+	Object.defineProperty(g, 'sessionStorage', {
+		get() {
+			throw new Error('SecurityError');
+		},
+		configurable: true
+	});
+	assert.equal(sessionStore(), null);
+	assert.equal(bannerDismissed(sessionStore()), false);
+	assert.doesNotThrow(() => dismissBanner(sessionStore()));
 });

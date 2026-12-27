@@ -41,7 +41,12 @@ if [ "$push" != --push ]; then
 	echo "deploy-demo: dry run, staged $files files for cutie $version; not pushed"
 	exit 0
 fi
-# One orphan commit each time, so gh-pages keeps no history. The token is in
-# the URL of this one push only, never in a git config.
-git -C "$site" push -q --force "https://x-access-token:${DEMO_DEPLOY_TOKEN}@github.com/cutie-hq/demo.git" gh-pages
+# One orphan commit each time, so gh-pages keeps no history. git reads the
+# token from the environment through a credential helper given for this push
+# alone (after clearing any other), so it is never in a command line or a git
+# config.
+export DEMO_DEPLOY_TOKEN
+git -C "$site" -c credential.helper= \
+	-c 'credential.helper=!f() { if [ "$1" = get ]; then printf "username=x-access-token\npassword=%s\n" "$DEMO_DEPLOY_TOKEN"; fi; }; f' \
+	push -q --force https://github.com/cutie-hq/demo.git gh-pages
 echo "deploy-demo: pushed $files files for cutie $version to cutie-hq/demo gh-pages"

@@ -269,12 +269,19 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
+      # The version reaches a shell only through env, and make splices it into
+      # a recipe unquoted, so a tag that isn't a plain version fails here.
       - id: v
         run: |
           if [ "$GITHUB_EVENT_NAME" = push ]; then v=${GITHUB_REF_NAME#v}; else v=$(git describe --always); fi
+          case $v in '' | *[!0-9A-Za-z.+-]*) echo "::error::demo-build: the tag is not a version"; exit 1 ;; esac
           echo "version=$v" >> "$GITHUB_OUTPUT"
-      - run: make demo VERSION="${{ steps.v.outputs.version }}"
-      - run: VERSION="${{ steps.v.outputs.version }}" scripts/deploy-demo.sh web/build-demo
+      - run: make demo VERSION="$VERSION"
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+      - run: scripts/deploy-demo.sh web/build-demo
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: demo

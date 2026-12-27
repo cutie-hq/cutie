@@ -8,10 +8,12 @@
 # there: site.yml and release.yml's pull request runs use that as a dry run.
 set -eu
 
-dir=${1:?usage: deploy-demo.sh DIR [--push]}
+fail() { echo "::error::deploy-demo: $*" >&2; exit 1; }
+# Anything else is refused, so a typo can't pass as a dry run.
+case $#:${2:-} in 1: | 2:--push) ;; *) fail "usage: deploy-demo.sh DIR [--push]" ;; esac
+dir=$1
 push=${2:-}
 version=${VERSION:-$(git describe --always --dirty 2>/dev/null || echo dev)}
-fail() { echo "::error::deploy-demo: $*" >&2; exit 1; }
 
 # The build: the app, its SPA fallback for deep links, and the demo bundle
 # (the banner text is only in a VITE_CUTIE_DEMO=1 build).

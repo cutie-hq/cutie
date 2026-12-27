@@ -4851,7 +4851,10 @@ starts a fresh board.
     It then runs `scripts/deploy-demo.sh` as a dry run, which checks the build
     (the fallback and the banner) and stages the commit.
   - `demo-deploy` needs goreleaser and demo-build, and skips prereleases
-    (`-` in the tag). It runs the same script with `--push`: one orphan commit
+    (`-` in the tag). It also skips a tag that isn't GitHub's latest release
+    (`releases/latest`), so a re-run of an older tag, or an older tag's run
+    that finishes after a newer one, never puts an older demo back. It runs the
+    same script with `--push`: one orphan commit
     of the build, plus `CNAME` (demo.cutie.sh) and `.nojekyll` (Jekyll would
     drop `_app/`), force-pushed to the `gh-pages` branch of `cutie-hq/demo`.
     That is a second repository because a repository has only one Pages site,

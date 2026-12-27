@@ -219,7 +219,7 @@ function storedView(): View {
 
 class BoardStore {
 	backend!: Backend;
-	mock: MockBackend | null = null;
+	mock = $state.raw<MockBackend | null>(null);
 
 	ready = $state(false);
 	/** Why the board could not load (shown instead of the board). */

@@ -21,6 +21,7 @@ fail() {
 case $(uname -s) in
 Linux) os=linux ;;
 Darwin) os=darwin ;;
+MINGW* | MSYS* | CYGWIN*) fail "on Windows, run this in PowerShell instead: irm https://cutie.sh/install.ps1 | iex" ;;
 *) fail "qt is built for Linux and macOS, not $(uname -s)" ;;
 esac
 case $(uname -m) in

@@ -77,17 +77,20 @@
 	/* One rule per tab: the checked input lights its label and shows its panel. */
 	#install-brew:checked ~ .head [for='install-brew'],
 	#install-shell:checked ~ .head [for='install-shell'],
+	#install-windows:checked ~ .head [for='install-windows'],
 	#install-server:checked ~ .head [for='install-server'] {
 		background: var(--lime);
 	}
 	#install-brew:focus-visible ~ .head [for='install-brew'],
 	#install-shell:focus-visible ~ .head [for='install-shell'],
+	#install-windows:focus-visible ~ .head [for='install-windows'],
 	#install-server:focus-visible ~ .head [for='install-server'] {
 		outline: 3px dashed #000;
 		outline-offset: 4px;
 	}
 	#install-brew:checked ~ [data-tab='brew'],
 	#install-shell:checked ~ [data-tab='shell'],
+	#install-windows:checked ~ [data-tab='windows'],
 	#install-server:checked ~ [data-tab='server'] {
 		display: block;
 	}

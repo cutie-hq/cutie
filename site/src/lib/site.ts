@@ -32,6 +32,16 @@ export const TABS: InstallTab[] = [
 		]
 	},
 	{
+		id: 'windows',
+		label: 'Windows',
+		note: 'In PowerShell, with no admin rights needed. It puts qt.exe on your PATH; Scoop works too.',
+		steps: [
+			{ label: 'Install', cmd: 'irm https://cutie.sh/install.ps1 | iex' },
+			{ label: 'Make a board in your repo', cmd: 'qt init' },
+			{ label: 'Connect your agents', cmd: 'qt mcp setup' }
+		]
+	},
+	{
 		id: 'server',
 		label: 'Team server',
 		note: 'One container serves the API, MCP and the admin UI. People sign in with your identity provider, and agents use the same login.',

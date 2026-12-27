@@ -68,16 +68,29 @@ want one.
 </TabItem>
 <TabItem label="Windows">
 
-There are no Windows packages yet: install with Go, from PowerShell.
+In PowerShell:
 
 ```powershell
-$env:CGO_ENABLED = "1"
-go install -tags sqlite_fts5 github.com/cutie-hq/cutie/cmd/qt@latest
+irm https://cutie.sh/install.ps1 | iex
 ```
 
-You need Go 1.26 or newer and a MinGW-w64 gcc on `PATH`, because the SQLite
-driver uses CGO (MSYS2's `mingw-w64-x86_64-gcc`, for example). This build has
-no web UI. See [On Windows](#on-windows) for what differs there.
+The script checks the download against the release's `checksums.txt`, puts
+`qt.exe` in `%LOCALAPPDATA%\Programs\cutie\bin` and adds that folder to your
+user `PATH`, with no admin rights needed. Run it again to upgrade.
+
+Or with [Scoop](https://scoop.sh):
+
+```powershell
+scoop bucket add cutie https://github.com/cutie-hq/scoop-bucket
+scoop install cutie
+```
+
+Or download
+[`cutie_windows_amd64.zip`](https://github.com/cutie-hq/cutie/releases/latest/download/cutie_windows_amd64.zip)
+(`cutie_windows_arm64.zip` on ARM) and put its `qt.exe` on your `PATH`.
+The Go tab's `go install` works too, with `$env:CGO_ENABLED = "1"` and a
+MinGW-w64 gcc on `PATH` (MSYS2's `mingw-w64-x86_64-gcc`, for example), but
+that build has no web UI. See [On Windows](#on-windows) for what differs there.
 
 </TabItem>
 <TabItem label="Source">
@@ -111,6 +124,9 @@ Check it with `qt --version`.
   with SIGTERM, which Windows can't send to another process.
 - commander's scripts are bash: run commander from WSL or Git Bash.
 - `qt mcp setup` hasn't been tested on Windows yet.
+- `qt.exe` isn't code-signed yet. A zip downloaded in a browser can get a
+  SmartScreen warning, and Smart App Control, where it's on, can block an
+  unsigned program however it was installed.
 
 ## 2. Make a board in your repo
 

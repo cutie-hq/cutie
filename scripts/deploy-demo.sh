@@ -18,6 +18,9 @@ fail() { echo "::error::deploy-demo: $*" >&2; exit 1; }
 [ -f "$dir/index.html" ] || fail "$dir/index.html is missing: run make demo"
 cmp -s "$dir/index.html" "$dir/404.html" || fail "$dir/404.html must be a copy of index.html (the SPA fallback)"
 grep -rqF 'runs entirely in your browser' "$dir/_app" || fail "$dir is not a demo build (no banner)"
+# The build comes from a job that ran npm's install scripts. A .git in it
+# would configure, and run, the git below, which holds DEMO_DEPLOY_TOKEN.
+if [ -e "$dir/.git" ] || [ -L "$dir/.git" ]; then fail "$dir/.git exists: a demo build holds no git metadata"; fi
 
 if [ "$push" = --push ] && [ -z "${DEMO_DEPLOY_TOKEN:-}" ]; then
 	fail "DEMO_DEPLOY_TOKEN is not set: it lives in the demo Environment"

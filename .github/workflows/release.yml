@@ -279,7 +279,6 @@ jobs:
         with:
           name: demo
           path: web/build-demo/
-          include-hidden-files: true
           retention-days: 7
 
   # Publish the demo once the release is out; never a prerelease. It runs no

@@ -51,9 +51,9 @@ image) and log in with `qt auth login`. See the docs below.
 
 The docs are Markdown in [`site/src/content/docs/docs/`](site/src/content/docs/docs/)
 and are published with the site at https://cutie.sh/docs/ (`make site-dev` serves
-them locally). The `site` workflow deploys the site to GitHub Pages on each push to
-`main` that changes `site/`, `install.sh`, `install.ps1` or `.nvmrc`; DNS for `cutie.sh` is
-GitHub's apex A/AAAA records plus `www` as a CNAME to `cutie-hq.github.io`, and
+them locally). The `site` workflow deploys the site to GitHub Pages on pushes to
+`main` that change `site/`, `install.sh`, `install.ps1` or `.nvmrc`; DNS for
+`cutie.sh` is GitHub's apex A/AAAA records plus `www` as a CNAME to `cutie-hq.github.io`, and
 Pages from this private repo needs the org's paid (Team) plan. No secrets are
 involved.
 

@@ -4636,12 +4636,14 @@ maintainer cuts them by hand: `git tag v0.10.0 && git push origin v0.10.0`.
 The tag runs `.github/workflows/release.yml`. GoReleaser (`.goreleaser.yaml`)
 builds `qt` with the UI embedded and stamps `0.10.0` (no `v`, no hash). It
 publishes on the GitHub release:
-- `cutie_{linux,darwin}_{amd64,arm64}.tar.gz`, with `checksums.txt`;
+- `cutie_{linux,darwin}_{amd64,arm64}.tar.gz` and
+  `cutie_windows_{amd64,arm64}.zip` (T-256), with `checksums.txt`;
 - `cutie_linux_{amd64,arm64}.{deb,rpm}`, which install `/usr/bin/qt`;
-- the `cutie` cask in `cutie-hq/homebrew-tap`.
+- the `cutie` cask in `cutie-hq/homebrew-tap`;
+- the `cutie` Scoop manifest in `cutie-hq/scoop-bucket` (T-256).
 
 File names carry no version, so `.../releases/latest/download/<name>` is a
-stable link, which `install.sh` and the quick start use. Then the image job
+stable link, which `install.sh`, `install.ps1` and the quick start use. Then the image job
 pushes `:X.Y.Z`, plus `:X.Y` and `:latest` unless the tag has a hyphen (a
 prerelease). `go install …@vX.Y.Z` also works, with CGO and `-tags
 sqlite_fts5`, but it gets no web UI, because `internal/ui/dist` is build output.
@@ -4656,6 +4658,18 @@ on `macos-latest`. Xcode's clang builds darwin amd64 and arm64
 (`MACOSX_DEPLOYMENT_TARGET=12.0`), and zig cc builds linux against glibc
 2.28, which runs on RHEL 8+, Debian 10+ and Ubuntu 20.04+.
 
+zig cc also builds windows (T-256): `-target {x86_64,aarch64}-windows-gnu`
+links qt with mingw-w64 against the UCRT, which Windows 10 and later carry
+(the binaries import only `api-ms-win-crt-*` and `KERNEL32`). It needs no
+extra flags, and its PE output has no debug sections with `-s -w`, so no
+strip flag either. Windows is a build entry of its own (`qt-windows`), so
+the linux and darwin build stayed byte for byte as it was. Building on the
+same runner keeps one GoReleaser run and one `checksums.txt`. A Windows
+runner with MinGW gcc (what `test-windows` uses) was the fallback, but its
+zips would have had to join the release from a second job. windows/arm64 is
+built, not run, like linux/arm64: Windows on ARM runners aren't a cheap
+option while the repo is private.
+
 Linux uses glibc, not musl: SQLite's C code allocates through libc, and
 musl's malloc is slower under churn. zig's linker keeps debug info despite
 `-s`, so linux builds also pass `-Wl,--strip-all` (42 → 32 MB). darwin
@@ -4663,11 +4677,32 @@ binaries are unsigned until there's an Apple Developer account. The cask
 clears the quarantine flag in `postflight_steps`, and a `curl` download is
 never quarantined. A pull request that touches the release config runs
 `goreleaser release --snapshot` on the same runner and checks that the
-darwin binaries start and that arm64 is signed (ad hoc).
+darwin binaries start and that arm64 is signed (ad hoc). Its
+`snapshot-windows` job takes the windows zips to `windows-latest`. There
+`install.ps1` installs one under Windows PowerShell 5.1 and again under
+PowerShell 7 (an upgrade), and `qt` makes a local board, writes, reads,
+searches (FTS5) and serves its embedded UI through `qt ui`.
 
 The cask sets `zap trash:` (qt's config directory). Without it, GoReleaser
 2.20 writes `zap :not_required`, which Homebrew 6 rejects as invalid. The
-only secret is `HOMEBREW_TAP_TOKEN`, in the `release` Environment.
+secrets are `HOMEBREW_TAP_TOKEN` and `SCOOP_BUCKET_TOKEN`, in the `release`
+Environment. Without `SCOOP_BUCKET_TOKEN` (unset or empty), the Scoop
+publisher skips (`skip_upload` is true) and the rest of the release goes
+on; with it, `auto` keeps prereleases out as for the cask. A snapshot never
+evaluates `skip_upload`, so T-256 proved each case with real runs against a
+throwaway repo.
+
+**install.ps1** (T-256) is install.sh for Windows, served beside it at
+`https://cutie.sh/install.ps1` (`irm ... | iex`). It runs in Windows
+PowerShell 5.1 and PowerShell 7, and it is ASCII only, because 5.1 reads a
+script without a BOM in the ANSI code page. It throws instead of exiting, so
+a failure under `iex` leaves the window open. It checks the zip against
+`checksums.txt` and runs `qt.exe --version` before it replaces anything.
+Then it puts `qt.exe` in `%LOCALAPPDATA%\Programs\cutie\bin`, moving a
+running one aside, since Windows won't overwrite a running program. Last, it
+adds the folder to the user PATH in `HKCU\Environment`, keeping
+`REG_EXPAND_SZ`; `[Environment]::SetEnvironmentVariable` would expand the
+`%VAR%` entries already there. Windows binaries aren't code-signed yet.
 
 **Edge images.** Every merge to `main` that passes the tests pushes
 `:edge` and `:<short sha>` (the `image` job in `ci.yml`), for deployments
@@ -4733,9 +4768,9 @@ Unix side, unchanged.
   and Git for Windows' `autocrlf` would otherwise write CRLF.
 - **Not on Windows:** `qtchaos` (SIGSTOP/SIGCONT) isn't built there.
   Commander's scripts and its Herdr and Orca backends are bash and Unix
-  tools: run commander from WSL or Git Bash. There are no Windows release
-  archives yet (T-256): install with `go install`, which needs CGO and a
-  MinGW-w64 gcc.
+  tools: run commander from WSL or Git Bash. Releases carry Windows zips,
+  `install.ps1` and a Scoop manifest (T-256, "Releases" above); `go install`
+  also works, with CGO and a MinGW-w64 gcc.
 - **Tests skipped on Windows,** each with its reason: `TestLocalReinit` and
   `TestLocalDaemonExitsWhenBoardGone` (a board deleted under its daemon;
   built on Unix only), `TestServeHandoff` (SIGTERM), the `qt mcp setup` tests

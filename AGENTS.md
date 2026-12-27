@@ -134,7 +134,7 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 | `internal/mcpsetup` | `qt mcp setup`'s client adapters: one file per MCP client (Claude Code, OpenCode, Codex) plus the registry |
 | `internal/ui` | `go:embed all:dist` + SPA handler; `dist/` is build output (only `.keep` is committed) |
 | `web/` | SvelteKit + shadcn-svelte admin UI |
-| `site/` | public site: Astro (the marketing home page, with Svelte components) and the Starlight docs at `/docs/`, every page prerendered, own npm package; not embedded in `qt`. `.github/workflows/site.yml` deploys it to GitHub Pages at https://cutie.sh on pushes to `main` that change `site/`, `install.sh`, `install.ps1` or `.nvmrc`. User docs are Markdown in `site/src/content/docs/docs/`; `reference/cli.md` is generated (`npm run gen:cli`) |
+| `site/` | public site: Astro (the marketing home page, with Svelte components) and the Starlight docs at `/docs/`, every page prerendered, own npm package; not embedded in `qt`. `.github/workflows/site.yml` deploys it to GitHub Pages at https://cutie.sh on pushes to `main` that change `site/`, `install.sh`, `install.ps1` or `.nvmrc`, or `web/`, the `Makefile` or `scripts/deploy-demo.sh` (it also builds and checks the live demo, which only a release deploys). User docs are Markdown in `site/src/content/docs/docs/`; `reference/cli.md` is generated (`npm run gen:cli`) |
 | `deploy/tofu` | OpenTofu VM deployment |
 | `docs/adding-a-harness.md` | maintainer procedure for adding an agent harness (Claude Code, OpenCode, Codex so far): every touch point, how to probe it, the live QA |
 

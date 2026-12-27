@@ -61,7 +61,10 @@ jobs:
       # The cask stays macOS and Linux; Scoop's manifest takes the windows
       # zips (T-256).
       - run: |
-          ! grep -qi windows dist/homebrew/Casks/cutie.rb
+          if grep -qi windows dist/homebrew/Casks/cutie.rb; then
+            echo "the cask names windows: it must stay macOS and Linux"
+            exit 1
+          fi
           cat dist/scoop/cutie.json
       # install.sh's macOS path (shasum, BSD tar, macOS sh) against the
       # snapshot's archives.
@@ -78,8 +81,9 @@ jobs:
 
   # The snapshot's windows zip on Windows (T-256). install.ps1 installs it the
   # documented way (piped into iex) under Windows PowerShell 5.1, the one
-  # Windows ships, then again under PowerShell 7, over the qt.exe it just
-  # installed. Then qt runs a local board and serves its embedded UI.
+  # Windows ships. Then qt runs a local board and serves its embedded UI, and
+  # install.ps1 runs again under PowerShell 7: an upgrade over a running
+  # qt.exe.
   snapshot-windows:
     needs: snapshot
     runs-on: windows-latest
@@ -98,11 +102,6 @@ jobs:
         run: |
           Get-Content -Raw install.ps1 | Invoke-Expression
           qt --version
-      - name: install.ps1 again (PowerShell 7, an upgrade)
-        shell: pwsh
-        env:
-          CUTIE_DOWNLOAD_URL: ${{ runner.temp }}/snapshot
-        run: Get-Content -Raw install.ps1 | Invoke-Expression
       # A step's PATH comes from the runner, not the registry, so take the
       # user PATH install.ps1 wrote.
       - name: qt on a local board
@@ -146,6 +145,27 @@ jobs:
           } finally {
             Stop-Process -Id $ui.Id -Force
           }
+      # As an upgrade usually runs: while a qt.exe from the bin folder runs
+      # (here qt ui; often the board's background process), which Windows
+      # won't overwrite, so install.ps1 has to move it aside.
+      - name: install.ps1 again (PowerShell 7, an upgrade over a running qt.exe)
+        shell: pwsh
+        env:
+          CUTIE_DOWNLOAD_URL: ${{ runner.temp }}/snapshot
+        run: |
+          $bin = Join-Path $env:LOCALAPPDATA 'Programs\cutie\bin'
+          $out = Join-Path $env:RUNNER_TEMP 'ui-upgrade.out'
+          $ui = Start-Process -FilePath (Join-Path $bin 'qt.exe') -ArgumentList 'ui', '--no-open' -WorkingDirectory (Join-Path $env:RUNNER_TEMP 'board') -RedirectStandardOutput $out -RedirectStandardError "$out.err" -NoNewWindow -PassThru
+          try {
+            Get-Content -Raw install.ps1 | Invoke-Expression
+            if ($ui.HasExited) {
+              Get-Content -LiteralPath $out, "$out.err"
+              throw 'qt ui exited, so this upgrade may not have run over a running qt.exe'
+            }
+          } finally {
+            Stop-Process -Id $ui.Id -Force -ErrorAction SilentlyContinue
+          }
+          qt --version
 
   goreleaser:
     if: github.event_name == 'push'

@@ -4679,9 +4679,10 @@ never quarantined. A pull request that touches the release config runs
 `goreleaser release --snapshot` on the same runner and checks that the
 darwin binaries start and that arm64 is signed (ad hoc). Its
 `snapshot-windows` job takes the windows zips to `windows-latest`. There
-`install.ps1` installs one under Windows PowerShell 5.1 and again under
-PowerShell 7 (an upgrade), and `qt` makes a local board, writes, reads,
-searches (FTS5) and serves its embedded UI through `qt ui`.
+`install.ps1` installs one under Windows PowerShell 5.1, and `qt` makes a
+local board, writes, reads, searches (FTS5) and serves its embedded UI
+through `qt ui`. Then `install.ps1` runs again under PowerShell 7 while
+`qt ui` runs: an upgrade over a running `qt.exe`.
 
 The cask sets `zap trash:` (qt's config directory). Without it, GoReleaser
 2.20 writes `zap :not_required`, which Homebrew 6 rejects as invalid. The

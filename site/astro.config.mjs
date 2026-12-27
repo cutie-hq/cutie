@@ -2,12 +2,13 @@ import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import { startHere, guides } from './src/sidebar.mjs';
 import svelte from '@astrojs/svelte';
+import sitemap from '@astrojs/sitemap';
 import starlightRapidoc from '@rapidoc/starlight';
 import { readFileSync } from 'node:fs';
 
-// Placeholder origin until the domain is decided (T-173): the same literal
-// is in public/robots.txt. The reserved .invalid TLD can never resolve.
-const SITE = 'https://site-url.invalid';
+// The site's origin (GitHub Pages, T-173): the same origin is in
+// public/robots.txt.
+const SITE = 'https://cutie.sh';
 
 // The API reference is drawn from the repo's own OpenAPI document. Its server is
 // the relative '/', which would be the docs host here, so name the address
@@ -26,6 +27,9 @@ export default defineConfig({
 	server: { host: process.env.HOST ?? '0.0.0.0', port: Number(process.env.SITE_PORT ?? 5190) },
 	integrations: [
 		svelte(),
+		// Starlight adds its own sitemap unless it finds one here. The API explorer's
+		// OAuth popup page is noindex, so it stays out (T-252).
+		sitemap({ filter: (page) => !page.endsWith('/oauth-receiver/') }),
 		starlight({
 			title: 'cutie docs',
 			description: 'Documentation for cutie: a fast, simple ticket board for teams of agents.',

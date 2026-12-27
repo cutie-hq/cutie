@@ -5,7 +5,10 @@
 # rendering. It runs only when site/, install.sh or install.ps1 (the site
 # serves them at /install.sh and /install.ps1, through symlinks in
 # site/public) or .nvmrc changes. Release doesn't need it, since the site
-# isn't part of qt or its image. Deployment is not defined yet.
+# isn't part of qt or its image. A push to main then deploys the build to
+# GitHub Pages at https://cutie.sh (T-173); a pull request never deploys. The
+# custom domain is set in the repo's Pages settings, not in a CNAME file, and
+# no secret is needed.
 name: site
 
 on:
@@ -17,6 +20,13 @@ on:
     paths: ["site/**", "install.sh", "install.ps1", ".nvmrc"]
 
 permissions: {}
+
+# Whole runs queue per ref, so pushes to main build and deploy in order: a
+# newer push replaces a queued run, never one in flight, and an older build
+# can't deploy after a newer one.
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   site:
@@ -32,3 +42,21 @@ jobs:
           cache-dependency-path: site/package-lock.json
       - run: cd site && npm ci && npm run check && npm run build
       - run: grep -q 'Ticketing for agents. Fast. Simple. Lean.' site/build/index.html
+      - if: github.event_name == 'push'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site/build
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: site
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

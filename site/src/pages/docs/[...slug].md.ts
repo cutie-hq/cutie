@@ -11,5 +11,9 @@ export const getStaticPaths = (async () => {
 	}));
 }) satisfies GetStaticPaths;
 
-export const GET: APIRoute = ({ props }) =>
-	new Response(props.text, { headers: { 'Content-Type': 'text/markdown; charset=utf-8' } });
+// An agent often lands on one page from a search or a link, so each one starts
+// by naming the index of them all.
+export const GET: APIRoute = ({ props, site }) =>
+	new Response(`> Documentation index: ${new URL('/llms.txt', site).href} lists every page.\n\n${props.text}`, {
+		headers: { 'Content-Type': 'text/markdown; charset=utf-8' }
+	});

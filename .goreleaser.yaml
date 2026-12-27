@@ -1,9 +1,10 @@
 # Releases of qt (T-171): pushing a vX.Y.Z tag runs .github/workflows/release.yml,
 # which runs this on one macOS runner. Xcode's clang builds darwin, and zig cc
-# builds linux against glibc 2.28 (RHEL 8+, Debian 10+, Ubuntu 20.04+), so
-# one GoReleaser run covers all four targets. CGO is required
-# (mattn/go-sqlite3), which is why plain cross-compiling doesn't work, and zig
-# alone can't link darwin (Apple's frameworks come only with Xcode's SDK).
+# builds linux against glibc 2.28 (RHEL 8+, Debian 10+, Ubuntu 20.04+) and
+# windows against mingw-w64 and the UCRT (Windows 10+; T-256), so one
+# GoReleaser run covers all six targets. CGO is required (mattn/go-sqlite3),
+# which is why plain cross-compiling doesn't work, and zig alone can't link
+# darwin (Apple's frameworks come only with Xcode's SDK).
 # docs/design.md §12 "Releases" has the rest.
 version: 2
 project_name: cutie
@@ -32,11 +33,32 @@ builds:
       - >-
         CC={{ if eq .Os "linux" }}zig cc -target {{ if eq .Arch "amd64" }}x86_64{{ else }}aarch64{{ end }}-linux-gnu.2.28{{ else }}clang{{ end }}
 
+  # Windows (T-256) is its own build, so the one above, and the linux and
+  # darwin binaries it makes, stay exactly as they were. zig's PE output
+  # carries no debug info with -s -w, so no strip flag is needed here.
+  - id: qt-windows
+    main: ./cmd/qt
+    binary: qt
+    goos: [windows]
+    goarch: [amd64, arm64]
+    tags: [sqlite_fts5]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+    env:
+      - CGO_ENABLED=1
+      - >-
+        CC=zig cc -target {{ if eq .Arch "amd64" }}x86_64{{ else }}aarch64{{ end }}-windows-gnu
+
 archives:
   # No version in the name, so .../releases/latest/download/<name> is stable
   # for install.sh.
   - name_template: "cutie_{{ .Os }}_{{ .Arch }}"
     formats: [tar.gz]
+    # Windows gets a zip holding qt.exe, which Expand-Archive takes.
+    format_overrides:
+      - goos: windows
+        formats: [zip]
     files: [LICENSE, README.md]
 
 checksum:

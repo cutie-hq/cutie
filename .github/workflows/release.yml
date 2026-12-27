@@ -5,7 +5,8 @@
 #   git tag v0.10.0 && git push origin v0.10.0
 #
 # GoReleaser runs on one macOS runner: Xcode's clang builds darwin and zig
-# builds linux, so one run covers all four targets without GoReleaser Pro.
+# builds linux and windows, so one run covers all six targets without
+# GoReleaser Pro.
 # The tag's run uses the `release` Environment (limited to v* tags), which
 # holds HOMEBREW_TAP_TOKEN: a fine-grained token with contents: write on
 # cutie-hq/homebrew-tap only. A pull request that touches the release config
@@ -53,10 +54,21 @@ jobs:
           dist/qt_darwin_arm64*/qt --version
           dist/qt_darwin_amd64*/qt --version
           codesign -dv dist/qt_darwin_arm64*/qt
-          ls -l dist/*.tar.gz dist/*.deb dist/*.rpm
+          ls -l dist/*.tar.gz dist/*.zip dist/*.deb dist/*.rpm
+      # The cask stays macOS and Linux (T-256).
+      - run: "! grep -qi windows dist/homebrew/Casks/cutie.rb"
       # install.sh's macOS path (shasum, BSD tar, macOS sh) against the
       # snapshot's archives.
       - run: CUTIE_DOWNLOAD_URL="file://$PWD/dist" CUTIE_BIN_DIR="$RUNNER_TEMP/bin" sh install.sh
+      # The windows zips, for a look at a pull request's build.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-snapshot
+          path: |
+            dist/cutie_windows_*.zip
+            dist/checksums.txt
+          if-no-files-found: error
+          retention-days: 1
 
   goreleaser:
     if: github.event_name == 'push'

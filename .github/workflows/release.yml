@@ -9,8 +9,11 @@
 # GoReleaser Pro.
 # The tag's run uses the `release` Environment (limited to v* tags), which
 # holds HOMEBREW_TAP_TOKEN: a fine-grained token with contents: write on
-# cutie-hq/homebrew-tap only. A pull request that touches the release config
-# builds a snapshot instead, publishes nothing and needs no secret.
+# cutie-hq/homebrew-tap only, and SCOOP_BUCKET_TOKEN, the same for
+# cutie-hq/scoop-bucket. Without SCOOP_BUCKET_TOKEN the release skips the
+# Scoop bucket and publishes the rest (T-256). A pull request that touches the
+# release config builds a snapshot instead, publishes nothing and needs no
+# secret.
 name: release
 
 on:
@@ -55,8 +58,11 @@ jobs:
           dist/qt_darwin_amd64*/qt --version
           codesign -dv dist/qt_darwin_arm64*/qt
           ls -l dist/*.tar.gz dist/*.zip dist/*.deb dist/*.rpm
-      # The cask stays macOS and Linux (T-256).
-      - run: "! grep -qi windows dist/homebrew/Casks/cutie.rb"
+      # The cask stays macOS and Linux; Scoop's manifest takes the windows
+      # zips (T-256).
+      - run: |
+          ! grep -qi windows dist/homebrew/Casks/cutie.rb
+          cat dist/scoop/cutie.json
       # install.sh's macOS path (shasum, BSD tar, macOS sh) against the
       # snapshot's archives.
       - run: CUTIE_DOWNLOAD_URL="file://$PWD/dist" CUTIE_BIN_DIR="$RUNNER_TEMP/bin" sh install.sh
@@ -177,6 +183,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          # Empty when the secret is unset: the Scoop bucket is skipped.
+          SCOOP_BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
 
   # The image for a release: :X.Y.Z, plus :X.Y and :latest unless it's a
   # prerelease (a tag with a hyphen, e.g. v0.11.0-rc.1).

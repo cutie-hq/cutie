@@ -55,7 +55,7 @@ archives:
   # for install.sh.
   - name_template: "cutie_{{ .Os }}_{{ .Arch }}"
     formats: [tar.gz]
-    # Windows gets a zip holding qt.exe, which Expand-Archive takes.
+    # Windows gets a zip holding qt.exe: what Expand-Archive and Scoop take.
     format_overrides:
       - goos: windows
         formats: [zip]
@@ -109,6 +109,26 @@ homebrew_casks:
           on_macos do
             run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ "{{staged_path}}" }}/qt"]
           end
+
+# `scoop bucket add cutie https://github.com/cutie-hq/scoop-bucket`, then
+# `scoop install cutie` (T-256). It takes the windows zips.
+scoops:
+  - name: cutie
+    homepage: https://cutie.sh
+    description: Fast, simple ticket board for teams of agents. Installs the qt command.
+    license: MIT
+    # Publishes only when the release has SCOOP_BUCKET_TOKEN, a fine-grained
+    # token with contents: write on cutie-hq/scoop-bucket. Without it (an
+    # empty secret included), the bucket is skipped and the rest of the
+    # release goes on. With it, `auto` keeps prereleases out, as for the cask.
+    # A snapshot never evaluates this; T-256 proved each case on a real run.
+    skip_upload: '{{ if index .Env "SCOOP_BUCKET_TOKEN" }}auto{{ else }}true{{ end }}'
+    repository:
+      owner: cutie-hq
+      name: scoop-bucket
+      # Read only once the skip above has passed, so an absent variable
+      # never reaches it.
+      token: "{{ .Env.SCOOP_BUCKET_TOKEN }}"
 
 release:
   # A tag with a hyphen (v0.11.0-rc.1) is a prerelease: never GitHub's

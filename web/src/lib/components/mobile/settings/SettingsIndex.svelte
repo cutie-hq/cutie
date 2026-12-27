@@ -10,6 +10,7 @@
 	import { signOut } from '$lib/signout.svelte';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import * as kit from '../kit';
+	import { demo } from '$lib/demo';
 
 	// Each tap moves Mode on to the next of light, dark and system.
 	const modeAt = $derived(Math.max(0, modes.findIndex((m) => m.value === userPrefersMode.current)));
@@ -43,8 +44,9 @@
 			}
 		];
 		// A local board (qt ui) has no sign-in: no tokens, people, sessions, CI or audit (T-199).
-		if (board.local) out.splice(1, 1);
-		if (board.isAdmin) out.push({ name: 'Integrations', rows: [{ href: '#hooks', name: 'Webhooks' }] });
+		// The live demo (T-259) has no server: no access sections and no webhooks.
+		if (board.local || demo) out.splice(1, 1);
+		if (board.isAdmin && !demo) out.push({ name: 'Integrations', rows: [{ href: '#hooks', name: 'Webhooks' }] });
 		return out;
 	});
 </script>

@@ -17,6 +17,7 @@
 	import CIPolicies from '../../settings/CIPolicies.svelte';
 	import Hooks from '../../settings/Hooks.svelte';
 	import Audit from '../../settings/Audit.svelte';
+	import { demo } from '$lib/demo';
 
 	/** authRev: bumped when a revoke or removal can end other tokens and sessions. */
 	let { authRev, onchange }: { authRev: number; onchange: () => void } = $props();
@@ -24,9 +25,11 @@
 	const admin = new Set(['people', 'sessions', 'ci', 'hooks', 'audit']);
 	/** Sections a local board (qt ui, T-199) doesn't have: they need sign-in. */
 	const hosted = new Set(['tokens', 'people', 'sessions', 'ci', 'audit']);
+	/** The live demo (T-259) has no server: none of those, and no webhooks. */
+	const server = new Set([...hosted, 'hooks']);
 </script>
 
-{#if (admin.has(section) && !board.isAdmin) || (hosted.has(section) && board.local)}
+{#if (admin.has(section) && !board.isAdmin) || (hosted.has(section) && board.local) || (server.has(section) && demo)}
 	<SettingsIndex />
 {:else if section === 'projects'}
 	<Projects />

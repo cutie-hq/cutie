@@ -4,6 +4,8 @@
 	import { authMethods, signIn } from '$lib/backend/http';
 	import { ApiError } from '$lib/types';
 	import type { AuthMethods } from '$lib/api/types';
+	import { goto } from '$app/navigation';
+	import { demo } from '$lib/demo';
 
 	let token = $state('');
 	let busy = $state(false);
@@ -21,6 +23,8 @@
 	let error = $state(returned[reason] ?? '');
 
 	$effect(() => {
+		// The live demo (T-259) has no server to sign in to or approve on.
+		if (demo) return void goto('/board', { replaceState: true });
 		authMethods()
 			.then((m) => (methods = m))
 			.catch(() => (methods = {}));

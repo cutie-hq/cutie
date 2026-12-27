@@ -7,6 +7,7 @@
 	import { decideOAuth, oauthRequest, whoAmI } from '$lib/backend/http';
 	import { ApiError, type Scope } from '$lib/types';
 	import type { Me, OAuthRequest } from '$lib/api/types';
+	import { demo } from '$lib/demo';
 
 	/*
 	 * The MCP OAuth authorization endpoint (T-117): an app that connects by
@@ -44,6 +45,8 @@
 	}
 
 	$effect(() => {
+		// The live demo (T-259) has no server to sign in to or approve on.
+		if (demo) return void goto('/board', { replaceState: true });
 		whoAmI()
 			.then((m) => (me = m))
 			.catch(fail);

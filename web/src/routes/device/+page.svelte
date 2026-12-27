@@ -7,6 +7,7 @@
 	import { approveDevice, denyDevice, deviceRequest, whoAmI } from '$lib/backend/http';
 	import { ApiError, type Scope } from '$lib/types';
 	import type { DeviceInfo, Me } from '$lib/api/types';
+	import { demo } from '$lib/demo';
 
 	/*
 	 * Approve a CLI sign-in (qt auth login): the terminal shows a link and a
@@ -38,6 +39,8 @@
 	}
 
 	$effect(() => {
+		// The live demo (T-259) has no server to sign in to or approve on.
+		if (demo) return void goto('/board', { replaceState: true });
 		whoAmI()
 			.then((m) => {
 				me = m;

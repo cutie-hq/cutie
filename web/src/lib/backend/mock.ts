@@ -192,7 +192,8 @@ export class MockBackend implements Backend {
 			canMint: true,
 			local: false,
 			workspace: this.workspace,
-			version: 'dev',
+			// The UI's own build: the demo shows its release (T-259), and dev:mock stays 'dev'.
+			version: __CUTIE_VERSION__,
 			projects: this.projects.map((p) => ({ ...p })),
 			statuses: this.statuses.map((s) => ({ ...s })),
 			labels: [...this.labels],

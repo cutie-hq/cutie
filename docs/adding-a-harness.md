@@ -155,8 +155,9 @@ The harness isn't done until its case has passed once for real:
   request (it runs there whenever `internal/mcpsetup` changes), or a local
   `make test-clients ENV_FILE=...` the human runs. GitHub runs the suite
   only on `main`, weekly or dispatched by hand (never on pull requests), so
-  a GitHub run can't be a new harness's first green run. A case still
-  skipped for missing variables isn't a pass.
+  a GitHub run comes only after the merge: don't rely on it for a new
+  harness's first green run. A case still skipped for missing variables
+  isn't a pass.
 
 ### 8. Live QA
 

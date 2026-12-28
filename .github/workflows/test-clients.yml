@@ -4,10 +4,13 @@
 # server, each client runs one prompt on a cheap model with only the cutie
 # tools allowed and capped turns, and the test checks the board.
 #
-# It spends API money, so on GitHub it runs only on the weekly schedule, never
-# on pull requests and with no manual trigger. On demand, run make test-clients
-# locally. The weekly run is unattended on purpose. It installs the latest of
-# each client every time (OpenCode: the newest v2+ tag, since v1 maintenance
+# It spends API money, so on GitHub it runs only on the weekly schedule and by
+# hand (workflow_dispatch: the Actions tab, or gh workflow run test-clients.yml
+# --ref main), never on pull requests. Anyone with write access can dispatch
+# it, but the job's Environment accepts main only, so a dispatch from any other
+# branch fails before the job reaches the keys. make test-clients runs it
+# locally too. The weekly run is unattended on purpose. Every run installs the
+# latest of each client (OpenCode: the newest v2+ tag, since v1 maintenance
 # releases still appear; Codex: the newest non-prerelease), so client drift
 # shows up here first. GitLab's merge-request runs keep the pinned versions.
 #
@@ -28,6 +31,9 @@ on:
     # (07:00 in summer), like GitLab's schedule. Scheduled runs use the
     # default branch.
     - cron: "0 11 * * 1"
+  # By hand, from main only (see above). No inputs: it runs as the schedule
+  # does.
+  workflow_dispatch:
 
 permissions: {}
 

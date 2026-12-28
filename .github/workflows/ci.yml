@@ -10,7 +10,8 @@
 # never reports blocks the merge (T-265). Pushes to main always run it, because
 # the edge image needs it. No schedule triggers this workflow, so a scheduled
 # run can't test or push an image. The real-client suite (GitLab's
-# test-clients job) is test-clients.yml: weekly only, never on pull requests.
+# test-clients job) is test-clients.yml: weekly and by hand, never on pull
+# requests.
 name: ci
 
 on:

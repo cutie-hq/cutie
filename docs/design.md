@@ -2593,6 +2593,13 @@ here, and signs in first only when that is the login.
     every other job opts out of schedules) installs the latest. OpenCode 2
     comes from its GitHub release (not on npm, and `opencode.ai/install`
     installs only v1), "latest" being the newest v2+ tag.
+  - On GitHub, `.github/workflows/test-clients.yml` runs it weekly and by
+    hand (`workflow_dispatch`, no inputs), never on pull requests, always on
+    the latest clients. Write access is enough to dispatch it, with no
+    reviewer gate: its `test-clients-weekly` Environment holds the keys and
+    accepts `main` only, so a dispatch from any other branch never reaches
+    them. T-267 added the manual trigger, reversing T-178's schedule-only
+    rule.
   - One run of all four cases cost about $0.0025 per Claude case (2 turns).
 
 ### MCP OAuth for URL-only clients (T-117)

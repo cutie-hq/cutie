@@ -9,7 +9,8 @@
 # deploys the build to GitHub Pages at https://cutie.sh (T-173), though a
 # newer push can replace a queued run (see concurrency below); a pull request
 # never deploys. The custom domain is set in the repo's Pages settings, not
-# in a CNAME file, and no secret is needed.
+# in a CNAME file, and no secret is needed. That deploying build alone sets
+# CUTIE_SITE_ANALYTICS=1, which adds Plausible to every page (T-262).
 #
 # It also builds and checks the live demo (T-259: the web UI on its
 # simulator, `make demo`) with the deploy script's dry run, and so runs when
@@ -49,8 +50,16 @@ jobs:
           cache-dependency-path: |
             site/package-lock.json
             web/package-lock.json
+      # Only the build that deploys carries Plausible (T-262); it must be on the
+      # home page and the docs there, and in no other build.
       - run: cd site && npm ci && npm run check && npm run build
+        env:
+          CUTIE_SITE_ANALYTICS: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '1' || '' }}
       - run: grep -q 'Ticketing for agents. Fast. Simple. Lean.' site/build/index.html
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: grep -qF plausible.io/js/pa- site/build/index.html && grep -qF plausible.io/js/pa- site/build/docs/index.html
+      - if: "!(github.event_name == 'push' && github.ref == 'refs/heads/main')"
+        run: "! grep -rqF plausible.io site/build"
       - run: make demo
       - run: scripts/deploy-demo.sh web/build-demo
       - if: github.event_name == 'push'

@@ -1,6 +1,7 @@
 ---
 import '../styles/brand.css';
 import '../styles/home.css';
+import Analytics from '../components/Analytics.astro';
 import { DESCRIPTION, TITLE } from '../lib/site';
 
 const url = new URL(Astro.url.pathname, Astro.site).href;
@@ -21,6 +22,7 @@ const url = new URL(Astro.url.pathname, Astro.site).href;
 		<meta property="og:title" content={TITLE} />
 		<meta property="og:description" content={DESCRIPTION} />
 		<meta property="og:url" content={url} />
+		<Analytics events />
 	</head>
 	<body>
 		<slot />

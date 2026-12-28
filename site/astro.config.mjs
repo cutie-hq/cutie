@@ -19,7 +19,8 @@ const openapi = JSON.parse(readFileSync(new URL('../docs/openapi.json', import.m
 openapi.servers = [{ url: 'http://localhost:8080', description: 'qt serve, on its default address' }];
 
 // Every page is prerendered to <route>/index.html, which is how Go's
-// http.FileServer resolves it. The home page ships no JavaScript.
+// http.FileServer resolves it. The home page ships no JavaScript of its own
+// (the production build adds Plausible's, T-262: components/Analytics.astro).
 export default defineConfig({
 	site: SITE,
 	outDir: 'build',

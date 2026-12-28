@@ -61,7 +61,9 @@ the `Makefile`, `scripts/deploy-demo.sh` or the workflow itself (it also builds
 and checks the live demo, which only a release deploys); DNS for
 `cutie.sh` is GitHub's apex A/AAAA records plus `www` as a CNAME to `cutie-hq.github.io`, and
 Pages from this private repo needs the org's paid (Team) plan. No secrets are
-involved.
+involved. That deploy alone adds Plausible analytics to the site and docs:
+cookieless and with no personal data, hosted by Plausible. Local and pull
+request builds, the demo and qt send nothing (CI checks all three).
 
 - **Start here:** [Why cutie exists](site/src/content/docs/docs/introduction.md),
   [Quick start](site/src/content/docs/docs/quickstart.mdx),

@@ -5,16 +5,17 @@
 # rendering. It runs when site/, install.sh or install.ps1 (the site
 # serves them at /install.sh and /install.ps1, through symlinks in
 # site/public), .nvmrc or this workflow changes. Release doesn't need it,
-# since the site isn't part of qt or its image. A push to main then deploys the build to
-# GitHub Pages at https://cutie.sh (T-173); a pull request never deploys. The
-# custom domain is set in the repo's Pages settings, not in a CNAME file, and
-# no secret is needed.
+# since the site isn't part of qt or its image. On pushes to main it then
+# deploys the build to GitHub Pages at https://cutie.sh (T-173), though a
+# newer push can replace a queued run (see concurrency below); a pull request
+# never deploys. The custom domain is set in the repo's Pages settings, not
+# in a CNAME file, and no secret is needed.
 #
 # It also builds and checks the live demo (T-259: the web UI on its
 # simulator, `make demo`) with the deploy script's dry run, and so runs when
-# web/, the Makefile or scripts/deploy-demo.sh changes too (a push to main
-# that changes only those redeploys the same site). It never deploys the
-# demo: release.yml does, from a release tag.
+# web/, the Makefile or scripts/deploy-demo.sh changes too; on main such a
+# run deploys the site the same way, unchanged by those paths. It never
+# deploys the demo: release.yml does, from a release tag.
 name: site
 
 on:

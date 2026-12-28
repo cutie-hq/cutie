@@ -1,4 +1,5 @@
 <script lang="ts">
+	import githubMark from './brands/github-invertocat-black.svg?raw';
 	import Install from './Install.svelte';
 	import Commander from './mascots/Commander.svelte';
 	import Pair from './mascots/Pair.svelte';
@@ -16,6 +17,7 @@
 		{ cmd: '/cutie:setup', mascot: Setup, text: "Fits the skills to your repo: your stages, your labels, your team's rules." }
 	];
 	const stages = ['implement', 'review', 'qa'];
+	const repo = 'https://github.com/cutie-hq/cutie';
 </script>
 
 <header>
@@ -24,6 +26,8 @@
 		<nav class="mono">
 			<a href="#fast">fast</a><a href="#simple">simple</a><a href="#light">lean</a><a href="#skills">skills</a><a href="/docs/">docs</a><a href="#install" class="btn install-btn">Install</a>
 		</nav>
+		<!-- GitHub's official mark, unmodified (brands/SOURCES.md), inlined: no extra request. -->
+		<a href={repo} class="gh" aria-label="cutie on GitHub">{@html githubMark}</a>
 	</div>
 </header>
 
@@ -131,7 +135,7 @@
 				<p>
 					<strong>Open source.</strong> One Go binary is the CLI, the server and the admin UI. Read it, host it, change it.
 				</p>
-				<a class="mono" href="#top">[REPO URL]</a>
+				<a class="mono" href={repo}>github.com/cutie-hq/cutie →</a>
 			</div>
 		</div>
 	</section>
@@ -173,6 +177,7 @@
 		font-size: 26px;
 	}
 	nav {
+		margin-left: auto;
 		display: flex;
 		gap: 22px;
 		font-weight: 700;
@@ -183,6 +188,14 @@
 	.install-btn {
 		background: var(--lime);
 		padding: 8px 14px;
+	}
+	.gh {
+		display: flex;
+		padding: 6px;
+	}
+	.gh :global(svg) {
+		width: 26px;
+		height: 26px;
 	}
 
 	.hero {
@@ -465,6 +478,18 @@
 		flex-wrap: wrap;
 		gap: 12px;
 		font-size: 14px;
+	}
+
+	/* Below ~665px logo, nav and GitHub mark no longer fit one row: the nav takes its own row
+	   and the mark stays top right. */
+	@media (max-width: 680px) {
+		.gh {
+			order: 2;
+		}
+		nav {
+			order: 3;
+			flex-basis: 100%;
+		}
 	}
 
 	/* Phone widths: the design's sizes overflow a 360px screen. */

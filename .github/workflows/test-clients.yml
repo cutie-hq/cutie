@@ -64,6 +64,10 @@ jobs:
           triple="$(uname -m)-unknown-linux-musl"
           curl -fsSL "https://github.com/openai/codex/releases/download/rust-v$CODEX_VERSION/codex-$triple.tar.gz" | tar -xz -C "$HOME/.local/bin"
           mv "$HOME/.local/bin/codex-$triple" "$HOME/.local/bin/codex"
+          # Codex runs tool calls through codex-code-mode-host, which it looks
+          # for beside codex (npm bundles it; the bare release binary doesn't).
+          curl -fsSL "https://github.com/openai/codex/releases/download/rust-v$CODEX_VERSION/codex-code-mode-host-$triple.tar.gz" | tar -xz -C "$HOME/.local/bin"
+          mv "$HOME/.local/bin/codex-code-mode-host-$triple" "$HOME/.local/bin/codex-code-mode-host"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.local/bin:$PATH"
           echo "claude $(claude --version); opencode $(opencode --version); $(codex --version)"

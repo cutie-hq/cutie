@@ -84,15 +84,15 @@ var realClients = []realClient{{
 	env: func(_, key string) []string {
 		return []string{"CODEX_API_KEY=" + key}
 	},
-	// A read-only sandbox, no approval requests (Codex asks before an MCP
-	// tool that writes, so create_ticket alone is approved), low effort,
-	// and no session saved. --trust saves trust for the repo in the
-	// sandbox's ~/.codex, so Codex reads a repo's .codex/config.toml (the
-	// local board's entry).
+	// A read-only sandbox, no approval requests, low effort, and no
+	// session saved. --trust saves trust for the repo in the sandbox's
+	// ~/.codex, so Codex reads a repo's .codex/config.toml (the local
+	// board's entry). Codex asks before an MCP tool that writes, so
+	// runRealClient approves create_ticket alone in the entry's file
+	// (approveCodexTool).
 	args: func(model, prompt string) []string {
 		return []string{"exec", "--ephemeral", "--skip-git-repo-check", "--trust", "-s", "read-only",
-			"-c", `approval_policy="never"`, "-c", `mcp_servers.cutie.tools.create_ticket.approval_mode="approve"`,
-			"-c", `model_reasoning_effort="low"`, "-m", model, prompt}
+			"-c", `approval_policy="never"`, "-c", `model_reasoning_effort="low"`, "-m", model, prompt}
 	},
 }}
 
@@ -251,6 +251,9 @@ func runRealClient(t *testing.T, s *clientSandbox, c realClient, board, model st
 		// it — the run's own flag comes from OPENCODE_CONFIG_CONTENT.
 		checkOpenCodeFlag(t, first, board == "local")
 	}
+	if c.name == "codex" {
+		approveCodexTool(t, first)
+	}
 
 	b := make([]byte, 6)
 	rand.Read(b)
@@ -312,15 +315,33 @@ func ticketsTitled(t *testing.T, s *clientSandbox, repo, title string) []string 
 	return ids
 }
 
-// openCodeCfgPath is the config file setup names in its output, e.g.
-// "OpenCode (user, /home/.../opencode.json): ...".
-func openCodeCfgPath(t *testing.T, setupOut string) string {
+// setupCfgPath is the config file setup names in its output for the
+// client labelled label, e.g. "OpenCode (user, /home/.../opencode.json): ...".
+func setupCfgPath(t *testing.T, label, setupOut string) string {
 	t.Helper()
-	m := regexp.MustCompile(`OpenCode \((?:user|local|project), ([^)]+)\):`).FindStringSubmatch(setupOut)
+	m := regexp.MustCompile(regexp.QuoteMeta(label) + ` \((?:user|local|project), ([^)]+)\):`).FindStringSubmatch(setupOut)
 	if m == nil {
-		t.Fatalf("setup output doesn't name the OpenCode config:\n%s", setupOut)
+		t.Fatalf("setup output doesn't name the %s config:\n%s", label, setupOut)
 	}
 	return m[1]
+}
+
+// approveCodexTool approves create_ticket in the config file setup wrote
+// the Codex entry to, so the run needs no approval. Not with -c on the
+// run: Codex checks a -c mcp_servers.cutie... override as an entry of its
+// own before a repo's .codex/config.toml merges in, so with the local
+// board's entry it fails with "invalid transport" (codex 0.177.4 to 0.180.0,
+// T-267).
+func approveCodexTool(t *testing.T, setupOut string) {
+	t.Helper()
+	f, err := os.OpenFile(setupCfgPath(t, "Codex", setupOut), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString("\n[mcp_servers.cutie.tools.create_ticket]\napproval_mode = \"approve\"\n"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // checkOpenCodeFlag is T-141's first check against the real client: at
@@ -331,7 +352,7 @@ func openCodeCfgPath(t *testing.T, setupOut string) string {
 // OPENCODE_CONFIG_CONTENT sets.
 func checkOpenCodeFlag(t *testing.T, setupOut string, wantFlag bool) {
 	t.Helper()
-	b, err := os.ReadFile(openCodeCfgPath(t, setupOut))
+	b, err := os.ReadFile(setupCfgPath(t, "OpenCode", setupOut))
 	if err != nil {
 		t.Fatal(err)
 	}

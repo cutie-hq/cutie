@@ -4873,8 +4873,11 @@ starts a fresh board.
 
 cutie.sh and its docs carry hosted Plausible, which is cookieless and
 collects no personal data, so it needs no consent banner. Plausible keeps
-page views, referrers and three goals; the site sets no cookie and keeps
-nothing itself.
+page views (URL, referrer, browser, OS, device, location down to the city),
+scroll depth, engagement time and three goals. It can also record outbound
+links, file downloads and form submissions: switches in the site's Plausible
+settings, not in the tag, and on by default. The site sets no cookie and
+keeps nothing itself.
 
 - **Production only.** `site/src/components/Analytics.astro` renders
   Plausible's per-site tag, as given, only when the build has

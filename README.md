@@ -59,9 +59,8 @@ them locally). The `site` workflow deploys the site to GitHub Pages on pushes to
 `main` that change `site/`, `install.sh`, `install.ps1` or `.nvmrc`, or `web/`,
 the `Makefile`, `scripts/deploy-demo.sh` or the workflow itself (it also builds
 and checks the live demo, which only a release deploys); DNS for
-`cutie.sh` is GitHub's apex A/AAAA records plus `www` as a CNAME to `cutie-hq.github.io`, and
-Pages from this private repo needs the org's paid (Team) plan. No secrets are
-involved. That deploy alone adds Plausible analytics to the site and docs:
+`cutie.sh` is GitHub's apex A/AAAA records plus `www` as a CNAME to `cutie-hq.github.io`.
+No secrets are involved. That deploy alone adds Plausible analytics to the site and docs:
 cookieless and with no personal data, hosted by Plausible. Local and pull
 request builds, the demo and qt send nothing (CI checks all three).
 

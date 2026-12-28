@@ -1,0 +1,52 @@
+---
+// Plausible analytics (T-262): cookieless, no personal data. Only the build
+// that deploys cutie.sh sets CUTIE_SITE_ANALYTICS=1 (site.yml, on pushes to
+// main), so local, dev and pull request builds render nothing here. The tag is
+// Plausible's for cutie.sh, as given; the site domain lives in its dashboard.
+// `events` adds the home page's goals, queued by the stub until the script
+// loads: an install tab picked, an install command copied, the demo opened.
+interface Props {
+	events?: boolean;
+}
+const { events = false } = Astro.props;
+const enabled = process.env.CUTIE_SITE_ANALYTICS === '1';
+---
+
+{
+	enabled && (
+		<>
+			<!-- Privacy-friendly analytics by Plausible -->
+			<script is:inline async src="https://plausible.io/js/pa-400_fIcPIDPUS-FupGytB.js"></script>
+			<script is:inline>
+  window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},plausible.init=plausible.init||function(i){plausible.o=i||{}};
+  plausible.init()
+</script>
+		</>
+	)
+}
+{
+	enabled && events && (
+		<script is:inline>
+			(function () {
+				var tab = function (el) {
+					var p = el.closest('.panel');
+					return p ? p.getAttribute('data-tab') : el.id.replace('install-', '');
+				};
+				document.addEventListener('change', function (e) {
+					var t = e.target;
+					if (t instanceof HTMLInputElement && t.name === 'install') plausible('Install tab', { props: { tab: tab(t) } });
+				});
+				document.addEventListener('copy', function () {
+					var n = getSelection().anchorNode;
+					var el = n && (n.nodeType === 1 ? n : n.parentElement);
+					var pre = el && el.closest('.install pre');
+					if (pre) plausible('Install command copied', { props: { tab: tab(pre) } });
+				});
+				document.addEventListener('click', function (e) {
+					var a = e.target instanceof Element && e.target.closest('a[href^="https://demo.cutie.sh"]');
+					if (a) plausible('Try demo');
+				});
+			})();
+		</script>
+	)
+}

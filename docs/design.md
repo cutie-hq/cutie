@@ -4869,6 +4869,35 @@ starts a fresh board.
     also builds and dry-runs the demo on pull requests and main when `web/`
     changes.
 
+### Analytics on cutie.sh (T-262)
+
+cutie.sh and its docs carry hosted Plausible, which is cookieless and
+collects no personal data, so it needs no consent banner. Plausible keeps
+page views (URL, referrer, browser, OS, device, location down to the city),
+scroll depth, engagement time and three goals. It can also record outbound
+links, file downloads and form submissions: switches in the site's Plausible
+settings, not in the tag, and on by default. The site sets no cookie and
+keeps nothing itself.
+
+- **Production only.** `site/src/components/Analytics.astro` renders
+  Plausible's per-site tag, as given, only when the build has
+  `CUTIE_SITE_ANALYTICS=1`. site.yml sets it on the build that deploys (a
+  push to main), so `make site`, `make site-dev` and pull request builds send
+  nothing. The site's two heads include it: the Starlight `Head` override
+  (every docs page) and `layouts/Home.astro`.
+- **Goals** (home page only): `Install tab` (props `tab`), `Install command
+  copied` (props `tab`) and `Try demo`. The home page ships no JavaScript of
+  its own, so they come from one inline script in the same component that
+  listens on `document`, not from `Home.svelte`. The stub queues them until
+  the script loads. Their names must match the goals in Plausible's
+  dashboard.
+- **Never on the demo or in qt.** The demo promises that nothing leaves the
+  browser. `scripts/deploy-demo.sh` refuses a build that mentions
+  `plausible.io`, and ci.yml checks `internal/ui/dist` for it. site.yml checks
+  that a production build has the tag on the home page and the docs, and that
+  any other build has none.
+- No CSP: the site sets none. If it ever does, it must allow `plausible.io`.
+
 ### Measured (laptop: Ryzen 7 7840HS, consumer NVMe, loopback)
 
 `qtload`, 32 agents + 4 readers, 5,000 tickets in chains of 5, all

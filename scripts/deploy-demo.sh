@@ -20,6 +20,8 @@ version=${VERSION:-$(git describe --always --dirty 2>/dev/null || echo dev)}
 [ -f "$dir/index.html" ] || fail "$dir/index.html is missing: run make demo"
 cmp -s "$dir/index.html" "$dir/404.html" || fail "$dir/404.html must be a copy of index.html (the SPA fallback)"
 grep -rqF 'runs entirely in your browser' "$dir/_app" || fail "$dir is not a demo build (no banner)"
+# The demo promises nothing leaves the browser: no analytics (T-262).
+if grep -rqF plausible.io "$dir"; then fail "$dir mentions plausible.io: the demo sends no analytics"; fi
 # The build comes from a job that ran npm's install scripts. A .git in it
 # would configure, and run, the git below, which holds DEMO_DEPLOY_TOKEN.
 if [ -e "$dir/.git" ] || [ -L "$dir/.git" ]; then fail "$dir/.git exists: a demo build holds no git metadata"; fi

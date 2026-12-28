@@ -5,17 +5,17 @@
 #
 # Pull requests against main and pushes to main run it. Feature-branch pushes
 # don't, so a PR's commits are tested once, by its pull_request run (GitLab's
-# double-pipeline fix). A PR that changes only site/ skips it (site.yml covers
-# the site). Pushes to main always run it, because the edge image needs it. No
-# schedule triggers this workflow, so a scheduled run can't test or push an
-# image. The real-client suite (GitLab's test-clients job) is
-# test-clients.yml: weekly only, never on pull requests.
+# double-pipeline fix). Every PR runs it, a site-only one too, with no path
+# filter: main's ruleset requires test and test-web, and a required check that
+# never reports blocks the merge (T-265). Pushes to main always run it, because
+# the edge image needs it. No schedule triggers this workflow, so a scheduled
+# run can't test or push an image. The real-client suite (GitLab's
+# test-clients job) is test-clients.yml: weekly only, never on pull requests.
 name: ci
 
 on:
   pull_request:
     branches: [main]
-    paths-ignore: ["site/**"]
   push:
     branches: [main]
 

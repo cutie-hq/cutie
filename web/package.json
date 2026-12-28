@@ -11,6 +11,8 @@
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"dev:mock": "VITE_CUTIE_BACKEND=mock vite dev",
+		"build:demo": "VITE_CUTIE_BACKEND=mock VITE_CUTIE_DEMO=1 CUTIE_WEB_OUT=build-demo vite build",
+		"test:unit": "node --test src/lib/*.test.ts",
 		"test:e2e": "playwright test",
 		"gen:api": "openapi-typescript ../docs/openapi.json -o src/lib/api/schema.d.ts",
 		"storybook": "storybook dev -p 6006 --no-open",

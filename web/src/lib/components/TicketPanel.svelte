@@ -68,7 +68,7 @@
 		bind:this={aside}
 		transition:fly={{ x: 40, duration: 160 }}
 		style="--panel-frac: {initial}"
-		class="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-hairline bg-surface shadow-[-12px_0_32px_rgb(15_23_42/0.08)] md:w-[clamp(420px,calc(var(--panel-frac)*100vw),80vw)]"
+		class="fixed top-[var(--demo-top,0px)] right-0 bottom-0 z-40 flex w-full flex-col border-l border-hairline bg-surface shadow-[-12px_0_32px_rgb(15_23_42/0.08)] md:w-[clamp(420px,calc(var(--panel-frac)*100vw),80vw)]"
 		aria-label="{fmtId(n)} details"
 	>
 		<!-- Resize handle: drag the left edge; double-click resets. Hidden on narrow screens. -->

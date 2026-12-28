@@ -12,7 +12,7 @@
 	const back = $derived({ board: 'Board', list: 'List', graph: 'Graph', agents: 'Agents' }[board.lastView] ?? 'Board');
 </script>
 
-<div class="fixed inset-0 z-40 flex flex-col bg-surface" role="region" aria-label="{fmtId(n)} details">
+<div class="fixed inset-x-0 top-[var(--demo-top,0px)] bottom-0 z-40 flex flex-col bg-surface" role="region" aria-label="{fmtId(n)} details">
 	<div class="flex h-[52px] shrink-0 items-center border-b border-hairline px-1">
 		<button class="flex h-11 items-center gap-0.5 px-2 text-[16px] text-signal" onclick={() => board.closeTicket()}>
 			<ChevronLeft class="size-5" />{back}

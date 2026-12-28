@@ -27,15 +27,18 @@
 	import MoveSheet from '$lib/components/mobile/MoveSheet.svelte';
 	import TicketSheet from '$lib/components/mobile/TicketSheet.svelte';
 	import TicketPage from '$lib/components/mobile/TicketPage.svelte';
+	import DemoBanner from '$lib/components/DemoBanner.svelte';
+	import { demo, seed } from '$lib/demo';
 
 	let { children } = $props();
 
 	onMount(async () => {
 		if (board.backend) return; // already running (client-side navigation)
-		// VITE_CUTIE_BACKEND=mock runs the in-browser simulator instead of qt serve.
+		// VITE_CUTIE_BACKEND=mock runs the in-browser simulator instead of qt serve
+		// (and the live demo, T-259).
 		if (import.meta.env.VITE_CUTIE_BACKEND === 'mock') {
 			const { MockBackend } = await import('$lib/backend/mock');
-			await board.init(new MockBackend(5000));
+			await board.init(new MockBackend(seed));
 			// Test hook for driving the simulator from Playwright.
 			(window as unknown as { __board: typeof board }).__board = board;
 		} else {
@@ -246,9 +249,11 @@
 	{/if}
 {/snippet}
 
+{#if demo}<DemoBanner />{/if}
+<!-- The shells fill the viewport below the demo's banner (--demo-top; unset, so 0, outside the demo). -->
 {#if phone.current}
 	<!-- Phone (T-166): a top bar on the ticket views, the page, and the view switcher at the bottom. Settings draws its own header. -->
-	<div class="flex h-dvh flex-col bg-ground">
+	<div class="flex h-[calc(100dvh-var(--demo-top,0px))] flex-col bg-ground">
 		<Rail />
 		{#if page.url.pathname !== '/settings'}<MobileTopBar />{/if}
 		<main class="min-h-0 flex-1">
@@ -262,7 +267,7 @@
 		<MoveSheet />
 	{/if}
 {:else}
-	<div class="flex h-dvh">
+	<div class="flex h-[calc(100dvh-var(--demo-top,0px))]">
 		<Rail />
 		<main class="flex min-w-0 flex-1 flex-col">
 			<TopBar />

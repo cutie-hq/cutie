@@ -3,7 +3,7 @@ export GOFLAGS := -tags=sqlite_fts5
 
 BIN := bin
 
-.PHONY: all build web web-build release docker test test-web test-clients test-short race bench eval-search lint vet clean dev run openapi openapi-check site site-dev
+.PHONY: all build web web-build demo release docker test test-web test-clients test-short race bench eval-search lint vet clean dev run openapi openapi-check site site-dev
 
 all: build
 
@@ -25,6 +25,16 @@ web-build:
 	cd web && CUTIE_VERSION=$(VERSION) npm run build
 	find internal/ui/dist -mindepth 1 ! -name .keep -delete
 	cp -R web/build/. internal/ui/dist/
+
+# demo builds the live demo (T-259): the web UI on its in-browser simulator,
+# with the demo banner, into web/build-demo; never embedded in qt. Its
+# index.html, copied to 404.html, is the SPA fallback GitHub Pages serves for
+# deep links. release.yml deploys it to demo.cutie.sh from a release tag;
+# scripts/deploy-demo.sh checks and publishes it.
+demo:
+	cd web && npm ci
+	cd web && CUTIE_VERSION=$(VERSION) npm run build:demo
+	cp web/build-demo/index.html web/build-demo/404.html
 
 # openapi regenerates docs/openapi.json from the route table and the web
 # UI's types (web/src/lib/api/schema.d.ts) from it.

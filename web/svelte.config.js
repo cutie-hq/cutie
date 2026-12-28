@@ -24,9 +24,13 @@ const csp = {
 	}
 };
 
+const out = process.env.CUTIE_WEB_OUT || 'build';
+
 /** @type {import('@sveltejs/kit').Config} */
 export default {
 	preprocess: vitePreprocess(),
 	compilerOptions: { runes: true },
-	kit: { adapter: adapter({ fallback: 'index.html' }), csp }
+	// CUTIE_WEB_OUT: the live demo (`make demo`, T-259) builds into its own
+	// directory; everything else, qt's embedded UI included, into build/.
+	kit: { adapter: adapter({ pages: out, assets: out, fallback: 'index.html' }), csp }
 };

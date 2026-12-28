@@ -18,6 +18,7 @@
 	import Audit from '$lib/components/settings/Audit.svelte';
 	import { phone } from '$lib/phone.svelte';
 	import PhoneSettings from '$lib/components/mobile/settings/PhoneSettings.svelte';
+	import { demo } from '$lib/demo';
 
 	const clone = () => board.ordered.map((s) => ({ ...s }));
 	/** Bumped when a revoke or removal can end other tokens and sessions, so those sections reload. */
@@ -327,7 +328,9 @@
 				</ul>
 			</section>
 
-			{#if board.local}
+			{#if demo}
+				<!-- The live demo (T-259) has no server: no tokens, people, sessions, CI, webhooks or audit. -->
+			{:else if board.local}
 				<!-- A local board (qt ui, T-199) has no sign-in: no tokens, people, sessions, CI or audit. -->
 				{#if board.isAdmin}<Hooks />{/if}
 			{:else}

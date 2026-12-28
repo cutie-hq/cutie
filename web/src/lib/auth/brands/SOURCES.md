@@ -23,4 +23,11 @@ All downloaded 2026-11-29.
 | `authentik-color.svg` | `icon-color.svg` | https://goauthentik.io/img/press-kit/icon-color.svg, linked from https://goauthentik.io/press/ | `3332dc8584a2cf40769a954c1d9b2c31a5fcbdaced6aa8850139c862fbc44c6d` |
 | `authentik-white.svg` | `icon-white.svg` (the kit: "use the white variants on dark backgrounds") | https://goauthentik.io/img/press-kit/icon-white.svg | `b1fa0bc93f585e77285acff42a401e096dd54f71524bf0bcc43276718f98e398` |
 
-Check: `sha256sum -c` against the table, or compare with a fresh download.
+Check every file against the table from this folder (bash or zsh); the sed
+turns the table's rows into `sha256sum -c` lines:
+
+```sh
+sha256sum -c <(sed -n 's/^| `\([^`]*\)` |.*| `\([0-9a-f]\{64\}\)` |$/\2  \1/p' SOURCES.md)
+```
+
+Or compare with a fresh download.

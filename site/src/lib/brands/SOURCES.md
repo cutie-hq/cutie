@@ -12,4 +12,11 @@ All downloaded 2026-12-28.
 |---|---|---|---|
 | `github-invertocat-black.svg` | `GitHub Logos/SVG/GitHub_Invertocat_Black.svg` in the zip | https://brand.github.com/GitHub_Logos.zip, linked ("Download the logo files") from https://brand.github.com/foundations/logo, which allows the Invertocat "as a social button to link to your GitHub profile or project", in black or white, unmodified | `693d7abe6f899646cc2e96856723b45e95f71885a54910b2749f6decdf7e1ee1` |
 
-Check: `sha256sum -c` against the table, or compare with a fresh download.
+Check every file against the table from this folder (bash or zsh); the sed
+turns the table's rows into `sha256sum -c` lines:
+
+```sh
+sha256sum -c <(sed -n 's/^| `\([^`]*\)` |.*| `\([0-9a-f]\{64\}\)` |$/\2  \1/p' SOURCES.md)
+```
+
+Or compare with a fresh download.

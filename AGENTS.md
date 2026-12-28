@@ -283,11 +283,12 @@ cd web && npm run gen:api    # only the TS types, from docs/openapi.json
 - **Real MCP clients: `make test-clients`** (`TestRealClients`; skipped in
   `make test`). It runs the real `claude`, `opencode` and `codex` against
   `qt mcp setup` on a hosted and a local board, and checks the board.
-  - `.github/workflows/test-clients.yml` runs it only weekly and
-    unattended, on the latest client versions, never on pull requests
-    and with no manual trigger. It runs under the `test-clients-weekly`
-    Environment (no reviewers, `main` only), which holds the variables
-    below, the keys as secrets. On demand, run it locally.
+  - `.github/workflows/test-clients.yml` runs it weekly and unattended,
+    and by hand (`workflow_dispatch`, from `main` only), on the latest
+    client versions, never on pull requests. It runs under the
+    `test-clients-weekly` Environment (no reviewers, `main` only), which
+    holds the variables below, the keys as secrets. On demand, dispatch
+    it or run it locally.
   - CI variables: `ANTHROPIC_API_KEY` (an API key or a `claude setup-token`
     token) with `CUTIE_E2E_CLAUDE_MODEL`; `CUTIE_E2E_OPENCODE_MODEL` with
     `CUTIE_E2E_OPENCODE_KEY_VAR` and the provider key it names;

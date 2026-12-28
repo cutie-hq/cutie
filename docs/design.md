@@ -2555,11 +2555,17 @@ here, and signs in first only when that is the login.
   - Codex (T-157) runs `exec --ephemeral` in a read-only sandbox with
     `approval_policy="never"` and low effort, `CODEX_API_KEY` from the
     variable of that name. Codex asks before any MCP tool that writes, and
-    `never` then fails the call ("requires approval"), so the run approves
-    `create_ticket` alone (`mcp_servers.cutie.tools.create_ticket.approval_mode
-    ="approve"`). `--trust` saves trust for the repo in the sandbox's
-    `~/.codex`, so the local board's `.codex/config.toml` is read. The
-    job installs Codex's standalone release binary.
+    `never` then fails the call ("requires approval"), so the test approves
+    `create_ticket` alone: it appends
+    `[mcp_servers.cutie.tools.create_ticket] approval_mode = "approve"` to
+    the config file setup wrote the entry to. Not as a `-c` on the run:
+    Codex checks a `-c mcp_servers.cutie...` override as an entry of its
+    own before a repo's `.codex/config.toml` merges in, so on the local
+    board it fails with "invalid transport" (T-267). `--trust` saves trust
+    for the repo in the sandbox's `~/.codex`, so the local board's
+    `.codex/config.toml` is read. The job installs Codex's standalone
+    release binary and, beside it, `codex-code-mode-host`, which current
+    Codex runs tool calls through (npm bundles it; T-267).
   - OpenCode runs `run` on the sandbox's own service (its HOME and its
     port are the sandbox's, so never the user's real one) with
     `OPENCODE_CONFIG_CONTENT` denying every permission but
@@ -2593,6 +2599,13 @@ here, and signs in first only when that is the login.
     every other job opts out of schedules) installs the latest. OpenCode 2
     comes from its GitHub release (not on npm, and `opencode.ai/install`
     installs only v1), "latest" being the newest v2+ tag.
+  - On GitHub, `.github/workflows/test-clients.yml` runs it weekly and by
+    hand (`workflow_dispatch`, no inputs), never on pull requests, always on
+    the latest clients. Write access is enough to dispatch it, with no
+    reviewer gate: its `test-clients-weekly` Environment holds the keys and
+    accepts `main` only, so a dispatch from any other branch never reaches
+    them. T-267 added the manual trigger, reversing T-178's schedule-only
+    rule.
   - One run of all four cases cost about $0.0025 per Claude case (2 turns).
 
 ### MCP OAuth for URL-only clients (T-117)

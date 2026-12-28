@@ -4877,7 +4877,8 @@ page views (URL, referrer, browser, OS, device, location down to the city),
 scroll depth, engagement time and three goals. It can also record outbound
 links, file downloads and form submissions: switches in the site's Plausible
 settings, not in the tag, and on by default. The site sets no cookie and
-keeps nothing itself.
+keeps nothing itself. `/privacy/` (`site/src/pages/privacy.astro`, T-266)
+tells visitors this; change it when what is collected changes.
 
 - **Production only.** `site/src/components/Analytics.astro` renders
   Plausible's per-site tag, as given, only when the build has

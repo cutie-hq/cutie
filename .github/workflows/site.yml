@@ -59,7 +59,7 @@ jobs:
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: grep -qF plausible.io/js/pa- site/build/index.html && grep -qF plausible.io/js/pa- site/build/docs/index.html
       - if: "!(github.event_name == 'push' && github.ref == 'refs/heads/main')"
-        run: "! grep -rqF plausible.io site/build"
+        run: "! grep -rqF plausible.io/js site/build"
       - run: make demo
       - run: scripts/deploy-demo.sh web/build-demo
       - if: github.event_name == 'push'

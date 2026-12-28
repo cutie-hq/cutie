@@ -144,7 +144,7 @@
 <footer>
 	<div class="wrap mono">
 		<span>cutie</span><span>fast, simple ticketing for agents</span>
-		<a class="llms" href="/llms.txt">llms.txt</a>
+		<span class="links"><a href="/privacy/">Privacy</a><a href="/llms.txt">llms.txt</a></span>
 	</div>
 </footer>
 
@@ -467,7 +467,9 @@
 	footer {
 		border-top: 3px solid #000;
 	}
-	footer .llms {
+	footer .links {
+		display: flex;
+		gap: 16px;
 		font-size: 13px;
 	}
 	footer .wrap {

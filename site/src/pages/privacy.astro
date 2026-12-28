@@ -1,0 +1,65 @@
+---
+// What cutie.sh collects, and that the demo and qt collect nothing (T-266).
+// Keep it true: components/Analytics.astro and the switches in Plausible's
+// dashboard decide what the first section has to say.
+import Home from '../layouts/Home.astro';
+---
+
+<Home title="Privacy · cutie" description="What cutie.sh collects, and what the demo and qt send.">
+	<main class="wrap">
+		<p class="mono"><a href="/">cutie</a></p>
+		<h1>Privacy</h1>
+
+		<h2>This site and the docs</h2>
+		<p>
+			cutie.sh uses Plausible Analytics, hosted by Plausible Insights in the EU
+			(<a href="https://plausible.io/data-policy">its data policy</a>). It sets no cookies, collects no personal data and
+			does not track you across sites.
+		</p>
+		<p>It records:</p>
+		<ul>
+			<li>the page visited and the referrer</li>
+			<li>browser, operating system and device type</li>
+			<li>country, region and city, derived from your IP address, which is not stored</li>
+			<li>how far you scroll and how long you stay on a page</li>
+			<li>clicks on links to other sites, file downloads, and that a form was submitted</li>
+			<li>switching an install tab, copying an install command, and clicking "Try it in your browser"</li>
+		</ul>
+		<p>If you block it, you lose nothing on the site.</p>
+
+		<h2>The live demo</h2>
+		<p>
+			The demo at demo.cutie.sh runs entirely in your browser. It has no analytics, and nothing you do there is sent
+			anywhere.
+		</p>
+
+		<h2><code>qt</code></h2>
+		<p>
+			<code>qt</code> (the command line, the server and its web UI) sends no telemetry: no usage data, crash reports or
+			update checks. It connects to what you point it or your setup at, such as your server, sign-in provider, webhooks
+			or storage.
+		</p>
+
+		<h2>Questions</h2>
+		<p><a href="https://github.com/cutie-hq/cutie/issues">Open an issue on GitHub</a>.</p>
+	</main>
+</Home>
+
+<style>
+	main {
+		max-width: 760px;
+		padding-top: 32px;
+		padding-bottom: 48px;
+		line-height: 1.6;
+	}
+	h1 {
+		font-size: 40px;
+		margin: 16px 0;
+	}
+	h2 {
+		font-size: 22px;
+		margin: 32px 0 8px;
+		border-top: 3px solid #000;
+		padding-top: 16px;
+	}
+</style>

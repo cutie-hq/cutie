@@ -4,6 +4,14 @@ import '../styles/home.css';
 import Analytics from '../components/Analytics.astro';
 import { DESCRIPTION, TITLE } from '../lib/site';
 
+interface Props {
+	title?: string;
+	description?: string;
+	/** The home page's analytics goals (T-262). */
+	events?: boolean;
+}
+const { title = TITLE, description = DESCRIPTION, events = false } = Astro.props;
+
 const url = new URL(Astro.url.pathname, Astro.site).href;
 ---
 
@@ -13,16 +21,16 @@ const url = new URL(Astro.url.pathname, Astro.site).href;
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-		<title>{TITLE}</title>
-		<meta name="description" content={DESCRIPTION} />
+		<title>{title}</title>
+		<meta name="description" content={description} />
 		<link rel="canonical" href={url} />
 		<link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt" />
 		<meta property="og:type" content="website" />
 		<meta property="og:site_name" content="cutie" />
-		<meta property="og:title" content={TITLE} />
-		<meta property="og:description" content={DESCRIPTION} />
+		<meta property="og:title" content={title} />
+		<meta property="og:description" content={description} />
 		<meta property="og:url" content={url} />
-		<Analytics events />
+		<Analytics events={events} />
 	</head>
 	<body>
 		<slot />

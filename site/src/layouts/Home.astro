@@ -2,6 +2,7 @@
 import '../styles/brand.css';
 import '../styles/home.css';
 import Analytics from '../components/Analytics.astro';
+import SocialImage from '../components/SocialImage.astro';
 import { DESCRIPTION, TITLE } from '../lib/site';
 
 interface Props {
@@ -30,6 +31,8 @@ const url = new URL(Astro.url.pathname, Astro.site).href;
 		<meta property="og:title" content={title} />
 		<meta property="og:description" content={description} />
 		<meta property="og:url" content={url} />
+		<SocialImage />
+		<meta name="twitter:card" content="summary_large_image" />
 		<Analytics events={events} />
 	</head>
 	<body>

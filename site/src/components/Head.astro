@@ -1,12 +1,15 @@
 ---
-// The default head, plus a pointer from each docs page to its markdown, and
-// the production build's analytics (T-262).
+// The default head, plus a pointer from each docs page to its markdown, the
+// link-preview card (T-269: Starlight already sets twitter:card and the other
+// og: tags) and the production build's analytics (T-262).
 import Default from '@astrojs/starlight/components/Head.astro';
 import Analytics from './Analytics.astro';
+import SocialImage from './SocialImage.astro';
 import { mdPath } from '../lib/markdown';
 const md = mdPath(Astro.locals.starlightRoute.entry.id);
 ---
 
 <Default><slot /></Default>
 <link rel="alternate" type="text/markdown" href={md} title="This page as markdown" />
+<SocialImage />
 <Analytics />

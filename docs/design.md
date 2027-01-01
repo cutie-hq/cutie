@@ -4912,6 +4912,34 @@ tells visitors this; change it when what is collected changes.
   any other build has none.
 - No CSP: the site sets none. If it ever does, it must allow `plausible.io`.
 
+### Link previews (T-269)
+
+A link to cutie.sh, its docs or the demo unfurls (iMessage, Slack, X,
+LinkedIn) with one 1200×630 card in the home page's one-bit look: the logo,
+the hero headline and the three pillars on a dithered band.
+
+- **The card** is `site/public/og.png`, served at `https://cutie.sh/og.png`.
+  `site/scripts/gen-og.mjs` draws it with Satori (text as outlines, from the
+  site's own `@fontsource` fonts) and renders it with resvg. After changing the
+  card or the headline, run `cd site && npm run gen:og` and commit the PNG; the
+  build runs neither.
+- **The site** sets `og:image` (absolute, with its size and alt) and
+  `twitter:image` from `components/SocialImage.astro`, in both heads:
+  `layouts/Home.astro` (the home page and `/privacy/`), which also sets
+  `twitter:card`, and the Starlight `Head` override, where Starlight already
+  sets `twitter:card` and the other `og:` tags.
+- **The demo** is a client-only SPA, and crawlers run no script, so the tags
+  must be in its static `index.html`. `web/src/hooks.server.ts` adds them
+  (its own `og:title`, `og:description` and `og:url`, and cutie.sh's card)
+  while adapter-static renders that page at build time, only when `demo`
+  (`lib/demo.ts`) is true. qt's embedded UI, a private admin UI, gets none.
+  `scripts/deploy-demo.sh` refuses a demo build without `og:image`, and
+  ci.yml checks `internal/ui/dist` has none. The page never fetches the
+  image itself, so the demo still makes no request off its origin.
+- Apps cache a link's preview, some for days: a changed card shows on links
+  they haven't seen yet, or once their cache expires (LinkedIn's Post
+  Inspector refreshes it on demand).
+
 ### Measured (laptop: Ryzen 7 7840HS, consumer NVMe, loopback)
 
 `qtload`, 32 agents + 4 readers, 5,000 tickets in chains of 5, all

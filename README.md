@@ -1,5 +1,7 @@
 # cutie
 
+[Website](https://cutie.sh) · [Try it in your browser](https://demo.cutie.sh) · [Docs](https://cutie.sh/docs/)
+
 A hosted, headless ticketing service for teams of agents: atomic claims with
 leases, dependency-driven readiness, watch-with-cursor, batch transactions,
 and terse responses. **Simplicity and speed are the product.** One Go binary
@@ -26,16 +28,12 @@ brew install cutie-hq/tap/cutie
 ```
 
 Debian, Fedora, a shell script, `go install` and building from source are in
-the [Quick start](site/src/content/docs/docs/quickstart.mdx).
-
-Or try it in your browser first: [demo.cutie.sh](https://demo.cutie.sh/) is
-the web UI on a simulated board with agents working it. It runs entirely in
-your browser, so nothing you change leaves it.
+the [Quick start](https://cutie.sh/docs/quickstart/).
 
 `qt` also runs on Windows: install it from PowerShell with `irm
 https://cutie.sh/install.ps1 | iex`, or with Scoop. commander's scripts need
 WSL or Git Bash there, `qt serve`'s SIGTERM deploy hand-off isn't supported,
-and `qt mcp setup` is untested on Windows (T-255). See [On Windows](site/src/content/docs/docs/quickstart.mdx#on-windows).
+and `qt mcp setup` is untested on Windows (T-255). See [On Windows](https://cutie.sh/docs/quickstart/#on-windows).
 
 Then, in the repo you want a board for:
 
@@ -53,7 +51,7 @@ image) and log in with `qt auth login`. See the docs below.
 
 ## Documentation
 
-The docs are Markdown in [`site/src/content/docs/docs/`](site/src/content/docs/docs/)
+The docs are Markdown in [`site/src/content/docs/docs/`](https://cutie.sh/docs/)
 and are published with the site at https://cutie.sh/docs/ (`make site-dev` serves
 them locally). The `site` workflow deploys the site to GitHub Pages on pushes to
 `main` that change `site/`, `install.sh`, `install.ps1` or `.nvmrc`, or `web/`,
@@ -64,28 +62,28 @@ No secrets are involved. That deploy alone adds Plausible analytics to the site 
 cookieless and with no personal data, hosted by Plausible. Local and pull
 request builds, the demo and qt send nothing (CI checks all three).
 
-- **Start here:** [Why cutie exists](site/src/content/docs/docs/introduction.md),
-  [Quick start](site/src/content/docs/docs/quickstart.mdx),
-  [Agent skills](site/src/content/docs/docs/skills.md),
-  [Concepts](site/src/content/docs/docs/concepts.md)
-- **Guides:** [Local boards](site/src/content/docs/docs/guides/local-boards.md),
-  [the CLI](site/src/content/docs/docs/guides/cli.md),
-  [import](site/src/content/docs/docs/guides/import.md),
-  [connect your agents](site/src/content/docs/docs/guides/connect-agents.md),
-  [complete tickets on merge](site/src/content/docs/docs/guides/complete-on-merge.mdx),
-  [webhooks](site/src/content/docs/docs/guides/webhooks.md),
-  [the web UI](site/src/content/docs/docs/guides/web-ui.md),
-  [OIDC sign-in](site/src/content/docs/docs/guides/oidc/index.md),
-  [CI without stored secrets](site/src/content/docs/docs/guides/ci-without-secrets.md)
-- **Deploy:** [Run a server](site/src/content/docs/docs/deploy/server.md),
-  [Docker](site/src/content/docs/docs/deploy/docker.mdx),
-  [Kubernetes](site/src/content/docs/docs/deploy/kubernetes.mdx)
-- **Reference:** [CLI](site/src/content/docs/docs/reference/cli.md),
-  [MCP tools](site/src/content/docs/docs/reference/mcp-tools.md),
-  [HTTP API](site/src/content/docs/docs/reference/api.md),
-  [configuration](site/src/content/docs/docs/reference/configuration.md),
-  [export (JSON lines, CSV)](site/src/content/docs/docs/reference/export.md),
-  [troubleshooting](site/src/content/docs/docs/troubleshooting.md)
+- **Start here:** [Why cutie exists](https://cutie.sh/docs/introduction/),
+  [Quick start](https://cutie.sh/docs/quickstart/),
+  [Agent skills](https://cutie.sh/docs/skills/),
+  [Concepts](https://cutie.sh/docs/concepts/)
+- **Guides:** [Local boards](https://cutie.sh/docs/guides/local-boards/),
+  [the CLI](https://cutie.sh/docs/guides/cli/),
+  [import](https://cutie.sh/docs/guides/import/),
+  [connect your agents](https://cutie.sh/docs/guides/connect-agents/),
+  [complete tickets on merge](https://cutie.sh/docs/guides/complete-on-merge/),
+  [webhooks](https://cutie.sh/docs/guides/webhooks/),
+  [the web UI](https://cutie.sh/docs/guides/web-ui/),
+  [OIDC sign-in](https://cutie.sh/docs/guides/oidc/),
+  [CI without stored secrets](https://cutie.sh/docs/guides/ci-without-secrets/)
+- **Deploy:** [Run a server](https://cutie.sh/docs/deploy/server/),
+  [Docker](https://cutie.sh/docs/deploy/docker/),
+  [Kubernetes](https://cutie.sh/docs/deploy/kubernetes/)
+- **Reference:** [CLI](https://cutie.sh/docs/reference/cli/),
+  [MCP tools](https://cutie.sh/docs/reference/mcp-tools/),
+  [HTTP API](https://cutie.sh/docs/reference/api/),
+  [configuration](https://cutie.sh/docs/reference/configuration/),
+  [export (JSON lines, CSV)](https://cutie.sh/docs/reference/export/),
+  [troubleshooting](https://cutie.sh/docs/troubleshooting/)
 - **Design:** [`docs/design.md`](docs/design.md), the full design and every
   decision made during the build-out.
 

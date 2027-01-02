@@ -12,7 +12,8 @@
 		"build": "astro build",
 		"preview": "astro preview",
 		"check": "astro check && svelte-check --no-tsconfig --threshold error",
-		"gen:cli": "node scripts/gen-cli-reference.mjs"
+		"gen:cli": "node scripts/gen-cli-reference.mjs",
+		"gen:og": "node scripts/gen-og.mjs"
 	},
 	"devDependencies": {
 		"@astrojs/check": "0.9.12",
@@ -21,7 +22,9 @@
 		"@astrojs/svelte": "9.1.6",
 		"@fontsource/chivo": "5.3.1",
 		"@fontsource/chivo-mono": "5.3.1",
+		"@resvg/resvg-js": "2.6.2",
 		"astro": "7.4.14",
+		"satori": "0.67.2",
 		"svelte": "5.60.2",
 		"svelte-check": "4.3.2",
 		"typescript": "5.9.2"

@@ -1,0 +1,12 @@
+---
+// The link-preview card (public/og.png, scripts/gen-og.mjs, T-269) for both of
+// the site's heads: layouts/Home.astro and the Starlight Head override.
+// Previews need an absolute URL.
+const image = new URL('/og.png', Astro.site).href;
+---
+
+<meta property="og:image" content={image} />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="cutie. Ticketing for agents. Fast. Simple. Lean." />
+<meta name="twitter:image" content={image} />
